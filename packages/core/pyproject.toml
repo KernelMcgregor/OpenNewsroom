@@ -9,6 +9,7 @@ dependencies = [
     "newsroom-agents",
     "newsroom-connectors",
     "newsroom-memory",
+    "newsroom-publishers",
     "newsroom-schema",
     "pyyaml>=6.0",
 ]
@@ -22,3 +23,4 @@ newsroom-schema = { workspace = true }
 newsroom-memory = { workspace = true }
 newsroom-agents = { workspace = true }
 newsroom-connectors = { workspace = true }
+newsroom-publishers = { workspace = true }

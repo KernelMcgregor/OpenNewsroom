@@ -1,0 +1,194 @@
+"""The approval queue (spec: Output format and publishers). Only a person moves a story past
+`queued`: approve re-verifies it against today's data (spec: Freshness) and publishes it to the
+beat's publishers; reject marks it rejected, which frees its evidence for future stories. A story
+the verifier still fails needs an explicit override, recorded with who gave it. Each publish is
+logged as it happens; an approved story whose channels didn't all publish can be approved again,
+which re-checks it and retries only those channels. One person at a time: two simultaneous
+approvals aren't guarded against yet (the API and worker will need that).
+"""
+
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy import Engine
+
+from newsroom_agents.verifier import Verification, Verifier
+from newsroom_agents.writer import Draft, DraftClaim
+from newsroom_connectors import open_fact_source
+from newsroom_core.beatpack import BeatPack
+from newsroom_core.storyfile import StoryFile, load_story, save_story
+from newsroom_memory.events import EventLog
+from newsroom_memory.evidence import EvidenceStore
+from newsroom_memory.ledger import StoryLedger
+from newsroom_publishers.site_markdown import PublishError, SiteMarkdown
+
+
+class QueueError(ValueError):
+    pass
+
+
+@dataclass(frozen=True)
+class QueueItem:
+    story_id: str
+    headline: str
+    created: datetime
+    blocked: bool
+    problems: list[str]
+    needs_human: list[str]
+    path: Path
+
+
+@dataclass(frozen=True)
+class Approval:
+    path: Path
+    published: list[str]
+    failed: list[str]
+    skipped: list[str]  # publishers the beat names that aren't built yet
+
+
+class Queue:
+    def __init__(
+        self, engine: Engine, stories_dir: Path, site_dir: Path, site_url: str | None = None
+    ) -> None:
+        self._stories = stories_dir
+        self._ledger = StoryLedger(engine)
+        self._events = EventLog(engine)
+        self._store = EvidenceStore(engine)
+        self._publishers = {"site_markdown": SiteMarkdown(site_dir, site_url)}
+
+    def pending(self) -> list[QueueItem]:
+        items = []
+        for story_id in self._ledger.ids_with_status("queued"):
+            path = self.path(story_id)
+            front = load_story(path).frontmatter
+            review = front.review
+            items.append(QueueItem(
+                story_id, front.headline, front.created,
+                blocked=review is not None and review.outcome == "block",
+                problems=list(review.problems) if review else [],
+                needs_human=list(review.needs_human) if review else [], path=path,
+            ))  # fmt: skip
+        return items
+
+    def path(self, story_id: str) -> Path:
+        for event in reversed(self._events.history(story_id)):
+            if event.status == "queued" and "path" in event.note:
+                return self._stories / str(event.note["path"])  # relative to the stories folder
+        raise QueueError(f"{story_id} is not a story the pipeline queued")
+
+    def approve(
+        self, story_id: str, pack: BeatPack, now: datetime, by: str, despite_problems: bool = False
+    ) -> Approval:
+        now = _utc(now)
+        path = self.path(story_id)
+        story = load_story(path)
+        retry = story.frontmatter.status == "approved"  # some channels didn't publish last time
+        if story.frontmatter.status != "queued" and not retry:
+            raise QueueError(f"{story_id} is {story.frontmatter.status}, not queued")
+        check = self._reverify(story, pack)
+        if check.outcome != "pass" and not despite_problems:
+            self._events.record(story_id, "approval_refused", now, by=by,
+                                problems=list(check.problems))  # fmt: skip
+            raise QueueError(
+                "the verifier still fails this story against today's data: "
+                + "; ".join(check.problems)
+                + " (approve with --despite-problems to override)"
+            )
+        override = despite_problems and check.outcome != "pass"
+        story = _with(story, status="approved", review=_review(check), claims=_claims(check))
+        self._save(story, path)
+        self._events.record(story_id, "approved", now, by=by, despite_problems=override,
+                            outcome=check.outcome, retry=retry)  # fmt: skip
+
+        channels: dict[str, Any] = dict(
+            story.frontmatter.model_dump(mode="json").get("channels") or {}
+        )
+        published, failed, skipped = [], [], []
+        for name in pack.beat.publish:
+            publisher = self._publishers.get(name)
+            if publisher is None:
+                skipped.append(name)
+                continue
+            if channels.get(name, {}).get("status") == "published":
+                continue  # a retry publishes only what didn't go out
+            try:
+                result = publisher.publish(publisher.render(story.frontmatter, story.body))
+            except (PublishError, OSError) as exc:
+                channels[name] = {"status": "failed"}
+                failed.append(name)
+                self._events.record(story_id, "publish_failed", now, channel=name, error=str(exc))
+                continue
+            channels[name] = {"status": "published", "remote_id": result.remote_id,
+                              "published_at": _stamp(now)}  # fmt: skip
+            if result.url:
+                channels[name]["url"] = result.url
+            published.append(name)
+            # Logged before the story file is updated, so a live page is never unrecorded.
+            self._events.record(story_id, "published", now, channel=name,
+                                remote_id=result.remote_id, url=result.url)  # fmt: skip
+        live = any(c.get("status") == "published" for c in channels.values())
+        story = _with(story, status="published" if live else "approved", channels=channels or None)
+        try:
+            self._save(story, path)
+        except Exception as exc:
+            self._events.record(story_id, "save_failed", now, error=str(exc), channels=channels)
+            raise
+        return Approval(path, published, failed, skipped)
+
+    def reject(self, story_id: str, now: datetime, by: str, reason: str) -> None:
+        path = self.path(story_id)
+        story = load_story(path)
+        front = story.frontmatter
+        never_live = front.status == "approved" and not any(
+            c.status == "published" for c in (front.channels or {}).values()
+        )
+        if front.status != "queued" and not never_live:
+            raise QueueError(f"{story_id} is {front.status}: only a queued story, or an approved "
+                             "one that never went live, can be rejected")  # fmt: skip
+        self._save(_with(story, status="rejected"), path)
+        self._events.record(story_id, "rejected", _utc(now), by=by, reason=reason)
+
+    def _reverify(self, story: StoryFile, pack: BeatPack) -> Verification:
+        """The verifier again, with data read now and the evidence the story cites."""
+        facts = open_fact_source(pack.root, pack.beat, pack.entities)
+        front = story.frontmatter
+        evidence = {s.id: e for s in front.sources if (e := self._store.get(s.id)) is not None}
+        claims = tuple(DraftClaim(c.text, tuple(c.via)) for c in front.claims)
+        draft = Draft(front.headline, front.dek or "", story.body.strip(), claims)
+        return Verifier(facts).verify(draft, evidence)
+
+    def _save(self, story: StoryFile, path: Path) -> None:
+        save_story(story, path)
+        self._ledger.save(story.frontmatter, story.body)
+
+
+def _with(story: StoryFile, **changes: Any) -> StoryFile:
+    data = story.frontmatter.model_dump(mode="json", exclude_none=True) | changes
+    data = {k: v for k, v in data.items() if v is not None}
+    return StoryFile(type(story.frontmatter).model_validate(data), story.body)
+
+
+def _review(check: Verification) -> dict[str, Any]:
+    # The file's review says pass or block: at approval, "fixable" can't go back to the writer,
+    # so it means the same as block (still failing), and needs the override.
+    return {
+        "outcome": "pass" if check.outcome == "pass" else "block",
+        "problems": list(check.problems),
+        "needs_human": list(check.human_reasons),
+    }
+
+
+def _claims(check: Verification) -> list[dict[str, Any]]:
+    return [{"text": c.text, "verdict": c.verdict, "via": list(c.via)} for c in check.claims]
+
+
+def _utc(moment: datetime) -> datetime:
+    if moment.tzinfo is None:
+        raise ValueError("pass a time with a time zone (UTC), not a naive datetime")
+    return moment.astimezone(UTC).replace(microsecond=0)
+
+
+def _stamp(moment: datetime) -> str:
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")

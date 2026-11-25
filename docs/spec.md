@@ -97,7 +97,7 @@ Agents run top to bottom, one story at a time. Memory and your own data sit besi
 
 **Model split.** Scout and desk editor use a small, cheap model (triage, scoring, dedupe). Writer and verifier use a strong model. The verifier should be a separate call with no access to the writer's reasoning, so it isn't grading its own work.
 
-**Story statuses:** `candidate → planned → researched → drafted → verified → queued → published`, with `rejected` and `merged` (folded into an existing thread) as exits. Every transition is logged, so a run can be replayed and debugged. The event log also records the verifier's sub-steps between `drafted` and `verified`: `fixable` (sent back) and `revised` (ADR 0009). While the verifier is v1, the pipeline stops at `queued`: only a person approves.
+**Story statuses:** `candidate → planned → researched → drafted → verified → queued → approved → published`, with `rejected` and `merged` (folded into an existing thread) as exits. Every transition is logged, so a run can be replayed and debugged. The event log also records the verifier's sub-steps between `drafted` and `verified`: `fixable` (sent back) and `revised` (ADR 0009). While the verifier is v1, the pipeline stops at `queued`: only a person approves.
 
 ## Beat packs
 
@@ -348,7 +348,7 @@ The full contract is the JSON Schema in `packages/schema` (`story.schema.json`);
 
 | Publisher             | Output                                                                     | Priority |
 |-----------------------|----------------------------------------------------------------------------|----------|
-| `site_markdown`       | Writes the file into a repo or folder for static sites (Astro, Next, Hugo) | MVP      |
+| `site_markdown`       | Writes the approved story as a markdown page into a site folder for static sites (Astro, Next, Hugo); built (ADR 0010) | MVP      |
 | `webhook`             | POSTs HMAC-signed story JSON to any URL, with retries                      | MVP      |
 | `x_thread`            | Hook post + 3 to 6 post thread, link in final post                         | MVP      |
 | `x_article`           | Long-form X post from the body                                             | v0.2     |

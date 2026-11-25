@@ -91,6 +91,17 @@ class StoryLedger:
             return None
         return StoredStory(frontmatter=Story.model_validate(row.frontmatter), body=row.body)
 
+    def ids_with_status(self, status: str) -> list[str]:
+        """Ids of stories with a status, oldest first."""
+        with self._engine.connect() as conn:
+            return list(
+                conn.scalars(
+                    select(stories.c.id)
+                    .where(stories.c.status == status)
+                    .order_by(stories.c.created)
+                )
+            )
+
     def stories_for_entity(self, entity_id: str) -> list[str]:
         """Ids of stories that mention an entity, oldest id first."""
         with self._engine.connect() as conn:

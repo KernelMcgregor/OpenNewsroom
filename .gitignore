@@ -21,6 +21,7 @@ node_modules/
 coverage/
 
 # Local data and output
+newsroom-data/
 *.db
 *.sqlite
 data/

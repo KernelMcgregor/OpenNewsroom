@@ -1,12 +1,18 @@
 """The `newsroom` command line."""
 
 import argparse
+import getpass
 import os
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 from newsroom_connectors import FactSourceError, open_fact_source
 from newsroom_core.beatpack import BeatPackError, load_beat
+from newsroom_core.home import DEFAULT_HOME, open_home
+from newsroom_core.queue import Queue, QueueError
+from newsroom_core.storyfile import StoryFileError, load_story
+from newsroom_memory.events import EventLog
 
 EXIT_CODES = "exit codes: 0 valid, 1 problems found, 2 usage error, 3 pack not found"
 
@@ -14,6 +20,7 @@ EXIT_CODES = "exit codes: 0 valid, 1 problems found, 2 usage error, 3 pack not f
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="newsroom", description="A self-hosted AI newsroom.")
     commands = parser.add_subparsers(dest="command", required=True)
+
     beat = commands.add_parser("beat", help="work with beat packs")
     beat_commands = beat.add_subparsers(dest="beat_command", required=True)
     validate = beat_commands.add_parser(
@@ -22,15 +29,108 @@ def main(argv: list[str] | None = None) -> int:
     validate.add_argument(
         "pack", help="a beat name (e.g. city-hall), or a folder path (e.g. ./my-pack)"
     )
-    validate.add_argument(
+    _beats_dir_option(validate)
+
+    queue = commands.add_parser("queue", help="the stories waiting for a person")
+    queue_commands = queue.add_subparsers(dest="queue_command", required=True)
+    listing = queue_commands.add_parser("list", help="stories waiting for approval")
+    show = queue_commands.add_parser("show", help="a story, its checks and its history")
+    show.add_argument("story_id")
+    approve = queue_commands.add_parser(
+        "approve", help="re-verify against today's data, then publish"
+    )
+    approve.add_argument("story_id")
+    approve.add_argument(
+        "--despite-problems",
+        action="store_true",
+        help="approve even though the verifier still reports problems (recorded with your name)",
+    )
+    reject = queue_commands.add_parser("reject", help="reject a story (its evidence is freed)")
+    reject.add_argument("story_id")
+    reject.add_argument("--reason", required=True)
+    for sub in (listing, show, approve, reject):
+        _home_option(sub)
+        _beats_dir_option(sub)
+    for sub in (approve, reject):
+        sub.add_argument("--by", default=getpass.getuser(), help="who is deciding (default: you)")
+
+    args = parser.parse_args(argv)
+    if args.command == "beat":
+        return validate_beat(args.pack, args.beats_dir)
+    return run_queue(args)
+
+
+def _home_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--home",
+        type=Path,
+        default=None,
+        help=f"the newsroom's folder (default: $NEWSROOM_HOME or ./{DEFAULT_HOME})",
+    )
+
+
+def _beats_dir_option(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
         "--beats-dir",
         type=Path,
         default=Path(os.environ.get("NEWSROOM_BEATS", "beats")),
         help="where to look up beat names, and its examples/ folder "
         "(default: $NEWSROOM_BEATS or ./beats)",
     )
-    args = parser.parse_args(argv)
-    return validate_beat(args.pack, args.beats_dir)
+
+
+def run_queue(args: argparse.Namespace) -> int:
+    home = open_home(args.home)
+    queue = Queue(home.engine, home.stories, home.site, os.environ.get("NEWSROOM_SITE_URL"))
+    now = datetime.now(UTC)
+    try:
+        if args.queue_command == "list":
+            items = queue.pending()
+            if not items:
+                print("nothing waiting for approval")
+            for item in items:
+                flag = "BLOCKED " if item.blocked else ""
+                print(f"{item.story_id}  {item.created:%Y-%m-%d %H:%M}  {flag}{item.headline}")
+                for problem in item.problems:
+                    print(f"    - problem: {problem}")
+                for reason in item.needs_human:
+                    print(f"    - needs you: {reason}")
+            return 0
+        if args.queue_command == "show":
+            path = queue.path(args.story_id)
+            print(f"{path}\n")
+            print(path.read_text(encoding="utf-8"))
+            print("history:")
+            for event in EventLog(home.engine).history(args.story_id):
+                print(f"  {event.at:%Y-%m-%d %H:%M}  {event.status}")
+            return 0
+        if args.queue_command == "reject":
+            queue.reject(args.story_id, now, by=args.by, reason=args.reason)
+            print(f"{args.story_id}: rejected ({args.reason})")
+            return 0
+        story = load_story(queue.path(args.story_id))
+        root = _find_pack(story.frontmatter.beat, (args.beats_dir, args.beats_dir / "examples"))
+        if root is None:
+            print(f"no beat pack {story.frontmatter.beat!r} in {args.beats_dir}", file=sys.stderr)
+            return 3
+        review = story.frontmatter.review
+        for reason in review.needs_human if review else []:
+            print(f"  signing off on: {reason}")
+        approval = queue.approve(args.story_id, load_beat(root), now, by=args.by,
+                                 despite_problems=args.despite_problems)  # fmt: skip
+        print(f"{args.story_id}: approved")
+        for name in approval.published:
+            print(f"  published to {name}")
+        for name in approval.failed:
+            print(f"  FAILED to publish to {name} (see `newsroom queue show`)")
+        for name in approval.skipped:
+            print(f"  skipped {name}: this publisher isn't built yet")
+        return 1 if approval.failed else 0  # a failed channel can be retried with approve
+    except (QueueError, BeatPackError, FactSourceError, StoryFileError, OSError) as exc:
+        print(f"{getattr(args, 'story_id', 'queue')}: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        home.engine.dispose()
 
 
 def validate_beat(name: str, beats_dir: Path = Path("beats")) -> int:
