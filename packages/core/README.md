@@ -3,3 +3,5 @@
 The pipeline and the per-story state machine (`candidate → planned → researched → drafted → verified → queued → published`, plus `rejected` and `merged`). Owns orchestration and logging of every transition. Must stay topic-agnostic.
 
 Must not: contain topic-specific logic; anything subject-specific belongs in a beat pack.
+
+Also owns story file IO (`newsroom_core.storyfile`): `load_story`, `save_story`, `parse_story` and `render_story`. They validate against the story schema on every read and write, and keep the body byte for byte.
