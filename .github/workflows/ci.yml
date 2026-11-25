@@ -49,7 +49,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      DATABASE_URL: postgresql://newsroom:newsroom@localhost:5432/newsroom
+      TEST_DATABASE_URL: postgresql://newsroom:newsroom@localhost:5432/newsroom
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.0 # no floating v10 tag upstream

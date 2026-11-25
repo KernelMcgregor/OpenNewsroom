@@ -1,6 +1,6 @@
 """Smoke test: the hosted Postgres + pgvector backend (ADR 0002).
 
-Deselected by default. Run with `uv run pytest -m postgres` and DATABASE_URL set.
+Deselected by default. Run with `uv run pytest -m postgres` and TEST_DATABASE_URL set.
 """
 
 import os
@@ -12,8 +12,8 @@ pytestmark = pytest.mark.postgres
 
 
 def test_pgvector_knn() -> None:
-    url = os.environ.get("DATABASE_URL")
-    assert url, "DATABASE_URL must point at a Postgres + pgvector database for -m postgres"
+    url = os.environ.get("TEST_DATABASE_URL")
+    assert url, "TEST_DATABASE_URL must point at a throwaway Postgres + pgvector database"
     with psycopg.connect(url) as conn:
         conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
         conn.execute("CREATE TEMP TABLE chunks_vec (id int PRIMARY KEY, embedding vector(3))")

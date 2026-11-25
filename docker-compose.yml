@@ -1,7 +1,8 @@
 # Optional (ADR 0002). Nothing needs this: local runs and tests use SQLite.
 # Use it to run the Postgres + pgvector backend locally:
 #   docker compose up -d
-#   DATABASE_URL=postgresql://newsroom:newsroom@localhost:5432/newsroom uv run pytest -m postgres
+#   TEST_DATABASE_URL=postgresql://newsroom:newsroom@localhost:5432/newsroom uv run pytest -m postgres
+# Tests wipe that database: never point TEST_DATABASE_URL at a ledger you want to keep.
 services:
   postgres:
     image: pgvector/pgvector:pg17
