@@ -9,6 +9,7 @@ dependencies = [
     "jsonschema>=4.23",
     "newsroom-memory",
     "newsroom-schema",
+    "pyyaml>=6.0",
 ]
 
 [project.optional-dependencies]

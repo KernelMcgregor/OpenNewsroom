@@ -1,0 +1,133 @@
+"""The desk editor: decides whether a candidate becomes a story (spec: Architecture, Sourcing).
+
+Dedupe comes first and needs no model: a candidate whose every item is already cited by a story
+is skipped. Otherwise the small model sees the candidate's evidence and our recent coverage of
+the same entities, all as untrusted data, and answers pitch, follow_up or skip. Items a story
+already cites are shown as context but can't be the evidence for a new one, and the answer may
+only name stories it was shown; the schema enforces both. (Once stories carry threads, a
+candidate on an existing thread becomes a follow-up deterministically: slice 4, part E.)
+"""
+
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from newsroom_agents.models import Model, ModelError, ModelTask, Untrusted
+from newsroom_agents.prompts import Prompt
+from newsroom_agents.scout import Candidate
+from newsroom_memory.evidence import StoredEvidence
+
+Action = Literal["pitch", "follow_up", "skip"]
+StoryType = Literal["breaking", "follow_up", "preview", "recap", "stat_feature"]
+STORY_TYPES = ["breaking", "follow_up", "preview", "recap", "stat_feature"]
+
+
+@dataclass(frozen=True)
+class Coverage:
+    """One of our earlier stories about the same entities."""
+
+    story_id: str
+    headline: str
+    published: str  # YYYY-MM-DD
+
+
+@dataclass(frozen=True)
+class DeskDecision:
+    action: Action
+    reason: str
+    story_type: StoryType | None
+    angle: str | None
+    follows: str | None  # the earlier story a follow_up advances
+    evidence_ids: tuple[str, ...]  # the items that belong to this story
+
+
+class Desk:
+    def __init__(self, model: Model, prompt: Prompt, beat: str) -> None:
+        self._model = model
+        self._prompt = prompt
+        self._beat = beat
+
+    def decide(
+        self,
+        candidate: Candidate,
+        evidence: list[StoredEvidence],
+        coverage: list[Coverage],
+        cited: set[str],
+    ) -> DeskDecision:
+        if set(candidate.evidence_ids) <= cited:
+            return DeskDecision(
+                "skip", "every item is already cited by a story", None, None, None, ()
+            )
+        evidence = [e for e in evidence if e.id in candidate.evidence_ids]
+        usable = [e.id for e in evidence if e.id not in cited]
+        if not usable:
+            return DeskDecision(
+                "skip", "none of the candidate's evidence is available", None, None, None, ()
+            )
+        task = ModelTask(
+            name="desk.decide",
+            system=self._prompt.system,
+            request=self._prompt.fill(beat=self._beat, entities=", ".join(candidate.entities)),
+            data=(
+                *(Untrusted(e.id, _describe(e, e.id in cited)) for e in evidence),
+                *(
+                    Untrusted(c.story_id, f"[our story, {c.published}]\n{c.headline}")
+                    for c in coverage
+                ),
+            ),
+            schema=_schema(usable, [c.story_id for c in coverage]),
+        )
+        out = self._model.complete(task).output
+        decision = DeskDecision(
+            action=out["action"],
+            reason=out["reason"],
+            story_type=out["story_type"],
+            angle=out["angle"],
+            follows=out["follows"],
+            evidence_ids=tuple(out["evidence_ids"]),
+        )
+        _check(decision)
+        if decision.action == "skip":  # nothing downstream may act on a skip's leftovers
+            return DeskDecision("skip", decision.reason, None, None, None, decision.evidence_ids)
+        return decision
+
+
+def _describe(e: StoredEvidence, cited: bool) -> str:
+    item = e.item
+    note = "[already cited by one of our stories]\n" if cited else ""
+    when = item.published_at.date().isoformat() if item.published_at else "undated"
+    meta = f"[{item.kind}, {item.trust} trust, from {item.source or 'unknown'}, {when}]"
+    return f"{note}{meta}\n{item.text}"
+
+
+def _schema(evidence_ids: list[str], story_ids: list[str]) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["action", "reason", "story_type", "angle", "follows", "evidence_ids"],
+        "properties": {
+            "action": {"enum": ["pitch", "follow_up", "skip"]},
+            "reason": {"type": "string", "minLength": 1, "maxLength": 400},
+            "story_type": {"enum": [*STORY_TYPES, None]},
+            "angle": {"type": ["string", "null"], "maxLength": 300},
+            "follows": {"enum": [*story_ids, None]},
+            "evidence_ids": {
+                "type": "array",
+                "items": {"enum": evidence_ids},
+                "minItems": 1,
+                "uniqueItems": True,
+            },
+        },
+    }
+
+
+def _check(d: DeskDecision) -> None:
+    """Rules the schema can't say: what each action needs."""
+    problem = None
+    if d.action in ("pitch", "follow_up") and not (d.angle and d.story_type):
+        problem = f"{d.action} needs an angle and a story type"
+    elif d.action == "follow_up" and (d.follows is None or d.story_type != "follow_up"):
+        problem = "follow_up needs the story it follows and the story type follow_up"
+    elif d.action == "pitch" and d.follows is not None:
+        problem = "a pitch is a new story and can't follow one; that's a follow_up"
+    if problem:
+        raise ModelError(f"desk.decide: {problem}")

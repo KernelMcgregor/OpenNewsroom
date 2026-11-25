@@ -57,6 +57,7 @@ uv run ruff format .             # format
 uv run mypy                      # types (strict)
 uv run newsroom beat validate city-hall   # check a beat pack and its data
 uv run pytest -m live            # tests that call a real model on your login (never in CI)
+uv run python -m newsroom_agents.evals desk   # prompt evals, live; attach to prompt PRs
 uv run python packages/schema/scripts/generate.py   # regenerate models after a schema change
 (cd packages/memory && uv run alembic revision --autogenerate -m "...")  # new DB migration
 ```

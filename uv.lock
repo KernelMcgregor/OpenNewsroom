@@ -1572,6 +1572,7 @@ dependencies = [
     { name = "jsonschema" },
     { name = "newsroom-memory" },
     { name = "newsroom-schema" },
+    { name = "pyyaml" },
 ]
 
 [package.optional-dependencies]
@@ -1586,6 +1587,7 @@ requires-dist = [
     { name = "litellm", marker = "extra == 'litellm'", specifier = ">=1.70" },
     { name = "newsroom-memory", editable = "packages/memory" },
     { name = "newsroom-schema", editable = "packages/schema" },
+    { name = "pyyaml", specifier = ">=6.0" },
 ]
 provides-extras = ["litellm"]
 

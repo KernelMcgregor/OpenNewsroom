@@ -1,3 +1,14 @@
 # prompts
 
-Versioned prompts and writing templates for every agent. Change one only with an eval run attached (see the `edit-prompt` skill).
+Versioned prompts for every agent. Change one only with an eval run attached (see the `edit-prompt` skill).
+
+Each agent has a folder:
+
+- `system.md`: the agent's instructions.
+- `request.md`: what to do this time, with `$placeholders` filled only from our own values (beat name, entity ids). Scraped text never goes in a template; it reaches the model as untrusted data blocks (ADR 0007).
+
+A prompt's version is the first 12 hex characters of a hash of both files. Eval results record it, so a score always points at the exact prompt that earned it.
+
+| Prompt | Agent | Model |
+| --- | --- | --- |
+| `desk/` | Desk editor: pitch, follow_up or skip a candidate | small |

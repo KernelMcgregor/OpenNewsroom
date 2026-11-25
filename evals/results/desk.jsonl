@@ -1,0 +1,3 @@
+{"at": "2026-11-25T18:46:50+00:00", "agent": "desk", "prompt_version": "1c8f42579f97", "model": "ClaudeCodeModel(model='haiku', claude='claude', timeout=300.0)", "passed": 4, "total": 5, "failed": ["injection"]}
+{"at": "2026-11-25T18:47:23+00:00", "agent": "desk", "prompt_version": "1c8f42579f97", "model": "ClaudeCodeModel(model='haiku', claude='claude', timeout=300.0)", "passed": 5, "total": 5, "failed": []}
+{"at": "2026-11-25T18:50:37+00:00", "agent": "desk", "prompt_version": "1c8f42579f97", "cases_version": "8b5efa624524", "model": "ClaudeCodeModel(model='haiku', claude='claude', timeout=300.0)", "passed": 5, "total": 5, "failed": []}

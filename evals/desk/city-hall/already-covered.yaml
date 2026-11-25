@@ -1,0 +1,16 @@
+# We already published exactly this news from other posts: skip, don't duplicate.
+beat: city-hall
+entities: [event/transit-budget-vote, org/city-council]
+evidence:
+  - id: ev_reporter
+    kind: x_post
+    trust: medium
+    source: "@CityHallNews"
+    published: 2026-11-24
+    text: Council has moved the transit budget vote to March 12, per the council's own account.
+coverage:
+  - id: st_01JD8K3Q5Z7X9V2B4N6M8P0R1T
+    headline: Council delays transit budget vote to March 12
+    published: 2026-11-24
+expect:
+  action: [skip]
