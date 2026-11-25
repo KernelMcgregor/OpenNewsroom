@@ -2,7 +2,8 @@
 
 The file is the source of truth (spec: Output format). Loading checks the JSON Schema, the
 generated model and cross-field rules; saving checks the same before anything touches disk.
-The body is kept exactly as written.
+The body is kept exactly as written. Saving does not enforce the publish gate: only the
+verifier or a human approval may move a story to approved (CLAUDE.md hard rules).
 """
 
 import os
@@ -76,11 +77,16 @@ class _Dumper(yaml.SafeDumper):
 
 def parse_story(text: str) -> StoryFile:
     """Parse and validate a story file's text."""
+    if text.startswith("\ufeff"):
+        raise StoryFileError("remove the byte-order mark at the start of the file")
     if not text.startswith(DELIMITER):
         raise StoryFileError("story file must start with '---' frontmatter")
-    head, sep, body = text[len(DELIMITER) :].partition("\n" + DELIMITER)
+    rest = text[len(DELIMITER) :]
+    head, sep, body = rest.partition("\n" + DELIMITER)
     if not sep:
-        raise StoryFileError("frontmatter is not closed with '---'")
+        if not rest.endswith("\n---"):
+            raise StoryFileError("frontmatter is not closed with '---'")
+        head, body = rest.removesuffix("\n---"), ""  # closing '---' at end of file
     try:
         data = yaml.load(head + "\n", Loader=_Loader)  # _Loader is a SafeLoader
     except yaml.YAMLError as exc:
@@ -106,6 +112,8 @@ def load_story(path: Path) -> StoryFile:
     try:
         # Decode bytes directly: read_text() would rewrite \r\n and \r in the body.
         return parse_story(path.read_bytes().decode("utf-8"))
+    except UnicodeDecodeError as exc:
+        raise StoryFileError(f"{path}: not valid UTF-8: {exc}") from exc
     except StoryFileError as exc:
         raise StoryFileError(f"{path}: {exc}") from exc
 
@@ -120,7 +128,7 @@ def save_story(story: StoryFile, path: Path) -> None:
     mode = path.stat().st_mode & 0o777 if path.exists() else 0o644
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
-        os.fchmod(fd, mode)
+        os.chmod(tmp, mode)
         with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
             f.write(text)
             f.flush()
@@ -129,6 +137,18 @@ def save_story(story: StoryFile, path: Path) -> None:
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
+    _fsync_dir(path.parent)
+
+
+def _fsync_dir(directory: Path) -> None:
+    """Make the rename durable. Not possible on Windows, where it's skipped."""
+    if not hasattr(os, "O_DIRECTORY"):
+        return
+    fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def _as_data(story: Story) -> dict[str, Any]:

@@ -164,3 +164,18 @@ def test_save_through_a_symlink_writes_the_target(tmp_path: Path) -> None:
     save_story(load_story(EXAMPLE), link)
     assert link.is_symlink()
     assert target.read_text() == example_text()
+
+
+@pytest.mark.parametrize(
+    "raw", [b"\xff\xfe not utf-8", b"\xef\xbb\xbf---\nschema_version: 1\n---\n"], ids=["bad", "bom"]
+)
+def test_undecodable_or_bom_files_raise_story_file_error(tmp_path: Path, raw: bytes) -> None:
+    src = tmp_path / "story.md"
+    src.write_bytes(raw)
+    with pytest.raises(StoryFileError, match=str(src)):
+        load_story(src)
+
+
+def test_closing_delimiter_at_end_of_file_means_empty_body() -> None:
+    head, _ = example_text().split("\n---\n", 1)
+    assert parse_story(head + "\n---").body == ""
