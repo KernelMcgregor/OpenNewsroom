@@ -51,3 +51,7 @@ class FactSource(Protocol):
     def recent_events(self, since: date) -> list[Record]:
         """Dated events on or after `since`, oldest first."""
         ...
+
+    def check(self) -> list[str]:
+        """Problems resolving the configured entities (missing tables or rows); empty if none."""
+        ...

@@ -24,6 +24,7 @@ Nothing runs yet beyond the test suite. You need [uv](https://docs.astral.sh/uv/
 git clone https://github.com/KernelMcgregor/OpenNewsroom.git
 cd OpenNewsroom
 uv sync && uv run pytest
+uv run newsroom beat validate city-hall
 pnpm install && pnpm test
 ```
 
