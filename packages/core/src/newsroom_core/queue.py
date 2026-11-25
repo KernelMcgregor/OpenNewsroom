@@ -140,8 +140,13 @@ class Queue:
     def reject(self, story_id: str, now: datetime, by: str, reason: str) -> None:
         path = self.path(story_id)
         story = load_story(path)
-        if story.frontmatter.status != "queued":
-            raise QueueError(f"{story_id} is {story.frontmatter.status}, not queued")
+        front = story.frontmatter
+        never_live = front.status == "approved" and not any(
+            c.status == "published" for c in (front.channels or {}).values()
+        )
+        if front.status != "queued" and not never_live:
+            raise QueueError(f"{story_id} is {front.status}: only a queued story, or an approved "
+                             "one that never went live, can be rejected")  # fmt: skip
         self._save(_with(story, status="rejected"), path)
         self._events.record(story_id, "rejected", _utc(now), by=by, reason=reason)
 
@@ -166,6 +171,8 @@ def _with(story: StoryFile, **changes: Any) -> StoryFile:
 
 
 def _review(check: Verification) -> dict[str, Any]:
+    # The file's review says pass or block: at approval, "fixable" can't go back to the writer,
+    # so it means the same as block (still failing), and needs the override.
     return {
         "outcome": "pass" if check.outcome == "pass" else "block",
         "problems": list(check.problems),

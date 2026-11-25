@@ -11,6 +11,7 @@ import re
 import tempfile
 import unicodedata
 from dataclasses import dataclass
+from datetime import UTC
 from pathlib import Path
 
 import yaml
@@ -63,7 +64,8 @@ class SiteMarkdown:
         }
         public = {k: v for k, v in public.items() if v is not None}
         front = yaml.safe_dump(public, sort_keys=False, allow_unicode=True, width=1_000_000)
-        path = f"{story.created.strftime('%Y/%m/%d')}/{_slug(story.headline)}.md"
+        day = story.created.astimezone(UTC).strftime("%Y/%m/%d")  # the UTC date, like the stories
+        path = f"{day}/{_slug(story.headline)}.md"
         return SitePage(path, f"---\n{front}---\n{body}", story.id)
 
     def publish(self, page: SitePage) -> Published:

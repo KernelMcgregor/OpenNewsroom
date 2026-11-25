@@ -178,3 +178,17 @@ def test_override_is_recorded_only_when_it_was_needed(home) -> None:  # type: ig
     queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor", despite_problems=True)
     approved = next(e for e in EventLog(home[0]).history(story_id) if e.status == "approved")
     assert approved.note["despite_problems"] is False
+
+
+def test_an_approved_story_that_never_went_live_can_be_rejected(home, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_publishers.site_markdown import PublishError, SiteMarkdown
+
+    story_id, queue = queued(home, {"desk.decide": [PITCH], "writer.write": [STORY]})
+
+    def down(self: SiteMarkdown, page: Any) -> Any:
+        raise PublishError("site folder unavailable")
+
+    monkeypatch.setattr(SiteMarkdown, "publish", down)
+    queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    queue.reject(story_id, LATER, by="editor", reason="changed my mind")
+    assert load_story(queue.path(story_id)).frontmatter.status == "rejected"

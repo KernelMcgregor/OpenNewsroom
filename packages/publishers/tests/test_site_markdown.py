@@ -74,3 +74,13 @@ def test_a_different_story_with_the_same_slug_is_not_overwritten(tmp_path: Path)
     assert first.id in (tmp_path / "site" / a.remote_id).read_text()
     again = publisher.publish(publisher.render(first, body))  # the same story: updated in place
     assert again.remote_id == a.remote_id
+
+
+def test_the_page_folder_is_the_utc_date(tmp_path: Path) -> None:
+    from datetime import datetime, timedelta, timezone
+
+    approved, body = story(status="approved")
+    late = approved.model_copy(
+        update={"created": datetime(2026, 11, 24, 23, 30, tzinfo=timezone(timedelta(hours=-5)))}
+    )
+    assert SiteMarkdown(tmp_path).render(late, body).path.startswith("2026/11/25/")
