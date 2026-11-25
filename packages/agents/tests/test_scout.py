@@ -285,3 +285,9 @@ def test_plain_drops_script_and_style_on_its_own() -> None:
 
     html = "<style>p{}</style><p>Kept <b>text</b></p><script>steal()</script><SCRIPT>x</SCRIPT>"
     assert _plain(html) == "Kept text"
+
+
+def test_unclosed_script_drops_the_rest() -> None:
+    from newsroom_agents.scout import _plain
+
+    assert _plain("Kept <script>never closed, so this and <p>all that follows</p> go") == "Kept"

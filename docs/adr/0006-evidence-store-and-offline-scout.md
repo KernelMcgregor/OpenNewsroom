@@ -18,4 +18,4 @@ Slice 4 adds the scout and the evidence store the verifier's quote check will re
 ## Consequences
 - The quote check can rely on stored text never changing under it.
 - A live X client only has to implement `XSource`.
-- Package dependencies run one way: core → agents → memory → schema.
+- Package dependencies are meant to run one way, core → agents → memory → schema; core starts depending on agents when the pipeline lands.
