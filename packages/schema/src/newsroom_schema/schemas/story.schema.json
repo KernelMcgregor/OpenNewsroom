@@ -1,0 +1,263 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KernelMcgregor/OpenNewsroom/schemas/story.schema.json",
+  "title": "Story",
+  "description": "Frontmatter of a story markdown file. The story file is the source of truth; publishers render from it and never change it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "id",
+    "beat",
+    "type",
+    "headline",
+    "status",
+    "created",
+    "entities",
+    "sources",
+    "claims",
+    "ai_disclosure"
+  ],
+  "properties": {
+    "schema_version": {
+      "description": "Version of this story file format.",
+      "const": 1
+    },
+    "id": {
+      "$ref": "#/$defs/StoryId"
+    },
+    "beat": {
+      "description": "Beat pack name, e.g. city-hall.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "type": {
+      "description": "Story type; each has its own template in the beat pack.",
+      "enum": [
+        "breaking",
+        "follow_up",
+        "preview",
+        "recap",
+        "stat_feature"
+      ]
+    },
+    "headline": {
+      "type": "string",
+      "minLength": 1
+    },
+    "dek": {
+      "description": "Standfirst under the headline.",
+      "type": "string",
+      "minLength": 1
+    },
+    "status": {
+      "enum": [
+        "draft",
+        "queued",
+        "approved",
+        "published",
+        "rejected"
+      ]
+    },
+    "created": {
+      "description": "When the story was created. Sets the file's stories/YYYY/MM/DD/ folder.",
+      "$ref": "#/$defs/UtcTimestamp"
+    },
+    "thread": {
+      "description": "Ongoing storyline this story belongs to.",
+      "type": "string",
+      "pattern": "^thread/[a-z0-9][a-z0-9-]*$"
+    },
+    "entities": {
+      "description": "Canonical entity ids from the beat pack's entities.yaml.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EntityId"
+      },
+      "uniqueItems": true
+    },
+    "related": {
+      "description": "Earlier stories this one builds on.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/StoryId"
+      },
+      "uniqueItems": true
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Source"
+      }
+    },
+    "claims": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Claim"
+      }
+    },
+    "ai_disclosure": {
+      "type": "string",
+      "minLength": 1
+    },
+    "channels": {
+      "description": "Per-publisher state, keyed by publisher name.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/ChannelState"
+      }
+    },
+    "hero": {
+      "$ref": "#/$defs/Hero"
+    }
+  },
+  "$defs": {
+    "StoryId": {
+      "description": "st_ followed by a ULID.",
+      "type": "string",
+      "pattern": "^st_[0-7][0-9A-HJKMNP-TV-Z]{25}$"
+    },
+    "EvidenceId": {
+      "type": "string",
+      "pattern": "^ev_[A-Za-z0-9]+$"
+    },
+    "EntityId": {
+      "description": "kind/slug, e.g. person/maria-alvarez.",
+      "type": "string",
+      "pattern": "^[a-z]+/[a-z0-9][a-z0-9-]*$"
+    },
+    "Url": {
+      "type": "string",
+      "pattern": "^https?://\\S+$"
+    },
+    "UtcTimestamp": {
+      "description": "UTC time, ISO 8601, whole seconds, Z suffix (e.g. 2026-11-24T14:05:00Z).",
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+    },
+    "Source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "url",
+        "kind",
+        "trust"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/EvidenceId"
+        },
+        "url": {
+          "$ref": "#/$defs/Url"
+        },
+        "kind": {
+          "enum": [
+            "x_post",
+            "article",
+            "document",
+            "video",
+            "other"
+          ]
+        },
+        "trust": {
+          "enum": [
+            "high",
+            "medium",
+            "low"
+          ]
+        }
+      }
+    },
+    "Claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "text",
+        "verdict",
+        "via"
+      ],
+      "properties": {
+        "text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "verdict": {
+          "enum": [
+            "pass",
+            "fail",
+            "needs_review"
+          ]
+        },
+        "via": {
+          "description": "What supports the claim: fact-source rows (data:<table>/<key>) and/or evidence ids.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(data:[a-z0-9_]+/\\S+|ev_[A-Za-z0-9]+)$"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      }
+    },
+    "ChannelState": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "pending",
+            "published",
+            "failed"
+          ]
+        },
+        "remote_id": {
+          "type": "string"
+        },
+        "url": {
+          "$ref": "#/$defs/Url"
+        },
+        "published_at": {
+          "$ref": "#/$defs/UtcTimestamp"
+        }
+      }
+    },
+    "Hero": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "url",
+        "credit",
+        "licence"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "image",
+            "video"
+          ]
+        },
+        "url": {
+          "$ref": "#/$defs/Url"
+        },
+        "caption": {
+          "type": "string"
+        },
+        "credit": {
+          "type": "string",
+          "minLength": 1
+        },
+        "licence": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

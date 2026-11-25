@@ -1,0 +1,92 @@
+"""The story JSON Schema, the generated models and the example story agree."""
+
+import copy
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml
+from jsonschema import Draft202012Validator
+from pydantic import ValidationError
+
+from newsroom_schema import Story, load_schema
+
+EXAMPLE = Path(__file__).parents[1] / "examples" / "transit-budget-vote-delayed.md"
+
+
+def example_frontmatter() -> dict[str, Any]:
+    _, frontmatter, _ = EXAMPLE.read_text().split("---\n", 2)
+    data: dict[str, Any] = yaml.safe_load(frontmatter)
+    return data
+
+
+def schema_errors(data: dict[str, Any]) -> list[str]:
+    validator = Draft202012Validator(load_schema("story"))
+    return [error.message for error in validator.iter_errors(data)]
+
+
+def test_schema_is_valid_json_schema() -> None:
+    Draft202012Validator.check_schema(load_schema("story"))
+
+
+def test_example_validates_against_schema_and_model() -> None:
+    data = example_frontmatter()
+    assert schema_errors(data) == []
+    story = Story.model_validate(data)
+    assert story.id == "st_01JD8K3Q5Z7X9V2B4N6M8P0R1T"
+    assert story.claims[0].via == ["data:votes/5521"]
+
+
+def _without(key: str) -> dict[str, Any]:
+    data = example_frontmatter()
+    del data[key]
+    return data
+
+
+def _with(path: list[str | int], value: Any) -> dict[str, Any]:
+    data = copy.deepcopy(example_frontmatter())
+    target: Any = data
+    for step in path[:-1]:
+        target = target[step]
+    target[path[-1]] = value
+    return data
+
+
+INVALID = {
+    "missing ai_disclosure": _without("ai_disclosure"),
+    "missing claims": _without("claims"),
+    "unknown field": _with(["mood"], "upbeat"),
+    "bad story id": _with(["id"], "st_123"),
+    "unknown status": _with(["status"], "live"),
+    "unknown verdict": _with(["claims", 0, "verdict"], "probably"),
+    "empty via": _with(["claims", 0, "via"], []),
+    "via is free text": _with(["claims", 0, "via"], ["the mayor said so"]),
+    "source without url scheme": _with(["sources", 0, "url"], "x.com/CityCouncil"),
+    "hero without licence": _with(
+        ["hero"], {"type": "image", "url": "https://a.b/c.jpg", "credit": "A"}
+    ),
+    "via data ref without a key": _with(["claims", 0, "via"], ["data:votes"]),
+    "story id past the ULID range": _with(["id"], "st_81JD8K3Q5Z7X9V2B4N6M8P0R1T"),
+    "created is not a date": _with(["created"], "banana"),
+    "created has no offset": _with(["created"], "2026-11-24T14:05:00"),
+}
+
+
+@pytest.mark.parametrize("data", INVALID.values(), ids=INVALID.keys())
+def test_invalid_frontmatter_is_rejected_by_schema_and_model(data: dict[str, Any]) -> None:
+    assert schema_errors(data)
+    with pytest.raises(ValidationError):
+        Story.model_validate(data)
+
+
+# Pydantic can't express these, so the story file loader runs the JSON Schema too.
+SCHEMA_ONLY = {
+    "duplicate entities": _with(["entities"], ["org/city-council", "org/city-council"]),
+    "non-Z offset": _with(["created"], "2026-11-24T15:05:00+01:00"),
+    "fractional seconds": _with(["created"], "2026-11-24T14:05:00.5Z"),
+}
+
+
+@pytest.mark.parametrize("data", SCHEMA_ONLY.values(), ids=SCHEMA_ONLY.keys())
+def test_schema_catches_what_the_model_cannot(data: dict[str, Any]) -> None:
+    assert schema_errors(data)

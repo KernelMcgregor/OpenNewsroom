@@ -1,0 +1,115 @@
+# Generated from schemas/ by scripts/generate.py. Do not edit.
+# ruff: noqa: E501
+
+from __future__ import annotations
+
+from typing import Annotated, Literal
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
+
+
+class Source(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Annotated[str, Field(pattern="^ev_[A-Za-z0-9]+$")]
+    url: Annotated[str, Field(pattern="^https?://\\S+$")]
+    kind: Literal["x_post", "article", "document", "video", "other"]
+    trust: Literal["high", "medium", "low"]
+
+
+class Claim(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    text: Annotated[str, Field(min_length=1)]
+    verdict: Literal["pass", "fail", "needs_review"]
+    via: Annotated[
+        list[Annotated[str, StringConstraints(pattern=r"^(data:[a-z0-9_]+/\S+|ev_[A-Za-z0-9]+)$")]],
+        Field(min_length=1),
+    ]
+    """
+    What supports the claim: fact-source rows (data:<table>/<key>) and/or evidence ids.
+    """
+
+
+class ChannelState(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    status: Literal["pending", "published", "failed"]
+    remote_id: str | None = None
+    url: Annotated[str | None, Field(pattern="^https?://\\S+$")] = None
+    published_at: AwareDatetime | None = None
+    """
+    UTC time, ISO 8601, whole seconds, Z suffix (e.g. 2026-11-24T14:05:00Z).
+    """
+
+
+class Hero(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    type: Literal["image", "video"]
+    url: Annotated[str, Field(pattern="^https?://\\S+$")]
+    caption: str | None = None
+    credit: Annotated[str, Field(min_length=1)]
+    licence: Annotated[str, Field(min_length=1)]
+
+
+class Story(BaseModel):
+    """
+    Frontmatter of a story markdown file. The story file is the source of truth; publishers render from it and never change it.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    schema_version: Literal[1]
+    """
+    Version of this story file format.
+    """
+    id: Annotated[str, Field(pattern="^st_[0-7][0-9A-HJKMNP-TV-Z]{25}$")]
+    """
+    st_ followed by a ULID.
+    """
+    beat: Annotated[str, Field(pattern="^[a-z0-9][a-z0-9-]*$")]
+    """
+    Beat pack name, e.g. city-hall.
+    """
+    type: Literal["breaking", "follow_up", "preview", "recap", "stat_feature"]
+    """
+    Story type; each has its own template in the beat pack.
+    """
+    headline: Annotated[str, Field(min_length=1)]
+    dek: Annotated[str | None, Field(min_length=1)] = None
+    """
+    Standfirst under the headline.
+    """
+    status: Literal["draft", "queued", "approved", "published", "rejected"]
+    created: AwareDatetime
+    """
+    When the story was created. Sets the file's stories/YYYY/MM/DD/ folder.
+    """
+    thread: Annotated[str | None, Field(pattern="^thread/[a-z0-9][a-z0-9-]*$")] = None
+    """
+    Ongoing storyline this story belongs to.
+    """
+    entities: list[Annotated[str, StringConstraints(pattern=r"^[a-z]+/[a-z0-9][a-z0-9-]*$")]]
+    """
+    Canonical entity ids from the beat pack's entities.yaml.
+    """
+    related: (
+        list[Annotated[str, StringConstraints(pattern=r"^st_[0-7][0-9A-HJKMNP-TV-Z]{25}$")]] | None
+    ) = None
+    """
+    Earlier stories this one builds on.
+    """
+    sources: list[Source]
+    claims: list[Claim]
+    ai_disclosure: Annotated[str, Field(min_length=1)]
+    channels: dict[str, ChannelState] | None = None
+    """
+    Per-publisher state, keyed by publisher name.
+    """
+    hero: Hero | None = None

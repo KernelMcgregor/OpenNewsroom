@@ -309,12 +309,14 @@ The source of truth for every story is one markdown file with YAML frontmatter. 
 
 ``` markdown
 ---
+schema_version: 1
 id: st_01JD8K...
 beat: city-hall
 type: follow_up                # breaking | follow_up | preview | recap | stat_feature
 headline: "Council delays transit budget vote to March 12"
 dek: "The plan cleared committee 7-2 last week, but..."
 status: approved               # draft | queued | approved | published | rejected
+created: "2026-11-24T14:05:00Z"  # sets the stories/YYYY/MM/DD/ folder
 thread: thread/transit-budget
 entities: [person/maria-alvarez, org/city-council, event/transit-budget-vote]
 related: [st_01JC2X..., st_01JB9Q...]
@@ -322,7 +324,7 @@ sources:
   - {id: ev_123, url: "https://x.com/...", kind: x_post, trust: high}
   - {id: ev_124, url: "https://...", kind: article, trust: medium}
 claims:
-  - {text: "The plan cleared committee 7-2", verdict: pass, via: data:votes/5521}
+  - {text: "The plan cleared committee 7-2", verdict: pass, via: [data:votes/5521]}  # pass | fail | needs_review
   - {text: "The vote moves to March 12", verdict: pass, via: [ev_123, ev_124]}
 ai_disclosure: "Researched and drafted by AI agents; verified against council records."
 channels:
@@ -331,6 +333,8 @@ channels:
 
 Story body in markdown...
 ```
+
+The full contract is the JSON Schema in `packages/schema` (`story.schema.json`); the Python models are generated from it. `via` lists what supports a claim: fact-source rows (`data:<table>/<key>`), evidence ids, or both. Optional fields: `dek`, `thread`, `related`, `channels` and `hero`. See ADR 0003.
 
 **Publishers (plug-in interface: `render(story) -> payload`, `publish(payload) -> result`)**
 
