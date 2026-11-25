@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from jsonschema import Draft202012Validator
+from jsonschema.exceptions import SchemaError
 
 
 class ModelError(RuntimeError):
@@ -101,6 +102,10 @@ def _attribute(value: str) -> str:
 
 
 def _checked(task: ModelTask, output: Any) -> dict[str, Any]:
+    try:
+        Draft202012Validator.check_schema(dict(task.schema))
+    except SchemaError as exc:
+        raise ModelError(f"{task.name}: the task's schema is invalid: {exc.message}") from exc
     if not isinstance(output, dict):
         raise ModelError(f"{task.name}: answer is not a JSON object: {output!r:.200}")
     errors = list(Draft202012Validator(dict(task.schema)).iter_errors(output))
@@ -121,6 +126,9 @@ class ScriptedModel:
 
     answers: dict[str, Answer]
     tasks: list[ModelTask] = field(default_factory=list)
+
+    def __post_init__(self) -> None:  # use our own copies, never the caller's lists
+        self.answers = {k: v if callable(v) else list(v) for k, v in self.answers.items()}
 
     def complete(self, task: ModelTask) -> ModelResult:
         self.tasks.append(task)
@@ -230,13 +238,19 @@ class LiteLLMModel:
         return ModelResult(_checked(task, output), cost)
 
 
-# Claude Code prefers an API key over the user's login, and these would bill or redirect the
-# call; CLAUDECODE marks a nested session. None of them reach the CLI.
-_HIDDEN_FROM_CLI = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDECODE")
+# Claude Code prefers an API key over the user's login, and ANTHROPIC_* (keys, base URL, model,
+# headers) and CLAUDE_CODE_USE_* (Bedrock, Vertex) would bill or redirect the call; CLAUDECODE
+# marks a nested session. None reach the CLI. CLAUDE_CODE_OAUTH_TOKEN, a way to log in to the
+# user's own plan, does.
+_HIDDEN_PREFIXES = ("ANTHROPIC_", "CLAUDE_CODE_USE_")
 
 
 def _cli_env() -> dict[str, str]:
-    return {k: v for k, v in os.environ.items() if k not in _HIDDEN_FROM_CLI}
+    return {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(_HIDDEN_PREFIXES) and k != "CLAUDECODE"
+    }
 
 
 def open_models(env: Mapping[str, str] | None = None) -> Models:

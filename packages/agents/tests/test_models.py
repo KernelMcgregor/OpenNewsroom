@@ -101,8 +101,19 @@ OK = {
 
 
 def test_claude_code_runs_locked_down(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDECODE"):
+    hidden = [
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN",
+        "ANTHROPIC_BASE_URL",
+        "ANTHROPIC_MODEL",
+        "ANTHROPIC_CUSTOM_HEADERS",
+        "CLAUDE_CODE_USE_BEDROCK",
+        "CLAUDE_CODE_USE_VERTEX",
+        "CLAUDECODE",
+    ]
+    for name in hidden:
         monkeypatch.setenv(name, "set-by-the-outside")
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "a-login-not-a-bill")
     monkeypatch.setenv("HOME_STAYS", "yes")
     run = Run(OK)
     monkeypatch.setattr(subprocess, "run", run)
@@ -124,13 +135,8 @@ def test_claude_code_runs_locked_down(monkeypatch: pytest.MonkeyPatch) -> None:
     assert json.loads(flag("--json-schema")) == SCHEMA
     assert run.kwargs["input"] == render_prompt(TASK)  # the prompt goes on stdin, never argv
     env = run.kwargs["env"]  # the CLI uses an API key over the login, so it never gets one
-    assert not {
-        "ANTHROPIC_API_KEY",
-        "ANTHROPIC_AUTH_TOKEN",
-        "ANTHROPIC_BASE_URL",
-        "CLAUDECODE",
-    } & set(env)
-    assert env["HOME_STAYS"] == "yes"
+    assert not set(hidden) & set(env)
+    assert (env["HOME_STAYS"], env["CLAUDE_CODE_OAUTH_TOKEN"]) == ("yes", "a-login-not-a-bill")
     assert (run.kwargs["encoding"], run.kwargs["errors"]) == ("utf-8", "replace")
     cwd = Path(run.kwargs["cwd"])
     assert cwd != Path.cwd() and not cwd.exists()  # a fresh empty folder, removed after
@@ -224,3 +230,30 @@ def test_live_claude_code_call() -> None:
         )
     )
     assert result.output == {"answer": 4}
+
+
+def test_missing_claude_binary_is_a_model_error() -> None:
+    with pytest.raises(ModelError, match="could not run"):
+        ClaudeCodeModel("sonnet", claude="/nonexistent/claude").complete(TASK)
+
+
+def test_malformed_task_schema_is_a_model_error() -> None:
+    bad = ModelTask("t", "sys", "Do.", (), {"type": "not-a-type"})
+    with pytest.raises(ModelError, match="schema"):
+        ScriptedModel({"t": [{}]}).complete(bad)
+
+
+def test_litellm_reply_that_is_not_json(monkeypatch: pytest.MonkeyPatch) -> None:
+    message = types.SimpleNamespace(content="Sure! Here is my answer: 5")
+    reply = types.SimpleNamespace(choices=[types.SimpleNamespace(message=message)])
+    fake = types.ModuleType("litellm")
+    fake.completion = lambda **kwargs: reply  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "litellm", fake)
+    with pytest.raises(ModelError, match="openai/gpt-5"):
+        LiteLLMModel("openai/gpt-5").complete(TASK)
+
+
+def test_scripted_model_leaves_the_callers_lists_alone() -> None:
+    answers = [{"score": 1}]
+    ScriptedModel({"desk.score": answers}).complete(TASK)
+    assert answers == [{"score": 1}]

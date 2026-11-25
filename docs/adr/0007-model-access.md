@@ -11,7 +11,7 @@ The spec requires provider-agnostic model access, a small model for triage and a
 ## Decision
 - Every call is a `ModelTask`: trusted instructions (system and request, from `prompts/`), untrusted text as separate `Untrusted` items, and a JSON Schema the answer must match. Untrusted text is rendered only inside `<untrusted_data>` blocks; an occurrence of the tag inside the text is neutralised, and nothing else is changed (quotes must survive character for character). Every answer is validated against the schema.
 - Three backends behind one `Model` interface:
-  - `claude_code` (default): `claude -p` on the user's own Claude Code login. Locked down: `--tools ""`, `--strict-mcp-config`, `--setting-sources ""`, `--disable-slash-commands`, `--no-session-persistence`, a fresh empty working folder, the prompt on stdin, `--json-schema` for typed output.
+  - `claude_code` (default): `claude -p` on the user's own Claude Code login. Locked down: `--tools ""`, `--strict-mcp-config`, `--setting-sources ""`, `--disable-slash-commands`, `--no-session-persistence`, a fresh empty working folder, the prompt on stdin, `--json-schema` for typed output, and no `ANTHROPIC_*` or `CLAUDE_CODE_USE_*` variables in its environment, so it always runs on the user's login and never switches to API billing or another provider.
   - `litellm`: any provider LiteLLM supports, with API keys. An optional extra (`newsroom-agents[litellm]`), so a plain install stays light.
   - `scripted`: canned answers for tests. CI never calls a real model; tests that do are marked `live` and deselected by default.
 - Model choice is user configuration, not beat-pack configuration: `NEWSROOM_MODEL_BACKEND`, `NEWSROOM_SMALL_MODEL`, `NEWSROOM_STRONG_MODEL`. Shared packs never decide which account pays.
