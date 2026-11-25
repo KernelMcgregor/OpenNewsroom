@@ -1,0 +1,22 @@
+# Optional (ADR 0002). Nothing needs this: local runs and tests use SQLite.
+# Use it to run the Postgres + pgvector backend locally:
+#   docker compose up -d
+#   DATABASE_URL=postgresql://newsroom:newsroom@localhost:5432/newsroom uv run pytest -m postgres
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: newsroom
+      POSTGRES_PASSWORD: newsroom
+      POSTGRES_DB: newsroom
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "newsroom"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  pgdata:

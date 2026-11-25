@@ -51,7 +51,8 @@ select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["packages/*/src", "packages/*/tests", "apps/*/src", "apps/*/tests"]
+# newsroom_* globs skip the TypeScript packages (packages/ui, apps/web).
+files = ["packages/*/src/newsroom_*", "packages/*/tests", "apps/*/src/newsroom_*", "apps/*/tests"]
 
 [[tool.mypy.overrides]]
 module = ["sqlite_vec"]
