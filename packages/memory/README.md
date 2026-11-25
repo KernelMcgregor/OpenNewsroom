@@ -8,4 +8,4 @@ So far: the story ledger (`newsroom_memory.ledger.StoryLedger`) over the tables 
 
 Change a table in `tables.py`, then write a migration: `cd packages/memory && uv run alembic revision --autogenerate -m "what changed"`, review it, and run the tests (they fail if migrations and `tables.py` drift).
 
-Not yet (later slices): links from evidence to the entities it mentions, a join from `claims.via` to `evidence`, and embeddings.
+Columns filled by later slices: `evidence.fetched_at` and `evidence.raw_text` (fetching), `entities.name` (beat pack entities). Not yet built: links from evidence to the entities it mentions, a join from `claims.via` to `evidence`, and embeddings.

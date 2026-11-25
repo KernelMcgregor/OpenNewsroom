@@ -130,3 +130,22 @@ def test_thread_beat_conflict_is_refused(ledger: StoryLedger, make_story: MakeSt
     other, _ = make_story(id=OTHER_ID, beat="parks")
     with pytest.raises(LedgerError, match="thread/transit-budget"):
         ledger.save(other, body)
+
+
+def test_evidence_trust_conflict_is_refused(ledger: StoryLedger, make_story: MakeStory) -> None:
+    story, body = make_story()
+    ledger.save(story, body)
+    sources = [s.model_copy(update={"trust": "low"}) for s in story.sources]
+    other, _ = make_story(id=OTHER_ID)
+    with pytest.raises(LedgerError, match="trust"):
+        ledger.save(other.model_copy(update={"sources": sources}), body)
+
+
+def test_save_is_a_single_upsert(
+    ledger: StoryLedger, engine: Engine, make_story: MakeStory
+) -> None:
+    story, body = make_story()
+    ledger.save(story, body)
+    ledger.save(story.model_copy(update={"status": "draft"}), body)
+    with engine.connect() as conn:
+        assert conn.execute(select(stories.c.status)).scalars().all() == ["draft"]

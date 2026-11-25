@@ -2,9 +2,11 @@
 memory). Saving a story replaces its previous version and link rows in one transaction.
 
 Threads, entities and evidence are shared across stories. The first story to mention one
-creates its row; later stories must agree with it (same beat, same url and kind) or the save
-is refused. Evidence trust is recorded at first sighting; each story keeps its own view of
-trust in its frontmatter.
+creates its row; later stories must agree with it (same beat; same url, kind and trust) or
+the save is refused.
+
+The ledger records whatever story it is given. Which status changes are allowed (a published
+story never going back to draft, say) is the pipeline's state machine, not the ledger.
 """
 
 from collections import Counter
@@ -12,7 +14,7 @@ from dataclasses import dataclass
 from datetime import UTC
 from typing import Any
 
-from sqlalchemy import Connection, Engine, Table, delete, insert, select, update
+from sqlalchemy import Connection, Engine, Table, delete, insert, select
 from sqlalchemy.dialects import postgresql, sqlite
 
 from newsroom_memory.tables import (
@@ -51,7 +53,7 @@ class StoryLedger:
                 _ensure(conn, entities, {"id": entity_id, "kind": entity_id.split("/", 1)[0]}, [])
             for s in story.sources:
                 row = {"id": s.id, "url": s.url, "kind": s.kind, "trust": s.trust}
-                _ensure(conn, evidence, row, ["url", "kind"])
+                _ensure(conn, evidence, row, ["url", "kind", "trust"])
             values: dict[str, Any] = {
                 "beat": story.beat,
                 "type": story.type,
@@ -63,13 +65,14 @@ class StoryLedger:
                 "frontmatter": story.model_dump(mode="json", exclude_none=True),
                 "body": body,
             }
-            exists = conn.execute(select(stories.c.id).where(stories.c.id == story.id)).first()
-            if exists:
-                conn.execute(update(stories).where(stories.c.id == story.id).values(**values))
-                for table in (story_entities, story_sources, claims, story_related):
-                    conn.execute(delete(table).where(table.c.story_id == story.id))
-            else:
-                conn.execute(insert(stories).values(id=story.id, **values))
+            conn.execute(
+                _dialect(conn)
+                .insert(stories)
+                .values(id=story.id, **values)
+                .on_conflict_do_update(index_elements=["id"], set_=values)
+            )
+            for table in (story_entities, story_sources, claims, story_related):
+                conn.execute(delete(table).where(table.c.story_id == story.id))
             _insert_links(conn, story)
 
     def get(self, story_id: str) -> StoredStory | None:
@@ -109,8 +112,9 @@ def _check_no_repeats(story: Story) -> None:
 def _ensure(conn: Connection, table: Table, row: dict[str, Any], must_match: list[str]) -> None:
     """Insert a shared row if it's missing (safe under concurrent saves), then check that
     the stored row agrees with this story on the must_match columns."""
-    dialect = postgresql if conn.dialect.name == "postgresql" else sqlite
-    conn.execute(dialect.insert(table).values(**row).on_conflict_do_nothing(index_elements=["id"]))
+    conn.execute(
+        _dialect(conn).insert(table).values(**row).on_conflict_do_nothing(index_elements=["id"])
+    )
     if not must_match:
         return
     stored = conn.execute(
@@ -122,6 +126,11 @@ def _ensure(conn: Connection, table: Table, row: dict[str, Any], must_match: lis
             f"{row['id']} is already stored with {dict(zip(must_match, stored, strict=True))}, "
             f"not {dict(zip(must_match, expected, strict=True))}"
         )
+
+
+def _dialect(conn: Connection) -> Any:
+    """The dialect module whose insert() supports ON CONFLICT (both do, with the same API)."""
+    return postgresql if conn.dialect.name == "postgresql" else sqlite
 
 
 def _insert_links(conn: Connection, story: Story) -> None:

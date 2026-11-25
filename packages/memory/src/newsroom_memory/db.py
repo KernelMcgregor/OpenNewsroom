@@ -9,8 +9,8 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import Engine, event
 
-# Relative to the working directory: run the API and worker from the same place, or set
-# DATABASE_URL.
+# Relative to the working directory, so the API and worker must start from the same place or
+# set DATABASE_URL. Slice 4 pins this in the newsroom config when those processes exist.
 DEFAULT_URL = "sqlite:///newsroom.db"
 
 

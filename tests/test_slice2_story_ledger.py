@@ -17,11 +17,11 @@ EXAMPLE = Path(__file__).parents[1] / "packages/schema/examples/transit-budget-v
     "backend", ["sqlite", pytest.param("postgres", marks=pytest.mark.postgres)]
 )
 def test_story_file_to_ledger_and_back(backend: str, tmp_path: Path) -> None:
-    url = (
-        f"sqlite:///{tmp_path / 'ledger.db'}"
-        if backend == "sqlite"
-        else os.environ["TEST_DATABASE_URL"]
-    )
+    if backend == "sqlite":
+        url = f"sqlite:///{tmp_path / 'ledger.db'}"
+    else:
+        url = os.environ.get("TEST_DATABASE_URL", "")
+        assert url, "TEST_DATABASE_URL must point at a throwaway Postgres + pgvector database"
     engine = create_engine(url)
     downgrade(engine)
     migrate(engine)
