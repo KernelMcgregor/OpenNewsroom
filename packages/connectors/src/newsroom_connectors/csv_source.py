@@ -27,6 +27,9 @@ class CsvFactSource:
         problems: list[str] = []
         self._tables: dict[str, dict[str, Mapping[str, str]]] = {}
         for path in sorted(folder.glob("*.csv")):
+            if path.is_symlink():  # could point anywhere on disk
+                problems.append(f"{path.name}: symlinks are not allowed in a data folder")
+                continue
             if not _TABLE_NAME.match(path.stem):
                 problems.append(f"{path.name}: table names must match [a-z0-9_]+ (e.g. votes.csv)")
                 continue
@@ -57,7 +60,9 @@ class CsvFactSource:
         if field not in record.fields:
             columns = ", ".join(record.fields)
             raise FactSourceError([f"no column {field!r} in {record.table}: {columns}"])
-        return Fact(entity_id, field, record.fields[field], record.via)
+        value = record.fields[field]
+        # A blank cell is no value, never something to cite ("0 votes", "no result").
+        return Fact(entity_id, field, value, record.via) if value else None
 
     def search(self, query: str, limit: int = 20) -> list[Record]:
         needle = query.strip().casefold()

@@ -11,7 +11,13 @@
   x_handles: ["@CityCouncil"]
   data_key: 1
 
+# One data_key per entity, so each stage of a multi-stage event is its own entity.
 - id: event/transit-budget-vote
-  name: Transit budget vote
+  name: Transit budget committee vote
   aliases: ["the transit budget", "transit plan vote"]
   data_key: 5521
+
+- id: event/transit-budget-council-vote
+  name: Transit budget council vote
+  aliases: ["full council transit vote"]
+  data_key: 5530

@@ -42,7 +42,8 @@ class FactSource(Protocol):
         ...
 
     def get_fact(self, entity_id: str, field: str) -> Fact | None:
-        """One field of the entity's row. Raises FactSourceError for an unknown field."""
+        """One field of the entity's row, or None if it's blank or there's no row.
+        Raises FactSourceError for an unknown field."""
         ...
 
     def search(self, query: str, limit: int = 20) -> list[Record]: ...

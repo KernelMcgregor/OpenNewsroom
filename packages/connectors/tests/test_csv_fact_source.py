@@ -153,3 +153,19 @@ def test_oversized_table_is_refused(data: Path, monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr("newsroom_connectors.csv_source.MAX_TABLE_BYTES", 10)
     with pytest.raises(FactSourceError, match="larger than"):
         source(data)
+
+
+def test_blank_cell_is_no_fact(data: Path) -> None:
+    write(data, "votes.csv", "id,name,yes,no,date\n42,Pool funding,,,2026-12-01\n")
+    facts = source(data)
+    assert facts.get_fact("event/pool-vote", "yes") is None
+    assert facts.get_fact("event/pool-vote", "name") is not None
+
+
+def test_symlinked_tables_are_refused(data: Path, tmp_path: Path) -> None:
+    outside = tmp_path / "secret.csv"
+    outside.write_text("id,token\n1,hunter2\n")
+    (data / "leak.csv").symlink_to(outside)
+    with pytest.raises(FactSourceError) as exc:
+        source(data)
+    assert exc.value.problems == ["leak.csv: symlinks are not allowed in a data folder"]
