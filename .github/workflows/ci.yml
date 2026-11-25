@@ -56,8 +56,8 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --locked
-      # Whole suite against Postgres: -m "" clears the default "not postgres" filter.
-      - run: uv run pytest -m ""
+      # Whole suite against Postgres: replaces the default filter, still never calling real models.
+      - run: uv run pytest -m "not live"
 
   js:
     name: TypeScript
