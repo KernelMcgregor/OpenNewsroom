@@ -1,0 +1,248 @@
+"""The scout: watchlist posts and RSS entries become evidence and candidate events."""
+
+import json
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+from sqlalchemy import Engine
+
+from newsroom_agents.scout import FixtureXSource, Scout, XPost
+from newsroom_memory.db import create_engine, migrate
+from newsroom_memory.entities import EntityIndex
+from newsroom_memory.evidence import EvidenceStore
+from newsroom_schema.entities import Entity
+from newsroom_schema.sources import Sources
+
+SINCE = datetime(2026, 11, 24, 0, 0, tzinfo=UTC)
+NOW = datetime(2026, 11, 24, 18, 0, tzinfo=UTC)
+INDEX = EntityIndex(
+    [
+        Entity(id="person/ana-ruiz", name="Ana Ruiz", aliases=["Director Ruiz"]),
+        Entity(id="org/parks-board", name="Parks Board"),
+    ]
+)
+SOURCES = Sources.model_validate(
+    {
+        "x_watchlist": [
+            {"handle": "@ParksBoard", "trust": "high"},
+            {"handle": "@ParksReporter", "trust": "medium"},
+        ],
+        "rss": [{"url": "https://example.com/parks.rss", "trust": "medium"}],
+    }
+)
+
+
+def post(n: int, handle: str, text: str, hour: int) -> XPost:
+    return XPost(str(n), handle, text, datetime(2026, 11, 24, hour, tzinfo=UTC))
+
+
+class FakeX:
+    def __init__(self, posts: list[XPost]) -> None:
+        self.posts_ = posts
+        self.asked: list[str] = []
+
+    def posts(self, handles: list[str], since: datetime) -> list[XPost]:
+        self.asked = handles
+        return [p for p in self.posts_ if p.handle in handles and p.created_at >= since]
+
+
+class FakeFeeds:
+    def __init__(self, feeds: dict[str, bytes | Exception]) -> None:
+        self.feeds = feeds
+
+    def fetch(self, url: str) -> bytes:
+        result = self.feeds[url]
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+
+RSS = b"""<?xml version="1.0"?><rss version="2.0"><channel><title>Parks Daily</title>
+<item><title>Parks Board delays pool vote</title><link>https://example.com/pool</link>
+<description>&lt;p&gt;The &lt;b&gt;Parks Board&lt;/b&gt; put off its vote.&lt;/p&gt;</description>
+<pubDate>Mon, 24 Nov 2026 10:00:00 GMT</pubDate></item>
+<item><title>Old news about the Parks Board</title><link>https://example.com/old</link>
+<pubDate>Mon, 03 Nov 2026 10:00:00 GMT</pubDate></item>
+</channel></rss>"""
+
+
+@pytest.fixture
+def engine(tmp_path: Path) -> Iterator[Engine]:
+    eng = create_engine(f"sqlite:///{tmp_path / 'scout.db'}")
+    migrate(eng)
+    yield eng
+    eng.dispose()
+
+
+def scout(engine: Engine, x: FakeX | None = None, feeds: FakeFeeds | None = None) -> Scout:
+    return Scout(SOURCES, INDEX, EvidenceStore(engine), x=x, feeds=feeds)
+
+
+def test_posts_become_evidence_with_watchlist_trust(engine: Engine) -> None:
+    x = FakeX([post(1, "@ParksBoard", "The Parks Board meets Tuesday.", 9)])
+    result = scout(engine, x=x).sweep(SINCE, NOW)
+    assert x.asked == ["@ParksBoard", "@ParksReporter"]
+    [candidate] = result.candidates
+    stored = EvidenceStore(engine).get(candidate.evidence_ids[0])
+    assert stored is not None
+    assert stored.item.url == "https://x.com/ParksBoard/status/1"
+    assert (stored.item.kind, stored.item.trust, stored.item.source) == (
+        "x_post",
+        "high",
+        "@ParksBoard",
+    )
+
+
+def test_items_sharing_an_entity_form_one_candidate(engine: Engine) -> None:
+    x = FakeX(
+        [
+            post(2, "@ParksReporter", "Director Ruiz says the pool vote is off.", 11),
+            post(1, "@ParksBoard", "Ana Ruiz will brief the Parks Board.", 9),
+            post(3, "@ParksReporter", "The Parks Board meets Tuesday.", 12),
+        ]
+    )
+    [candidate] = scout(engine, x=x).sweep(SINCE, NOW).candidates
+    assert candidate.entities == ("org/parks-board", "person/ana-ruiz")
+    assert len(candidate.evidence_ids) == 3
+    assert (candidate.first_seen.hour, candidate.last_seen.hour) == (9, 12)
+    assert candidate.max_trust == "high"
+
+
+def test_items_sharing_no_entity_stay_apart(engine: Engine) -> None:
+    x = FakeX(
+        [
+            post(1, "@ParksBoard", "The Parks Board meets Tuesday.", 9),
+            post(2, "@ParksReporter", "Ana Ruiz toured the new pool.", 12),
+        ]
+    )
+    result = scout(engine, x=x).sweep(SINCE, NOW)
+    assert [c.entities for c in result.candidates] == [("org/parks-board",), ("person/ana-ruiz",)]
+
+
+def test_items_naming_no_entity_are_skipped(engine: Engine) -> None:
+    x = FakeX([post(1, "@ParksBoard", "Road closures this weekend.", 9)])
+    assert scout(engine, x=x).sweep(SINCE, NOW).candidates == []
+
+
+def test_rss_entries_become_articles(engine: Engine) -> None:
+    feeds = FakeFeeds({"https://example.com/parks.rss": RSS})
+    [candidate] = scout(engine, feeds=feeds).sweep(SINCE, NOW).candidates
+    stored = EvidenceStore(engine).get(candidate.evidence_ids[0])
+    assert stored is not None
+    item = stored.item
+    assert (item.url, item.kind, item.trust, item.source) == (
+        "https://example.com/pool",
+        "article",
+        "medium",
+        "Parks Daily",
+    )
+    assert item.title == "Parks Board delays pool vote"
+    assert item.text == "Parks Board delays pool vote\n\nThe Parks Board put off its vote."
+
+
+def test_a_failing_feed_is_reported_and_the_sweep_goes_on(engine: Engine) -> None:
+    x = FakeX([post(1, "@ParksBoard", "The Parks Board meets Tuesday.", 9)])
+    feeds = FakeFeeds({"https://example.com/parks.rss": OSError("connection refused")})
+    result = scout(engine, x=x, feeds=feeds).sweep(SINCE, NOW)
+    assert len(result.candidates) == 1
+    assert result.errors == ["https://example.com/parks.rss: connection refused"]
+
+
+def test_fixture_x_source(tmp_path: Path) -> None:
+    path = tmp_path / "x_posts.json"
+    path.write_text(
+        json.dumps(
+            [
+                {
+                    "id": "1",
+                    "handle": "@ParksBoard",
+                    "text": "Hi",
+                    "created_at": "2026-11-24T09:00:00Z",
+                },
+                {
+                    "id": "2",
+                    "handle": "@Someone",
+                    "text": "Not watched",
+                    "created_at": "2026-11-24T09:00:00Z",
+                },
+            ]
+        )
+    )
+    posts = FixtureXSource(path).posts(["@ParksBoard"], SINCE)
+    assert [(p.id, p.handle) for p in posts] == [("1", "@ParksBoard")]
+
+
+def test_bad_fixture_is_a_clear_error(tmp_path: Path) -> None:
+    path = tmp_path / "x_posts.json"
+    path.write_text('[{"id": "1", "handle": "nope", "text": "", "created_at": "soon"}]')
+    with pytest.raises(ValueError, match=r"x_posts\.json"):
+        FixtureXSource(path)
+
+
+BAD_LINKS = b"""<?xml version="1.0"?><rss version="2.0"><channel><title>Parks Daily</title>
+<item><title>Parks Board news</title><link>javascript:alert(1)</link>
+<pubDate>Mon, 24 Nov 2026 10:00:00 GMT</pubDate></item>
+<item><title>Parks Board undated</title><link>https://example.com/undated</link></item>
+<item><title>Parks Board from the future</title><link>https://example.com/future</link>
+<pubDate>Mon, 24 Nov 2036 10:00:00 GMT</pubDate></item>
+</channel></rss>"""
+
+
+def test_feed_links_must_be_http_and_times_are_sane(engine: Engine) -> None:
+    feeds = FakeFeeds({"https://example.com/parks.rss": BAD_LINKS})
+    [candidate] = scout(engine, feeds=feeds).sweep(SINCE, NOW).candidates
+    urls = [EvidenceStore(engine).get(ev).item.url for ev in candidate.evidence_ids]  # type: ignore[union-attr]
+    assert urls == ["https://example.com/undated", "https://example.com/future"]
+    assert candidate.first_seen == candidate.last_seen == NOW  # undated and future: seen now
+
+
+def test_a_watched_entitys_own_post_is_about_them(engine: Engine) -> None:
+    index = EntityIndex([Entity(id="person/ana-ruiz", name="Ana Ruiz", x_handles=["@ParksBoard"])])
+    x = FakeX([post(1, "@ParksBoard", "Big news on Tuesday.", 9)])
+    sweep = Scout(SOURCES, index, EvidenceStore(engine), x=x).sweep(SINCE, NOW)
+    assert [c.entities for c in sweep.candidates] == [("person/ana-ruiz",)]
+
+
+def test_handles_match_regardless_of_case(engine: Engine) -> None:
+    x = FakeX([post(1, "@parksboard", "The Parks Board meets Tuesday.", 9)])
+    x.posts = lambda handles, since: x.posts_  # type: ignore[method-assign]
+    assert len(scout(engine, x=x).sweep(SINCE, NOW).candidates) == 1
+
+
+def test_one_common_entity_joins_items_into_one_candidate(engine: Engine) -> None:
+    # Recorded behaviour: grouping is by shared entity, so a hub entity joins otherwise
+    # separate items. The desk editor splits such candidates (slice 4, part C).
+    x = FakeX(
+        [
+            post(1, "@ParksBoard", "The Parks Board meets Tuesday.", 9),
+            post(2, "@ParksBoard", "The Parks Board hired Ana Ruiz.", 10),
+        ]
+    )
+    assert len(scout(engine, x=x).sweep(SINCE, NOW).candidates) == 1
+
+
+def test_http_fetcher_refuses_other_schemes() -> None:
+    from newsroom_agents.scout import HttpFeedFetcher
+
+    with pytest.raises(ValueError, match="http"):
+        HttpFeedFetcher().fetch("file:///etc/passwd")
+
+
+def test_http_fetcher_caps_size(monkeypatch: pytest.MonkeyPatch) -> None:
+    import io
+
+    from newsroom_agents import scout as scout_module
+
+    class Response(io.BytesIO):
+        def __enter__(self) -> "Response":
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            self.close()
+
+    big = Response(b"x" * (scout_module.MAX_FEED_BYTES + 10))
+    monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: big)
+    with pytest.raises(ValueError, match="larger than"):
+        scout_module.HttpFeedFetcher().fetch("https://example.com/feed")

@@ -2,7 +2,7 @@
 
 import pytest
 
-from newsroom_core.entities import EntityIndex, Mention, collisions, normalize
+from newsroom_memory.entities import EntityIndex, Mention, collisions, normalize
 from newsroom_schema.entities import Entity
 
 ENTITIES = [

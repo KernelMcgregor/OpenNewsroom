@@ -43,3 +43,7 @@ class Sources(BaseModel):
     rss: list[RssItem] | None = None
     search_seeds: list[Annotated[str, StringConstraints(min_length=1)]] | None = None
     document_sources: list[DocumentSource] | None = None
+    x_fixture: Annotated[str | None, Field(pattern="^[A-Za-z0-9_.][A-Za-z0-9_./-]*$")] = None
+    """
+    A JSON file of recorded X posts (x_posts.schema.json) the scout reads instead of the X API. Relative to the pack; for offline runs and tests.
+    """

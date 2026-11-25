@@ -11,10 +11,17 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["handle", "trust"],
+        "required": [
+          "handle",
+          "trust"
+        ],
         "properties": {
-          "handle": { "$ref": "#/$defs/XHandle" },
-          "trust": { "$ref": "#/$defs/Trust" }
+          "handle": {
+            "$ref": "#/$defs/XHandle"
+          },
+          "trust": {
+            "$ref": "#/$defs/Trust"
+          }
         }
       }
     },
@@ -23,29 +30,65 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["url", "trust"],
+        "required": [
+          "url",
+          "trust"
+        ],
         "properties": {
-          "url": { "type": "string", "pattern": "^https?://\\S+$" },
-          "trust": { "$ref": "#/$defs/Trust" }
+          "url": {
+            "type": "string",
+            "pattern": "^https?://\\S+$"
+          },
+          "trust": {
+            "$ref": "#/$defs/Trust"
+          }
         }
       }
     },
-    "search_seeds": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "search_seeds": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
     "document_sources": {
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["kind", "path"],
+        "required": [
+          "kind",
+          "path"
+        ],
         "properties": {
-          "kind": { "const": "local_folder" },
-          "path": { "type": "string", "minLength": 1 }
+          "kind": {
+            "const": "local_folder"
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       }
+    },
+    "x_fixture": {
+      "description": "A JSON file of recorded X posts (x_posts.schema.json) the scout reads instead of the X API. Relative to the pack; for offline runs and tests.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.][A-Za-z0-9_./-]*$"
     }
   },
   "$defs": {
-    "XHandle": { "type": "string", "pattern": "^@[A-Za-z0-9_]{1,15}$" },
-    "Trust": { "enum": ["high", "medium", "low"] }
+    "XHandle": {
+      "type": "string",
+      "pattern": "^@[A-Za-z0-9_]{1,15}$"
+    },
+    "Trust": {
+      "enum": [
+        "high",
+        "medium",
+        "low"
+      ]
+    }
   }
 }

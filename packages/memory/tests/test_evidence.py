@@ -1,0 +1,98 @@
+"""The evidence store: every fetched post and page, stored once, cleaned, never rewritten."""
+
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
+
+import pytest
+from sqlalchemy import Engine
+
+from newsroom_memory.db import migrate
+from newsroom_memory.evidence import MAX_TEXT_CHARS, EvidenceItem, EvidenceStore, evidence_id
+from newsroom_memory.ledger import StoryLedger
+from newsroom_schema import Story
+
+MakeStory = Callable[..., tuple[Story, str]]
+NOW = datetime(2026, 11, 24, 14, 0, tzinfo=UTC)
+POST = EvidenceItem(
+    url="https://x.com/CityCouncil/status/1861000000000000000",
+    kind="x_post",
+    trust="high",
+    text="The full council vote on the transit budget moves to March 12.",
+    source="@CityCouncil",
+    published_at=datetime(2026, 11, 24, 13, 30, tzinfo=UTC),
+)
+
+
+@pytest.fixture
+def store(engine: Engine) -> Iterator[EvidenceStore]:
+    migrate(engine)
+    yield EvidenceStore(engine)
+
+
+def test_ids_are_stable_and_schema_shaped() -> None:
+    assert evidence_id(POST.url) == evidence_id(POST.url)
+    assert evidence_id(POST.url).startswith("ev_")
+    assert len(evidence_id(POST.url)) == 3 + 16
+
+
+def test_add_and_get(store: EvidenceStore) -> None:
+    ev = store.add(POST, fetched_at=NOW)
+    stored = store.get(ev)
+    assert stored is not None
+    assert (stored.id, stored.item, stored.fetched_at) == (ev, POST, NOW)
+    assert store.by_url(POST.url) == ev
+
+
+def test_same_url_is_stored_once_and_never_rewritten(store: EvidenceStore) -> None:
+    first = store.add(POST, fetched_at=NOW)
+    edited = EvidenceItem(**{**POST.__dict__, "text": "Edited later."})
+    assert store.add(edited, fetched_at=NOW) == first
+    stored = store.get(first)
+    assert stored is not None and stored.item.text == POST.text
+
+
+def test_text_is_cleaned_and_capped(store: EvidenceStore) -> None:
+    dirty = EvidenceItem(**{**POST.__dict__, "text": "a\x00b\x1bc\td\ne" + "x" * MAX_TEXT_CHARS})
+    stored = store.get(store.add(dirty, fetched_at=NOW))
+    assert stored is not None
+    assert stored.item.text.startswith("abc\td\ne")
+    assert len(stored.item.text) == MAX_TEXT_CHARS
+
+
+def test_unknown_id(store: EvidenceStore) -> None:
+    assert store.get("ev_0000000000000000") is None
+    assert store.by_url("https://example.com/nothing") is None
+
+
+def test_a_story_can_cite_stored_evidence(
+    store: EvidenceStore, engine: Engine, make_story: MakeStory
+) -> None:
+    ev = store.add(POST, fetched_at=NOW)
+    story, body = make_story(
+        sources=[{"id": ev, "url": POST.url, "kind": "x_post", "trust": "high"}],
+        claims=[{"text": "The vote moves to March 12", "verdict": "pass", "via": [ev]}],
+    )
+    StoryLedger(engine).save(story, body)
+
+
+def test_fetch_fills_a_row_a_story_created_first(
+    store: EvidenceStore, engine: Engine, make_story: MakeStory
+) -> None:
+    ev = evidence_id(POST.url)
+    story, body = make_story(
+        sources=[{"id": ev, "url": POST.url, "kind": "x_post", "trust": "high"}],
+        claims=[{"text": "The vote moves to March 12", "verdict": "pass", "via": [ev]}],
+    )
+    StoryLedger(engine).save(story, body)  # creates an evidence row with no text yet
+    stub = store.get(ev)
+    assert stub is not None and stub.item.text == "" and stub.fetched_at is None
+    assert store.add(POST, fetched_at=NOW) == ev
+    filled = store.get(ev)
+    assert filled is not None and (filled.item.text, filled.fetched_at) == (POST.text, NOW)
+
+
+def test_source_is_cleaned_and_capped(store: EvidenceStore) -> None:
+    item = EvidenceItem(**{**POST.__dict__, "source": "Feed\x00" + "x" * 500})
+    stored = store.get(store.add(item, fetched_at=NOW))
+    assert stored is not None and stored.item.source is not None
+    assert stored.item.source.startswith("Feedx") and len(stored.item.source) == 200

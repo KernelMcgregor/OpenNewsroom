@@ -63,7 +63,7 @@ strict = true
 files = ["packages/*/src/newsroom_*", "packages/*/tests", "apps/*/src/newsroom_*", "apps/*/tests", "tests"]
 
 [[tool.mypy.overrides]]
-module = ["sqlite_vec"]
+module = ["sqlite_vec", "feedparser"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

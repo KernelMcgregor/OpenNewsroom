@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "jsonschema>=4.23",
+    "newsroom-memory",
     "newsroom-schema",
     "pyyaml>=6.0",
 ]
@@ -16,3 +17,4 @@ build-backend = "uv_build"
 
 [tool.uv.sources]
 newsroom-schema = { workspace = true }
+newsroom-memory = { workspace = true }
