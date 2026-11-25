@@ -21,3 +21,6 @@ Everything the memory and retrieval design needs works in a single SQLite file: 
 - Lower barrier to try and contribute; the README quick start has no Docker step.
 - Storage code must stay backend-neutral; anything that uses a Postgres-only feature needs a SQLite path or a documented reason.
 - Large or multi-user hosted installs should use Postgres (self-run or a managed host such as Neon or Supabase).
+- Slice 1 adds a smoke test that loads sqlite-vec and runs an FTS5 query, so the no-Docker claim is enforced in CI, not just stated here.
+- Dual-backend tests assert on which results come back (set membership, or order within a tolerance), never on raw scores: FTS5 BM25 and Postgres `ts_rank` score differently, and brute-force and pgvector ANN results can differ. Final ranking happens in the shared Python rerank step.
+- SQLite runs in WAL mode, so the API can read while the worker writes. The worker is the only writer; anything that needs concurrent writers uses Postgres.
