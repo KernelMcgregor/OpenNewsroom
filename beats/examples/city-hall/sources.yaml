@@ -1,0 +1,20 @@
+# Where the scout looks. All handles and URLs are placeholders.
+x_watchlist:
+  - handle: "@CityCouncil"
+    trust: high                 # official account
+  - handle: "@MayorAlvarez"
+    trust: high
+  - handle: "@CityHallReporter"
+    trust: medium               # known local reporter
+
+rss:
+  - url: https://example.com/city/news.rss
+    trust: medium
+
+search_seeds:
+  - "city council vote"
+  - "transit budget"
+
+document_sources:
+  - kind: local_folder
+    path: ./archive             # the site's past articles, for memory and grounding

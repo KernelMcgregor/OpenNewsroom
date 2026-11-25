@@ -1,0 +1,53 @@
+# Build plan
+
+Build in thin, working slices. Each slice ends with something you can run, a green test suite and a commit. Don't start a slice until the previous one meets its "done when".
+
+The MVP gate (from the spec's roadmap) is: **one beat runs end to end from the CLI, unattended, for two weeks, with zero fabricated quotes.** The UI comes after that.
+
+## Slice 1: Scaffold the monorepo
+
+- uv workspace (`pyproject.toml`) and pnpm + Turborepo workspace (`package.json`, `turbo.json`).
+- Empty packages from `docs/monorepo.md`, each with a `README.md` and a passing smoke test.
+- `docker-compose.yml` with Postgres + pgvector. `.env.example` filled in.
+- CI on GitHub Actions: lint, types, tests.
+- Fill in the "Commands" section of `CLAUDE.md`.
+
+**Done when:** `uv run pytest` and `pnpm test` pass locally and in CI, and no features exist yet.
+
+## Slice 2: Story schema and ledger
+
+- JSON Schema for the story file (frontmatter fields from the spec) in `packages/schema`, with generated Pydantic models.
+- Read and write story markdown files, with round-trip tests.
+- Database tables: stories, threads, entities, evidence, claims. Migrations included.
+
+**Done when:** a hand-written story file validates, saves to the ledger and reloads identically.
+
+## Slice 3: One beat pack and a fact source
+
+- Beat pack loader and validator for `beats/examples/city-hall/`.
+- Fact-source connector interface (`get_entity`, `get_fact`, `search`, `recent_events`) and one implementation backed by a local CSV or SQLite file of fictional data.
+- Entity resolution from `entities.yaml` aliases.
+
+**Done when:** `newsroom beat validate city-hall` passes, and a test resolves "the mayor" to the right entity and reads a fact for it.
+
+## Slice 4: The core loop from the CLI
+
+- Scout (RSS + a fixture of X posts first; the real X API later), desk editor, writer and verifier, as a state machine per story.
+- Verifier v1: data claims against the fact source, and exact-match quote checks against the evidence store.
+- `site_markdown` publisher writes approved stories to an output folder.
+- CLI approval queue: list, show, approve, reject.
+
+**Done when:** `newsroom run city-hall --once` produces at least one verified story file, and a test proves a story with a fabricated quote is blocked.
+
+## Slice 5: Make it real
+
+- Live X watchlist with a hard daily budget, and web search.
+- Scheduler (cron sweeps + fast lane), daily story target.
+- Evals for writing quality in `evals/`, run in CI on prompt changes.
+- Run it on a real beat for two weeks. Log every error found.
+
+**Done when:** the MVP gate above is met.
+
+## After the MVP
+
+Follow the roadmap phases in `docs/spec.md`: v0.2 (memory recall, packages, sections, web UI, more publishers), then v1.0 (live stories, corrections, auto-linking, MCP server, second example beat).

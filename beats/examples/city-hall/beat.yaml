@@ -1,0 +1,17 @@
+# Example beat pack: a fictional city-hall desk.
+# All people, places and data in this pack are made up.
+beat: city-hall
+schedule: "0 */3 * * *"        # every 3 hours
+fast_lane: true                 # watchlist polled every 15 min
+max_stories_per_day: 6
+approval: queue                 # queue | auto | auto_after_checks
+sources: sources.yaml
+entities: entities.yaml
+data_connector: connector.CouncilRecordsConnector
+style: style.md
+budget:
+  x_reads_per_day: 1500         # ~$7.50/day at $0.005 per read
+  llm_usd_per_day: 5
+publish:
+  - site_markdown
+  - x_thread

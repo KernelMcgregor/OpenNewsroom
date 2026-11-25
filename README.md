@@ -1,0 +1,42 @@
+# Newsroom (working name)
+
+**A newsroom that remembers and fact-checks itself.**
+
+An open-source, self-hosted AI newsroom. Pick a beat, and on a schedule its agents watch X, news and the web, check what they find against your own data, write stories with memory of what you've already covered, and save them as markdown you can publish to your site, X or anywhere else.
+
+> Status: pre-alpha. Nothing runs yet. The design is in `docs/`; the build order is in `docs/build-plan.md`.
+
+## Why another AI news tool?
+
+Building a researcher + writer agent takes an afternoon. What doesn't exist is a pipeline you can trust to publish unattended. This project focuses on that:
+
+- **Verification before publishing.** Every claim is checked against your data or stored evidence, and every quote must match its source word for word.
+- **Newsroom memory.** It knows what it has published, writes follow-ups instead of duplicates, and links back to earlier coverage.
+- **Your data as ground truth.** Structured data (databases, APIs) and unstructured data (past articles, documents) both ground the reporting.
+- **Any topic.** A beat pack (a folder of config) adapts it to a sports league, a city council, an industry or anything else.
+- **Publish anywhere.** Markdown with frontmatter is the master copy. Publisher plug-ins handle static sites, webhooks, X, Ghost and WordPress.
+
+## Docs
+
+| Doc | What's in it |
+| --- | --- |
+| [Spec](docs/spec.md) | Product overview, architecture, memory, verification, publishing, roadmap |
+| [Build plan](docs/build-plan.md) | The order to build it in, slice by slice |
+| [Design direction](docs/design.md) | UI look and feel, key screens, editor and component choices |
+| [Monorepo and build skills](docs/monorepo.md) | Repo layout, tooling, rules and skills for AI coding agents |
+
+## Repo layout
+
+```
+apps/        web (editor desk UI), api (FastAPI), worker (scheduler + agent runs)
+packages/    core, agents, memory, connectors, publishers, media, schema, ui
+beats/       beat packs; examples/ holds topic examples
+prompts/     versioned writing and agent prompts
+evals/       golden stories, claim tests, style checks
+docs/        spec, design brief, build plan, ADRs
+.claude/     project skills and sub-agents for AI coding agents
+```
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

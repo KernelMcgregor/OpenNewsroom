@@ -1,0 +1,507 @@
+# AI Newsroom: Project Overview & Spec
+
+*Last updated Nov 25, 2026*
+
+## Overview
+
+An open-source, self-hosted newsroom that remembers what it has covered and fact-checks itself before it publishes. You pick a beat, and on a schedule its agents watch X, news and the web, check what they find against your own data, write stories, and save them as markdown that publishes to your site, X or anywhere else.
+
+**The problem.** Building a researcher plus a writer agent takes an afternoon, and hundreds of repos already do it. What doesn't exist is a pipeline you can trust to publish unattended: one that never invents a quote, never states a stale record, and knows it already covered the story last week. Every public AI-news failure so far comes from that gap, not from bad prose.
+
+**Goals**
+
+- A GitHub project people star and fork, and a strong portfolio piece. Revenue is not a goal.
+
+- A reusable framework, not a single site. Anyone can point it at a new beat with a config file.
+
+- Quality over volume: a few correct, sourced, data-backed stories a day, not 50 rewrites.
+
+**Non-goals**
+
+- An SEO content farm or WordPress autoblogger.
+
+- A general-purpose deep-research agent (we reuse existing ones).
+
+- Replacing human reporters on original interviews.
+
+**Topic-agnostic by design.** Nothing in the core is tied to one subject. Any beat where news breaks fast and facts can be checked fits: a sports league, a city council, a company or industry, a political beat, a niche hobby. The repo ships two or three example beat packs in different domains to prove it. This spec's running example is a fictional city-hall desk: votes and budgets are checkable data, news breaks on X, and stories run in threads from proposal to vote to fallout.
+
+**Product surface.** Backend and frontend together. The UI is an editor-in-chief's desk: a morning story list to approve, an approval queue, a "research this topic" box for assignments, sections (desks) with their own quotas and editorial lines, and package pages that group a lead story with its sidebars. Left alone, the newsroom runs on a schedule up to a daily story target and either auto-publishes or queues for approval.
+
+**Working pitch:** "A newsroom that remembers and fact-checks itself."
+
+## Landscape and positioning
+
+Every piece of this exists somewhere, but no open-source project combines scheduled beat coverage, grounding in your own data, newsroom memory, claim checking and multi-channel publishing.
+
+| Category                | Examples                                                                                                                                                                             | What they do                                      | What's missing                                            |
+|-------------------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|---------------------------------------------------|-----------------------------------------------------------|
+| Deep-research engines   | [STORM](https://github.com/stanford-oval/storm) (~24k stars, MIT), [GPT Researcher](https://github.com/assafelovic/gpt-researcher) (~28k stars, Apache-2.0)                          | One query in, one cited report out                | No schedule, no memory, no publishing. We reuse them.     |
+| AI news digests         | [auto-news](https://github.com/finaldie/auto-news), Horizon, [ShonP/newsroom](https://github.com/ShonP/newsroom), OpenClaw newsroom, [ARA](https://github.com/guzus/ai-research-arm) | Scan feeds, dedupe, score, summarize              | Curation, not original stories. Almost all cover AI/tech. |
+| Tutorial demos          | Hundreds of CrewAI/LangGraph researcher + writer repos                                                                                                                               | Single-shot article from a query                  | Toys: no verification, state or ops.                      |
+| No-code templates       | n8n news-to-WordPress templates (some sold for \$19 to \$25)                                                                                                                         | Fetch news every few hours, rewrite, auto-post    | The content-farm path that Google penalizes.              |
+| Paid autobloggers       | WordPress AI autoblogging SaaS, Pressmaster.ai (~\$74/month)                                                                                                                         | Volume + SEO articles                             | Sell quantity. Closed, hosted, no trust layer.            |
+| Enterprise vendors      | United Robots, Narrativa                                                                                                                                                             | Data-to-text sports and local news for publishers | Structured data only, closed, enterprise contracts.       |
+| Autonomous publications | [Dr. Headline](https://headlinesquare.github.io/)                                                                                                                                    | Daily political briefings, no human editors       | 1 to 2 errors per article, mostly stale titles.           |
+| Research                | Data2Story (Inspector agent), AI-Press                                                                                                                                               | Virtual newsroom papers                           | Not packaged as usable tools.                             |
+
+**Where this fits:** the open-source, self-hosted, quality-first option. Paid tools compete on volume. Enterprise vendors are closed. Open-source projects stop at curation. The defining features are the ones nobody ships: a story ledger with memory, a claim and quote checker, and beat packs grounded in structured data.
+
+**Lessons we're taking from others**
+
+- Duplicate stories with slightly different headlines are the \#1 practical pain (OpenClaw newsroom).
+
+- Stale facts, not bad writing, cause most errors (Dr. Headline). Fix: check entity facts against live data.
+
+- Fabricated quotes end credibility (Ars Technica retraction, Feb 2026). Fix: quotes must match a stored source word for word.
+
+- Write editorial preferences down or they drift (OpenClaw newsroom). Fix: the beat pack holds the style guide and the approval log.
+
+**What paid tools offer that we should match**
+
+| Feature                                    | Who has it                         | Our version                                                | Phase |
+|--------------------------------------------|------------------------------------|------------------------------------------------------------|-------|
+| Direct CMS publishing with scheduling gaps | Autoblogging.ai, Koala, Junia      | Publisher plug-ins + `schedule_gap`                        | v0.2  |
+| Signed webhooks with retries               | Volteruno and others               | HMAC-signed `webhook` publisher                            | v0.1  |
+| Automatic images                           | Koala, Autoblogging.ai             | Licensed sources + vision check                            | v0.2  |
+| YouTube and social embeds                  | Autoblogging.ai                    | oEmbed from verified evidence                              | v0.1  |
+| Internal linking across a site             | Koala                              | Entity-based auto-linking                                  | v1.0  |
+| Analytics feeding back into topic choice   | Koala (Search Console + Analytics) | Reader stats inform the morning story list                 | v1.0  |
+| MCP server for AI assistants               | Koala (beta), Getty                | Newsroom MCP: assign stories, read the queue, query memory | v1.0  |
+
+**What none of them do:** breaking-news coverage, verification against the user's data, newsroom memory, packages, corrections or per-section editorial lines. They all sell SEO volume; we sell trustworthy, timely coverage.
+
+## Core principles
+
+Every design decision below follows from these six rules.
+
+1.  **Trust over volume.** A missed story costs little. A wrong one costs the site its credibility. Default caps keep output to a handful of stories per beat per day.
+
+2.  **Tweets are leads, not facts.** A post on X triggers research. Nothing is published until a second independent source or the user's own data backs it up.
+
+3.  **Your data is the source of truth.** Records, stats, rankings and titles come from the user's structured database, never from the model's memory or a scraped page.
+
+4.  **Every claim has a receipt.** Each factual sentence links to the source or data row that supports it, and every quote matches a stored source word for word.
+
+5.  **Remember everything.** The newsroom knows what it has published, who it was about and what it found, so it writes follow-ups instead of duplicates.
+
+6.  **Human in the loop by default, removable by choice.** New installs send stories to an approval queue. Users can turn on auto-publish per beat once they trust it. AI involvement is disclosed on every story.
+
+## Architecture
+
+Each candidate story moves through seven stages as its own state machine. The scheduler runs a full sweep every few hours, plus a 15-minute fast lane on the watchlist.
+
+![Story pipeline: 7 stages, 2 shared stores](images/architecture.png)
+
+Agents run top to bottom, one story at a time. Memory and your own data sit beside them. The verifier is the only route to publishing, and fixable failures go back to the writer.
+
+**Model split.** Scout and desk editor use a small, cheap model (triage, scoring, dedupe). Writer and verifier use a strong model. The verifier should be a separate call with no access to the writer's reasoning, so it isn't grading its own work.
+
+**Story statuses:** `candidate → planned → researched → drafted → verified → queued → published`, with `rejected` and `merged` (folded into an existing thread) as exits. Every transition is logged, so a run can be replayed and debugged.
+
+## Beat packs
+
+A beat pack is a folder that teaches the newsroom one topic. The core stays topic-agnostic, so a contributor can add F1, crypto or local politics without touching the engine. This is also the main way the project grows on GitHub: people share packs.
+
+A pack contains:
+
+| File            | Purpose                                                      |
+|-----------------|--------------------------------------------------------------|
+| `beat.yaml`     | Schedule, caps, publish targets, approval mode               |
+| `sources.yaml`  | X watchlist, RSS feeds, sites, search seed terms             |
+| `entities.yaml` | Canonical people/teams/events with aliases and X handles     |
+| `connector.py`  | Read-only adapter to the user's structured data              |
+| `style.md`      | House style, story types, banned phrasings, disclosure line  |
+| `story_types/`  | Templates: breaking, follow-up, preview, recap, stat feature |
+
+Example `beat.yaml` for the city-hall example pack:
+
+``` yaml
+beat: city-hall
+schedule: "0 */3 * * *"        # every 3 hours
+fast_lane: true                 # watchlist polled every 15 min
+max_stories_per_day: 6
+approval: queue                 # queue | auto | auto_after_checks
+sources: sources.yaml
+entities: entities.yaml
+data_connector: connector.CouncilRecordsConnector
+style: style.md
+budget:
+  x_reads_per_day: 1500         # ~$7.50/day at $0.005 per read
+  llm_usd_per_day: 5
+publish:
+  - site_markdown
+  - x_thread
+```
+
+Example `entities.yaml` entry:
+
+``` yaml
+- id: person/maria-alvarez      # fictional example
+  name: Maria Alvarez
+  aliases: ["Mayor Alvarez", "the mayor"]
+  x_handles: ["@MayorAlvarez"]
+  data_key: 1234                # row id in the user's records database
+```
+
+The fact connector exposes a small interface the verifier calls: `get_entity(id)`, `get_fact(entity, field)`, `search(query)` and `recent_events(since)`. It is read-only by contract.
+
+## Your knowledge base
+
+Grounding data is whatever the user already has, not just tables. A beat pack can attach any mix of **fact sources** (tables, APIs) and **document sources** (past articles, notes, PDFs, transcripts in a folder, blob storage or a CMS). Documents need an index with embeddings, but embeddings alone aren't enough to verify against.
+
+**Two connector kinds**
+
+| Kind            | Examples                                                                              | Interface                                                    | Answers                                     |
+|-----------------|---------------------------------------------------------------------------------------|--------------------------------------------------------------|---------------------------------------------|
+| Fact source     | SQL database, stats API, CSV                                                          | `get_entity`, `get_fact(entity, field)`, `search`            | "What is X's record right now?"             |
+| Document source | Local folder, S3/GCS/Azure blob, Postgres articles table, WordPress/Ghost API, Notion | `list_changed(since)`, `fetch(id)` returning text + metadata | "What have we or our sources said about X?" |
+
+**Ingestion pipeline (document sources)**
+
+1.  **Sync.** Poll `list_changed(since)` on a schedule. Hash each document and re-index only what changed.
+
+2.  **Parse.** Convert HTML, markdown, PDF and DOCX to clean text. Keep the title, date, author, URL and section headings.
+
+3.  **Chunk.** Split by section and paragraph (about 200 to 500 words), so every chunk carries its parent document's metadata and date.
+
+4.  **Tag entities.** Run entity resolution with `entities.yaml` aliases, so each chunk lists the people, organizations and events it mentions.
+
+5.  **Index three ways.** Full-text (BM25) for names and exact phrases, embeddings for meaning, and the entity tags for exact filtering. All three go in the same database as newsroom memory.
+
+6.  **Extract facts (optional, v0.2).** An LLM pulls dated factual statements from documents into a `doc_facts` table with provenance, so frequent claims can be checked by key lookup instead of search.
+
+**Retrieval for grounding.** Filter by entity and date first. Then run BM25 and vector search in parallel, merge the results, and rerank. The researcher and writer get the top passages with citations. Vector-only search misses exact names and numbers, and full-text-only misses paraphrases, so both are required.
+
+**Trust and freshness order.** When sources disagree: current fact source \> the user's own documents (newest first) \> high-trust external sources \> everything else. A past article is true *as of its date*, so claims about the present (titles, rankings, status) always prefer the fact source or the newest document.
+
+## Sourcing
+
+Sourcing uses two layers: a cheap curated watchlist catches most breaking news, and agentic search expands only when something spikes. This keeps X costs bounded, which matters because X's API is now pay-per-use (about \$0.005 per post read, so a 100-post search costs about \$0.50).
+
+**Layer 1: watchlist (fast lane, every 15 minutes)**
+
+- X timelines of known reporters, official accounts, and the people and organizations the beat covers, from `sources.yaml`.
+
+- RSS feeds of established outlets and official sites.
+
+- The user's own data connector: new events, results and ranking changes are story triggers too.
+
+**Layer 2: agentic expansion (on a spike or on schedule)**
+
+1.  **Detect.** Group incoming items into candidate events by entity and keyword ("resigns" + a person's name). A spike in mentions, or one post from a high-trust account, opens a candidate.
+
+2.  **Plan.** Borrowing STORM's question-asking step, the planner writes the questions a reporter would ask: who is affected, is it confirmed, what changes, what's the history?
+
+3.  **Search.** Questions become targeted queries: X recent search built from entity aliases, handles and opponents, plus web search (Tavily or similar) and the GPT Researcher deep-research tool for background.
+
+4.  **Score.** Each source gets a trust score from account history, whether trusted accounts confirm it, and how fast it is spreading (from the rumor-detection literature).
+
+**Cost controls**
+
+- Daily read budgets per beat, enforced before every X call.
+
+- Dedupe before enrichment, so a story already in the ledger never triggers a second search.
+
+- Cache fetched pages and posts by URL in the evidence store.
+
+- Pluggable X provider: official API by default, third-party read APIs as an option.
+
+**Open research gap:** published work on agents and X is mostly about simulated feeds. Almost nothing covers an agent deciding what to search on X while reporting. Writing up our query-planning approach, with an eval, is a chance for a blog post or short paper.
+
+## Newsroom memory
+
+Newsroom memory is the headline feature. Every published story and the research behind it are stored and indexed, so the next related story starts from what we already know. This gives three wins: automatic "as we reported last week" links, less repeat research, and no contradicting ourselves.
+
+**What gets stored (one SQLite or Postgres database)**
+
+| Store          | Holds                                                                        | Used for                                               |
+|----------------|------------------------------------------------------------------------------|--------------------------------------------------------|
+| Stories        | Every published and rejected story, with its markdown, status and channels   | Dedupe, follow-ups, archive                            |
+| Story threads  | Ongoing storylines ("the transit budget"), each linking its stories in order | Continuity: proposal, hearing, vote, fallout           |
+| Entity index   | Which entities each story and source mentions                                | Exact lookup: "everything we have on Maria Alvarez"    |
+| Evidence store | Every fetched page and post: URL, timestamp, raw text, trust score           | Quote checks, citations, no refetching                 |
+| Claim ledger   | Each checked claim, its verdict and supporting evidence or data row          | Verification and consistency                           |
+| Embeddings     | Vectors for stories and evidence chunks (pgvector or sqlite-vec)             | Fuzzy recall of related but differently worded stories |
+
+**Retrieval is hybrid, not vector-only.** When a new candidate arrives:
+
+1.  Resolve its entities through `entities.yaml` aliases, so "the mayor" and "Maria Alvarez" are the same key.
+
+2.  Pull stories and threads that share those entities from the past N days (exact match).
+
+3.  Add semantic neighbors from embeddings to catch related stories that name different people.
+
+4.  Rank by recency and overlap, then give the planner a short brief: what we published, open questions, and claims already verified.
+
+**Two kinds of memory, kept separate.** News memory records what happened and what we said. The user's fact sources record what is true right now. When they disagree (a record has changed since our last story), current data wins, and the writer says so.
+
+**Dedupe rule:** a candidate that matches an existing thread becomes a follow-up or an update to that thread, never a new standalone story.
+
+## Verification
+
+The verifier runs between draft and publish and can block a story. It checks every claim and quote against stored evidence and the user's data. A story publishes only if every check passes, or if a human approves the flagged items.
+
+**Checks, in order**
+
+1.  **Claim extraction.** Split the draft into atomic factual claims ("the plan cleared committee 7-2", "the vote was moved to March 12").
+
+2.  **Data claims.** Claims about numbers, votes, dates, titles or rankings are checked against the fact connector (or extracted doc facts). Any mismatch fails, and the fix comes from the data, not the model.
+
+3.  **News claims.** Each must cite evidence in the evidence store. Breaking claims need two independent sources, or one high-trust source (an official account) labelled as "reported by".
+
+4.  **Quotes.** Any text in quotation marks must match a stored post, article or knowledge-base document exactly, apart from whitespace. Paraphrases cannot appear in quotation marks. This rule alone prevents the Ars Technica-style failure.
+
+5.  **Consistency.** New claims are compared with the claim ledger. A contradiction with something we published triggers a correction note or a block.
+
+6.  **Freshness.** Titles and statuses ("mayor", "committee chair", "ranked \#3") are re-read from data at publish time, not draft time.
+
+**Claim routing.** Each claim is first typed, then sent to the cheapest check that can settle it:
+
+| Claim type              | Example                             | Checked against                 | Method                                                                                                           |
+|-------------------------|-------------------------------------|---------------------------------|------------------------------------------------------------------------------------------------------------------|
+| Attribute or number     | "The plan cleared committee 7-2"    | Fact source                     | Key lookup, exact compare                                                                                        |
+| Quote                   | "We're not done yet," Alvarez said  | Evidence store + knowledge base | Exact substring match, no embeddings                                                                             |
+| Narrative or historical | "Alvarez was first elected in 2022" | Knowledge base + evidence store | Hybrid retrieval, then an LLM judge labels each passage *supports*, *contradicts* or *silent* and cites the span |
+| Breaking news           | "The vote moved to March 12"        | External evidence               | Two independent sources, or one official source attributed                                                       |
+
+A claim passes only with at least one *supports* passage and no newer *contradicts* passage. The judge sees only the claim and the retrieved passages, never the draft, so it can't be steered by the writer's framing.
+
+**Outcomes:** `pass` publishes or queues by beat setting. `fixable` sends it back to the writer with the failed claims (max 2 retries). `block` goes to the human queue with a reason.
+
+**Prompt-injection handling.** Scraped posts and pages are untrusted input. They are passed to models as quoted data inside clear delimiters, never as instructions. Tools available to agents that read raw content are limited (no publish or write tools). Sanitize and length-limit fetched text, as GPT Researcher's recent "sanitize untrusted content" fixes do.
+
+**Transparency on the page.** Each story's frontmatter carries its claim list and sources, so a site can show a "How we verified this" box.
+
+## Writing quality
+
+Good articles come from a writing system, not one clever prompt: structured inputs, a house style with examples, separate draft and edit passes, and evals that catch regressions.
+
+**1. Structured brief, not a topic.** The writer never gets just "write about X". It gets a brief: story type, chosen angle, the editorial line, the verified facts packet with source IDs, prior coverage from memory, target length and the audience.
+
+**2. Story-type templates.** Each type (breaking, follow-up, preview, recap, stat feature, opinion) has its own structure: for breaking news, an inverted pyramid with the key fact in the first sentence; for previews, matchup stakes and data. Templates live in the beat pack.
+
+**3. Style guide with real examples.** `style.md` holds rules plus 3 to 5 example articles the user admires. Examples teach voice far better than adjectives. A banned list covers AI tells: "not just X but Y", "in a world where", "delve", stacked adjectives, rhetorical questions, summary endings.
+
+**4. Draft, then edit, as separate calls.**
+
+1.  Outline: the writer proposes a lede and structure from the brief.
+
+2.  Draft: full article in markdown, every fact tagged with its source ID.
+
+3.  Editor pass: a separate model call reviews, never rewrites. It quotes each problem sentence and labels it (slop phrase, weak lede, buried news, repetition, unsupported claim, off-line with the editorial line).
+
+4.  Revise: the writer fixes only the flagged sentences.
+
+5.  Verifier: the factual checks above.
+
+**5. Skills, prompts and functions: which is which.** Prompts and templates set voice and structure, and are versioned in `prompts/`. Functions (tools) give the writer facts, never memory: `get_fact`, `search_memory`, `get_quote(evidence_id)`. Skills package a whole procedure (for example, "write a vote preview") with its template, examples and checklist, so a beat pack can ship its own writing skills.
+
+**6. Evals.** A golden set of briefs with expected properties is run on every prompt change: lede contains the news, no banned phrases, all facts tagged, length within range, plus an LLM-judge score for readability and line adherence. Track scores over time; a prompt change that lowers them does not merge.
+
+**7. Learning from edits.** Every human edit in the approval queue is diffed against the draft. Recurring fixes become new style rules or examples, reviewed by the user.
+
+## Output format and publishers
+
+The source of truth for every story is one markdown file with YAML frontmatter. Publishers are small plug-ins that turn that file into a channel's format. Users add API keys only for the channels they want, and contributors can add a publisher without touching the core.
+
+**Story file** (`stories/2026/11/24/transit-budget-vote-delayed.md`):
+
+``` markdown
+---
+id: st_01JD8K...
+beat: city-hall
+type: follow_up                # breaking | follow_up | preview | recap | stat_feature
+headline: "Council delays transit budget vote to March 12"
+dek: "The plan cleared committee 7-2 last week, but..."
+status: approved               # draft | queued | approved | published | rejected
+thread: thread/transit-budget
+entities: [person/maria-alvarez, org/city-council, event/transit-budget-vote]
+related: [st_01JC2X..., st_01JB9Q...]
+sources:
+  - {id: ev_123, url: "https://x.com/...", kind: x_post, trust: high}
+  - {id: ev_124, url: "https://...", kind: article, trust: medium}
+claims:
+  - {text: "The plan cleared committee 7-2", verdict: pass, via: data:votes/5521}
+  - {text: "The vote moves to March 12", verdict: pass, via: [ev_123, ev_124]}
+ai_disclosure: "Researched and drafted by AI agents; verified against council records."
+channels:
+  x_thread: {status: pending}
+---
+
+Story body in markdown...
+```
+
+**Publishers (plug-in interface: `render(story) -> payload`, `publish(payload) -> result`)**
+
+| Publisher             | Output                                                                     | Priority |
+|-----------------------|----------------------------------------------------------------------------|----------|
+| `site_markdown`       | Writes the file into a repo or folder for static sites (Astro, Next, Hugo) | MVP      |
+| `webhook`             | POSTs HMAC-signed story JSON to any URL, with retries                      | MVP      |
+| `x_thread`            | Hook post + 3 to 6 post thread, link in final post                         | MVP      |
+| `x_article`           | Long-form X post from the body                                             | v0.2     |
+| `ghost` / `wordpress` | Draft or published post via their APIs                                     | v0.2     |
+| `newsletter`          | Daily digest of approved stories (Buttondown or similar)                   | v1       |
+
+**Approval queue.** A minimal web UI (or CLI, then a Telegram/Discord bot) lists queued stories with their claim checks highlighted. Approve, edit or reject. Every decision is logged and fed back into the beat's style guide.
+
+**How paid tools publish, and how we match it.** Paid tools push straight to CMS APIs (a WordPress plugin or REST API, Ghost, Webflow, Shopify, Wix), as drafts or live, with a time gap between posts. For anything else they fire a signed webhook with retries. We do the same: markdown is the master copy, publisher plug-ins call each platform's API, and the `webhook` publisher sends HMAC-signed JSON with automatic retries, so any site can verify and receive stories. A `schedule_gap` setting spaces posts out.
+
+## Media: embeds, images and video
+
+Every story can carry embeds, inline images with captions and a hero image or video. Media goes through the same verification idea as text: the right subject, a clear licence and a credit.
+
+**Embeds (v0.1).** The writer places a source URL (an X post, YouTube video, TikTok or Instagram post) on its own line. At publish time each publisher converts it via oEmbed into the platform's native embed, with a plain link as fallback if the post is deleted. Embedded posts must already be in the evidence store, so we never embed something we didn't verify.
+
+**Image sourcing, in order of preference (v0.2)**
+
+| Source                                               | Best for                                      | Licence and credit                                       |
+|------------------------------------------------------|-----------------------------------------------|----------------------------------------------------------|
+| User's own media library (folder or blob storage)    | Site photos, logos, staff shots               | User-owned                                               |
+| Getty Images API or MCP server (user's own licence)  | Sports and news action photos, event coverage | Editorial licence; credit Getty and the photographer     |
+| Wikimedia Commons / Openverse                        | Headshots, venues, historical photos          | CC licences; credit and licence link required            |
+| Stills and thumbnails from embedded posts and videos | Breaking news                                 | Shown as an embed or linked to the original              |
+| AI-generated illustrations (opt-in, off by default)  | Abstract or explainer art only                | Labelled as AI illustration; never real people or events |
+
+Top search-engine results are never used directly; copyright and wrong-subject risk is too high.
+
+**Vision check.** Before an image is placed, a vision model confirms the subject matches the story (the right person, the right event), checks it suits the context (not misleading, not graphic, no watermark), and writes alt text and a caption. The credit line comes from the licence metadata, not the model. Failed or uncertain matches fall back to the next source or to no image.
+
+**Hero media.** Each story gets a hero: a verified image, or for video-led stories an embedded video. Frontmatter carries `hero: {type, url, caption, credit, licence}` so every publisher can render it.
+
+**Auto-linking (v1.0).** Entity mentions link automatically to the site's own pages: a person's profile, an event page, or the package for an ongoing story. Built from the entity index, the first mention per article is linked.
+
+## Tech stack and reused components
+
+Build the orchestration, memory, verification and publishing layers. Reuse research. Keep everything runnable with `docker compose up` and one `.env` file.
+
+| Layer                     | Choice                                                                                     | Notes                                                                      |
+|---------------------------|--------------------------------------------------------------------------------------------|----------------------------------------------------------------------------|
+| Language                  | Python 3.12                                                                                | Matches GPT Researcher and STORM, so we can import them                    |
+| Agent orchestration       | LangGraph, or a plain typed pipeline                                                       | A state machine per story makes retries and human steps explicit           |
+| LLM access                | Provider-agnostic (LiteLLM or similar)                                                     | Small model for triage and scoring, strong model for writing and verifying |
+| Deep research             | [GPT Researcher](https://github.com/assafelovic/gpt-researcher) as a library or MCP server | Background research for a candidate                                        |
+| Outline/question planning | Ideas from [STORM](https://github.com/stanford-oval/storm) / Co-STORM                      | Perspective-guided questions feed X and web queries                        |
+| Web search                | Tavily by default, pluggable                                                               | Same interface for Serper, Brave and others                                |
+| X                         | Official API (pay-per-use), pluggable provider                                             | Hard daily budget                                                          |
+| Storage                   | SQLite + sqlite-vec for local, Postgres + pgvector for hosted                              | One schema, two backends                                                   |
+| Scheduler                 | APScheduler in-process; GitHub Actions cron option                                         | ARA shows Actions-only setups are popular for zero-infra users             |
+| Approval UI               | FastAPI + simple HTMX page, Telegram bot later                                             | Keep it small                                                              |
+
+**Licences**
+
+| Project        | Licence                            | What it means for us                                                                                                                            |
+|----------------|------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------|
+| STORM          | MIT                                | Copy, modify, ship. Keep the copyright notice.                                                                                                  |
+| GPT Researcher | Apache-2.0 (per repo LICENSE file) | Same freedoms. Keep the notice, mark changed files, include NOTICE if present. One optional AGPL dependency (markdown to PDF) must be left out. |
+
+Prefer importing these as dependencies over vendoring their code; it avoids licence bookkeeping and keeps upstream fixes. Re-check each LICENSE file before copying any code. Recommended licence for this project: MIT or Apache-2.0.
+
+## Editorial control and the always-on newsroom
+
+The newsroom runs on its own by default, and the user steers it like an editor-in-chief: setting the output target, sections, editorial line and approval rules, and assigning stories on demand.
+
+**Always-on loop.** A cron sweep every 2 to 3 hours finds candidates, researches them and writes them, up to a daily target (for example 10 stories). Each finished story either auto-publishes or lands in the approval queue, per section setting.
+
+**Morning story list.** Once a day the desk editors pitch the day's lineup: ranked candidates with the angle, sourcing strength and which package each belongs to. The user approves, cuts or reorders, and the scheduler works through the list, adding breaking stories as they arrive.
+
+**Assignments ("research this topic").** From the UI the user types a topic. Agents search X, news and the knowledge base, then come back with a pitch (findings, possible angles, sourcing strength) before writing. The user picks an angle and the normal pipeline takes over.
+
+**Sections (desks).** Each section (Sports, Politics, Local) is a desk with its own beat pack, sources, editor agent, daily quota, editorial line and approval mode. A package can be cross-listed in several sections.
+
+**Packages: leads and sub-leads.** A package is a main story plus related sidebars (for an impeachment: the main story, the president's reaction, Congress's reaction, an expert's take). Structure is explicit, stored as a tree in the database, not inferred from embeddings:
+
+- The desk editor proposes sidebars when planning a lead, using STORM-style perspectives (each perspective can become a sidebar).
+
+- Embeddings and entity tags file new incoming items into the right existing package, or flag a new one.
+
+- The site renders a package page; each article links to its siblings.
+
+**Live and auto-updating stories.** A package marked *developing* keeps a live lead article. New verified facts are appended as timestamped updates, the summary at the top is rewritten, and big turns spawn a new sidebar. Each update goes through the verifier like a new story.
+
+**Corrections workflow.** When new evidence contradicts a published claim (from the claim ledger), or a reader or the user flags an error, the system drafts a correction. It fixes the text, adds a dated correction note, and updates every story in the package that repeated the claim. Corrections are logged publicly per story.
+
+**Editorial line (angle and voice).** Each publication or section sets its own line in plain language: political leaning, team allegiance ("Steelers-first coverage"), tone and audience. The project ships no default slant; the user decides.
+
+- **Writer:** framing, emphasis, tone and headline follow the line.
+
+- **Desk editor:** story selection and angles follow the line.
+
+- **Researcher:** prioritises sources and perspectives the line cares about, configurable from "mostly our side" to "full picture".
+
+- **Verifier:** unchanged by the line. Every factual claim and quote is still checked, so a slanted story stays accurate.
+
+- **Labels:** optional *Opinion* or *Analysis* tags per story type.
+
+## Roadmap
+
+Ship a narrow MVP on one example beat first, then add memory and channels, then turn it into a framework other people can adopt. Each phase ends at a gate, not a date.
+
+![Roadmap: 3 phases, 3 gates](images/roadmap.png)
+
+The MVP must run unattended on a real site before anything else is built. Gate targets are proposals to tune once there's real output to measure.
+
+**Where the editorial features land**
+
+| Feature                                             | Phase    |
+|-----------------------------------------------------|----------|
+| Daily story target, cron sweeps, approval queue     | v0.1 MVP |
+| "Research this topic" assignments with a pitch step | v0.1 MVP |
+| Web UI: morning story list, queue, assignments      | v0.2     |
+| Packages (leads and sub-leads)                      | v0.2     |
+| Editorial line per section (angle and voice)        | v0.2     |
+| Sections as desks with their own quotas             | v0.2     |
+| Live auto-updating developing stories               | v1.0     |
+| Corrections workflow across packages                | v1.0     |
+
+## Risks and open questions
+
+The biggest risk is being mistaken for another AI slop generator. The project's framing, defaults and README must lead with trust.
+
+| Risk                                           | Impact                                      | Mitigation                                                                       |
+|------------------------------------------------|---------------------------------------------|----------------------------------------------------------------------------------|
+| Published error or fabricated quote            | Site credibility; bad press for the project | Verifier blocks, quote exact-match rule, approval queue on by default            |
+| Seen as a content-farm tool                    | Fewer stars, community backlash             | Daily caps, disclosure line by default, README positions it against volume       |
+| Google scaled-content penalties for users      | Traffic loss for sites using it             | Few, data-backed stories; follow-ups merge into threads                          |
+| X API cost creep                               | Surprise bills                              | Hard daily budgets, watchlist-first design, pluggable provider                   |
+| Audience hostility to AI content in some beats | Low engagement on the reference site        | Transparent labelling; lead with data-backed stories readers can't get elsewhere |
+| Prompt injection via scraped posts             | Hijacked agent output                       | Untrusted-content isolation; no write tools for readers                          |
+| Scope creep                                    | Never ships                                 | MVP is one beat, two publishers, the queue                                       |
+
+**Open questions**
+
+- Project name. Working ideas: Beatdesk, Wirehouse, Ledger.
+
+- Python-only, or a TypeScript publisher/UI layer for web developers?
+
+- Which beat is the first example pack? It needs public data and an active X presence.
+
+- How do we measure quality publicly? A small benchmark of claim accuracy and duplicate rate would make a strong README section.
+
+- Second reference beat for v1, to prove the framework is topic-agnostic (F1 or an AI-news beat)?
+
+## Sources
+
+- [STORM repository](https://github.com/stanford-oval/storm)
+
+- [GPT Researcher repository](https://github.com/assafelovic/gpt-researcher)
+
+- [auto-news](https://github.com/finaldie/auto-news) and [ShonP/newsroom](https://github.com/ShonP/newsroom)
+
+- [OpenClaw newsroom pipeline write-up](https://coclaw.pages.dev/stories/openclaw-newsroom-pipeline)
+
+- [ARA: ai-research-arm on Product Hunt](https://www.producthunt.com/posts/1187900)
+
+- [Dr. Headline patch notice on recurring errors](https://headlinesquare.github.io/about/20250515_patch_notice)
+
+- [n8n news-to-WordPress template](https://n8n.io/workflows/3888)
+
+- [United Robots in sports reporting (journalism.co.uk)](https://www.journalism.co.uk/robot-journalists-revive-hyperlocal-communities-left-behind-by-declining-regional-media/)
+
+- [X API pay-per-use pricing summary (Postproxy)](https://postproxy.dev/blog/x-api-pricing-2026)
+
+- [Ars Technica fabricated-quote retraction (MediaPost)](https://mediapost.com/publications/article/412853/ai-goes-awry-ars-technica-retracts-article-with.html)
+
+- [AI football sites with fabricated quotes (Press Gazette)](https://pressgazette.co.uk/news/ai-reporters-churn-out-error-strewn-stories-for-football-websites/)
+
+- [Google March 2026 scaled content abuse update (NoGood)](https://nogood.io/blog/google-ai-slop/)

@@ -1,0 +1,17 @@
+# Canonical entities with aliases. All fictional.
+- id: person/maria-alvarez
+  name: Maria Alvarez
+  aliases: ["Mayor Alvarez", "the mayor"]
+  x_handles: ["@MayorAlvarez"]
+  data_key: 1234                # row id in the records database
+
+- id: org/city-council
+  name: City Council
+  aliases: ["the council", "council"]
+  x_handles: ["@CityCouncil"]
+  data_key: 1
+
+- id: event/transit-budget-vote
+  name: Transit budget vote
+  aliases: ["the transit budget", "transit plan vote"]
+  data_key: 5521
