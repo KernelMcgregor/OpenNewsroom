@@ -12,3 +12,5 @@ A prompt's version is the first 12 hex characters of a hash of both files. Eval 
 | Prompt | Agent | Model |
 | --- | --- | --- |
 | `desk/` | Desk editor: pitch, follow_up or skip a candidate | small |
+| `writer/` | Writer: a story from a structured brief, every claim citing its evidence or data | strong |
+| `writer-revise/` | Writer: fix exactly what the verifier flagged | strong |

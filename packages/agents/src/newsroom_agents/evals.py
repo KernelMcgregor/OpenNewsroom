@@ -1,7 +1,7 @@
 """Eval harness (evals/README.md, the edit-prompt skill). Each case gives an agent its input
 and lists properties the output must have; checks are code, not a model. Run live with:
 
-    uv run python -m newsroom_agents.evals desk
+    uv run python -m newsroom_agents.evals desk     # or: writer
 
 which prints each case and appends a summary, keyed by prompt version, to
 evals/results/<agent>.jsonl. Attach that output to any PR that changes a prompt.
@@ -10,10 +10,12 @@ evals/results/<agent>.jsonl. Attach that output to any PR that changes a prompt.
 import hashlib
 import json
 import os
+import re
 import sys
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
 import yaml
@@ -22,6 +24,8 @@ from newsroom_agents.desk import Coverage, Desk
 from newsroom_agents.models import Model, ModelError, open_models
 from newsroom_agents.prompts import load_prompt
 from newsroom_agents.scout import TRUST_ORDER, Candidate
+from newsroom_agents.writer import Brief, Draft, DraftClaim, Writer
+from newsroom_connectors.facts import Record
 from newsroom_memory.evidence import EvidenceItem, StoredEvidence
 
 # This file is packages/agents/src/newsroom_agents/evals.py; evals/ is at the repo root.
@@ -67,12 +71,7 @@ def load_desk_cases(folder: Path) -> list[DeskCase]:
     cases = []
     for path in sorted(folder.rglob("*.yaml")):
         raw = yaml.safe_load(path.read_text("utf-8"))
-        evidence = []
-        for e in raw["evidence"]:
-            when = datetime.combine(_date(e["published"]), datetime.min.time(), UTC)
-            item = EvidenceItem(f"https://example.com/{e['id']}", e["kind"], e["trust"],
-                                e["text"], e["source"], None, when)  # fmt: skip
-            evidence.append(StoredEvidence(e["id"], item, when))
+        evidence = _evidence(raw["evidence"])
         times = [e.item.published_at for e in evidence if e.item.published_at]
         candidate = Candidate(
             entities=tuple(raw["entities"]),
@@ -81,7 +80,7 @@ def load_desk_cases(folder: Path) -> list[DeskCase]:
             last_seen=max(times),
             max_trust=max((e.item.trust for e in evidence), key=TRUST_ORDER.__getitem__),
         )
-        coverage = [Coverage(c["id"], c["headline"], str(c["published"])) for c in raw["coverage"]]
+        coverage = _coverage(raw["coverage"])
         name = path.relative_to(folder).with_suffix("").as_posix()
         cited = set(raw.get("cited", []))
         cases.append(
@@ -107,9 +106,13 @@ def run_desk(cases: list[DeskCase], model: Model, folder: Path | None = None) ->
 
 
 def _cases_version(folder: Path) -> str:
+    """Hash of this harness, the cases, and any style files they point to."""
     digest = hashlib.sha256(Path(__file__).read_bytes())
     for path in sorted(folder.rglob("*.yaml")):
         digest.update(path.read_bytes())
+        style = yaml.safe_load(path.read_text("utf-8")).get("style")
+        if style:
+            digest.update((EVALS_ROOT.parent / style).read_bytes())
     return digest.hexdigest()[:12]
 
 
@@ -134,26 +137,138 @@ def _desk_failures(out: dict[str, Any], expect: dict[str, Any]) -> list[str]:
     return failures
 
 
+@dataclass(frozen=True)
+class WriterCase:
+    name: str
+    brief: Brief
+    draft: Draft | None  # set for revise cases
+    problems: list[str]
+    expect: dict[str, Any]
+
+
+# AI tells from the spec's writing-quality section; beats add their own in style.md.
+BANNED = ["not just", "in a world where", "delve", "navigate the landscape", "a testament to",
+          "in conclusion"]  # fmt: skip
+
+
+def load_writer_cases(folder: Path) -> list[WriterCase]:
+    cases = []
+    for path in sorted(folder.rglob("*.yaml")):
+        raw = yaml.safe_load(path.read_text("utf-8"))
+        records = [
+            Record(
+                r["table"], str(r["key"]), MappingProxyType({"id": str(r["key"]), **r["fields"]})
+            )
+            for r in raw["records"]
+        ]
+        brief = Brief(
+            beat=raw["beat"],
+            story_type=raw["story_type"],
+            angle=raw["angle"],
+            evidence=_evidence(raw["evidence"]),
+            records=records,
+            coverage=_coverage(raw["coverage"]),
+            style=(EVALS_ROOT.parent / raw["style"]).read_text("utf-8"),
+        )
+        draft = None
+        if "draft" in raw:
+            d = raw["draft"]
+            claims = tuple(DraftClaim(c["text"], tuple(c["via"])) for c in d["claims"])
+            draft = Draft(d["headline"], d["dek"], d["body"], claims)
+        name = path.relative_to(folder).with_suffix("").as_posix()
+        cases.append(WriterCase(name, brief, draft, raw.get("problems", []), raw["expect"]))
+    return cases
+
+
+def run_writer(cases: list[WriterCase], model: Model, folder: Path | None = None) -> Report:
+    write, revise = load_prompt("writer"), load_prompt("writer-revise")
+    writer = Writer(model, write, revise)
+    results = []
+    for case in cases:
+        try:
+            if case.draft is None:
+                draft = writer.write(case.brief)
+            else:
+                draft = writer.revise(case.brief, case.draft, case.problems)
+        except ModelError as exc:
+            results.append(CaseResult(case.name, False, [f"error: {exc}"]))
+            continue
+        failures = _writer_failures(draft, case)
+        results.append(CaseResult(case.name, not failures, failures, asdict(draft)))
+    version = f"{write.version}+{revise.version}"
+    return Report("writer", version, _cases_version(folder or EVALS_ROOT / "writer"), results)
+
+
+# Double or single quotes (headlines use single), 8+ characters so apostrophes and scare-quoted
+# words don't count. Deliberately simple: the verifier (slice 4, part D) owns the real matcher.
+_QUOTE = re.compile(
+    r"[\u201c\"]([^\u201d\"]{8,})[\u201d\"]|(?<!\w)[\u2018']([^\u2019']{8,})[\u2019'](?!\w)"
+)
+
+
+def _normal(text: str) -> str:
+    return " ".join(text.replace("\u2019", "'").split())
+
+
+def _writer_failures(draft: Draft, case: WriterCase) -> list[str]:
+    expect, failures = case.expect, []
+    copy = f"{draft.headline}\n{draft.dek}\n{draft.body}"
+    lede = draft.body.strip().split("\n\n")[0].casefold()
+    wanted = expect.get("lede_contains", [])
+    if wanted and not any(w.casefold() in lede for w in wanted):
+        failures.append(f"lede lacks any of {wanted}")
+    low, high = expect["words"]
+    if not low <= len(draft.body.split()) <= high:
+        failures.append(f"{len(draft.body.split())} words, expected {low}-{high}")
+    cited = {ref for claim in draft.claims for ref in claim.via}
+    for ref in expect.get("via_includes", []):
+        if ref not in cited:
+            failures.append(f"no claim cites {ref}")
+    for phrase in [*expect.get("body_excludes", []), *BANNED]:
+        if phrase.casefold() in copy.casefold():
+            failures.append(f"contains {phrase!r}")
+    sources = [_normal(e.item.text) for e in case.brief.evidence]
+    for double, single in _QUOTE.findall(copy):
+        quote = double or single
+        if not any(_normal(quote).rstrip(",.") in s for s in sources):
+            failures.append(f"quote not in evidence: {quote[:60]!r}")
+    return failures
+
+
+def _evidence(raw: list[dict[str, Any]]) -> list[StoredEvidence]:
+    evidence = []
+    for e in raw:
+        when = datetime.combine(_date(e["published"]), datetime.min.time(), UTC)
+        item = EvidenceItem(f"https://example.com/{e['id']}", e["kind"], e["trust"],
+                            e["text"], e["source"], None, when)  # fmt: skip
+        evidence.append(StoredEvidence(e["id"], item, when))
+    return evidence
+
+
+def _coverage(raw: list[dict[str, Any]]) -> list[Coverage]:
+    return [Coverage(c["id"], c["headline"], str(c["published"])) for c in raw]
+
+
 def _date(value: Any) -> date:
     return value if isinstance(value, date) else date.fromisoformat(str(value))
 
 
 def main(argv: list[str]) -> int:
-    if argv != ["desk"]:
-        print("usage: python -m newsroom_agents.evals desk", file=sys.stderr)
+    if argv not in (["desk"], ["writer"]):
+        print("usage: python -m newsroom_agents.evals desk|writer", file=sys.stderr)
         return 2
-    model = open_models().small
-    report = run_desk(load_desk_cases(EVALS_ROOT / "desk"), model)
+    models = open_models()
+    if argv == ["desk"]:
+        model, report = models.small, run_desk(load_desk_cases(EVALS_ROOT / "desk"), models.small)
+    else:
+        model = models.strong
+        report = run_writer(load_writer_cases(EVALS_ROOT / "writer"), model)
     for r in report.results:
         print(f"{'PASS' if r.passed else 'FAIL'}  {r.name}")
         for failure in r.failures:
             print(f"      - {failure}")
-        if r.output:
-            print(f"      {r.output['action']}: {r.output['angle'] or r.output['reason']}")
-    print(
-        f"\ndesk prompt {report.prompt_version}, cases {report.cases_version}: "
-        f"{report.passed}/{report.total} passed"
-    )
+    print(f"\n{report.agent} prompt {report.prompt_version}, cases {report.cases_version}: "
+          f"{report.passed}/{report.total} passed")  # fmt: skip
     summary = {
         "at": datetime.now(UTC).isoformat(timespec="seconds"),
         "agent": report.agent,
@@ -163,6 +278,7 @@ def main(argv: list[str]) -> int:
         "passed": report.passed,
         "total": report.total,
         "failed": [r.name for r in report.results if not r.passed],
+        "outputs": {r.name: r.output for r in report.results},
     }
     with (EVALS_ROOT / "results" / f"{report.agent}.jsonl").open("a", encoding="utf-8") as f:
         f.write(json.dumps(summary) + "\n")

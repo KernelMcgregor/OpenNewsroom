@@ -1,0 +1,153 @@
+"""The writer: turns a brief into a draft (spec: Writing quality). The strong model gets a
+structured brief, never just a topic: story type, angle, the evidence and the beat's own data
+records as untrusted data, our earlier coverage, and the beat's house style. Every claim it makes
+must cite ids it was given; the schema enforces that. `revise` fixes only what the verifier
+flagged. Quotes are not trusted here: the verifier checks each one against stored evidence.
+"""
+
+import re
+from dataclasses import dataclass
+from typing import Any
+
+from newsroom_agents.desk import Coverage
+from newsroom_agents.models import Model, ModelTask, Untrusted
+from newsroom_agents.prompts import Prompt
+from newsroom_connectors.facts import Record
+from newsroom_memory.evidence import StoredEvidence
+
+
+@dataclass(frozen=True)
+class Brief:
+    beat: str
+    story_type: str
+    angle: str
+    evidence: list[StoredEvidence]
+    records: list[Record]  # rows from the beat's fact source for the story's entities
+    coverage: list[Coverage]
+    style: str  # the beat pack's style.md
+
+
+@dataclass(frozen=True)
+class DraftClaim:
+    text: str
+    via: tuple[str, ...]  # ev_ ids and data:<table>/<key> rows
+
+
+@dataclass(frozen=True)
+class Draft:
+    headline: str
+    dek: str
+    body: str
+    claims: tuple[DraftClaim, ...]
+
+
+class Writer:
+    def __init__(self, model: Model, write_prompt: Prompt, revise_prompt: Prompt) -> None:
+        self._model = model
+        self._write = write_prompt
+        self._revise = revise_prompt
+
+    def write(self, brief: Brief) -> Draft:
+        task = ModelTask(
+            name="writer.write",
+            system=_with_style(self._write.system, brief.style),
+            request=self._write.fill(beat=brief.beat, story_type=brief.story_type),
+            # The desk model wrote the angle after reading untrusted posts, so it's data too.
+            data=(Untrusted("angle", brief.angle), *_material(brief)),
+            schema=_schema(brief),
+        )
+        return _draft(self._model.complete(task).output)
+
+    def revise(self, brief: Brief, draft: Draft, problems: list[str]) -> Draft:
+        task = ModelTask(
+            name="writer.revise",
+            system=_with_style(self._revise.system, brief.style),
+            request=self._revise.fill(beat=brief.beat, story_type=brief.story_type),
+            data=(
+                Untrusted("draft", _render(draft)),
+                Untrusted("problems", "\n".join(f"- {p}" for p in problems)),
+                *_material(brief),
+            ),
+            schema=_schema(brief),
+        )
+        return _draft(self._model.complete(task).output)
+
+
+def _with_style(system: str, style: str) -> str:
+    # The house style is the beat pack's own configuration (ADR 0005), so it is instructions;
+    # minus the disclosure line, which the newsroom adds to the story's frontmatter itself.
+    house, _ = split_style(style)
+    return f"{system}\n\nHouse style for this beat:\n\n{house}"
+
+
+_DISCLOSURE = re.compile(r"^##\s*Disclosure line\s*\n(.*?)(?=^##\s|\Z)", re.MULTILINE | re.DOTALL)
+
+
+def split_style(style: str) -> tuple[str, str | None]:
+    """A style.md split into the house style and its "## Disclosure line" section's text."""
+    match = _DISCLOSURE.search(style)
+    if match is None:
+        return style.strip(), None
+    house = (style[: match.start()] + style[match.end() :]).strip()
+    return re.sub(r"\n{3,}", "\n\n", house), match.group(1).strip() or None
+
+
+def _material(brief: Brief) -> tuple[Untrusted, ...]:
+    evidence = [
+        Untrusted(
+            e.id,
+            f"[{e.item.kind}, {e.item.trust} trust, from {e.item.source or 'unknown'}, "
+            f"{e.item.published_at.date() if e.item.published_at else 'undated'}]\n{e.item.text}",
+        )
+        for e in brief.evidence
+    ]
+    records = [
+        Untrusted(r.via, "\n".join(f"{k}: {v}" for k, v in r.fields.items() if v))
+        for r in brief.records
+    ]
+    coverage = [
+        Untrusted(c.story_id, f"[our story, {c.published}]\n{c.headline}") for c in brief.coverage
+    ]
+    return (*evidence, *records, *coverage)
+
+
+def _schema(brief: Brief) -> dict[str, Any]:
+    citable = [e.id for e in brief.evidence] + [r.via for r in brief.records]
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["headline", "dek", "body", "claims"],
+        "properties": {
+            "headline": {"type": "string", "minLength": 1, "maxLength": 140},
+            "dek": {"type": "string", "minLength": 1, "maxLength": 300},
+            "body": {"type": "string", "minLength": 1, "maxLength": 8000},
+            "claims": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                    "type": "object",
+                    "additionalProperties": False,
+                    "required": ["text", "via"],
+                    "properties": {
+                        "text": {"type": "string", "minLength": 1, "maxLength": 400},
+                        "via": {
+                            "type": "array",
+                            "items": {"enum": citable},
+                            "minItems": 1,
+                            "uniqueItems": True,
+                        },
+                    },
+                },
+            },
+        },
+    }
+
+
+def _draft(out: dict[str, Any]) -> Draft:
+    claims = tuple(DraftClaim(c["text"], tuple(c["via"])) for c in out["claims"])
+    return Draft(out["headline"], out["dek"], out["body"], claims)
+
+
+def _render(draft: Draft) -> str:
+    claims = "\n".join(f"- {c.text} [{', '.join(c.via)}]" for c in draft.claims)
+    return f"Headline: {draft.headline}\nDek: {draft.dek}\n\n{draft.body}\n\nClaims:\n{claims}"

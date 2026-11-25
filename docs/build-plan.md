@@ -46,6 +46,7 @@ The MVP gate (from the spec's roadmap) is: **one beat runs end to end from the C
 - Scheduler (cron sweeps + fast lane), daily story target.
 - Evals for writing quality in `evals/`, run live on prompt changes with the results attached to the PR; CI tests the eval harness with scripted answers and never calls a real model (ADR 0007).
 - Run it on a real beat for two weeks. Log every error found.
+- Writing-quality steps the slice 4 writer skips, from the spec's Writing quality section: the outline step, the separate editor pass (review, never rewrite), story-type templates in the beat pack, and target length and audience in the brief.
 
 **Done when:** the MVP gate above is met.
 
