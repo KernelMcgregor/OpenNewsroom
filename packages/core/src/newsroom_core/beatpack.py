@@ -1,0 +1,144 @@
+"""Load and validate a beat pack: the folder that teaches the newsroom one topic (spec: Beat
+packs). Every problem is collected and reported together, each with its file and field."""
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import yaml
+from jsonschema import Draft202012Validator
+from pydantic import BaseModel, ValidationError
+
+from newsroom_core.entities import EntityIndex, collisions
+from newsroom_core.safeyaml import safe_load
+from newsroom_schema import load_schema
+from newsroom_schema.beat import Beat
+from newsroom_schema.entities import Entities, Entity
+from newsroom_schema.sources import Sources
+
+
+class BeatPackError(ValueError):
+    def __init__(self, problems: list[str]) -> None:
+        self.problems = problems
+        super().__init__("\n".join(problems))
+
+
+@dataclass(frozen=True)
+class BeatPack:
+    root: Path
+    beat: Beat
+    sources: Sources
+    entities: list[Entity]
+    style: str
+    index: EntityIndex
+
+
+def load_beat(root: Path) -> BeatPack:
+    if not (root / "beat.yaml").is_file():
+        raise BeatPackError([f"{root}: no beat.yaml"])
+    root = root.resolve()  # so Path(".") has a name, and containment checks are exact
+    problems: list[str] = []
+    raw = _read_yaml(root / "beat.yaml", "beat.yaml", problems)
+    beat = _validate("beat.yaml", "beat", Beat, raw, problems)
+    if beat is not None and beat.beat != root.name:
+        problems.append(f"beat.yaml: beat: {beat.beat!r} must match the folder name {root.name!r}")
+
+    def ref(field: str, default: str) -> Path | None:
+        value = raw.get(field, default) if isinstance(raw, dict) else default
+        if not isinstance(value, str):
+            return None  # the schema check has already reported it
+        return _pack_path(root, value, f"beat.yaml: {field}", problems, must_exist=True)
+
+    sources_path, entities_path, style_path = (
+        ref("sources", "sources.yaml"),
+        ref("entities", "entities.yaml"),
+        ref("style", "style.md"),
+    )
+    if beat is not None and beat.data_connector is not None:
+        _pack_path(root, beat.data_connector.dir, "beat.yaml: data_connector.dir", problems)
+
+    sources = None
+    if sources_path is not None:
+        name = sources_path.relative_to(root).as_posix()
+        data = _read_yaml(sources_path, name, problems)
+        sources = _validate(name, "sources", Sources, data, problems)
+        for i, doc in enumerate(sources.document_sources or [] if sources else []):
+            _pack_path(root, doc.path, f"{name}: document_sources.{i}.path", problems)
+
+    entities: list[Entity] | None = None
+    if entities_path is not None:
+        name = entities_path.relative_to(root).as_posix()
+        data = _read_yaml(entities_path, name, problems)
+        model = _validate(name, "entities", Entities, data, problems)
+        if model is not None:
+            entities = model.root
+            seen: set[str] = set()
+            for entity in entities:
+                if entity.id in seen:
+                    problems.append(f"{name}: duplicate id {entity.id}")
+                seen.add(entity.id)
+            problems.extend(f"{name}: {p}" for p in collisions(entities))
+
+    style = ""
+    if style_path is not None:
+        name = style_path.relative_to(root).as_posix()
+        try:
+            style = style_path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            problems.append(f"{name}: not valid UTF-8")
+        else:
+            if not style.strip():
+                problems.append(f"{name}: is empty")
+
+    if problems or beat is None or sources is None or entities is None:
+        raise BeatPackError(problems)
+    return BeatPack(root, beat, sources, entities, style, EntityIndex(entities))
+
+
+def _read_yaml(path: Path, name: str, problems: list[str]) -> Any:
+    try:
+        data = safe_load(path.read_text(encoding="utf-8"))
+    except (yaml.YAMLError, UnicodeDecodeError) as exc:
+        problems.append(f"{name}: not valid YAML: {exc}")
+        return None
+    if data is None:
+        problems.append(f"{name}: is empty")
+    return data
+
+
+def _validate[M: BaseModel](
+    name: str, schema: str, model: type[M], data: Any, problems: list[str]
+) -> M | None:
+    if data is None:  # unreadable or empty; _read_yaml already reported it
+        return None
+    errors = sorted(
+        Draft202012Validator(load_schema(schema)).iter_errors(data),
+        key=lambda e: list(map(str, e.absolute_path)),
+    )
+    for e in errors:
+        problems.append(f"{name}: {'.'.join(map(str, e.absolute_path)) or '<root>'}: {e.message}")
+    if errors:
+        return None
+    try:
+        return model.model_validate(data)
+    except ValidationError as exc:
+        problems.append(f"{name}: {exc}")
+        return None
+
+
+def _pack_path(
+    root: Path, value: str, label: str, problems: list[str], must_exist: bool = False
+) -> Path | None:
+    try:
+        path = (root / value).resolve()
+        exists = path.is_file()
+    except (OSError, ValueError):  # e.g. an embedded NUL
+        problems.append(f"{label}: {value!r} is not a valid path")
+        return None
+    if not path.is_relative_to(root):
+        problems.append(f"{label}: {value} is outside the pack")
+        return None
+    if must_exist and not exists:
+        problems.append(f"{label}: {value} does not exist")
+        return None
+    return path

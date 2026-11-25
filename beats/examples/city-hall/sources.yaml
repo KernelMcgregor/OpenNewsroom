@@ -4,7 +4,7 @@ x_watchlist:
     trust: high                 # official account
   - handle: "@MayorAlvarez"
     trust: high
-  - handle: "@CityHallReporter"
+  - handle: "@CityHallNews"
     trust: medium               # known local reporter
 
 rss:

@@ -7,7 +7,7 @@ A beat pack is a folder that teaches the newsroom one topic. The engine stays to
 | `beat.yaml` | Schedule, caps, budgets, publish targets, approval mode |
 | `sources.yaml` | X watchlist, RSS feeds, search seeds, document sources |
 | `entities.yaml` | Canonical people, organizations and events with aliases |
-| `connector.py` | Read-only adapter to the user's fact source (built in slice 3) |
+| `data/` | Data for the built-in read-only fact source, set by `data_connector` in `beat.yaml` (built in slice 3) |
 | `style.md` | House style, banned phrasings, disclosure line, example articles |
 | `story_types/` | Templates: breaking, follow-up, preview, recap, stat feature |
 

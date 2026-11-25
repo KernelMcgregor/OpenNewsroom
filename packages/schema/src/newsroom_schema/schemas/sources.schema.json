@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KernelMcgregor/OpenNewsroom/schemas/sources.schema.json",
+  "title": "Sources",
+  "description": "A beat pack's sources.yaml: where the scout looks.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "x_watchlist": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["handle", "trust"],
+        "properties": {
+          "handle": { "$ref": "#/$defs/XHandle" },
+          "trust": { "$ref": "#/$defs/Trust" }
+        }
+      }
+    },
+    "rss": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["url", "trust"],
+        "properties": {
+          "url": { "type": "string", "pattern": "^https?://\\S+$" },
+          "trust": { "$ref": "#/$defs/Trust" }
+        }
+      }
+    },
+    "search_seeds": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "document_sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "path"],
+        "properties": {
+          "kind": { "const": "local_folder" },
+          "path": { "type": "string", "minLength": 1 }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "XHandle": { "type": "string", "pattern": "^@[A-Za-z0-9_]{1,15}$" },
+    "Trust": { "enum": ["high", "medium", "low"] }
+  }
+}

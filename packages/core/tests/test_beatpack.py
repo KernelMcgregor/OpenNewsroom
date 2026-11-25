@@ -1,0 +1,125 @@
+"""Loading and validating a beat pack folder."""
+
+import shutil
+from pathlib import Path
+
+import pytest
+
+from newsroom_core.beatpack import BeatPackError, load_beat
+
+CITY_HALL = Path(__file__).parents[3] / "beats" / "examples" / "city-hall"
+
+
+@pytest.fixture
+def pack(tmp_path: Path) -> Path:
+    """A writable copy of the city-hall pack."""
+    return Path(shutil.copytree(CITY_HALL, tmp_path / "city-hall"))
+
+
+def test_city_hall_loads() -> None:
+    beat = load_beat(CITY_HALL)
+    assert beat.beat.beat == "city-hall"
+    assert beat.beat.approval == "queue"
+    assert beat.beat.data_connector is not None
+    assert beat.beat.data_connector.kind == "csv"
+    assert beat.sources.x_watchlist and beat.sources.x_watchlist[0].handle == "@CityCouncil"
+    assert [e.id for e in beat.entities][:2] == ["person/maria-alvarez", "org/city-council"]
+    assert "Disclosure line" in beat.style
+    assert beat.index.resolve("the mayor") == "person/maria-alvarez"
+
+
+def _problems(pack: Path) -> list[str]:
+    with pytest.raises(BeatPackError) as exc:
+        load_beat(pack)
+    return exc.value.problems
+
+
+def _edit(path: Path, old: str, new: str) -> None:
+    text = path.read_text()
+    assert old in text
+    path.write_text(text.replace(old, new))
+
+
+def test_missing_folder(tmp_path: Path) -> None:
+    assert _problems(tmp_path / "nope") == [f"{tmp_path / 'nope'}: no beat.yaml"]
+
+
+def test_every_problem_is_reported_with_its_file_and_field(pack: Path) -> None:
+    _edit(pack / "beat.yaml", "approval: queue", "approval: yolo")
+    _edit(pack / "beat.yaml", "llm_usd_per_day: 5", "llm_usd_per_day: -1")
+    _edit(pack / "sources.yaml", "trust: high", "trust: total")
+    problems = _problems(pack)
+    assert any(p.startswith("beat.yaml: approval:") for p in problems)
+    assert any(p.startswith("beat.yaml: budget.llm_usd_per_day:") for p in problems)
+    assert any(p.startswith("sources.yaml: x_watchlist.0.trust:") for p in problems)
+
+
+def test_beat_name_must_match_folder(pack: Path) -> None:
+    _edit(pack / "beat.yaml", "beat: city-hall", "beat: parks")
+    assert "beat.yaml: beat: 'parks' must match the folder name 'city-hall'" in _problems(pack)
+
+
+def test_referenced_files_must_exist(pack: Path) -> None:
+    (pack / "style.md").unlink()
+    assert "beat.yaml: style: style.md does not exist" in _problems(pack)
+
+
+def test_paths_may_not_leave_the_pack(pack: Path) -> None:
+    _edit(pack / "beat.yaml", "style: style.md", "style: ../../etc/passwd")
+    assert "beat.yaml: style: ../../etc/passwd is outside the pack" in _problems(pack)
+
+
+def test_duplicate_entity_ids_and_alias_collisions(pack: Path) -> None:
+    with (pack / "entities.yaml").open("a") as f:
+        f.write(
+            "\n- id: org/city-council\n  name: Council Two\n"
+            "\n- id: org/county-council\n  name: County Council\n  aliases: [the council]\n"
+        )
+    problems = _problems(pack)
+    assert "entities.yaml: duplicate id org/city-council" in problems
+    assert "entities.yaml: 'council' names both org/city-council and org/county-council" in problems
+
+
+def test_empty_style_guide(pack: Path) -> None:
+    (pack / "style.md").write_text("  \n")
+    assert "style.md: is empty" in _problems(pack)
+
+
+def test_unsafe_yaml_is_rejected(pack: Path) -> None:
+    (pack / "entities.yaml").write_text("- &a {id: org/x, name: X}\n- *a\n")
+    assert any("aliases are not allowed" in p for p in _problems(pack))
+
+
+def test_empty_yaml_file_is_reported_alongside_other_problems(pack: Path) -> None:
+    _edit(pack / "beat.yaml", "approval: queue", "approval: yolo")
+    (pack / "sources.yaml").write_text("")
+    problems = _problems(pack)
+    assert "sources.yaml: is empty" in problems
+    assert any(p.startswith("beat.yaml: approval:") for p in problems)
+
+
+def test_document_sources_must_stay_in_the_pack(pack: Path) -> None:
+    _edit(pack / "sources.yaml", "path: ./archive", "path: /Users")
+    assert "sources.yaml: document_sources.0.path: /Users is outside the pack" in _problems(pack)
+
+
+def test_invalid_path_is_reported_not_raised(pack: Path) -> None:
+    _edit(pack / "beat.yaml", "style: style.md", 'style: "a\\0b"')
+    assert any("style:" in p for p in _problems(pack))
+
+
+def test_style_guide_must_be_utf8(pack: Path) -> None:
+    (pack / "style.md").write_bytes(b"\xff\xfe bad")
+    assert "style.md: not valid UTF-8" in _problems(pack)
+
+
+def test_non_string_field_is_reported_once(pack: Path) -> None:
+    _edit(pack / "beat.yaml", "style: style.md", "style: 123")
+    assert [p for p in _problems(pack) if "style" in p] == [
+        "beat.yaml: style: 123 is not of type 'string'"
+    ]
+
+
+def test_load_from_current_directory(pack: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(pack)
+    assert load_beat(Path(".")).beat.beat == "city-hall"
