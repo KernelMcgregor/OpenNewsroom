@@ -678,6 +678,18 @@ requires-dist = [{ name = "pydantic", specifier = ">=2.12" }]
 name = "newsroom-worker"
 version = "0.0.0"
 source = { editable = "apps/worker" }
+dependencies = [
+    { name = "newsroom-connectors" },
+    { name = "newsroom-core" },
+    { name = "newsroom-schema" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "newsroom-connectors", editable = "packages/connectors" },
+    { name = "newsroom-core", editable = "packages/core" },
+    { name = "newsroom-schema", editable = "packages/schema" },
+]
 
 [[package]]
 name = "newsroom-workspace"
