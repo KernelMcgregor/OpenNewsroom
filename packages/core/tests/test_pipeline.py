@@ -242,3 +242,35 @@ def test_naive_times_are_refused(setup) -> None:  # type: ignore[no-untyped-def]
     pipeline = Pipeline.open(base, engine, stories, ScriptedModel({}), ScriptedModel({}))
     with pytest.raises(ValueError, match="time zone"):
         pipeline.process(None, datetime(2026, 11, 24))  # type: ignore[arg-type]
+
+
+def test_a_failure_after_the_ledger_save_undoes_file_and_row(setup, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    original = EventLog.record
+
+    def broken(self: EventLog, story_id: str, status: str, *args: Any, **kwargs: Any) -> None:
+        if status == "queued":
+            raise RuntimeError("log unavailable")
+        original(self, story_id, status, *args, **kwargs)
+
+    monkeypatch.setattr(EventLog, "record", broken)
+    _, engine, stories = setup
+    with pytest.raises(RuntimeError, match="log unavailable"):
+        run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    assert not any(stories.rglob("*.md"))
+    count = engine.connect().exec_driver_sql("SELECT count(*) FROM stories").scalar()
+    assert count == 0
+
+
+def test_the_original_error_survives_a_failing_log(setup, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    original = EventLog.record
+
+    def broken(self: EventLog, story_id: str, status: str, *args: Any, **kwargs: Any) -> None:
+        if status == "rejected":
+            raise RuntimeError("log down too")
+        original(self, story_id, status, *args, **kwargs)
+
+    monkeypatch.setattr(EventLog, "record", broken)
+    from newsroom_agents.models import ModelError
+
+    with pytest.raises(ModelError):
+        run(setup, {"desk.decide": [PITCH], "writer.write": []})

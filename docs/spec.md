@@ -97,7 +97,7 @@ Agents run top to bottom, one story at a time. Memory and your own data sit besi
 
 **Model split.** Scout and desk editor use a small, cheap model (triage, scoring, dedupe). Writer and verifier use a strong model. The verifier should be a separate call with no access to the writer's reasoning, so it isn't grading its own work.
 
-**Story statuses:** `candidate → planned → researched → drafted → verified → queued → published`, with `rejected` and `merged` (folded into an existing thread) as exits. Every transition is logged, so a run can be replayed and debugged.
+**Story statuses:** `candidate → planned → researched → drafted → verified → queued → published`, with `rejected` and `merged` (folded into an existing thread) as exits. Every transition is logged, so a run can be replayed and debugged. The event log also records the verifier's sub-steps between `drafted` and `verified`: `fixable` (sent back) and `revised` (ADR 0009). While the verifier is v1, the pipeline stops at `queued`: only a person approves.
 
 ## Beat packs
 
@@ -333,6 +333,10 @@ claims:
 ai_disclosure: "Researched and drafted by AI agents; verified against council records."
 channels:
   x_thread: {status: pending}
+review:                        # the verifier's report, for the person who approves (ADR 0009)
+  outcome: pass                # pass | block (still failing after two revisions)
+  problems: []
+  needs_human: ["verifier v1 can't judge what claims without numbers mean (ADR 0008)"]
 ---
 
 Story body in markdown...

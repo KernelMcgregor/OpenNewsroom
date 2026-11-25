@@ -12,7 +12,7 @@ ADR 0008 says a person approves every story while the verifier is v1. The story 
 - `newsroom_core.pipeline.Pipeline` takes one candidate from desk to queue and always writes `status: queued`. Only a human action moves a story to `approved` or `published`; the beat's `approval` mode isn't read while the verifier is v1.
 - Story files gain an optional `review` block: `outcome` (`pass`, or `block` when the writer's two revisions didn't fix it), `problems`, and `needs_human` (why a person must approve). It is an optional, additive field, so `schema_version` stays 1 (ADR 0003).
 - Every transition is logged in `story_events`, including sub-steps the spec's status list doesn't name (`fixable`, `revised`). A failure mid-run ends the chain with `rejected` and leaves no story file without its ledger row.
-- A rejected story's evidence stops counting as covered, so a bad story doesn't use up real evidence.
+- A story a person rejects stops counting as coverage, so its evidence is free again (the queue's reject action sets `rejected`; until then a blocked story still counts, so the same bad candidate isn't retried every sweep). File, ledger row and `queued` event are written together: if one fails, the others are undone.
 
 ## Consequences
 - A reviewer reading only the file sees why a story was blocked.

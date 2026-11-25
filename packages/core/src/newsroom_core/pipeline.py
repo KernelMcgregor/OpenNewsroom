@@ -10,6 +10,7 @@ revisions is queued as blocked, with the verifier's report in the story file's `
 The log also records sub-steps the spec's status list doesn't name (`fixable`, `revised`).
 """
 
+import contextlib
 import hashlib
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -102,7 +103,8 @@ class Pipeline:
             return self._write_and_check(story_id, now, candidate, decision, evidence, coverage,
                                          threads)  # fmt: skip
         except Exception as exc:
-            self.events.record(story_id, "rejected", now, reason=f"error: {exc}")
+            with contextlib.suppress(Exception):  # never let logging hide the original error
+                self.events.record(story_id, "rejected", now, reason=f"error: {exc}")
             raise
 
     def _write_and_check(
@@ -144,14 +146,19 @@ class Pipeline:
                             by_id, follows, threads.get(follows) if follows else None)  # fmt: skip
         path = self._path(now, draft.headline)
         save_story(story, path)
+        saved = False
         try:
             self.ledger.save(story.frontmatter, story.body)
+            saved = True
+            log(story_id, "queued", now, outcome=verification.outcome, blocked=blocked,
+                problems=list(verification.problems),
+                human_reasons=list(verification.human_reasons), path=str(path))  # fmt: skip
         except Exception:
-            path.unlink(missing_ok=True)  # no file without its ledger row
+            # File, ledger row and queued event stand or fall together.
+            path.unlink(missing_ok=True)
+            if saved:
+                self.ledger.delete(story_id)
             raise
-        log(story_id, "queued", now, outcome=verification.outcome, blocked=blocked,
-            problems=list(verification.problems),
-            human_reasons=list(verification.human_reasons), path=str(path))  # fmt: skip
         reason = "blocked: " + "; ".join(verification.problems) if blocked else decision.reason
         return Result("blocked" if blocked else "queued", story_id, path, verification, reason)
 
@@ -162,7 +169,8 @@ class Pipeline:
         # No time window yet (spec: "the past N days"): the ledger is small until slice 5.
         ids = dict.fromkeys(sid for e in entities for sid in self.ledger.stories_for_entity(e))
         stories = [s for s in map(self.ledger.get, ids) if s is not None]
-        # A rejected story frees its evidence: it no longer counts as covered.
+        # A story a person rejects (the queue's reject action) frees its evidence. A blocked
+        # story still counts until then, so the same bad candidate isn't retried every sweep.
         stories = [s for s in stories if s.frontmatter.status != "rejected"]
         stories.sort(key=lambda s: s.frontmatter.created, reverse=True)
         coverage = [
