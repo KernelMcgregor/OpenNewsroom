@@ -1,0 +1,129 @@
+"""`newsroom queue`: list, show, approve, reject, against a newsroom home folder."""
+
+import importlib.util
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from newsroom_agents.models import ScriptedModel
+from newsroom_agents.scout import FixtureXSource, Scout
+from newsroom_core.beatpack import load_beat
+from newsroom_core.home import open_home
+from newsroom_core.pipeline import Pipeline
+from newsroom_core.storyfile import load_story
+from newsroom_memory.evidence import EvidenceStore
+from newsroom_worker.cli import main
+
+REPO = Path(__file__).parents[3]
+CITY_HALL = REPO / "beats" / "examples" / "city-hall"
+NOW = datetime(2026, 11, 24, 18, 0, tzinfo=UTC)
+
+
+def _cases() -> Any:
+    path = REPO / "packages" / "core" / "tests" / "test_pipeline.py"
+    spec = importlib.util.spec_from_file_location("pipeline_cases", path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+C = _cases()
+
+
+def queue_one(tmp_path: Path, answers: dict[str, Any]) -> tuple[Path, str]:
+    home = open_home(tmp_path / "home")
+    pack = load_beat(CITY_HALL)
+    assert pack.sources.x_fixture
+    x = FixtureXSource(pack.root / pack.sources.x_fixture)
+    [candidate] = (
+        Scout(pack.sources, pack.index, EvidenceStore(home.engine), x=x)
+        .sweep(datetime(2026, 11, 24, tzinfo=UTC), NOW)
+        .candidates
+    )
+    model = ScriptedModel(answers)
+    result = Pipeline.open(pack, home.engine, home.stories, model, model).process(candidate, NOW)
+    home.engine.dispose()
+    assert result.story_id
+    return home.root, result.story_id
+
+
+def cli(args: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[int, str]:
+    code = main(args)
+    out = capsys.readouterr()
+    return code, out.out + out.err
+
+
+def test_list_show_approve(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    root, story_id = queue_one(tmp_path, {"desk.decide": [C.PITCH], "writer.write": [C.STORY]})
+    common = ["--home", str(root), "--beats-dir", str(REPO / "beats")]
+    code, out = cli(["queue", "list", *common], capsys)
+    assert code == 0 and story_id in out and C.STORY["headline"] in out
+    code, out = cli(["queue", "show", story_id, *common], capsys)
+    assert code == 0 and "We're not done yet" in out and "planned" in out
+    code, out = cli(["queue", "approve", story_id, "--by", "editor", *common], capsys)
+    assert code == 0 and "published to site_markdown" in out and "x_thread" in out
+    assert (
+        root / "site" / "2026/11/24/council-vote-on-transit-budget-moves-to-march-12.md"
+    ).exists()
+    code, out = cli(["queue", "list", *common], capsys)
+    assert "nothing waiting" in out
+
+
+def test_blocked_story_needs_the_override_flag(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    answers = {"desk.decide": [C.PITCH], "writer.write": [C.FABRICATED],
+               "writer.revise": [C.FABRICATED, C.FABRICATED]}  # fmt: skip
+    root, story_id = queue_one(tmp_path, answers)
+    common = ["--home", str(root), "--beats-dir", str(REPO / "beats")]
+    code, out = cli(["queue", "list", *common], capsys)
+    assert "BLOCKED" in out
+    code, out = cli(["queue", "approve", story_id, *common], capsys)
+    assert code == 1 and "We will win this vote" in out and "--despite-problems" in out
+    code, _ = cli(["queue", "approve", story_id, "--despite-problems", *common], capsys)
+    assert code == 0
+
+
+def test_reject(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    root, story_id = queue_one(tmp_path, {"desk.decide": [C.PITCH], "writer.write": [C.STORY]})
+    common = ["--home", str(root), "--beats-dir", str(REPO / "beats")]
+    code, out = cli(["queue", "reject", story_id, "--reason", "duplicate", *common], capsys)
+    assert code == 0 and "rejected" in out
+    [path] = (root / "stories").rglob("*.md")
+    assert load_story(path).frontmatter.status == "rejected"
+    code, out = cli(["queue", "approve", story_id, *common], capsys)
+    assert code == 1 and "rejected" in out
+
+
+def test_unknown_story(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    code, out = cli(["queue", "show", "st_nope", "--home", str(tmp_path / "h")], capsys)
+    assert code == 1 and "st_nope" in out
+
+
+def test_a_failed_publish_exits_non_zero(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from newsroom_publishers.site_markdown import PublishError, SiteMarkdown
+
+    root, story_id = queue_one(tmp_path, {"desk.decide": [C.PITCH], "writer.write": [C.STORY]})
+
+    def down(self: SiteMarkdown, page: Any) -> Any:
+        raise PublishError("site folder unavailable")
+
+    monkeypatch.setattr(SiteMarkdown, "publish", down)
+    code, out = cli(
+        ["queue", "approve", story_id, "--home", str(root), "--beats-dir", str(REPO / "beats")],
+        capsys,
+    )
+    assert code == 1 and "FAILED" in out
+
+
+def test_list_shows_why_a_person_must_decide(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root, _ = queue_one(tmp_path, {"desk.decide": [C.PITCH], "writer.write": [C.STORY]})
+    code, out = cli(["queue", "list", "--home", str(root)], capsys)
+    assert code == 0 and "verifier v1" in out

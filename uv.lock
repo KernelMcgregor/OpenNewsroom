@@ -1618,6 +1618,7 @@ dependencies = [
     { name = "newsroom-agents" },
     { name = "newsroom-connectors" },
     { name = "newsroom-memory" },
+    { name = "newsroom-publishers" },
     { name = "newsroom-schema" },
     { name = "pyyaml" },
 ]
@@ -1628,6 +1629,7 @@ requires-dist = [
     { name = "newsroom-agents", editable = "packages/agents" },
     { name = "newsroom-connectors", editable = "packages/connectors" },
     { name = "newsroom-memory", editable = "packages/memory" },
+    { name = "newsroom-publishers", editable = "packages/publishers" },
     { name = "newsroom-schema", editable = "packages/schema" },
     { name = "pyyaml", specifier = ">=6.0" },
 ]
@@ -1667,6 +1669,16 @@ provides-extras = ["postgres"]
 name = "newsroom-publishers"
 version = "0.0.0"
 source = { editable = "packages/publishers" }
+dependencies = [
+    { name = "newsroom-schema" },
+    { name = "pyyaml" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "newsroom-schema", editable = "packages/schema" },
+    { name = "pyyaml", specifier = ">=6.0" },
+]
 
 [[package]]
 name = "newsroom-schema"
@@ -1686,6 +1698,7 @@ source = { editable = "apps/worker" }
 dependencies = [
     { name = "newsroom-connectors" },
     { name = "newsroom-core" },
+    { name = "newsroom-memory" },
     { name = "newsroom-schema" },
 ]
 
@@ -1693,6 +1706,7 @@ dependencies = [
 requires-dist = [
     { name = "newsroom-connectors", editable = "packages/connectors" },
     { name = "newsroom-core", editable = "packages/core" },
+    { name = "newsroom-memory", editable = "packages/memory" },
     { name = "newsroom-schema", editable = "packages/schema" },
 ]
 

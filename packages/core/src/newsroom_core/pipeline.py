@@ -22,6 +22,7 @@ from sqlalchemy import Engine
 from newsroom_agents.desk import Coverage, Desk, DeskDecision
 from newsroom_agents.models import Model
 from newsroom_agents.prompts import load_prompt
+from newsroom_agents.quotes import extract_quotes, quote_in
 from newsroom_agents.scout import Candidate
 from newsroom_agents.verifier import Verification, Verifier
 from newsroom_agents.writer import Brief, Draft, Writer, split_style
@@ -152,7 +153,8 @@ class Pipeline:
             saved = True
             log(story_id, "queued", now, outcome=verification.outcome, blocked=blocked,
                 problems=list(verification.problems),
-                human_reasons=list(verification.human_reasons), path=str(path))  # fmt: skip
+                human_reasons=list(verification.human_reasons),
+                path=path.relative_to(self.stories_dir).as_posix())  # fmt: skip
         except Exception:
             # File, ledger row and queued event stand or fall together.
             path.unlink(missing_ok=True)
@@ -196,6 +198,12 @@ class Pipeline:
         thread: str | None,
     ) -> StoryFile:
         cited = dict.fromkeys(ref for c in draft.claims for ref in c.via if ref in evidence)
+        # Evidence a quote comes from is always a listed source, cited by a claim or not, so the
+        # reader sees where every quote is from and approval re-checks against the same items.
+        for quote in extract_quotes(f"{draft.headline}\n{draft.dek}\n{draft.body}"):
+            cited |= dict.fromkeys(
+                e for e, item in evidence.items() if quote_in(quote, [item.item.text])
+            )
         _, disclosure = split_style(self.pack.style)
         data: dict[str, Any] = {
             "schema_version": 1,

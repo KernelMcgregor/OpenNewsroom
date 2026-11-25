@@ -274,3 +274,9 @@ def test_the_original_error_survives_a_failing_log(setup, monkeypatch) -> None: 
 
     with pytest.raises(ModelError):
         run(setup, {"desk.decide": [PITCH], "writer.write": []})
+
+
+def test_evidence_a_quote_comes_from_is_always_a_listed_source(setup) -> None:  # type: ignore[no-untyped-def]
+    no_mayor_claim = {**STORY, "claims": STORY["claims"][:2]}  # the mayor's quote, but no claim
+    result, _, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [no_mayor_claim]})
+    assert MAYOR in {s.id for s in load_story(result.path).frontmatter.sources}

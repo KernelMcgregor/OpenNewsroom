@@ -1,0 +1,180 @@
+"""The approval queue: a person approves (re-verified against today's data, then published) or
+rejects (which frees the story's evidence). Blocked stories need an explicit override."""
+
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from newsroom_agents.models import ScriptedModel
+from newsroom_agents.scout import FixtureXSource, Scout
+from newsroom_core.beatpack import load_beat
+from newsroom_core.pipeline import Pipeline
+from newsroom_core.queue import Queue, QueueError
+from newsroom_core.storyfile import load_story
+from newsroom_memory.db import create_engine, migrate
+from newsroom_memory.events import EventLog
+from newsroom_memory.evidence import EvidenceStore
+
+
+def _cases() -> Any:
+    """The pipeline tests' scripted answers (importlib mode can't import a sibling test)."""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "pipeline_cases", Path(__file__).with_name("test_pipeline.py")
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_c = _cases()
+FABRICATED, PITCH, STORY = _c.FABRICATED, _c.PITCH, _c.STORY
+
+CITY_HALL = Path(__file__).parents[3] / "beats" / "examples" / "city-hall"
+NOW = datetime(2026, 11, 24, 18, 0, tzinfo=UTC)
+LATER = datetime(2026, 11, 24, 19, 0, tzinfo=UTC)
+
+
+@pytest.fixture
+def home(tmp_path: Path) -> Iterator[tuple[Any, Path]]:
+    engine = create_engine(f"sqlite:///{tmp_path / 'newsroom.db'}")
+    migrate(engine)
+    yield engine, tmp_path
+    engine.dispose()
+
+
+def queued(home: tuple[Any, Path], answers: dict[str, Any], pack: Any = None) -> tuple[str, Queue]:
+    engine, root = home
+    pack = pack or load_beat(CITY_HALL)
+    store = EvidenceStore(engine)
+    x = FixtureXSource(pack.root / pack.sources.x_fixture)
+    [candidate] = (
+        Scout(pack.sources, pack.index, store, x=x)
+        .sweep(datetime(2026, 11, 24, tzinfo=UTC), NOW)
+        .candidates
+    )
+    model = ScriptedModel(answers)
+    result = Pipeline.open(pack, engine, root / "stories", model, model).process(candidate, NOW)
+    assert result.story_id is not None
+    return result.story_id, Queue(engine, root / "stories", root / "site")
+
+
+def test_pending_lists_queued_stories_with_their_state(home) -> None:  # type: ignore[no-untyped-def]
+    story_id, queue = queued(home, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    [item] = queue.pending()
+    assert (item.story_id, item.blocked, item.headline) == (story_id, False, STORY["headline"])
+
+
+def test_approve_re_verifies_then_publishes(home) -> None:  # type: ignore[no-untyped-def]
+    story_id, queue = queued(home, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    result = queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    story = load_story(result.path)
+    assert story.frontmatter.status == "published"
+    channels = story.frontmatter.channels or {}
+    assert channels["site_markdown"].status == "published"
+    assert channels["site_markdown"].remote_id == (
+        "2026/11/24/council-vote-on-transit-budget-moves-to-march-12.md"
+    )
+    assert (
+        home[1] / "site" / "2026/11/24/council-vote-on-transit-budget-moves-to-march-12.md"
+    ).exists()
+    assert result.skipped == ["x_thread"]  # in beat.yaml, not built yet
+    statuses = [e.status for e in EventLog(home[0]).history(story_id)]
+    assert statuses[-2:] == ["approved", "published"]
+    assert queue.pending() == []
+
+
+def test_a_blocked_story_needs_an_explicit_override(home) -> None:  # type: ignore[no-untyped-def]
+    answers = {"desk.decide": [PITCH], "writer.write": [FABRICATED],
+               "writer.revise": [FABRICATED, FABRICATED]}  # fmt: skip
+    story_id, queue = queued(home, answers)
+    assert queue.pending()[0].blocked
+    with pytest.raises(QueueError, match="We will win this vote"):
+        queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    assert load_story(queue.path(story_id)).frontmatter.status == "queued"
+    result = queue.approve(
+        story_id, load_beat(CITY_HALL), LATER, by="editor", despite_problems=True
+    )
+    assert load_story(result.path).frontmatter.status == "published"
+    approved = next(e for e in EventLog(home[0]).history(story_id) if e.status == "approved")
+    assert approved.note["despite_problems"] is True and approved.note["by"] == "editor"
+
+
+def test_approval_refuses_when_todays_data_contradicts_the_story(home, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    import shutil
+
+    pack_copy = Path(shutil.copytree(CITY_HALL, tmp_path / "city-hall"))
+    story_id, queue = queued(
+        home, {"desk.decide": [PITCH], "writer.write": [STORY]}, load_beat(pack_copy)
+    )
+    votes = pack_copy / "data" / "votes.csv"
+    votes.write_text(votes.read_text().replace(",7,2,passed", ",6,3,passed"))
+    with pytest.raises(QueueError, match="7-2"):
+        queue.approve(story_id, load_beat(pack_copy), LATER, by="editor")
+
+
+def test_reject_frees_the_evidence(home) -> None:  # type: ignore[no-untyped-def]
+    story_id, queue = queued(home, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    engine, root = home
+    pipeline = Pipeline.open(
+        load_beat(CITY_HALL), engine, root / "stories", ScriptedModel({}), ScriptedModel({})
+    )
+    entities = ("event/transit-budget-vote",)
+    assert pipeline._coverage(entities)[1]  # cited while queued
+    queue.reject(story_id, LATER, by="editor", reason="duplicate")
+    assert load_story(queue.path(story_id)).frontmatter.status == "rejected"
+    assert pipeline._coverage(entities) == ([], set(), {})
+    with pytest.raises(QueueError, match="rejected"):
+        queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+
+
+def test_a_failed_publish_is_recorded_and_can_be_retried(home, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_publishers.site_markdown import PublishError, SiteMarkdown
+
+    story_id, queue = queued(home, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    original = SiteMarkdown.publish
+
+    def down(self: SiteMarkdown, page: Any) -> Any:
+        raise PublishError("site folder unavailable")
+
+    monkeypatch.setattr(SiteMarkdown, "publish", down)
+    result = queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    assert result.failed == ["site_markdown"]
+    story = load_story(result.path)
+    assert story.frontmatter.status == "approved"
+    assert (story.frontmatter.channels or {})["site_markdown"].status == "failed"
+    assert "publish_failed" in [e.status for e in EventLog(home[0]).history(story_id)]
+    monkeypatch.setattr(SiteMarkdown, "publish", original)
+    retry = queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    assert retry.published == ["site_markdown"]
+    assert load_story(retry.path).frontmatter.status == "published"
+
+
+def test_a_publish_is_logged_before_the_final_save(home, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    story_id, queue = queued(home, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    saves = []
+    original = Queue._save
+
+    def flaky(self: Queue, story: Any, path: Path) -> None:
+        saves.append(story.frontmatter.status)
+        if story.frontmatter.status == "published":
+            raise OSError("disk full")
+        original(self, story, path)
+
+    monkeypatch.setattr(Queue, "_save", flaky)
+    with pytest.raises(OSError, match="disk full"):
+        queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    statuses = [e.status for e in EventLog(home[0]).history(story_id)]
+    assert "published" in statuses and statuses[-1] == "save_failed"
+
+
+def test_override_is_recorded_only_when_it_was_needed(home) -> None:  # type: ignore[no-untyped-def]
+    story_id, queue = queued(home, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor", despite_problems=True)
+    approved = next(e for e in EventLog(home[0]).history(story_id) if e.status == "approved")
+    assert approved.note["despite_problems"] is False
