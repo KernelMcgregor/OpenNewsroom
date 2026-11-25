@@ -7,7 +7,9 @@ max_stories_per_day: 6
 approval: queue                 # queue | auto | auto_after_checks
 sources: sources.yaml
 entities: entities.yaml
-data_connector: connector.CouncilRecordsConnector
+data_connector:                 # built-in, read-only fact source (ADR 0005)
+  kind: csv
+  dir: data                     # one <table>.csv per table, each with an id column
 style: style.md
 budget:
   x_reads_per_day: 1500         # ~$7.50/day at $0.005 per read

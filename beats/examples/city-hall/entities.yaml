@@ -7,7 +7,7 @@
 
 - id: org/city-council
   name: City Council
-  aliases: ["the council", "council"]
+  aliases: ["the council"]   # not bare "council": it would also tag "County Council"
   x_handles: ["@CityCouncil"]
   data_key: 1
 

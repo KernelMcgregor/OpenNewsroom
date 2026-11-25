@@ -1,0 +1,77 @@
+# Generated from schemas/ by scripts/generate.py. Do not edit.
+# ruff: noqa
+
+from __future__ import annotations
+
+from typing import Annotated, Literal
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+
+class Budget(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    x_reads_per_day: Annotated[int, Field(ge=0)]
+    llm_usd_per_day: Annotated[float, Field(ge=0.0)]
+
+
+class DataConnector(BaseModel):
+    """
+    A built-in, read-only fact source. csv: each <table>.csv in dir is a table with an id column.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["csv"]
+    dir: Annotated[str, Field(pattern="^[A-Za-z0-9_.][A-Za-z0-9_./-]*$")]
+    """
+    A path relative to the pack folder. The loader refuses paths that leave the pack.
+    """
+
+
+class Beat(BaseModel):
+    """
+    A beat pack's beat.yaml: schedule, caps, budgets, publish targets and approval mode.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    beat: Annotated[str, Field(pattern="^[a-z0-9][a-z0-9-]*$")]
+    """
+    Beat name; must match the pack's folder name.
+    """
+    schedule: Annotated[str, Field(pattern="^\\S+( \\S+){4}$")]
+    """
+    Cron expression for full sweeps (five fields).
+    """
+    fast_lane: bool | None = None
+    """
+    Poll the watchlist every 15 minutes.
+    """
+    max_stories_per_day: Annotated[int, Field(ge=1)]
+    approval: Literal["queue", "auto", "auto_after_checks"]
+    """
+    queue: every story waits for a human. auto: publish after the verifier passes. auto_after_checks: auto, but anything flagged goes to the queue.
+    """
+    sources: Annotated[str, Field(pattern="^[A-Za-z0-9_.][A-Za-z0-9_./-]*$")]
+    """
+    A path relative to the pack folder. The loader refuses paths that leave the pack.
+    """
+    entities: Annotated[str, Field(pattern="^[A-Za-z0-9_.][A-Za-z0-9_./-]*$")]
+    """
+    A path relative to the pack folder. The loader refuses paths that leave the pack.
+    """
+    style: Annotated[str, Field(pattern="^[A-Za-z0-9_.][A-Za-z0-9_./-]*$")]
+    """
+    A path relative to the pack folder. The loader refuses paths that leave the pack.
+    """
+    data_connector: DataConnector | None = None
+    budget: Budget
+    publish: Annotated[
+        list[Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*$")]], Field(min_length=1)
+    ]
+    """
+    Publisher plug-in names.
+    """

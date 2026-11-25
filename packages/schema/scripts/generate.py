@@ -10,7 +10,12 @@ from pathlib import Path
 
 PACKAGE = Path(__file__).resolve().parents[1] / "src" / "newsroom_schema"
 RUFF_CONFIG = Path(__file__).resolve().parents[3] / "pyproject.toml"
-SCHEMAS = {"story.schema.json": "story.py"}
+SCHEMAS = {
+    "story.schema.json": "story.py",
+    "beat.schema.json": "beat.py",
+    "sources.schema.json": "sources.py",
+    "entities.schema.json": "entities.py",
+}
 
 
 def generate(schema: Path, output: Path) -> None:
@@ -45,7 +50,7 @@ def generate(schema: Path, output: Path) -> None:
             "--disable-timestamp",
             "--no-formatters",
             "--custom-file-header",
-            "# Generated from schemas/ by scripts/generate.py. Do not edit.\n# ruff: noqa: E501",
+            "# Generated from schemas/ by scripts/generate.py. Do not edit.\n# ruff: noqa",
         ],
         check=True,
     )

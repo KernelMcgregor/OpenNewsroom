@@ -7,7 +7,7 @@ description: Use when creating or changing a beat pack under beats/ (a topic con
 
 1. Copy `beats/examples/city-hall/` as the starting point. Never edit the example to fit a new topic.
 2. Fill in `beat.yaml`: schedule, `max_stories_per_day`, `approval` (default `queue`), budgets, publishers.
-3. Fill in `entities.yaml`: every person, organization and event the beat covers, with aliases and X handles. Aliases drive dedupe and memory, so be thorough.
+3. Fill in `entities.yaml`: every person, organization and event the beat covers, with aliases and X handles. Aliases drive dedupe and memory, so be thorough, but keep each one distinctive: a bare common word like "council" also matches "County Council". A leading "the" is ignored when matching.
 4. Fill in `sources.yaml`: watchlist with a trust level per account, RSS, search seeds, document sources.
 5. Write `style.md` with real example articles and a disclosure line.
 6. Implement or reuse a fact-source connector. It must be read-only.

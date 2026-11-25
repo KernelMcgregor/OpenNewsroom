@@ -110,7 +110,7 @@ A pack contains:
 | `beat.yaml`     | Schedule, caps, publish targets, approval mode               |
 | `sources.yaml`  | X watchlist, RSS feeds, sites, search seed terms             |
 | `entities.yaml` | Canonical people/teams/events with aliases and X handles     |
-| `connector.py`  | Read-only adapter to the user's structured data              |
+| `data/`        | The user's structured data for the built-in read-only fact source (e.g. one CSV per table) |
 | `style.md`      | House style, story types, banned phrasings, disclosure line  |
 | `story_types/`  | Templates: breaking, follow-up, preview, recap, stat feature |
 
@@ -124,7 +124,7 @@ max_stories_per_day: 6
 approval: queue                 # queue | auto | auto_after_checks
 sources: sources.yaml
 entities: entities.yaml
-data_connector: connector.CouncilRecordsConnector
+data_connector: {kind: csv, dir: data}   # built-in, read-only (ADR 0005)
 style: style.md
 budget:
   x_reads_per_day: 1500         # ~$7.50/day at $0.005 per read
@@ -144,7 +144,7 @@ Example `entities.yaml` entry:
   data_key: 1234                # row id in the user's records database
 ```
 
-The fact connector exposes a small interface the verifier calls: `get_entity(id)`, `get_fact(entity, field)`, `search(query)` and `recent_events(since)`. It is read-only by contract.
+The fact connector exposes a small interface the verifier calls: `get_entity(id)`, `get_fact(entity, field)`, `search(query)` and `recent_events(since)`. It is read-only by contract. Beat packs configure a built-in fact source rather than shipping code, so installing a shared pack never runs someone else's Python (ADR 0005).
 
 ## Your knowledge base
 

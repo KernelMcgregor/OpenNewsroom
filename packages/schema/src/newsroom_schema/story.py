@@ -1,10 +1,9 @@
 # Generated from schemas/ by scripts/generate.py. Do not edit.
-# ruff: noqa: E501
+# ruff: noqa
 
 from __future__ import annotations
 
 from typing import Annotated, Literal
-
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 

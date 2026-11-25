@@ -8,7 +8,6 @@ verifier or a human approval may move a story to approved (CLAUDE.md hard rules)
 
 import os
 import tempfile
-from collections.abc import Hashable
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -18,6 +17,7 @@ import yaml
 from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
+from newsroom_core.safeyaml import safe_load
 from newsroom_schema import Story, load_schema
 
 DELIMITER = "---\n"
@@ -31,34 +31,6 @@ class StoryFileError(ValueError):
 class StoryFile:
     frontmatter: Story
     body: str
-
-
-class _Loader(yaml.SafeLoader):
-    """Safe YAML that keeps timestamps as strings and refuses aliases and duplicate keys."""
-
-    def compose_node(self, parent: yaml.Node | None, index: Any) -> yaml.Node | None:
-        if self.check_event(yaml.AliasEvent):
-            mark = self.peek_event().start_mark  # type: ignore[no-untyped-call]
-            raise yaml.composer.ComposerError(None, None, "aliases are not allowed", mark)
-        return super().compose_node(parent, index)
-
-    def construct_mapping(self, node: yaml.MappingNode, deep: bool = False) -> dict[Hashable, Any]:
-        seen: set[Hashable] = set()
-        for key_node, _ in node.value:
-            key = self.construct_object(key_node, deep=deep)
-            if isinstance(key, Hashable):
-                if key in seen:
-                    raise yaml.constructor.ConstructorError(
-                        None, None, f"duplicate key {key!r}", key_node.start_mark
-                    )
-                seen.add(key)
-        return super().construct_mapping(node, deep)
-
-
-_Loader.yaml_implicit_resolvers = {
-    first: [(tag, regexp) for tag, regexp in resolvers if tag != "tag:yaml.org,2002:timestamp"]
-    for first, resolvers in yaml.SafeLoader.yaml_implicit_resolvers.items()
-}
 
 
 class _Dumper(yaml.SafeDumper):
@@ -88,7 +60,7 @@ def parse_story(text: str) -> StoryFile:
             raise StoryFileError("frontmatter is not closed with '---'")
         head, body = rest.removesuffix("\n---"), ""  # closing '---' at end of file
     try:
-        data = yaml.load(head + "\n", Loader=_Loader)  # _Loader is a SafeLoader
+        data = safe_load(head + "\n")
     except yaml.YAMLError as exc:
         raise StoryFileError(f"frontmatter is not valid YAML: {exc}") from exc
     if not isinstance(data, dict):

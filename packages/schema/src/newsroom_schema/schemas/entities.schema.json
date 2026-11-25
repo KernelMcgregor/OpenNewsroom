@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KernelMcgregor/OpenNewsroom/schemas/entities.schema.json",
+  "title": "Entities",
+  "description": "A beat pack's entities.yaml: canonical people, organizations and events with their aliases.",
+  "type": "array",
+  "items": {
+    "$ref": "#/$defs/Entity"
+  },
+  "$defs": {
+    "Entity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "description": "kind/slug, e.g. person/maria-alvarez.",
+          "type": "string",
+          "pattern": "^[a-z]+/[a-z0-9][a-z0-9-]*$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "aliases": {
+          "description": "Other ways the entity is named. They drive dedupe and memory, so be thorough, but keep each one distinctive: a bare common word (\"council\") also matches other names (\"County Council\"). A leading \"the\" is ignored, so \"The Times\" and \"Times\" are the same name.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        },
+        "x_handles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^@[A-Za-z0-9_]{1,15}$"
+          },
+          "uniqueItems": true
+        },
+        "data_key": {
+          "description": "Row id of this entity in the fact source.",
+          "type": [
+            "integer",
+            "string"
+          ]
+        }
+      }
+    }
+  }
+}

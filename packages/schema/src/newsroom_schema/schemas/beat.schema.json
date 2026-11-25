@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KernelMcgregor/OpenNewsroom/schemas/beat.schema.json",
+  "title": "Beat",
+  "description": "A beat pack's beat.yaml: schedule, caps, budgets, publish targets and approval mode.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "beat",
+    "schedule",
+    "max_stories_per_day",
+    "approval",
+    "sources",
+    "entities",
+    "style",
+    "budget",
+    "publish"
+  ],
+  "properties": {
+    "beat": {
+      "description": "Beat name; must match the pack's folder name.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "schedule": {
+      "description": "Cron expression for full sweeps (five fields).",
+      "type": "string",
+      "pattern": "^\\S+( \\S+){4}$"
+    },
+    "fast_lane": {
+      "description": "Poll the watchlist every 15 minutes.",
+      "type": "boolean"
+    },
+    "max_stories_per_day": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "approval": {
+      "description": "queue: every story waits for a human. auto: publish after the verifier passes. auto_after_checks: auto, but anything flagged goes to the queue.",
+      "enum": [
+        "queue",
+        "auto",
+        "auto_after_checks"
+      ]
+    },
+    "sources": {
+      "$ref": "#/$defs/PackFile"
+    },
+    "entities": {
+      "$ref": "#/$defs/PackFile"
+    },
+    "style": {
+      "$ref": "#/$defs/PackFile"
+    },
+    "data_connector": {
+      "$ref": "#/$defs/DataConnector"
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "x_reads_per_day",
+        "llm_usd_per_day"
+      ],
+      "properties": {
+        "x_reads_per_day": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "llm_usd_per_day": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "publish": {
+      "description": "Publisher plug-in names.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*$"
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    }
+  },
+  "$defs": {
+    "PackFile": {
+      "description": "A path relative to the pack folder. The loader refuses paths that leave the pack.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.][A-Za-z0-9_./-]*$"
+    },
+    "DataConnector": {
+      "description": "A built-in, read-only fact source. csv: each <table>.csv in dir is a table with an id column.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "dir"
+      ],
+      "properties": {
+        "kind": {
+          "const": "csv"
+        },
+        "dir": {
+          "$ref": "#/$defs/PackFile"
+        }
+      }
+    }
+  }
+}
