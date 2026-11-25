@@ -17,7 +17,7 @@ class Budget(BaseModel):
 
 class DataConnector(BaseModel):
     """
-    A built-in, read-only fact source. csv: each <table>.csv in dir is a table with an id column.
+    A built-in, read-only fact source. csv: each <table>.csv in dir is a table with an id column; an entity's row is its data_key in the table for its kind.
     """
 
     model_config = ConfigDict(
@@ -27,6 +27,20 @@ class DataConnector(BaseModel):
     dir: Annotated[str, Field(pattern="^[A-Za-z0-9_.][A-Za-z0-9_./-]*$")]
     """
     A path relative to the pack folder. The loader refuses paths that leave the pack.
+    """
+    tables: (
+        dict[
+            Annotated[str, StringConstraints(pattern=r"^[a-z]+$")],
+            Annotated[str, StringConstraints(pattern=r"^[a-z0-9_]+$")],
+        ]
+        | None
+    ) = None
+    """
+    Table for each entity kind, e.g. {event: votes}. A kind not listed uses the table named after it.
+    """
+    events: Annotated[str | None, Field(pattern="^[a-z0-9_]+$")] = None
+    """
+    Table of dated events (id, date, ...) for recent_events.
     """
 
 
