@@ -75,6 +75,13 @@ class StoryLedger:
                 conn.execute(delete(table).where(table.c.story_id == story.id))
             _insert_links(conn, story)
 
+    def delete(self, story_id: str) -> None:
+        """Remove a story and its link rows (to undo a save that couldn't complete)."""
+        with self._engine.begin() as conn:
+            for table in (story_entities, story_sources, claims, story_related):
+                conn.execute(delete(table).where(table.c.story_id == story_id))
+            conn.execute(delete(stories).where(stories.c.id == story_id))
+
     def get(self, story_id: str) -> StoredStory | None:
         with self._engine.connect() as conn:
             row = conn.execute(

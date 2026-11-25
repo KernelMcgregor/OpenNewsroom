@@ -1,0 +1,276 @@
+"""The per-story pipeline on the real city-hall pack: scout -> desk -> writer -> verifier (with
+up to two revisions) -> story file + ledger, every step logged. Model answers are scripted."""
+
+from collections.abc import Iterator
+from dataclasses import replace
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from newsroom_agents.models import ModelTask, ScriptedModel
+from newsroom_agents.scout import FixtureXSource, Scout
+from newsroom_core.beatpack import BeatPack, load_beat
+from newsroom_core.pipeline import Pipeline
+from newsroom_core.storyfile import load_story
+from newsroom_memory.db import create_engine, migrate
+from newsroom_memory.events import EventLog
+from newsroom_memory.evidence import EvidenceStore, evidence_id
+from newsroom_memory.ledger import StoryLedger
+
+CITY_HALL = Path(__file__).parents[3] / "beats" / "examples" / "city-hall"
+NOW = datetime(2026, 11, 24, 18, 0, tzinfo=UTC)
+COUNCIL = evidence_id("https://x.com/CityCouncil/status/1861000000000000000")
+MAYOR = evidence_id("https://x.com/MayorAlvarez/status/1861000000000000101")
+NEWS = evidence_id("https://x.com/CityHallNews/status/1861000000000000202")
+
+PITCH = {"action": "pitch", "reason": "Official date change.", "story_type": "breaking",
+         "angle": "The council vote moves to March 12.", "follows": None,
+         "evidence_ids": [COUNCIL, MAYOR]}  # fmt: skip
+STORY: dict[str, Any] = {
+    "headline": "Council vote on transit budget moves to March 12",
+    "dek": "The plan cleared committee 7-2.",
+    "body": (
+        "The full council vote on the transit budget moves to March 12, the council said.\n\n"
+        "The plan cleared committee 7-2 on Nov. 17.\n\n"
+        '"We\'re not done yet," Mayor Maria Alvarez wrote.'
+    ),
+    "claims": [
+        {"text": "The full council vote moves to March 12", "via": [COUNCIL]},
+        {"text": "The plan cleared committee 7-2 on Nov. 17", "via": ["data:votes/5521"]},
+        {
+            "text": "Mayor Maria Alvarez wrote that she is not done",
+            "via": [MAYOR, "data:people/1234"],
+        },
+    ],
+}
+FABRICATED = {**STORY, "body": STORY["body"] + '\n\n"We will win this vote," she added.'}
+
+
+@pytest.fixture
+def setup(tmp_path: Path) -> Iterator[tuple[BeatPack, Any, Path]]:
+    pack = load_beat(CITY_HALL)
+    engine = create_engine(f"sqlite:///{tmp_path / 'newsroom.db'}")
+    migrate(engine)
+    yield pack, engine, tmp_path / "stories"
+    engine.dispose()
+
+
+def run(setup: tuple[BeatPack, Any, Path], answers: dict[str, Any], pack: BeatPack | None = None):  # type: ignore[no-untyped-def]
+    base, engine, stories = setup
+    pack = pack or base
+    store = EvidenceStore(engine)
+    assert pack.sources.x_fixture
+    x = FixtureXSource(pack.root / pack.sources.x_fixture)
+    [candidate] = (
+        Scout(pack.sources, pack.index, store, x=x)
+        .sweep(datetime(2026, 11, 24, tzinfo=UTC), NOW)
+        .candidates
+    )
+    model = ScriptedModel(answers)
+    pipeline = Pipeline.open(pack, engine, stories, model, model)
+    return pipeline.process(candidate, NOW), engine, model
+
+
+def test_a_clean_story_is_written_verified_and_queued_for_a_person(setup) -> None:  # type: ignore[no-untyped-def]
+    result, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    assert result.action == "queued" and result.path is not None
+    story = load_story(result.path)  # validates against the schema
+    assert result.path.parent.as_posix().endswith("stories/2026/11/24")
+    assert story.frontmatter.status == "queued"
+    assert [c.verdict for c in story.frontmatter.claims] == ["pass", "pass", "pass"]
+    assert {s.id for s in story.frontmatter.sources} == {COUNCIL, MAYOR}
+    assert story.frontmatter.ai_disclosure.startswith("Researched and drafted with AI agents")
+    assert StoryLedger(engine).get(story.frontmatter.id) is not None
+    statuses = [e.status for e in EventLog(engine).history(story.frontmatter.id)]
+    assert statuses == ["planned", "researched", "drafted", "verified", "queued"]
+
+
+def test_auto_approval_is_ignored_while_the_verifier_is_v1(setup) -> None:  # type: ignore[no-untyped-def]
+    base, _, _ = setup
+    auto = replace(base, beat=base.beat.model_copy(update={"approval": "auto"}))
+    result, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]}, pack=auto)
+    assert result.action == "queued"
+    assert load_story(result.path).frontmatter.status == "queued"
+    last = EventLog(engine).history(result.story_id)[-1]
+    assert last.status == "queued" and "verifier v1" in last.note["human_reasons"][0]
+
+
+def test_a_fabricated_quote_is_revised_away(setup) -> None:  # type: ignore[no-untyped-def]
+    result, engine, model = run(
+        setup, {"desk.decide": [PITCH], "writer.write": [FABRICATED], "writer.revise": [STORY]}
+    )
+    assert result.action == "queued"
+    revise: ModelTask = next(t for t in model.tasks if t.name == "writer.revise")
+    assert "We will win this vote" in revise.data[1].text  # the verifier's problem, as data
+    statuses = [e.status for e in EventLog(engine).history(result.story_id)]
+    assert statuses == [
+        "planned",
+        "researched",
+        "drafted",
+        "fixable",
+        "revised",
+        "verified",
+        "queued",
+    ]
+
+
+def test_a_quote_still_fabricated_after_two_revisions_is_blocked(setup) -> None:  # type: ignore[no-untyped-def]
+    answers = {"desk.decide": [PITCH], "writer.write": [FABRICATED],
+               "writer.revise": [FABRICATED, FABRICATED]}  # fmt: skip
+    result, engine, _ = run(setup, answers)
+    assert result.action == "blocked"
+    story = load_story(result.path)
+    assert story.frontmatter.status == "queued"  # waits for a person; never approved
+    last = EventLog(engine).history(result.story_id)[-1]
+    assert last.status == "queued" and last.note["blocked"] is True
+    assert any("We will win this vote" in p for p in last.note["problems"])
+
+
+def test_a_desk_skip_writes_nothing(setup) -> None:  # type: ignore[no-untyped-def]
+    skip = {**PITCH, "action": "skip", "story_type": None, "angle": None}
+    result, _, model = run(setup, {"desk.decide": [skip]})
+    assert (result.action, result.story_id, result.path) == ("skipped", None, None)
+    assert [t.name for t in model.tasks] == ["desk.decide"]
+    _, _, stories = setup
+    assert not stories.exists()
+
+
+def test_a_follow_up_links_the_story_it_follows(setup) -> None:  # type: ignore[no-untyped-def]
+    first, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    _, _, stories = setup
+    earlier = load_story(first.path).frontmatter.id
+    follow = {
+        **PITCH,
+        "action": "follow_up",
+        "story_type": "follow_up",
+        "follows": earlier,
+        "evidence_ids": [NEWS],
+    }  # fmt: skip  (the earlier story already cites the rest)
+    pack = load_beat(CITY_HALL)
+    store = EvidenceStore(engine)
+    assert pack.sources.x_fixture
+    x = FixtureXSource(pack.root / pack.sources.x_fixture)
+    [candidate] = (
+        Scout(pack.sources, pack.index, store, x=x)
+        .sweep(datetime(2026, 11, 24, tzinfo=UTC), NOW)
+        .candidates
+    )
+    claims = [{"text": "Mayor Maria Alvarez says the delay gives residents time", "via": [NEWS]}]
+    body = "Mayor Maria Alvarez says the delay gives residents more time to weigh in."
+    model = ScriptedModel({"desk.decide": [follow],
+                           "writer.write": [{**STORY, "headline": "Mayor: not done yet",
+                                             "dek": "Alvarez wrote on X.", "body": body,
+                                             "claims": claims}]})  # fmt: skip
+    result = Pipeline.open(pack, engine, stories, model, model).process(candidate, NOW)
+    assert result.path is not None
+    frontmatter = load_story(result.path).frontmatter
+    assert frontmatter.related == [earlier] and frontmatter.type == "follow_up"
+    assert frontmatter.claims[0].verdict == "needs_review"  # one medium-trust source
+
+
+def test_a_blocked_story_says_so_in_its_own_file(setup) -> None:  # type: ignore[no-untyped-def]
+    answers = {"desk.decide": [PITCH], "writer.write": [FABRICATED],
+               "writer.revise": [FABRICATED, FABRICATED]}  # fmt: skip
+    result, engine, _ = run(setup, answers)
+    review = load_story(result.path).frontmatter.review
+    assert review is not None and review.outcome == "block"
+    assert any("We will win this vote" in p for p in review.problems)
+    assert review.needs_human and "verifier v1" in review.needs_human[0]
+    statuses = [e.status for e in EventLog(engine).history(result.story_id)]
+    assert statuses == ["planned", "researched", "drafted", "fixable", "revised", "fixable",
+                        "revised", "queued"]  # fmt: skip
+    assert "verified" not in statuses
+
+
+def test_a_clean_story_records_its_review_too(setup) -> None:  # type: ignore[no-untyped-def]
+    result, _, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    review = load_story(result.path).frontmatter.review
+    assert review is not None and (review.outcome, review.problems) == ("pass", [])
+
+
+def test_a_vanished_data_row_blocks_on_the_first_pass(setup) -> None:  # type: ignore[no-untyped-def]
+    """The mayor's row exists when the story is written and is gone when it's verified."""
+    from newsroom_agents.verifier import Verifier
+
+    base, engine, stories = setup
+    store = EvidenceStore(engine)
+    assert base.sources.x_fixture
+    x = FixtureXSource(base.root / base.sources.x_fixture)
+    [candidate] = (
+        Scout(base.sources, base.index, store, x=x)
+        .sweep(datetime(2026, 11, 24, tzinfo=UTC), NOW)
+        .candidates
+    )
+    model = ScriptedModel({"desk.decide": [PITCH], "writer.write": [STORY]})
+    pipeline = Pipeline.open(base, engine, stories, model, model)
+
+    class Vanished:
+        def __getattr__(self, name: str) -> Any:
+            return getattr(pipeline.facts, name)
+
+        def get_record(self, table: str, key: str) -> Any:
+            return (
+                None
+                if (table, key) == ("people", "1234")
+                else pipeline.facts.get_record(table, key)
+            )
+
+    pipeline.verifier = Verifier(Vanished())
+    result = pipeline.process(candidate, NOW)
+    assert result.action == "blocked"
+    assert [t.name for t in model.tasks] == ["desk.decide", "writer.write"]  # no revision
+    assert result.story_id is not None
+    statuses = [e.status for e in EventLog(engine).history(result.story_id)]
+    assert statuses == ["planned", "researched", "drafted", "queued"]
+
+
+def test_a_failure_mid_run_ends_the_chain_and_leaves_no_file(setup) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_agents.models import ModelError
+
+    _, engine, stories = setup
+    with pytest.raises(ModelError):
+        run(setup, {"desk.decide": [PITCH], "writer.write": []})
+    rows = engine.connect().exec_driver_sql("SELECT story_id, status, note FROM story_events").all()
+    assert rows[-1][1] == "rejected" and "error" in rows[-1][2]
+    assert not stories.exists()
+
+
+def test_naive_times_are_refused(setup) -> None:  # type: ignore[no-untyped-def]
+    base, engine, stories = setup
+    pipeline = Pipeline.open(base, engine, stories, ScriptedModel({}), ScriptedModel({}))
+    with pytest.raises(ValueError, match="time zone"):
+        pipeline.process(None, datetime(2026, 11, 24))  # type: ignore[arg-type]
+
+
+def test_a_failure_after_the_ledger_save_undoes_file_and_row(setup, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    original = EventLog.record
+
+    def broken(self: EventLog, story_id: str, status: str, *args: Any, **kwargs: Any) -> None:
+        if status == "queued":
+            raise RuntimeError("log unavailable")
+        original(self, story_id, status, *args, **kwargs)
+
+    monkeypatch.setattr(EventLog, "record", broken)
+    _, engine, stories = setup
+    with pytest.raises(RuntimeError, match="log unavailable"):
+        run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    assert not any(stories.rglob("*.md"))
+    count = engine.connect().exec_driver_sql("SELECT count(*) FROM stories").scalar()
+    assert count == 0
+
+
+def test_the_original_error_survives_a_failing_log(setup, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    original = EventLog.record
+
+    def broken(self: EventLog, story_id: str, status: str, *args: Any, **kwargs: Any) -> None:
+        if status == "rejected":
+            raise RuntimeError("log down too")
+        original(self, story_id, status, *args, **kwargs)
+
+    monkeypatch.setattr(EventLog, "record", broken)
+    from newsroom_agents.models import ModelError
+
+    with pytest.raises(ModelError):
+        run(setup, {"desk.decide": [PITCH], "writer.write": []})

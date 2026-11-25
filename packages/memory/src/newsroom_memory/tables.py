@@ -103,3 +103,15 @@ story_related = Table(
     Column("related_id", String, primary_key=True, index=True),
     Column("position", Integer, nullable=False),
 )
+
+# Every state change of every story, in order (spec: Architecture: "every transition is logged, so
+# a run can be replayed and debugged"). The note holds the reason, or the verifier's report.
+story_events = Table(
+    "story_events",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("story_id", String, nullable=False, index=True),
+    Column("at", DateTime(timezone=True), nullable=False),
+    Column("status", String, nullable=False),
+    Column("note", JSON, nullable=False),
+)

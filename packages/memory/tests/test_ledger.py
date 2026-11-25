@@ -149,3 +149,13 @@ def test_save_is_a_single_upsert(
     ledger.save(story.model_copy(update={"status": "draft"}), body)
     with engine.connect() as conn:
         assert conn.execute(select(stories.c.status)).scalars().all() == ["draft"]
+
+
+def test_delete_removes_a_story_and_its_links(
+    ledger: StoryLedger, engine: Engine, make_story: MakeStory
+) -> None:
+    story, body = make_story()
+    ledger.save(story, body)
+    ledger.delete(story.id)
+    assert ledger.get(story.id) is None and _count(engine, claims) == 0
+    assert ledger.stories_for_entity("org/city-council") == []

@@ -56,6 +56,28 @@ class Hero(BaseModel):
     licence: Annotated[str, Field(min_length=1)]
 
 
+class Review(BaseModel):
+    """
+    The verifier's report on this story, for the person who approves it (ADR 0009).
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    outcome: Literal["pass", "block"]
+    """
+    pass, or block: still failing after the writer's revisions.
+    """
+    problems: list[str]
+    """
+    What the verifier found wrong, story-wide and per claim.
+    """
+    needs_human: list[str]
+    """
+    Why a person must approve, even if the outcome is pass.
+    """
+
+
 class Story(BaseModel):
     """
     Frontmatter of a story markdown file. The story file is the source of truth; publishers render from it and never change it.
@@ -112,3 +134,4 @@ class Story(BaseModel):
     Per-publisher state, keyed by publisher name.
     """
     hero: Hero | None = None
+    review: Review | None = None
