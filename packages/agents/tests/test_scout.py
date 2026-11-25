@@ -246,3 +246,48 @@ def test_http_fetcher_caps_size(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("urllib.request.urlopen", lambda *a, **k: big)
     with pytest.raises(ValueError, match="larger than"):
         scout_module.HttpFeedFetcher().fetch("https://example.com/feed")
+
+
+def test_fixture_handles_match_regardless_of_case(tmp_path: Path) -> None:
+    path = tmp_path / "x_posts.json"
+    path.write_text(
+        json.dumps(
+            [
+                {
+                    "id": "1",
+                    "handle": "@parksboard",
+                    "text": "Hi",
+                    "created_at": "2026-11-24T09:00:00Z",
+                },
+            ]
+        )
+    )
+    assert len(FixtureXSource(path).posts(["@ParksBoard"], SINCE)) == 1
+
+
+SCRIPTED = b"""<?xml version="1.0"?><rss version="2.0"><channel><title>Parks Daily</title>
+<item><title>Parks Board vote</title><link>https://example.com/s</link>
+<description>&lt;style&gt;p{color:red}&lt;/style&gt;&lt;p&gt;The Parks Board voted.&lt;/p&gt;
+&lt;script&gt;steal()&lt;/script&gt;</description>
+<pubDate>Mon, 24 Nov 2026 10:00:00 GMT</pubDate></item></channel></rss>"""
+
+
+def test_script_and_style_text_is_dropped(engine: Engine) -> None:
+    feeds = FakeFeeds({"https://example.com/parks.rss": SCRIPTED})
+    [candidate] = scout(engine, feeds=feeds).sweep(SINCE, NOW).candidates
+    stored = EvidenceStore(engine).get(candidate.evidence_ids[0])
+    assert stored is not None
+    assert stored.item.text == "Parks Board vote\n\nThe Parks Board voted."
+
+
+def test_plain_drops_script_and_style_on_its_own() -> None:
+    from newsroom_agents.scout import _plain
+
+    html = "<style>p{}</style><p>Kept <b>text</b></p><script>steal()</script><SCRIPT>x</SCRIPT>"
+    assert _plain(html) == "Kept text"
+
+
+def test_unclosed_script_drops_the_rest() -> None:
+    from newsroom_agents.scout import _plain
+
+    assert _plain("Kept <script>never closed, so this and <p>all that follows</p> go") == "Kept"

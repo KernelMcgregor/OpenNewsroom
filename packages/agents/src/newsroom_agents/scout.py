@@ -228,8 +228,8 @@ class FixtureXSource:
         self._posts = [XPost(r.id, r.handle, r.text, r.created_at) for r in records]
 
     def posts(self, handles: list[str], since: datetime) -> list[XPost]:
-        wanted = set(handles)
-        return [p for p in self._posts if p.handle in wanted and p.created_at >= since]
+        wanted = {h.casefold() for h in handles}  # X handles are case-insensitive
+        return [p for p in self._posts if p.handle.casefold() in wanted and p.created_at >= since]
 
 
 class HttpFeedFetcher:
@@ -252,12 +252,26 @@ class HttpFeedFetcher:
 
 
 class _TextOnly(HTMLParser):
+    """Collects text, skipping what's inside <script> and <style>: never content."""
+
+    _SKIP = frozenset({"script", "style"})
+
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
+        self._skipping = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in self._SKIP:
+            self._skipping += 1
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in self._SKIP and self._skipping:
+            self._skipping -= 1
 
     def handle_data(self, data: str) -> None:
-        self.parts.append(data)
+        if not self._skipping:
+            self.parts.append(data)
 
 
 def _plain(html: str) -> str:
