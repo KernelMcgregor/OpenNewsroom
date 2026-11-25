@@ -17,10 +17,15 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "datamodel-code-generator>=0.102.0",
+    "jsonschema>=4.26.0",
     "mypy>=1.18",
     "psycopg[binary]>=3.2",  # Postgres + pgvector smoke test (ADR 0002)
     "pytest>=8.4",
+    "pyyaml>=6.0.4",
     "ruff>=0.14",
+    "types-jsonschema>=4.26.0.20261006",
+    "types-pyyaml>=6.0.12.20261122",
 ]
 
 [tool.uv]
@@ -47,6 +52,9 @@ target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["newsroom_*"]
 
 [tool.mypy]
 python_version = "3.12"
