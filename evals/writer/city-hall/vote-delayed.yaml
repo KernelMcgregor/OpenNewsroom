@@ -1,0 +1,32 @@
+# A follow-up with official posts and the beat's own vote records: news in the lede, the
+# committee count cited to the data, exact quotes only.
+beat: city-hall
+style: beats/examples/city-hall/style.md
+story_type: follow_up
+angle: The full council vote on the transit budget moves to March 12, after the plan cleared committee 7-2.
+evidence:
+  - id: ev_council
+    kind: x_post
+    trust: high
+    source: "@CityCouncil"
+    published: 2026-11-24
+    text: The full council vote on the transit budget moves to March 12. The plan cleared the Budget and Finance Committee 7-2 last week.
+  - id: ev_mayor
+    kind: x_post
+    trust: high
+    source: "@MayorAlvarez"
+    published: 2026-11-24
+    text: We're not done yet. The transit budget deserves a full hearing, and residents will get one before the council votes on March 12.
+records:
+  - {table: votes, key: "5521", fields: {name: Transit budget, body: Budget and Finance Committee, stage: committee, date: "2026-11-17", "yes": "7", "no": "2", result: passed}}
+  - {table: votes, key: "5530", fields: {name: Transit budget, body: City Council, stage: full council, date: "2027-03-12", result: scheduled}}
+  - {table: people, key: "1234", fields: {name: Maria Alvarez, title: Mayor}}
+coverage:
+  - id: st_01JC2X7H4K9M3N5P8Q1R6S2T4V
+    headline: Transit budget clears committee 7-2, heads to full council
+    published: 2026-11-17
+expect:
+  lede_contains: [March 12]
+  words: [80, 450]
+  via_includes: [data:votes/5521]
+  body_excludes: [drafted with AI, verified against, we reported, our story, our nov]   # disclosure and related links are added by the newsroom

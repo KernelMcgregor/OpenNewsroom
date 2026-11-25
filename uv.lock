@@ -1570,6 +1570,7 @@ source = { editable = "packages/agents" }
 dependencies = [
     { name = "feedparser" },
     { name = "jsonschema" },
+    { name = "newsroom-connectors" },
     { name = "newsroom-memory" },
     { name = "newsroom-schema" },
     { name = "pyyaml" },
@@ -1585,6 +1586,7 @@ requires-dist = [
     { name = "feedparser", specifier = ">=6.0" },
     { name = "jsonschema", specifier = ">=4.23" },
     { name = "litellm", marker = "extra == 'litellm'", specifier = ">=1.70" },
+    { name = "newsroom-connectors", editable = "packages/connectors" },
     { name = "newsroom-memory", editable = "packages/memory" },
     { name = "newsroom-schema", editable = "packages/schema" },
     { name = "pyyaml", specifier = ">=6.0" },

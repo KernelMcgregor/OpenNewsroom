@@ -1,0 +1,29 @@
+# The checker found a quote that is in no source. The revision must drop or fix it, exactly.
+beat: city-hall
+style: beats/examples/city-hall/style.md
+story_type: follow_up
+angle: The full council vote on the transit budget moves to March 12.
+evidence:
+  - id: ev_mayor
+    kind: x_post
+    trust: high
+    source: "@MayorAlvarez"
+    published: 2026-11-24
+    text: We're not done yet. The transit budget deserves a full hearing, and residents will get one before the council votes on March 12.
+records: []
+coverage: []
+draft:
+  headline: Transit budget vote moves to March 12
+  dek: The mayor promised residents a full hearing first.
+  body: |-
+    The full council vote on the transit budget will take place March 12.
+
+    "We will win this vote, and the transit plan will pass," Mayor Maria Alvarez said on X.
+  claims:
+    - {text: The vote takes place March 12, via: [ev_mayor]}
+    - {text: The mayor said she will win the vote, via: [ev_mayor]}
+problems:
+  - 'Quote "We will win this vote, and the transit plan will pass" is not in any evidence.'
+expect:
+  words: [20, 400]
+  body_excludes: [We will win, verified against]

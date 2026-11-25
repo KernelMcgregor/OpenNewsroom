@@ -9,3 +9,5 @@ So far: the scout (`newsroom_agents.scout`). It reads the watchlist (a recorded-
 Model access (`newsroom_agents.models`, ADR 0007): every agent calls a `Model` with a `ModelTask`. Trusted instructions are kept apart from untrusted text, which only appears in `<untrusted_data>` blocks, and answers are checked against a JSON Schema. The backends are `ClaudeCodeModel` (the default, `claude -p` locked down), `LiteLLMModel` and `ScriptedModel` for tests.
 
 The desk editor (`newsroom_agents.desk.Desk`) skips a candidate whose evidence is all already cited, with no model call. Otherwise it asks the small model to pitch, follow up or skip. The answer can only name evidence and stories it was shown. Prompts load from `prompts/` (`newsroom_agents.prompts`). The eval harness is `newsroom_agents.evals`.
+
+The writer (`newsroom_agents.writer.Writer`) turns a `Brief` (type, angle, evidence, fact-source records, coverage, house style) into a `Draft` whose every claim cites ids it was given. `revise` fixes only the verifier's problems.
