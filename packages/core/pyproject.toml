@@ -4,8 +4,15 @@ version = "0.0.0"
 description = "Pipeline and per-story state machine."
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "jsonschema>=4.23",
+    "newsroom-schema",
+    "pyyaml>=6.0",
+]
 
 [build-system]
 requires = ["uv_build>=0.13.10,<0.14.0"]
 build-backend = "uv_build"
+
+[tool.uv.sources]
+newsroom-schema = { workspace = true }

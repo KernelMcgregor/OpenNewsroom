@@ -582,6 +582,18 @@ source = { editable = "packages/connectors" }
 name = "newsroom-core"
 version = "0.0.0"
 source = { editable = "packages/core" }
+dependencies = [
+    { name = "jsonschema" },
+    { name = "newsroom-schema" },
+    { name = "pyyaml" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "jsonschema", specifier = ">=4.23" },
+    { name = "newsroom-schema", editable = "packages/schema" },
+    { name = "pyyaml", specifier = ">=6.0" },
+]
 
 [[package]]
 name = "newsroom-media"
