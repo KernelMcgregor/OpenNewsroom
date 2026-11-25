@@ -123,3 +123,19 @@ def test_the_writer_never_sees_the_disclosure_line() -> None:
         Brief(**{**BRIEF.__dict__, "style": "## Voice\nPlain.\n\n## Disclosure line\nVerified!\n"})
     )
     assert "Verified!" not in model.tasks[0].system
+
+
+def test_a_brief_needs_something_to_cite() -> None:
+    w, model = writer({"writer.write": [ANSWER]})
+    with pytest.raises(ValueError, match="no evidence or records"):
+        w.write(Brief(**{**BRIEF.__dict__, "evidence": [], "records": []}))
+    assert model.tasks == []
+
+
+def test_citable_ids_are_unique() -> None:
+    w, model = writer({"writer.write": [ANSWER]})
+    w.write(Brief(**{**BRIEF.__dict__, "records": [VOTE, VOTE]}))
+    enum = model.tasks[0].schema["properties"]["claims"]["items"]["properties"]["via"]["items"][
+        "enum"
+    ]
+    assert enum == ["ev_a", "data:votes/5521"]

@@ -267,6 +267,8 @@ def main(argv: list[str]) -> int:
         print(f"{'PASS' if r.passed else 'FAIL'}  {r.name}")
         for failure in r.failures:
             print(f"      - {failure}")
+        if report.agent == "desk" and r.output:
+            print(f"      {r.output['action']}: {r.output['angle'] or r.output['reason']}")
     print(f"\n{report.agent} prompt {report.prompt_version}, cases {report.cases_version}: "
           f"{report.passed}/{report.total} passed")  # fmt: skip
     summary = {

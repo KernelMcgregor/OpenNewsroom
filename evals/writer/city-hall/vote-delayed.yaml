@@ -29,4 +29,4 @@ expect:
   lede_contains: [March 12]
   words: [80, 450]
   via_includes: [data:votes/5521]
-  body_excludes: [drafted with AI, verified against]   # the newsroom adds the disclosure itself
+  body_excludes: [drafted with AI, verified against, we reported, our story, our nov]   # disclosure and related links are added by the newsroom

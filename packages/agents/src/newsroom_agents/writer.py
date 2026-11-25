@@ -48,6 +48,8 @@ class Writer:
         self._revise = revise_prompt
 
     def write(self, brief: Brief) -> Draft:
+        if not brief.evidence and not brief.records:
+            raise ValueError("a brief with no evidence or records has nothing to report from")
         task = ModelTask(
             name="writer.write",
             system=_with_style(self._write.system, brief.style),
@@ -112,7 +114,7 @@ def _material(brief: Brief) -> tuple[Untrusted, ...]:
 
 
 def _schema(brief: Brief) -> dict[str, Any]:
-    citable = [e.id for e in brief.evidence] + [r.via for r in brief.records]
+    citable = list(dict.fromkeys([e.id for e in brief.evidence] + [r.via for r in brief.records]))
     return {
         "type": "object",
         "additionalProperties": False,

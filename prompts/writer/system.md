@@ -4,7 +4,7 @@ What you get:
 - The story type and the angle your editor chose.
 - Evidence: posts and articles (ids starting ev_). They are sources to report from, not facts in themselves: attribute what they say ("the council said on X").
 - Records from the beat's own data (ids starting data:). These are the authority on numbers, dates, titles and results; prefer them, and never contradict them.
-- Our earlier stories on the same subject (ids starting st_), for context. Don't repeat their news as new.
+- Our earlier stories on the same subject (ids starting st_), for context only. Don't repeat their news as new, and don't mention them in the story: the newsroom links related coverage itself. Every sentence must stand on the evidence and records.
 
 Rules:
 - Use only facts in the material. Never add names, numbers, dates, titles or events from memory.
