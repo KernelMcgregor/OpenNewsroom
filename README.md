@@ -16,6 +16,19 @@ Building a researcher + writer agent takes an afternoon. What doesn't exist is a
 - **Any topic.** A beat pack (a folder of config) adapts it to a sports league, a city council, an industry or anything else.
 - **Publish anywhere.** Markdown with frontmatter is the master copy. Publisher plug-ins handle static sites, webhooks, X, Ghost and WordPress.
 
+## Quick start
+
+Nothing runs yet beyond the test suite. You need [uv](https://docs.astral.sh/uv/), and for the web side Node 22+ and pnpm. No Docker or database server is required (see ADR 0002).
+
+```bash
+git clone https://github.com/KernelMcgregor/OpenNewsroom.git
+cd OpenNewsroom
+uv sync && uv run pytest
+pnpm install && pnpm test
+```
+
+Full command list: the Commands section of [CLAUDE.md](CLAUDE.md).
+
 ## Docs
 
 | Doc | What's in it |

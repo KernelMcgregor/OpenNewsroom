@@ -47,7 +47,34 @@ If a request conflicts with the spec, stop and ask. If a decision changes the sp
 
 ## Commands
 
-Not set up yet. Slice 1 of `docs/build-plan.md` creates them; update this section when it does.
+Python engine (uv; SQLite by default, no Docker needed):
+
+```bash
+uv sync                          # install the workspace and dev tools
+uv run pytest                    # tests (Postgres tests are deselected)
+uv run ruff check . && uv run ruff format --check .   # lint and format check
+uv run ruff format .             # format
+uv run mypy                      # types (strict)
+```
+
+Optional Postgres + pgvector leg (CI runs it on every PR):
+
+```bash
+docker compose up -d
+DATABASE_URL=postgresql://newsroom:newsroom@localhost:5432/newsroom uv run pytest -m postgres
+```
+
+TypeScript (pnpm + Turborepo):
+
+```bash
+pnpm install
+pnpm lint        # Biome
+pnpm format      # Biome, writes changes
+pnpm typecheck
+pnpm test        # Vitest
+```
+
+CI (`.github/workflows/ci.yml`) runs all of the above on every PR and on `main`.
 
 ## Conventions
 
