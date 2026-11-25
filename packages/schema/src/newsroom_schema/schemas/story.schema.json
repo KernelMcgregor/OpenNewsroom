@@ -109,6 +109,9 @@
     },
     "hero": {
       "$ref": "#/$defs/Hero"
+    },
+    "review": {
+      "$ref": "#/$defs/Review"
     }
   },
   "$defs": {
@@ -256,6 +259,39 @@
         "licence": {
           "type": "string",
           "minLength": 1
+        }
+      }
+    },
+    "Review": {
+      "description": "The verifier's report on this story, for the person who approves it (ADR 0009).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "outcome",
+        "problems",
+        "needs_human"
+      ],
+      "properties": {
+        "outcome": {
+          "description": "pass, or block: still failing after the writer's revisions.",
+          "enum": [
+            "pass",
+            "block"
+          ]
+        },
+        "problems": {
+          "description": "What the verifier found wrong, story-wide and per claim.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "needs_human": {
+          "description": "Why a person must approve, even if the outcome is pass.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       }
     }

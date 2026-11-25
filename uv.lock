@@ -1615,6 +1615,8 @@ version = "0.0.0"
 source = { editable = "packages/core" }
 dependencies = [
     { name = "jsonschema" },
+    { name = "newsroom-agents" },
+    { name = "newsroom-connectors" },
     { name = "newsroom-memory" },
     { name = "newsroom-schema" },
     { name = "pyyaml" },
@@ -1623,6 +1625,8 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "jsonschema", specifier = ">=4.23" },
+    { name = "newsroom-agents", editable = "packages/agents" },
+    { name = "newsroom-connectors", editable = "packages/connectors" },
     { name = "newsroom-memory", editable = "packages/memory" },
     { name = "newsroom-schema", editable = "packages/schema" },
     { name = "pyyaml", specifier = ">=6.0" },
