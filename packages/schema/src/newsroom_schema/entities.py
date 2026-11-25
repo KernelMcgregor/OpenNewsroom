@@ -18,7 +18,7 @@ class Entity(BaseModel):
     name: Annotated[str, Field(min_length=1)]
     aliases: list[Annotated[str, StringConstraints(min_length=1)]] | None = None
     """
-    Other ways the entity is named. They drive dedupe and memory, so be thorough.
+    Other ways the entity is named. They drive dedupe and memory, so be thorough, but keep each one distinctive: a bare common word ("council") also matches other names ("County Council"). A leading "the" is ignored, so "The Times" and "Times" are the same name.
     """
     x_handles: list[Annotated[str, StringConstraints(pattern=r"^@[A-Za-z0-9_]{1,15}$")]] | None = (
         None
