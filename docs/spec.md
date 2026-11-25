@@ -373,7 +373,7 @@ Top search-engine results are never used directly; copyright and wrong-subject r
 
 ## Tech stack and reused components
 
-Build the orchestration, memory, verification and publishing layers. Reuse research. Keep everything runnable with `docker compose up` and one `.env` file.
+Build the orchestration, memory, verification and publishing layers. Reuse research. Keep everything runnable from a clone with `uv sync` and one `.env` file: local runs use SQLite + sqlite-vec, so Docker and a database server are optional, not required (ADR 0002).
 
 | Layer                     | Choice                                                                                     | Notes                                                                      |
 |---------------------------|--------------------------------------------------------------------------------------------|----------------------------------------------------------------------------|
@@ -384,7 +384,7 @@ Build the orchestration, memory, verification and publishing layers. Reuse resea
 | Outline/question planning | Ideas from [STORM](https://github.com/stanford-oval/storm) / Co-STORM                      | Perspective-guided questions feed X and web queries                        |
 | Web search                | Tavily by default, pluggable                                                               | Same interface for Serper, Brave and others                                |
 | X                         | Official API (pay-per-use), pluggable provider                                             | Hard daily budget                                                          |
-| Storage                   | SQLite + sqlite-vec for local, Postgres + pgvector for hosted                              | One schema, two backends                                                   |
+| Storage                   | SQLite + sqlite-vec for local (default), Postgres + pgvector for hosted                    | One schema, two backends; both tested in CI. Docker optional (ADR 0002)    |
 | Scheduler                 | APScheduler in-process; GitHub Actions cron option                                         | ARA shows Actions-only setups are popular for zero-infra users             |
 | Approval UI               | FastAPI + simple HTMX page, Telegram bot later                                             | Keep it small                                                              |
 

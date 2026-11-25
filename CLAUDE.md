@@ -22,7 +22,7 @@ If a request conflicts with the spec, stop and ask. If a decision changes the sp
 - Python 3.12 engine (`packages/*`, `apps/api`, `apps/worker`), managed with `uv` workspaces.
 - TypeScript web app (`apps/web`, `packages/ui`), Next.js, managed with `pnpm` + Turborepo.
 - Contracts live only in `packages/schema` as JSON Schema. Pydantic models and TS types are generated from it.
-- Storage: SQLite + sqlite-vec locally, Postgres + pgvector when hosted. One schema, two backends.
+- Storage: SQLite + sqlite-vec locally (the default; no Docker needed), Postgres + pgvector when hosted. One schema, two backends; tests run on both. Never make Docker a requirement (ADR 0002).
 - LLM access is provider-agnostic. Never hard-code a single vendor.
 
 ## How to work

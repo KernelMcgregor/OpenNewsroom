@@ -28,7 +28,7 @@ newsroom/
 │   ├── skills/              # project-specific skills
 │   └── agents/              # sub-agent definitions
 ├── CLAUDE.md / AGENTS.md    # rules for AI coding agents
-├── docker-compose.yml
+├── docker-compose.yml       # optional: Postgres + pgvector
 ├── pyproject.toml           # uv workspace root
 ├── package.json             # pnpm workspace root
 └── turbo.json
@@ -45,7 +45,7 @@ newsroom/
 | Tests | pytest, Vitest, Playwright for UI flows | Unit, integration, end to end |
 | CI | GitHub Actions running lint, types, tests and evals on every PR | Nothing merges red |
 | Releases | Changesets + conventional commits | Clean changelogs for an open-source audience |
-| Local run | `docker compose up` with Postgres + pgvector | One command for contributors |
+| Local run | `uv sync`, then the `newsroom` CLI on SQLite + sqlite-vec; `docker compose up` for Postgres + pgvector is optional | No Docker or database server needed to contribute |
 
 ## Rules for AI coding agents
 

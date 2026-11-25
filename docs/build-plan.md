@@ -8,8 +8,9 @@ The MVP gate (from the spec's roadmap) is: **one beat runs end to end from the C
 
 - uv workspace (`pyproject.toml`) and pnpm + Turborepo workspace (`package.json`, `turbo.json`).
 - Empty packages from `docs/monorepo.md`, each with a `README.md` and a passing smoke test.
-- `docker-compose.yml` with Postgres + pgvector. `.env.example` filled in.
-- CI on GitHub Actions: lint, types, tests.
+- Local storage is SQLite + sqlite-vec with zero setup (no Docker, no database server). `.env.example` filled in.
+- Optional `docker-compose.yml` with Postgres + pgvector for anyone who wants the hosted backend locally. Never required to run or test.
+- CI on GitHub Actions: lint, types, tests against SQLite, plus the same tests against Postgres + pgvector via a GitHub Actions service container (see ADR 0002).
 - Fill in the "Commands" section of `CLAUDE.md`.
 
 **Done when:** `uv run pytest` and `pnpm test` pass locally and in CI, and no features exist yet.
