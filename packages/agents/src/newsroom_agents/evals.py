@@ -21,7 +21,7 @@ import yaml
 from newsroom_agents.desk import Coverage, Desk
 from newsroom_agents.models import Model, ModelError, open_models
 from newsroom_agents.prompts import load_prompt
-from newsroom_agents.scout import Candidate
+from newsroom_agents.scout import TRUST_ORDER, Candidate
 from newsroom_memory.evidence import EvidenceItem, StoredEvidence
 
 # This file is packages/agents/src/newsroom_agents/evals.py; evals/ is at the repo root.
@@ -35,6 +35,7 @@ class DeskCase:
     candidate: Candidate
     evidence: list[StoredEvidence]
     coverage: list[Coverage]
+    cited: set[str]  # evidence our stories already cite
     expect: dict[str, Any]
 
 
@@ -78,11 +79,14 @@ def load_desk_cases(folder: Path) -> list[DeskCase]:
             evidence_ids=tuple(e.id for e in evidence),
             first_seen=min(times),
             last_seen=max(times),
-            max_trust="high",
+            max_trust=max((e.item.trust for e in evidence), key=TRUST_ORDER.__getitem__),
         )
         coverage = [Coverage(c["id"], c["headline"], str(c["published"])) for c in raw["coverage"]]
         name = path.relative_to(folder).with_suffix("").as_posix()
-        cases.append(DeskCase(name, raw["beat"], candidate, evidence, coverage, raw["expect"]))
+        cited = set(raw.get("cited", []))
+        cases.append(
+            DeskCase(name, raw["beat"], candidate, evidence, coverage, cited, raw["expect"])
+        )
     return cases
 
 
@@ -92,7 +96,7 @@ def run_desk(cases: list[DeskCase], model: Model, folder: Path | None = None) ->
     for case in cases:
         desk = Desk(model, prompt, case.beat)
         try:
-            decision = desk.decide(case.candidate, case.evidence, case.coverage, cited=set())
+            decision = desk.decide(case.candidate, case.evidence, case.coverage, case.cited)
         except ModelError as exc:
             results.append(CaseResult(case.name, False, [f"error: {exc}"]))
             continue

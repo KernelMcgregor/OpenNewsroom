@@ -156,6 +156,7 @@ def test_cited_items_are_context_but_never_the_story() -> None:
     "answer",
     [
         {**PITCH, "follows": "st_01JC2X7H4K9M3N5P8Q1R6S2T4V"},
+        {**PITCH, "story_type": "follow_up"},
     ],
 )
 def test_a_pitch_cannot_follow_a_story(answer: dict[str, Any]) -> None:
@@ -168,6 +169,7 @@ def test_skip_drops_leftover_fields() -> None:
     d, _ = desk({**PITCH, "action": "skip", "follows": "st_01JC2X7H4K9M3N5P8Q1R6S2T4V"})
     decision = d.decide(CANDIDATE, EVIDENCE, coverage=COVERAGE, cited=set())
     assert (decision.story_type, decision.angle, decision.follows) == (None, None, None)
+    assert decision.evidence_ids == ()
 
 
 def test_no_evidence_available_is_skipped_without_a_model_call() -> None:

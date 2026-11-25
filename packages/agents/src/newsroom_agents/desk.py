@@ -87,7 +87,7 @@ class Desk:
         )
         _check(decision)
         if decision.action == "skip":  # nothing downstream may act on a skip's leftovers
-            return DeskDecision("skip", decision.reason, None, None, None, decision.evidence_ids)
+            return DeskDecision("skip", decision.reason, None, None, None, ())
         return decision
 
 
@@ -127,7 +127,7 @@ def _check(d: DeskDecision) -> None:
         problem = f"{d.action} needs an angle and a story type"
     elif d.action == "follow_up" and (d.follows is None or d.story_type != "follow_up"):
         problem = "follow_up needs the story it follows and the story type follow_up"
-    elif d.action == "pitch" and d.follows is not None:
+    elif d.action == "pitch" and (d.follows is not None or d.story_type == "follow_up"):
         problem = "a pitch is a new story and can't follow one; that's a follow_up"
     if problem:
         raise ModelError(f"desk.decide: {problem}")
