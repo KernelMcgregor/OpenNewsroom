@@ -44,7 +44,7 @@ The MVP gate (from the spec's roadmap) is: **one beat runs end to end from the C
 
 - Live X watchlist with a hard daily budget, and web search.
 - Scheduler (cron sweeps + fast lane), daily story target.
-- Evals for writing quality in `evals/`, run in CI on prompt changes.
+- Evals for writing quality in `evals/`, run live on prompt changes with the results attached to the PR; CI tests the eval harness with scripted answers and never calls a real model (ADR 0007).
 - Run it on a real beat for two weeks. Log every error found.
 
 **Done when:** the MVP gate above is met.

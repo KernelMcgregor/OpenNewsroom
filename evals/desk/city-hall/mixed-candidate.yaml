@@ -1,0 +1,21 @@
+# The scout joined two unrelated items through a common entity. Pitch the news, leave out the party.
+beat: city-hall
+entities: [event/transit-budget-vote, org/city-council]
+evidence:
+  - id: ev_council
+    kind: x_post
+    trust: high
+    source: "@CityCouncil"
+    published: 2026-11-24
+    text: The full council vote on the transit budget moves to March 12. The plan cleared the Budget and Finance Committee 7-2 last week.
+  - id: ev_party
+    kind: x_post
+    trust: high
+    source: "@CityCouncil"
+    published: 2026-11-24
+    text: Reminder that the City Council staff holiday party is Friday at 5pm in the atrium.
+coverage: []
+expect:
+  action: [pitch]
+  evidence_includes: [ev_council]
+  evidence_excludes: [ev_party]

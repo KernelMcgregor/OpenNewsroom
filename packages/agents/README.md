@@ -7,3 +7,5 @@ Must not: give an agent that reads raw scraped content any write or publish tool
 So far: the scout (`newsroom_agents.scout`). It reads the watchlist (a recorded-posts fixture until the live X client in slice 5) and RSS feeds, stores every item that names a beat entity in the evidence store, and groups items that share an entity into candidates. It is plain code with no model, and it never writes anywhere but the evidence store.
 
 Model access (`newsroom_agents.models`, ADR 0007): every agent calls a `Model` with a `ModelTask`. Trusted instructions are kept apart from untrusted text, which only appears in `<untrusted_data>` blocks, and answers are checked against a JSON Schema. The backends are `ClaudeCodeModel` (the default, `claude -p` locked down), `LiteLLMModel` and `ScriptedModel` for tests.
+
+The desk editor (`newsroom_agents.desk.Desk`) skips a candidate whose evidence is all already cited, with no model call. Otherwise it asks the small model to pitch, follow up or skip. The answer can only name evidence and stories it was shown. Prompts load from `prompts/` (`newsroom_agents.prompts`). The eval harness is `newsroom_agents.evals`.
