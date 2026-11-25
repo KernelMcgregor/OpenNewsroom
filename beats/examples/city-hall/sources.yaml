@@ -7,6 +7,9 @@ x_watchlist:
   - handle: "@CityHallNews"
     trust: medium               # known local reporter
 
+# Recorded posts (all fictional) the scout reads until the live X client arrives (slice 5).
+x_fixture: fixtures/x_posts.json
+
 rss:
   - url: https://example.com/city/news.rss
     trust: medium

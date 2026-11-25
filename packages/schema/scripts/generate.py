@@ -15,6 +15,7 @@ SCHEMAS = {
     "beat.schema.json": "beat.py",
     "sources.schema.json": "sources.py",
     "entities.schema.json": "entities.py",
+    "x_posts.schema.json": "x_posts.py",
 }
 
 

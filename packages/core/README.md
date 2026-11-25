@@ -6,4 +6,4 @@ Must not: contain topic-specific logic; anything subject-specific belongs in a b
 
 Also owns story file IO (`newsroom_core.storyfile`): `load_story`, `save_story`, `parse_story` and `render_story`. They validate against the story schema on every read and write, and keep the body byte for byte.
 
-Also owns beat pack loading (`newsroom_core.beatpack.load_beat`, which reports every problem with its file and field) and entity resolution (`newsroom_core.entities.EntityIndex`: `resolve("the mayor")`, `find_mentions(text)`). Both read YAML through `newsroom_core.safeyaml`.
+Also owns beat pack loading (`newsroom_core.beatpack.load_beat`, which reports every problem with its file and field), reading YAML through `newsroom_core.safeyaml`. Entity resolution lives in `packages/memory`, so the agents can use it without depending on core.

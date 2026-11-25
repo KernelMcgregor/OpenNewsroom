@@ -128,3 +128,8 @@ def test_load_from_current_directory(pack: Path, monkeypatch: pytest.MonkeyPatch
 def test_data_folder_must_exist(pack: Path) -> None:
     shutil.rmtree(pack / "data")
     assert "beat.yaml: data_connector.dir: data is not a folder" in _problems(pack)
+
+
+def test_x_fixture_must_exist_inside_the_pack(pack: Path) -> None:
+    (pack / "fixtures" / "x_posts.json").unlink()
+    assert "sources.yaml: x_fixture: fixtures/x_posts.json does not exist" in _problems(pack)

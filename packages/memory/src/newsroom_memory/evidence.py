@@ -1,0 +1,109 @@
+"""The evidence store: every fetched post and page (spec: Newsroom memory). Quote checks,
+citations and no refetching all read from here.
+
+Evidence is untrusted input. It is cleaned and capped on the way in, and a URL is stored once:
+what we fetched first is the record, so a later edit can't rewrite what a story cited. A row a
+story created before anything was fetched (no text yet) is filled in by the first fetch.
+"""
+
+import hashlib
+import re
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Literal
+
+from sqlalchemy import Engine, select
+from sqlalchemy.dialects import postgresql, sqlite
+
+from newsroom_memory.tables import evidence
+
+MAX_TEXT_CHARS = 100_000
+MAX_SOURCE_CHARS = 200
+# Control characters except tab and newline: they hide text from readers and break prompts.
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+Kind = Literal["x_post", "article", "document", "video", "other"]
+Trust = Literal["high", "medium", "low"]
+
+
+def evidence_id(url: str) -> str:
+    """ev_ plus 16 hex characters of the URL's SHA-256: the same URL always gets the same id."""
+    return "ev_" + hashlib.sha256(url.encode("utf-8")).hexdigest()[:16]
+
+
+@dataclass(frozen=True)
+class EvidenceItem:
+    url: str
+    kind: Kind
+    trust: Trust
+    text: str
+    source: str | None = None
+    title: str | None = None
+    published_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class StoredEvidence:
+    id: str
+    item: EvidenceItem
+    fetched_at: datetime | None  # None: a story cited it before it was fetched
+
+
+class EvidenceStore:
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+
+    def add(self, item: EvidenceItem, fetched_at: datetime) -> str:
+        """Store an item and return its id. A URL already fetched keeps its first version."""
+        ev = evidence_id(item.url)
+        dialect = postgresql if self._engine.dialect.name == "postgresql" else sqlite
+        fetched = {
+            "raw_text": _clean(item.text),
+            "source": _clean(item.source)[:MAX_SOURCE_CHARS] if item.source else None,
+            "title": _clean(item.title) if item.title else None,
+            "published_at": _utc(item.published_at),
+            "fetched_at": _utc(fetched_at),
+        }
+        with self._engine.begin() as conn:
+            conn.execute(
+                dialect.insert(evidence)
+                .values(id=ev, url=item.url, kind=item.kind, trust=item.trust, **fetched)
+                .on_conflict_do_update(
+                    index_elements=["id"], set_=fetched, where=evidence.c.raw_text.is_(None)
+                )
+            )
+            stored_url = conn.execute(select(evidence.c.url).where(evidence.c.id == ev)).scalar()
+            if stored_url != item.url:  # raised inside the transaction, so nothing is written
+                raise ValueError(f"{ev} is already stored for {stored_url}, not {item.url}")
+        return ev
+
+    def get(self, evidence_id: str) -> StoredEvidence | None:
+        with self._engine.connect() as conn:
+            row = conn.execute(select(evidence).where(evidence.c.id == evidence_id)).first()
+        if row is None:
+            return None
+        item = EvidenceItem(
+            url=row.url,
+            kind=row.kind,
+            trust=row.trust,
+            text=row.raw_text or "",
+            source=row.source,
+            title=row.title,
+            published_at=_utc(row.published_at),
+        )
+        return StoredEvidence(row.id, item, _utc(row.fetched_at))
+
+    def by_url(self, url: str) -> str | None:
+        ev = evidence_id(url)
+        return ev if self.get(ev) is not None else None
+
+
+def _clean(text: str) -> str:
+    return _CONTROL.sub("", text)[:MAX_TEXT_CHARS]
+
+
+def _utc(moment: datetime | None) -> datetime | None:
+    """Store and return UTC; SQLite hands back naive datetimes, which are UTC here."""
+    if moment is None:
+        return None
+    return moment.astimezone(UTC) if moment.tzinfo else moment.replace(tzinfo=UTC)

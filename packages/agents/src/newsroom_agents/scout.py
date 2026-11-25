@@ -1,0 +1,268 @@
+"""The scout: reads the beat's watchlist and feeds, stores what it finds as evidence, and
+groups items into candidate events by the entities they name (spec: Sourcing, layer 1).
+
+Pure code, no model: everything it reads is untrusted and goes into the evidence store as
+data. Items that name none of the beat's entities are skipped. Items that share any entity
+are grouped into one candidate (a connected component); the desk editor decides what the
+candidates are worth, splits any a common entity glued together, and dedupes them against
+the ledger.
+"""
+
+import calendar
+import json
+import urllib.request
+from collections import defaultdict
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from html.parser import HTMLParser
+from pathlib import Path
+from typing import Protocol
+
+import feedparser
+from jsonschema import Draft202012Validator
+from pydantic import ValidationError
+
+from newsroom_memory.entities import EntityIndex
+from newsroom_memory.evidence import EvidenceItem, EvidenceStore, Trust
+from newsroom_schema import load_schema
+from newsroom_schema.sources import Sources
+from newsroom_schema.x_posts import XPosts
+
+TRUST_ORDER: dict[Trust, int] = {"low": 0, "medium": 1, "high": 2}
+MAX_FEED_BYTES = 5 * 1024 * 1024
+USER_AGENT = "newsroom/0.0 (+https://github.com/KernelMcgregor/OpenNewsroom)"
+
+
+@dataclass(frozen=True)
+class XPost:
+    id: str
+    handle: str
+    text: str
+    created_at: datetime
+
+    @property
+    def url(self) -> str:
+        return f"https://x.com/{self.handle.removeprefix('@')}/status/{self.id}"
+
+
+class XSource(Protocol):
+    def posts(self, handles: list[str], since: datetime) -> list[XPost]: ...
+
+
+class FeedFetcher(Protocol):
+    def fetch(self, url: str) -> bytes: ...
+
+
+@dataclass(frozen=True)
+class Candidate:
+    """A possible story: the entities it's about and the evidence that raised it."""
+
+    entities: tuple[str, ...]
+    evidence_ids: tuple[str, ...]
+    first_seen: datetime
+    last_seen: datetime
+    max_trust: Trust
+
+
+@dataclass(frozen=True)
+class SweepResult:
+    candidates: list[Candidate]
+    errors: list[str] = field(default_factory=list)
+
+
+class Scout:
+    def __init__(
+        self,
+        sources: Sources,
+        index: EntityIndex,
+        store: EvidenceStore,
+        x: XSource | None = None,
+        feeds: FeedFetcher | None = None,
+    ) -> None:
+        self._sources = sources
+        self._index = index
+        self._store = store
+        self._x = x
+        self._feeds = feeds
+
+    def sweep(self, since: datetime, now: datetime) -> SweepResult:
+        """Everything new since `since`, grouped into candidates, oldest first."""
+        errors: list[str] = []
+        items = [*self._x_items(since, errors), *self._feed_items(since, now, errors)]
+        found: list[tuple[frozenset[str], datetime, str, Trust]] = []
+        for item, seen in items:
+            mentioned = {m.entity_id for m in self._index.find_mentions(item.text)}
+            # A watched entity's own post is about it, named or not.
+            author = (
+                self._index.resolve(item.source) if item.kind == "x_post" and item.source else None
+            )
+            if author:
+                mentioned.add(author)
+            if mentioned:
+                ev = self._store.add(item, fetched_at=now)
+                found.append((frozenset(mentioned), seen, ev, item.trust))
+        candidates = []
+        for group in _connected(found):
+            candidates.append(
+                Candidate(
+                    entities=tuple(sorted(set().union(*(f[0] for f in group)))),
+                    evidence_ids=tuple(
+                        dict.fromkeys(ev for _, _, ev, _ in sorted(group, key=lambda f: f[1]))
+                    ),
+                    first_seen=min(f[1] for f in group),
+                    last_seen=max(f[1] for f in group),
+                    max_trust=max((f[3] for f in group), key=TRUST_ORDER.__getitem__),
+                )
+            )
+        candidates.sort(key=lambda c: (c.first_seen, c.entities))
+        return SweepResult(candidates, errors)
+
+    def _x_items(
+        self, since: datetime, errors: list[str]
+    ) -> Iterable[tuple[EvidenceItem, datetime]]:
+        handles = [w.handle for w in self._sources.x_watchlist or []]
+        trust = {w.handle.casefold(): w.trust for w in self._sources.x_watchlist or []}
+        if self._x is None or not handles:
+            return []
+        try:
+            posts = self._x.posts(handles, since)
+        except Exception as exc:  # a source failing must not stop the sweep
+            errors.append(f"x: {exc}")
+            return []
+        return [
+            (
+                EvidenceItem(
+                    url=p.url,
+                    kind="x_post",
+                    trust=trust[p.handle.casefold()],
+                    text=p.text,
+                    source=p.handle,
+                    published_at=p.created_at,
+                ),
+                p.created_at,
+            )
+            for p in posts
+            if p.handle.casefold() in trust and p.created_at >= since
+        ]
+
+    def _feed_items(
+        self, since: datetime, now: datetime, errors: list[str]
+    ) -> list[tuple[EvidenceItem, datetime]]:
+        if self._feeds is None:
+            return []
+        items = []
+        for feed in self._sources.rss or []:
+            try:
+                parsed = feedparser.parse(self._feeds.fetch(feed.url))
+            except Exception as exc:  # one bad feed must not stop the sweep
+                errors.append(f"{feed.url}: {exc}")
+                continue
+            source = parsed.feed.get("title") or feed.url
+            for entry in parsed.entries:
+                link = entry.get("link") or ""
+                if not link.startswith(("https://", "http://")):  # no javascript:, data:, ...
+                    continue
+                stamp = entry.get("published_parsed") or entry.get("updated_parsed")
+                published = datetime.fromtimestamp(calendar.timegm(stamp), UTC) if stamp else None
+                if published is not None and published < since:
+                    continue
+                title = _plain(entry.get("title", ""))
+                summary = _plain(entry.get("summary", ""))
+                text = f"{title}\n\n{summary}" if summary else title
+                item = EvidenceItem(
+                    url=link,
+                    kind="article",
+                    trust=feed.trust,
+                    text=text,
+                    source=source,
+                    title=title or None,
+                    published_at=published,
+                )
+                # Undated or future-dated: treat as seen now. The desk dedupes repeats against
+                # the ledger.
+                seen = published if published is not None and published <= now else now
+                items.append((item, seen))
+        return items
+
+
+def _connected[T: tuple[frozenset[str], datetime, str, Trust]](found: list[T]) -> list[list[T]]:
+    """Group items that share an entity, directly or through other items (union-find)."""
+    parent = list(range(len(found)))
+
+    def root(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    first_with: dict[str, int] = {}
+    for i, (entities, *_rest) in enumerate(found):
+        for entity in entities:
+            if entity in first_with:
+                parent[root(i)] = root(first_with[entity])
+            else:
+                first_with[entity] = i
+    groups: dict[int, list[T]] = defaultdict(list)
+    for i, item in enumerate(found):
+        groups[root(i)].append(item)
+    return list(groups.values())
+
+
+class FixtureXSource:
+    """Recorded posts from a JSON file (x_posts.schema.json), until the live X client."""
+
+    def __init__(self, path: Path) -> None:
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"{path.name}: {exc}") from exc
+        errors = list(Draft202012Validator(load_schema("x_posts")).iter_errors(data))
+        if errors:
+            where = ".".join(map(str, errors[0].absolute_path)) or "<root>"
+            raise ValueError(f"{path.name}: {where}: {errors[0].message}")
+        try:
+            records = XPosts.model_validate(data).root
+        except ValidationError as exc:
+            raise ValueError(f"{path.name}: {exc}") from exc
+        self._posts = [XPost(r.id, r.handle, r.text, r.created_at) for r in records]
+
+    def posts(self, handles: list[str], since: datetime) -> list[XPost]:
+        wanted = set(handles)
+        return [p for p in self._posts if p.handle in wanted and p.created_at >= since]
+
+
+class HttpFeedFetcher:
+    """Fetches a feed with a timeout and a size cap. Feeds come from the user's own beat
+    config, so redirects are followed and private addresses aren't blocked; anything that
+    fetches URLs found in scraped content needs stricter rules."""
+
+    def __init__(self, timeout: float = 15.0) -> None:
+        self._timeout = timeout
+
+    def fetch(self, url: str) -> bytes:
+        if not url.startswith(("https://", "http://")):
+            raise ValueError("only http(s) feeds are fetched")
+        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(request, timeout=self._timeout) as response:
+            body: bytes = response.read(MAX_FEED_BYTES + 1)
+        if len(body) > MAX_FEED_BYTES:
+            raise ValueError(f"feed is larger than {MAX_FEED_BYTES} bytes")
+        return body
+
+
+class _TextOnly(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+
+    def handle_data(self, data: str) -> None:
+        self.parts.append(data)
+
+
+def _plain(html: str) -> str:
+    """Text without markup or extra whitespace. Feeds put HTML in titles and summaries."""
+    parser = _TextOnly()
+    parser.feed(html)
+    parser.close()
+    return " ".join("".join(parser.parts).split())

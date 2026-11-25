@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KernelMcgregor/OpenNewsroom/schemas/x_posts.schema.json",
+  "title": "XPosts",
+  "description": "Recorded X posts, as the scout's X source returns them.",
+  "type": "array",
+  "items": {
+    "$ref": "#/$defs/XPost"
+  },
+  "$defs": {
+    "XPost": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "handle",
+        "text",
+        "created_at"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9]+$"
+        },
+        "handle": {
+          "type": "string",
+          "pattern": "^@[A-Za-z0-9_]{1,15}$"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "created_at": {
+          "description": "UTC, whole seconds, Z suffix.",
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+        }
+      }
+    }
+  }
+}

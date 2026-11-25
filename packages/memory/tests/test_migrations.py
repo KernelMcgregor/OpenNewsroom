@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from sqlalchemy import Engine, inspect
@@ -39,4 +40,33 @@ def test_sqlite_runs_in_wal_mode_with_foreign_keys(tmp_path: Path) -> None:
     with eng.connect() as conn:
         assert conn.exec_driver_sql("PRAGMA journal_mode").scalar() == "wal"
         assert conn.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1
+    eng.dispose()
+
+
+def test_foreign_keys_are_back_on_after_migrating(tmp_path: Path) -> None:
+    eng = create_engine(f"sqlite:///{tmp_path / 'x.db'}")
+    migrate(eng)
+    with eng.connect() as conn:
+        assert conn.exec_driver_sql("PRAGMA foreign_keys").scalar() == 1
+    eng.dispose()
+
+
+def test_a_step_that_breaks_foreign_keys_rolls_back(tmp_path: Path) -> None:
+    from sqlalchemy import insert
+    from sqlalchemy.engine import Connection
+
+    from newsroom_memory.db import _run
+    from newsroom_memory.tables import story_entities
+
+    eng = create_engine(f"sqlite:///{tmp_path / 'x.db'}")
+    migrate(eng)
+
+    def orphan(config: object) -> None:
+        connection: Connection = config.attributes["connection"]  # type: ignore[attr-defined]
+        connection.execute(insert(story_entities).values(story_id="st_x", entity_id="org/x"))
+
+    with pytest.raises(RuntimeError, match="broke foreign keys"):
+        _run(eng, orphan)
+    with eng.connect() as conn:
+        assert conn.exec_driver_sql("SELECT count(*) FROM story_entities").scalar() == 0
     eng.dispose()

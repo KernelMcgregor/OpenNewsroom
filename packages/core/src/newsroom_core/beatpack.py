@@ -9,8 +9,8 @@ import yaml
 from jsonschema import Draft202012Validator
 from pydantic import BaseModel, ValidationError
 
-from newsroom_core.entities import EntityIndex, collisions
 from newsroom_core.safeyaml import safe_load
+from newsroom_memory.entities import EntityIndex, collisions
 from newsroom_schema import load_schema
 from newsroom_schema.beat import Beat
 from newsroom_schema.entities import Entities, Entity
@@ -67,6 +67,8 @@ def load_beat(root: Path) -> BeatPack:
         sources = _validate(name, "sources", Sources, data, problems)
         for i, doc in enumerate(sources.document_sources or [] if sources else []):
             _pack_path(root, doc.path, f"{name}: document_sources.{i}.path", problems)
+        if sources and sources.x_fixture:
+            _pack_path(root, sources.x_fixture, f"{name}: x_fixture", problems, must_exist=True)
 
     entities: list[Entity] | None = None
     if entities_path is not None:

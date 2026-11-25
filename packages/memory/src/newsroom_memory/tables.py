@@ -72,6 +72,9 @@ evidence = Table(
     Column("trust", String, nullable=False),
     Column("fetched_at", DateTime(timezone=True)),
     Column("raw_text", Text),
+    Column("source", Text),  # who published it: an X handle, a feed's title, a site
+    Column("title", Text),
+    Column("published_at", DateTime(timezone=True)),
 )
 
 story_sources = Table(

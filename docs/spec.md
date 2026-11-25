@@ -108,7 +108,7 @@ A pack contains:
 | File            | Purpose                                                      |
 |-----------------|--------------------------------------------------------------|
 | `beat.yaml`     | Schedule, caps, publish targets, approval mode               |
-| `sources.yaml`  | X watchlist, RSS feeds, sites, search seed terms             |
+| `sources.yaml`  | X watchlist, RSS feeds, sites, search seed terms; `x_fixture` (recorded posts) for offline runs until the live X client |
 | `entities.yaml` | Canonical people/teams/events with aliases and X handles     |
 | `data/`        | The user's structured data for the built-in read-only fact source (e.g. one CSV per table) |
 | `style.md`      | House style, story types, banned phrasings, disclosure line  |
