@@ -1,6 +1,7 @@
 """Slice 3 done-when: `newsroom beat validate city-hall` passes, and "the mayor" resolves to the
 right entity and a fact is read for it (docs/build-plan.md)."""
 
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -13,9 +14,11 @@ REPO = Path(__file__).parents[1]
 
 
 def test_newsroom_beat_validate_city_hall_passes() -> None:
-    newsroom = Path(sys.executable).parent / "newsroom"
+    # The console script installed next to this interpreter (newsroom.exe on Windows).
+    newsroom = shutil.which("newsroom", path=str(Path(sys.executable).parent))
+    assert newsroom, "the newsroom script is not installed: run uv sync"
     result = subprocess.run(
-        [str(newsroom), "beat", "validate", "city-hall"],
+        [newsroom, "beat", "validate", "city-hall"],
         cwd=REPO,
         capture_output=True,
         text=True,

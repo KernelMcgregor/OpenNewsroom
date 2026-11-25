@@ -82,3 +82,15 @@ def test_beats_dir_finds_packs_from_anywhere(
     monkeypatch.setenv("NEWSROOM_BEATS", str(REPO / "beats"))
     code, _ = run(["beat", "validate", "city-hall"], capsys)
     assert code == 0
+
+
+def test_bare_name_is_not_shadowed_by_a_local_folder(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    local = Path(shutil.copytree(CITY_HALL, tmp_path / "city-hall"))
+    beat = local / "beat.yaml"
+    beat.write_text(beat.read_text().replace("approval: queue", "approval: yolo"))
+    monkeypatch.chdir(tmp_path)
+    beats = ["--beats-dir", str(REPO / "beats")]
+    assert run(["beat", "validate", *beats, "city-hall"], capsys)[0] == 0
+    assert run(["beat", "validate", *beats, "./city-hall"], capsys)[0] == 1

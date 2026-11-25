@@ -19,7 +19,9 @@ def main(argv: list[str] | None = None) -> int:
     validate = beat_commands.add_parser(
         "validate", help="check a beat pack and its data", epilog=EXIT_CODES
     )
-    validate.add_argument("pack", help="a beat name, or a path to a beat pack folder")
+    validate.add_argument(
+        "pack", help="a beat name (e.g. city-hall), or a folder path (e.g. ./my-pack)"
+    )
     validate.add_argument(
         "--beats-dir",
         type=Path,
@@ -49,7 +51,8 @@ def validate_beat(name: str, beats_dir: Path = Path("beats")) -> int:
             problems = open_fact_source(pack.root, pack.beat, pack.entities).check()
         except FactSourceError as exc:
             folder = pack.beat.data_connector.dir.rstrip("/")
-            problems = [f"{folder}/{p}" for p in exc.problems]
+            # Prefix bare file names ("orgs.csv: ...") with the pack's data folder.
+            problems = [p if "/" in p.split(":", 1)[0] else f"{folder}/{p}" for p in exc.problems]
     if problems:
         return _report(name, problems)
     sources = pack.sources
@@ -57,12 +60,16 @@ def validate_beat(name: str, beats_dir: Path = Path("beats")) -> int:
         f"{pack.beat.beat}: OK ({_count(len(pack.entities), 'entity', 'entities')}, "
         f"{_count(len(sources.x_watchlist or []), 'X account')}, "
         f"{_count(len(sources.rss or []), 'RSS feed')}, approval: {pack.beat.approval})"
+        f" [{root}]"
     )
     return 0
 
 
 def _find_pack(name: str, search: tuple[Path, ...]) -> Path | None:
-    candidates = [Path(name), *(d / name for d in search)]
+    """A bare name is only looked up in the beats folders, so a stray local folder can't
+    shadow a real pack. Anything with a path separator is a path."""
+    is_path = os.sep in name or "/" in name or name in (".", "..")
+    candidates = [Path(name)] if is_path else [d / name for d in search]
     return next((c for c in candidates if (c / "beat.yaml").is_file()), None)
 
 
