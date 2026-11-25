@@ -63,10 +63,13 @@ strict = true
 files = ["packages/*/src/newsroom_*", "packages/*/tests", "apps/*/src/newsroom_*", "apps/*/tests", "tests"]
 
 [[tool.mypy.overrides]]
-module = ["sqlite_vec", "feedparser"]
+module = ["sqlite_vec", "feedparser", "litellm"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["packages", "apps", "tests"]
-addopts = ["-ra", "--strict-markers", "--import-mode=importlib", "-m", "not postgres"]
-markers = ["postgres: needs a throwaway Postgres + pgvector database at TEST_DATABASE_URL (deselected by default)"]
+addopts = ["-ra", "--strict-markers", "--import-mode=importlib", "-m", "not postgres and not live"]
+markers = [
+    "postgres: needs a throwaway Postgres + pgvector database at TEST_DATABASE_URL (deselected by default)",
+    "live: calls a real model on the local login; never in CI (deselected by default)",
+]

@@ -387,7 +387,7 @@ Build the orchestration, memory, verification and publishing layers. Reuse resea
 |---------------------------|--------------------------------------------------------------------------------------------|----------------------------------------------------------------------------|
 | Language                  | Python 3.12                                                                                | Matches GPT Researcher and STORM, so we can import them                    |
 | Agent orchestration       | LangGraph, or a plain typed pipeline                                                       | A state machine per story makes retries and human steps explicit           |
-| LLM access                | Provider-agnostic (LiteLLM or similar)                                                     | Small model for triage and scoring, strong model for writing and verifying |
+| LLM access                | Claude Code CLI on the user's login (default), or LiteLLM with API keys (ADR 0007) | Small model for triage and scoring, strong model for writing and verifying |
 | Deep research             | [GPT Researcher](https://github.com/assafelovic/gpt-researcher) as a library or MCP server | Background research for a candidate                                        |
 | Outline/question planning | Ideas from [STORM](https://github.com/stanford-oval/storm) / Co-STORM                      | Perspective-guided questions feed X and web queries                        |
 | Web search                | Tavily by default, pluggable                                                               | Same interface for Serper, Brave and others                                |
