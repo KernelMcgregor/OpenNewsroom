@@ -1,0 +1,11 @@
+[project]
+name = "newsroom-agents"
+version = "0.0.0"
+description = "Scout, desk editor, researcher, writer, editor pass and verifier."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = []
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14.0"]
+build-backend = "uv_build"
