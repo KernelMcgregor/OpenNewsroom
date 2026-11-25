@@ -603,6 +603,12 @@ source = { editable = "apps/api" }
 name = "newsroom-connectors"
 version = "0.0.0"
 source = { editable = "packages/connectors" }
+dependencies = [
+    { name = "newsroom-schema" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "newsroom-schema", editable = "packages/schema" }]
 
 [[package]]
 name = "newsroom-core"

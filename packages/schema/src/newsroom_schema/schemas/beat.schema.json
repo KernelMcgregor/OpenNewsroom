@@ -91,7 +91,7 @@
       "pattern": "^[A-Za-z0-9_.][A-Za-z0-9_./-]*$"
     },
     "DataConnector": {
-      "description": "A built-in, read-only fact source. csv: each <table>.csv in dir is a table with an id column.",
+      "description": "A built-in, read-only fact source. csv: each <table>.csv in dir is a table with an id column; an entity's row is its data_key in the table for its kind.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -104,8 +104,26 @@
         },
         "dir": {
           "$ref": "#/$defs/PackFile"
+        },
+        "tables": {
+          "description": "Table for each entity kind, e.g. {event: votes}. A kind not listed uses the table named after it.",
+          "type": "object",
+          "propertyNames": {
+            "pattern": "^[a-z]+$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/TableName"
+          }
+        },
+        "events": {
+          "description": "Table of dated events (id, date, ...) for recent_events.",
+          "$ref": "#/$defs/TableName"
         }
       }
+    },
+    "TableName": {
+      "type": "string",
+      "pattern": "^[a-z0-9_]+$"
     }
   }
 }

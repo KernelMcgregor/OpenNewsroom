@@ -24,6 +24,8 @@ coverage/
 *.db
 *.sqlite
 data/
+# Beat packs ship their fact-source data.
+!beats/**/data/
 output/
 
 # OS / editors

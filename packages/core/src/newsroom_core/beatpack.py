@@ -55,7 +55,10 @@ def load_beat(root: Path) -> BeatPack:
         ref("style", "style.md"),
     )
     if beat is not None and beat.data_connector is not None:
-        _pack_path(root, beat.data_connector.dir, "beat.yaml: data_connector.dir", problems)
+        label = "beat.yaml: data_connector.dir"
+        folder = _pack_path(root, beat.data_connector.dir, label, problems)
+        if folder is not None and not folder.is_dir():
+            problems.append(f"{label}: {beat.data_connector.dir} is not a folder")
 
     sources = None
     if sources_path is not None:

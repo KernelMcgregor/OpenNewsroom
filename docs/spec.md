@@ -124,7 +124,11 @@ max_stories_per_day: 6
 approval: queue                 # queue | auto | auto_after_checks
 sources: sources.yaml
 entities: entities.yaml
-data_connector: {kind: csv, dir: data}   # built-in, read-only (ADR 0005)
+data_connector:                 # built-in, read-only (ADR 0005)
+  kind: csv
+  dir: data                     # one <table>.csv per table, each with an id column
+  tables: {event: votes}        # table per entity kind; unlisted kinds use their own name
+  events: events                # dated table (id, date, ...) for recent_events
 style: style.md
 budget:
   x_reads_per_day: 1500         # ~$7.50/day at $0.005 per read

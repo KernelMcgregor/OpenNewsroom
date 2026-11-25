@@ -123,3 +123,8 @@ def test_non_string_field_is_reported_once(pack: Path) -> None:
 def test_load_from_current_directory(pack: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(pack)
     assert load_beat(Path(".")).beat.beat == "city-hall"
+
+
+def test_data_folder_must_exist(pack: Path) -> None:
+    shutil.rmtree(pack / "data")
+    assert "beat.yaml: data_connector.dir: data is not a folder" in _problems(pack)
