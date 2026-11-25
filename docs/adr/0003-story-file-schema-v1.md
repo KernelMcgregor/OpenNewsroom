@@ -21,4 +21,5 @@ The story markdown file is the source of truth, and other people's tools (static
 ## Consequences
 - Every story file can be validated by any JSON Schema tool, in any language.
 - Pydantic can't enforce `uniqueItems` or a pattern on datetimes, so the file loader and writer validate against the JSON Schema as well as the models.
+- The schema checks shape, not meaning. The story file loader also checks that every `ev_…` id in a claim's `via` appears in `sources`. Empty `sources` and `claims` are valid (a fresh draft has none); refusing to publish a story with nothing verified is the verifier gate's job.
 - Adding an optional field is a schema change plus regeneration; removing or renaming one means `schema_version: 2` and a migration note.
