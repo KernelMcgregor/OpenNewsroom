@@ -1,0 +1,102 @@
+"""Ledger tables, one definition for SQLite and Postgres (spec: Newsroom memory).
+
+Each story row keeps its full validated frontmatter as JSON, so it reloads exactly. The other
+tables hold the same facts split out for lookup. Change a table here, then add a migration.
+"""
+
+from sqlalchemy import (
+    JSON,
+    Column,
+    DateTime,
+    ForeignKey,
+    Integer,
+    MetaData,
+    String,
+    Table,
+    Text,
+)
+
+metadata = MetaData(
+    naming_convention={
+        "ix": "ix_%(table_name)s_%(column_0_name)s",
+        "uq": "uq_%(table_name)s_%(column_0_name)s",
+        "fk": "fk_%(table_name)s_%(column_0_name)s_%(referred_table_name)s",
+        "pk": "pk_%(table_name)s",
+    }
+)
+
+threads = Table(
+    "threads",
+    metadata,
+    Column("id", String, primary_key=True),
+    Column("beat", String, nullable=False),
+)
+
+stories = Table(
+    "stories",
+    metadata,
+    Column("id", String, primary_key=True),
+    Column("beat", String, nullable=False, index=True),
+    Column("type", String, nullable=False),
+    Column("status", String, nullable=False, index=True),
+    Column("headline", Text, nullable=False),
+    Column("created", DateTime(timezone=True), nullable=False, index=True),
+    Column("thread_id", String, ForeignKey("threads.id"), index=True),
+    # Plain JSON, not JSONB: JSONB re-sorts object keys, which would reorder channels and
+    # break byte-identical reloads.
+    Column("frontmatter", JSON, nullable=False),
+    Column("body", Text, nullable=False),
+)
+
+entities = Table(
+    "entities",
+    metadata,
+    Column("id", String, primary_key=True),
+    Column("kind", String, nullable=False),
+    Column("name", Text),
+)
+
+story_entities = Table(
+    "story_entities",
+    metadata,
+    Column("story_id", String, ForeignKey("stories.id", ondelete="CASCADE"), primary_key=True),
+    Column("entity_id", String, ForeignKey("entities.id"), primary_key=True, index=True),
+)
+
+evidence = Table(
+    "evidence",
+    metadata,
+    Column("id", String, primary_key=True),
+    Column("url", Text, nullable=False),
+    Column("kind", String, nullable=False),
+    Column("trust", String, nullable=False),
+    Column("fetched_at", DateTime(timezone=True)),
+    Column("raw_text", Text),
+)
+
+story_sources = Table(
+    "story_sources",
+    metadata,
+    Column("story_id", String, ForeignKey("stories.id", ondelete="CASCADE"), primary_key=True),
+    Column("evidence_id", String, ForeignKey("evidence.id"), primary_key=True, index=True),
+    Column("position", Integer, nullable=False),
+)
+
+claims = Table(
+    "claims",
+    metadata,
+    Column("story_id", String, ForeignKey("stories.id", ondelete="CASCADE"), primary_key=True),
+    Column("position", Integer, primary_key=True),
+    Column("text", Text, nullable=False),
+    Column("verdict", String, nullable=False, index=True),
+    Column("via", JSON, nullable=False),
+)
+
+# related_id has no foreign key: a story may point at one that isn't in this ledger.
+story_related = Table(
+    "story_related",
+    metadata,
+    Column("story_id", String, ForeignKey("stories.id", ondelete="CASCADE"), primary_key=True),
+    Column("related_id", String, primary_key=True, index=True),
+    Column("position", Integer, nullable=False),
+)

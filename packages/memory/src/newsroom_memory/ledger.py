@@ -1,0 +1,148 @@
+"""The story ledger: every story the newsroom has written, with its links (spec: Newsroom
+memory). Saving a story replaces its previous version and link rows in one transaction.
+
+Threads, entities and evidence are shared across stories. The first story to mention one
+creates its row; later stories must agree with it (same beat, same url and kind) or the save
+is refused. Evidence trust is recorded at first sighting; each story keeps its own view of
+trust in its frontmatter.
+"""
+
+from collections import Counter
+from dataclasses import dataclass
+from datetime import UTC
+from typing import Any
+
+from sqlalchemy import Connection, Engine, Table, delete, insert, select, update
+from sqlalchemy.dialects import postgresql, sqlite
+
+from newsroom_memory.tables import (
+    claims,
+    entities,
+    evidence,
+    stories,
+    story_entities,
+    story_related,
+    story_sources,
+    threads,
+)
+from newsroom_schema import Story
+
+
+class LedgerError(ValueError):
+    """A story conflicts with itself or with what the ledger already holds."""
+
+
+@dataclass(frozen=True)
+class StoredStory:
+    frontmatter: Story
+    body: str
+
+
+class StoryLedger:
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+
+    def save(self, story: Story, body: str) -> None:
+        _check_no_repeats(story)
+        with self._engine.begin() as conn:
+            if story.thread:
+                _ensure(conn, threads, {"id": story.thread, "beat": story.beat}, ["beat"])
+            for entity_id in story.entities:
+                _ensure(conn, entities, {"id": entity_id, "kind": entity_id.split("/", 1)[0]}, [])
+            for s in story.sources:
+                row = {"id": s.id, "url": s.url, "kind": s.kind, "trust": s.trust}
+                _ensure(conn, evidence, row, ["url", "kind"])
+            values: dict[str, Any] = {
+                "beat": story.beat,
+                "type": story.type,
+                "status": story.status,
+                "headline": story.headline,
+                # SQLite drops offsets, so store the UTC instant on both backends.
+                "created": story.created.astimezone(UTC),
+                "thread_id": story.thread,
+                "frontmatter": story.model_dump(mode="json", exclude_none=True),
+                "body": body,
+            }
+            exists = conn.execute(select(stories.c.id).where(stories.c.id == story.id)).first()
+            if exists:
+                conn.execute(update(stories).where(stories.c.id == story.id).values(**values))
+                for table in (story_entities, story_sources, claims, story_related):
+                    conn.execute(delete(table).where(table.c.story_id == story.id))
+            else:
+                conn.execute(insert(stories).values(id=story.id, **values))
+            _insert_links(conn, story)
+
+    def get(self, story_id: str) -> StoredStory | None:
+        with self._engine.connect() as conn:
+            row = conn.execute(
+                select(stories.c.frontmatter, stories.c.body).where(stories.c.id == story_id)
+            ).first()
+        if row is None:
+            return None
+        return StoredStory(frontmatter=Story.model_validate(row.frontmatter), body=row.body)
+
+    def stories_for_entity(self, entity_id: str) -> list[str]:
+        """Ids of stories that mention an entity, oldest id first."""
+        with self._engine.connect() as conn:
+            return list(
+                conn.scalars(
+                    select(story_entities.c.story_id)
+                    .where(story_entities.c.entity_id == entity_id)
+                    .order_by(story_entities.c.story_id)
+                )
+            )
+
+
+def _check_no_repeats(story: Story) -> None:
+    # The JSON Schema forbids these, but a Story built in code skips it; the link tables can't
+    # hold repeats.
+    for field, ids in (
+        ("entities", story.entities),
+        ("related", story.related or []),
+        ("sources", [s.id for s in story.sources]),
+    ):
+        repeated = sorted(i for i, n in Counter(ids).items() if n > 1)
+        if repeated:
+            raise LedgerError(f"{field} repeats {', '.join(repeated)}")
+
+
+def _ensure(conn: Connection, table: Table, row: dict[str, Any], must_match: list[str]) -> None:
+    """Insert a shared row if it's missing (safe under concurrent saves), then check that
+    the stored row agrees with this story on the must_match columns."""
+    dialect = postgresql if conn.dialect.name == "postgresql" else sqlite
+    conn.execute(dialect.insert(table).values(**row).on_conflict_do_nothing(index_elements=["id"]))
+    if not must_match:
+        return
+    stored = conn.execute(
+        select(*(table.c[col] for col in must_match)).where(table.c.id == row["id"])
+    ).one()
+    expected = tuple(row[col] for col in must_match)
+    if tuple(stored) != expected:
+        raise LedgerError(
+            f"{row['id']} is already stored with {dict(zip(must_match, stored, strict=True))}, "
+            f"not {dict(zip(must_match, expected, strict=True))}"
+        )
+
+
+def _insert_links(conn: Connection, story: Story) -> None:
+    links: list[tuple[Table, list[dict[str, Any]]]] = [
+        (story_entities, [{"entity_id": e} for e in story.entities]),
+        (
+            story_sources,
+            [{"evidence_id": s.id, "position": i} for i, s in enumerate(story.sources)],
+        ),
+        (
+            claims,
+            [
+                {"position": i, "text": c.text, "verdict": c.verdict, "via": c.via}
+                for i, c in enumerate(story.claims)
+            ],
+        ),
+        (
+            story_related,
+            [{"related_id": r, "position": i} for i, r in enumerate(story.related or [])],
+        ),
+    ]
+    for table, rows in links:
+        if rows:
+            conn.execute(insert(table), [{"story_id": story.id, **row} for row in rows])

@@ -1,0 +1,132 @@
+"""The story ledger: save, reload, replace, link tables, evidence integrity."""
+
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
+
+import pytest
+from sqlalchemy import Engine, func, insert, select
+from sqlalchemy.exc import IntegrityError
+
+from newsroom_memory.db import migrate
+from newsroom_memory.ledger import LedgerError, StoredStory, StoryLedger
+from newsroom_memory.tables import claims, evidence, stories, story_entities
+from newsroom_schema import Story
+
+MakeStory = Callable[..., tuple[Story, str]]
+
+OTHER_ID = "st_01JE0000000000000000000000"
+
+
+@pytest.fixture
+def ledger(engine: Engine) -> Iterator[StoryLedger]:
+    migrate(engine)
+    yield StoryLedger(engine)
+
+
+def _count(engine: Engine, table: object) -> int:
+    with engine.connect() as conn:
+        return int(conn.execute(select(func.count()).select_from(table)).scalar_one())  # type: ignore[arg-type]
+
+
+def test_saved_story_reloads_identically(ledger: StoryLedger, make_story: MakeStory) -> None:
+    story, body = make_story()
+    ledger.save(story, body)
+    assert ledger.get(story.id) == StoredStory(frontmatter=story, body=body)
+
+
+def test_unknown_story_is_none(ledger: StoryLedger) -> None:
+    assert ledger.get(OTHER_ID) is None
+
+
+def test_resaving_replaces_claims_and_links(
+    ledger: StoryLedger, engine: Engine, make_story: MakeStory
+) -> None:
+    story, body = make_story()
+    ledger.save(story, body)
+    assert _count(engine, claims) == 2
+    revised = story.model_copy(
+        update={"claims": story.claims[:1], "entities": ["org/city-council"]}
+    )
+    ledger.save(revised, body + "\nUpdated.\n")
+    reloaded = ledger.get(story.id)
+    assert reloaded == StoredStory(frontmatter=revised, body=body + "\nUpdated.\n")
+    assert _count(engine, claims) == 1
+    assert ledger.stories_for_entity("person/maria-alvarez") == []
+    assert ledger.stories_for_entity("org/city-council") == [story.id]
+
+
+def test_entity_index_finds_stories(ledger: StoryLedger, make_story: MakeStory) -> None:
+    story, body = make_story()
+    ledger.save(story, body)
+    other, _ = make_story(id=OTHER_ID, entities=["person/maria-alvarez"])
+    ledger.save(other, body)
+    assert ledger.stories_for_entity("person/maria-alvarez") == sorted([story.id, OTHER_ID])
+
+
+def test_shared_evidence_is_stored_once(
+    ledger: StoryLedger, engine: Engine, make_story: MakeStory
+) -> None:
+    story, body = make_story()
+    ledger.save(story, body)
+    other, _ = make_story(id=OTHER_ID)
+    ledger.save(other, body)
+    assert _count(engine, evidence) == 2
+
+
+def test_conflicting_evidence_is_refused_and_nothing_is_saved(
+    ledger: StoryLedger, make_story: MakeStory
+) -> None:
+    story, body = make_story()
+    ledger.save(story, body)
+    sources = [s.model_copy(update={"url": "https://example.com/other"}) for s in story.sources]
+    other, _ = make_story(id=OTHER_ID)
+    other = other.model_copy(update={"sources": sources})
+    with pytest.raises(LedgerError, match="ev_123"):
+        ledger.save(other, body)
+    assert ledger.get(OTHER_ID) is None
+
+
+def test_foreign_keys_are_enforced(ledger: StoryLedger, engine: Engine) -> None:
+    with pytest.raises(IntegrityError), engine.begin() as conn:
+        conn.execute(insert(story_entities).values(story_id=OTHER_ID, entity_id="org/nobody"))
+
+
+def test_channel_order_survives_the_round_trip(ledger: StoryLedger, make_story: MakeStory) -> None:
+    # Postgres JSONB would re-sort these keys (shorter first) and break byte-identical reloads.
+    channels = {"site_markdown": {"status": "published"}, "x_thread": {"status": "pending"}}
+    story, body = make_story(channels=channels)
+    ledger.save(story, body)
+    stored = ledger.get(story.id)
+    assert stored is not None
+    assert list(stored.frontmatter.channels or {}) == ["site_markdown", "x_thread"]
+
+
+def test_created_is_stored_as_utc(
+    ledger: StoryLedger, engine: Engine, make_story: MakeStory
+) -> None:
+    story, body = make_story(created="2026-11-24T23:30:00+05:00")
+    ledger.save(story, body)
+    with engine.connect() as conn:
+        created = conn.execute(select(stories.c.created)).scalar_one()
+    assert created.replace(tzinfo=created.tzinfo or UTC) == datetime(
+        2026, 11, 24, 18, 30, tzinfo=UTC
+    )
+
+
+@pytest.mark.parametrize("field", ["entities", "related", "sources"])
+def test_repeated_items_raise_ledger_error(
+    ledger: StoryLedger, make_story: MakeStory, field: str
+) -> None:
+    story, body = make_story()
+    items = getattr(story, field)
+    story = story.model_copy(update={field: [*items, items[0]]})
+    with pytest.raises(LedgerError, match=field):
+        ledger.save(story, body)
+
+
+def test_thread_beat_conflict_is_refused(ledger: StoryLedger, make_story: MakeStory) -> None:
+    story, body = make_story()
+    ledger.save(story, body)
+    other, _ = make_story(id=OTHER_ID, beat="parks")
+    with pytest.raises(LedgerError, match="thread/transit-budget"):
+        ledger.save(other, body)

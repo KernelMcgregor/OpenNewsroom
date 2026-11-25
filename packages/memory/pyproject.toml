@@ -4,8 +4,21 @@ version = "0.0.0"
 description = "Newsroom memory: story ledger, evidence, claims and hybrid retrieval."
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = ["sqlite-vec>=0.1.9"]
+dependencies = [
+    "alembic>=1.16",
+    "newsroom-schema",
+    "sqlalchemy>=2.0",
+    "sqlite-vec>=0.1.9",
+]
+
+[project.optional-dependencies]
+postgres = [
+    "psycopg[binary]>=3.2",
+]
 
 [build-system]
 requires = ["uv_build>=0.13.10,<0.14.0"]
 build-backend = "uv_build"
+
+[tool.uv.sources]
+newsroom-schema = { workspace = true }

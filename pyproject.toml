@@ -60,13 +60,13 @@ known-first-party = ["newsroom_*"]
 python_version = "3.12"
 strict = true
 # newsroom_* globs skip the TypeScript packages (packages/ui, apps/web).
-files = ["packages/*/src/newsroom_*", "packages/*/tests", "apps/*/src/newsroom_*", "apps/*/tests"]
+files = ["packages/*/src/newsroom_*", "packages/*/tests", "apps/*/src/newsroom_*", "apps/*/tests", "tests"]
 
 [[tool.mypy.overrides]]
 module = ["sqlite_vec"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
-testpaths = ["packages", "apps"]
+testpaths = ["packages", "apps", "tests"]
 addopts = ["-ra", "--strict-markers", "--import-mode=importlib", "-m", "not postgres"]
-markers = ["postgres: needs a Postgres + pgvector database at DATABASE_URL (deselected by default)"]
+markers = ["postgres: needs a throwaway Postgres + pgvector database at TEST_DATABASE_URL (deselected by default)"]

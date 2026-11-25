@@ -55,13 +55,15 @@ uv run pytest                    # tests (Postgres tests are deselected)
 uv run ruff check . && uv run ruff format --check .   # lint and format check
 uv run ruff format .             # format
 uv run mypy                      # types (strict)
+uv run python packages/schema/scripts/generate.py   # regenerate models after a schema change
+(cd packages/memory && uv run alembic revision --autogenerate -m "...")  # new DB migration
 ```
 
 Optional Postgres + pgvector leg (CI runs it on every PR):
 
 ```bash
 docker compose up -d
-DATABASE_URL=postgresql://newsroom:newsroom@localhost:5432/newsroom uv run pytest -m postgres
+TEST_DATABASE_URL=postgresql://newsroom:newsroom@localhost:5432/newsroom uv run pytest -m postgres   # wipes that DB
 ```
 
 TypeScript (pnpm + Turborepo):
