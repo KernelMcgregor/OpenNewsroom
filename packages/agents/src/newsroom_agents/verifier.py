@@ -75,8 +75,9 @@ class Verifier:
         titles = {p.fields["title"] for p in people}
         blocked = False
         checks = []
+        tables = set(self._facts.tables())
         for claim in draft.claims:
-            check, blocks = _check_claim(claim, evidence, rows, titles)
+            check, blocks = _check_claim(claim, evidence, rows, titles, tables)
             checks.append(check)
             blocked = blocked or blocks
             if check.verdict == "fail":
@@ -116,6 +117,7 @@ def _check_claim(
     evidence: Mapping[str, StoredEvidence],
     rows: Mapping[str, Record | None],
     titles: set[str],
+    tables: set[str],
 ) -> tuple[ClaimCheck, bool]:
     problems: list[str] = []
     blocks = False
@@ -127,9 +129,13 @@ def _check_claim(
     for ref in claim.via:
         if ref.startswith("data:"):
             row = rows.get(ref)
-            if row is None:
+            table, slash, key = ref.removeprefix("data:").partition("/")
+            if row is None and slash and key and table in tables:
                 problems.append(f"{ref} no longer exists in the fact source")
-                blocks = True
+                blocks = True  # a real row vanished since writing: a person must look
+                continue
+            if row is None:
+                problems.append(f"{ref} is not a row in the fact source")  # the writer can fix
                 continue
             cited_rows.append(row)
             allowed += _row_facts(row)
@@ -290,13 +296,13 @@ def _same(fact: Fact, other: Fact, strict_year: bool = False) -> bool:
 
 
 def _score_in_rows(fact: Fact, rows: list[Record]) -> bool:
-    """A score like 7-2 matches a row with 7 and 2 in two fields, in the row's column order."""
+    """A score like 7-2 matches a row with 7 and 2 in two adjacent fields, in that order (yes,
+    no), so two unrelated numbers in the row can't vouch for it."""
     if fact.kind != "score":
         return False
     a, b = fact.value
     for row in rows:
         values = [v for k, v in row.fields.items() if k != "id"]
-        for i, value in enumerate(values):
-            if value == a and b in values[i + 1 :]:
-                return True
+        if any(values[i] == a and values[i + 1] == b for i in range(len(values) - 1)):
+            return True
     return False

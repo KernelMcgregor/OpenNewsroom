@@ -390,3 +390,16 @@ def test_hidden_characters_in_a_claim_fail_through_verify() -> None:
 def test_arabic_percent_sign_is_part_of_a_number() -> None:
     draft = Draft(**{**GOOD.__dict__, "body": GOOD.body + f"\n\nUp 12{chr(0x66A)}."})
     assert any("12" in p for p in verify(draft).problems)
+
+
+@pytest.mark.parametrize("ref", ["data:votes", "data:nosuchtable/1"])
+def test_malformed_or_unknown_data_refs_are_fixable_not_blocked(ref: str) -> None:
+    claims = (*GOOD.claims, DraftClaim("Something", (ref,)))
+    result = verify(Draft(**{**GOOD.__dict__, "claims": claims}))
+    assert result.outcome == "fixable" and result.claims[-1].verdict == "fail"
+
+
+def test_a_score_needs_two_adjacent_columns() -> None:
+    facts = Facts()
+    facts.rows[("votes", "5521")] = {"id": "5521", "age": "7", "date": "2026-11-17", "count": "2"}
+    assert verify(GOOD, facts).claims[1].verdict == "fail"
