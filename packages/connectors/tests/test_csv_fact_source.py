@@ -169,3 +169,18 @@ def test_symlinked_tables_are_refused(data: Path, tmp_path: Path) -> None:
     with pytest.raises(FactSourceError) as exc:
         source(data)
     assert exc.value.problems == ["leak.csv: symlinks are not allowed in a data folder"]
+
+
+def test_get_record_by_table_and_key(data: Path) -> None:
+    facts = source(data)
+    record = facts.get_record("votes", "42")
+    assert record is not None and record.via == "data:votes/42" and record.fields["yes"] == "4"
+    assert facts.get_record("votes", "999") is None
+    assert facts.get_record("nope", "42") is None
+
+
+def test_tables_and_records(data: Path) -> None:
+    facts = source(data)
+    assert facts.tables() == ["events", "org", "person", "votes"]
+    assert [r.via for r in facts.records("person")] == ["data:person/7", "data:person/8"]
+    assert facts.records("nope") == []

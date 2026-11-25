@@ -46,6 +46,19 @@ class FactSource(Protocol):
         Raises FactSourceError for an unknown field."""
         ...
 
+    def get_record(self, table: str, key: str) -> Record | None:
+        """A row by its table and key (what data:<table>/<key> cites). Sources may load their
+        data once (the CSV source does, when opened): open a fresh source per run."""
+        ...
+
+    def tables(self) -> list[str]:
+        """The source's table names."""
+        ...
+
+    def records(self, table: str) -> list[Record]:
+        """Every row of a table, e.g. so the verifier knows everyone's current title."""
+        ...
+
     def search(self, query: str, limit: int = 20) -> list[Record]: ...
 
     def recent_events(self, since: date) -> list[Record]:

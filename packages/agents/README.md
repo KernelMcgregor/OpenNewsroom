@@ -11,3 +11,5 @@ Model access (`newsroom_agents.models`, ADR 0007): every agent calls a `Model` w
 The desk editor (`newsroom_agents.desk.Desk`) skips a candidate whose evidence is all already cited, with no model call. Otherwise it asks the small model to pitch, follow up or skip. The answer can only name evidence and stories it was shown. Prompts load from `prompts/` (`newsroom_agents.prompts`). The eval harness is `newsroom_agents.evals`.
 
 The writer (`newsroom_agents.writer.Writer`) turns a `Brief` (type, angle, evidence, fact-source records, coverage, house style) into a `Draft` whose every claim cites ids it was given. `revise` fixes only the verifier's problems.
+
+The verifier (`newsroom_agents.verifier`, ADR 0008) is plain code. It checks exact quotes (`newsroom_agents.quotes`), re-reads cited data rows now, checks numbers and titles against them, applies the news-sourcing rule, and requires every number in the copy to belong to a claim. Outcomes: pass, fixable or block. Changes here follow the `verifier-change` skill.

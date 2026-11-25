@@ -64,6 +64,16 @@ class CsvFactSource:
         # A blank cell is no value, never something to cite ("0 votes", "no result").
         return Fact(entity_id, field, value, record.via) if value else None
 
+    def get_record(self, table: str, key: str) -> Record | None:
+        row = self._tables.get(table, {}).get(key)
+        return None if row is None else Record(table, key, row)
+
+    def tables(self) -> list[str]:
+        return sorted(self._tables)
+
+    def records(self, table: str) -> list[Record]:
+        return [Record(table, key, row) for key, row in self._tables.get(table, {}).items()]
+
     def search(self, query: str, limit: int = 20) -> list[Record]:
         needle = query.strip().casefold()
         if not needle:
