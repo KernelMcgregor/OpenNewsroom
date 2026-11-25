@@ -1,3 +1,5 @@
+# Listed explicitly, not globbed: apps/* and packages/* also hold the Python
+# (uv) packages. Add each new TypeScript package here.
 packages:
   - apps/web
   - packages/ui
