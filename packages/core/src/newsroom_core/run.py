@@ -51,24 +51,25 @@ def run_once(
         if x is None and pack.sources.x_fixture:
             x = FixtureXSource(pack.root / pack.sources.x_fixture)
         pipeline = Pipeline.open(pack, home.engine, home.stories, models.small, models.strong)
-    except Exception as exc:  # a broken fixture or data file: report it, don't crash
+        feeds = None if offline else HttpFeedFetcher()
+        store = EvidenceStore(home.engine)
+        sweep = Scout(pack.sources, pack.index, store, x=x, feeds=feeds).sweep(since, now)
+        made_today = _stories_today(home, now)
+    except Exception as exc:  # a broken fixture, data file or database: report it, don't crash
         return RunReport(errors=[f"source: {exc}"])
-    feeds = None if offline else HttpFeedFetcher()
-    store = EvidenceStore(home.engine)
-    sweep = Scout(pack.sources, pack.index, store, x=x, feeds=feeds).sweep(since, now)
     report = RunReport(candidates=len(sweep.candidates))
     report.errors += [f"source: {e}" for e in sweep.errors]
+    cap = pack.beat.max_stories_per_day
     for i, candidate in enumerate(sweep.candidates):
-        if _stories_today(home, now) >= pack.beat.max_stories_per_day:
+        if made_today >= cap:
             report.capped = True
             left = len(sweep.candidates) - i
-            report.lines.append(f"daily cap of {pack.beat.max_stories_per_day} reached; "
-                                f"{left} candidate(s) not processed")  # fmt: skip
+            report.lines.append(f"daily cap of {cap} reached; {left} candidate(s) not processed")
             break
         try:
             result = pipeline.process(candidate, now)
         except Exception as exc:  # one bad candidate must not stop the sweep
-            label = ", ".join(candidate.entities) or ", ".join(candidate.evidence_ids)
+            label = ", ".join(candidate.entities or candidate.evidence_ids) or "a candidate"
             report.errors.append(f"{label}: {exc}")
             continue
         if result.action == "skipped":
@@ -77,6 +78,7 @@ def run_once(
         else:
             report.queued += result.action == "queued"
             report.blocked += result.action == "blocked"
+            made_today += 1
             label = "BLOCKED" if result.action == "blocked" else "queued"
             report.lines.append(f"{label} {result.story_id}: {result.path}")
     return report
