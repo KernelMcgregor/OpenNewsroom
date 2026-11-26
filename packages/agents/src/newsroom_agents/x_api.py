@@ -75,6 +75,10 @@ class XApiSource:
         since = max(since, now - timedelta(days=7) + timedelta(minutes=1))  # recent search: 7 days
         posts: list[XPost] = []
         queries = _queries(handles)
+        # When the budget runs out part-way, later queries go unsearched: start somewhere new
+        # each day so the same handles aren't always the ones left out.
+        start = now.astimezone(UTC).date().toordinal() % len(queries) if queries else 0
+        queries = queries[start:] + queries[:start]
         searched = False
         for n, query in enumerate(queries):
             next_token = None

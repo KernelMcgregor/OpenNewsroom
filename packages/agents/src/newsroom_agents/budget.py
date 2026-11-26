@@ -12,6 +12,10 @@ from newsroom_agents.models import Model, ModelError, ModelResult, ModelTask
 from newsroom_memory.usage import UsageLedger
 
 
+class BudgetReached(ModelError):
+    """Today's model budget is spent: no further call will be made today."""
+
+
 class BudgetedModel:
     def __init__(
         self,
@@ -28,7 +32,7 @@ class BudgetedModel:
     def complete(self, task: ModelTask) -> ModelResult:
         spent = self._usage.today(self._beat, "llm_usd", self._now())
         if spent >= self._limit:
-            raise ModelError(
+            raise BudgetReached(
                 f"{task.name}: daily model budget for {self._beat} reached "
                 f"(${spent:.2f} of ${self._limit:.2f})"
             )

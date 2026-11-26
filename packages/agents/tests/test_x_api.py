@@ -1,5 +1,6 @@
 """The live X client: recent search over the watchlist, inside a hard daily read budget."""
 
+import functools
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -190,3 +191,20 @@ def test_the_token_is_not_sent_on_redirects() -> None:
         "Authorization" not in seen[0].headers
         and seen[0].unredirected_hdrs["Authorization"] == "Bearer t"
     )
+
+
+def test_the_query_searched_first_rotates_daily_so_no_handle_is_always_last(
+    usage: UsageLedger,
+) -> None:
+    handles = [f"@handle{n:08d}" for n in range(60)]  # too many for one query
+    firsts = []
+    for day in range(3):
+        when = NOW + timedelta(days=day)
+        fake = FakeX([(200, page([])) for _ in range(10)])
+        x = XApiSource(
+            TOKEN, "city-hall", 1500, usage, now=functools.partial(lambda w: w, when), get=fake
+        )
+        x.posts(handles, when - timedelta(hours=1))
+        assert len(fake.calls) >= 2
+        firsts.append(parse_qs(urlparse(fake.calls[0][0]).query)["query"][0])
+    assert len(set(firsts)) > 1

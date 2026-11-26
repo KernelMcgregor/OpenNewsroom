@@ -177,3 +177,15 @@ def test_the_live_x_source_is_used_with_a_token(tmp_path: Path, monkeypatch: Any
     home = open_home(tmp_path / "home")
     report = run_once(load_beat(CITY_HALL), home, models({}), NOW)
     assert calls and "api.x.com" in calls[0] and report.candidates == 0
+
+
+def test_the_model_budget_ends_the_sweep_with_one_reason(tmp_path: Path) -> None:
+    from newsroom_memory.usage import UsageLedger
+
+    home = open_home(tmp_path / "home")
+    UsageLedger(home.engine).add("city-hall", "llm_usd", 5.0, NOW)
+    pack = load_beat(CITY_HALL)
+    report = run_once(pack, home, models({}), NOW, offline=True)
+    budget_errors = [e for e in report.errors if "daily model budget" in e]
+    assert len(budget_errors) == 1
+    assert any("not processed" in line for line in report.lines)

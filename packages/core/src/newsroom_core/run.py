@@ -2,7 +2,8 @@
 `since`, and each goes through the pipeline until the beat's daily story cap is reached. X posts
 come from the live API when X_BEARER_TOKEN is set (inside the beat's daily read budget), else from
 the pack's recorded posts; every model call counts against the beat's daily model budget. A
-candidate that fails (a model error, say) is reported and the sweep carries on; a source that
+candidate that fails (a model error, say) is reported and the sweep carries on, except that a
+spent model budget ends the sweep (every later candidate would fail the same way); a source that
 can't even be opened (a broken fixture or data file) is reported and ends the sweep cleanly. The
 scheduler that runs this on a timetable comes in slice 5.
 
@@ -15,7 +16,7 @@ import os
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
-from newsroom_agents.budget import BudgetedModel
+from newsroom_agents.budget import BudgetedModel, BudgetReached
 from newsroom_agents.models import Models
 from newsroom_agents.scout import FixtureXSource, HttpFeedFetcher, Scout, XSource
 from newsroom_agents.x_api import XApiSource
@@ -83,6 +84,11 @@ def run_once(
             break
         try:
             result = pipeline.process(candidate, now)
+        except BudgetReached as exc:  # every later candidate would fail the same way
+            report.errors.append(str(exc))
+            left = len(sweep.candidates) - i
+            report.lines.append(f"model budget reached; {left} candidate(s) not processed")
+            break
         except Exception as exc:  # one bad candidate must not stop the sweep
             label = ", ".join(candidate.entities or candidate.evidence_ids) or "a candidate"
             report.errors.append(f"{label}: {exc}")
