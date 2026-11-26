@@ -4,13 +4,15 @@ import argparse
 import getpass
 import os
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from newsroom_agents.models import ModelError, open_models
 from newsroom_connectors import FactSourceError, open_fact_source
 from newsroom_core.beatpack import BeatPackError, load_beat
 from newsroom_core.home import DEFAULT_HOME, open_home
 from newsroom_core.queue import Queue, QueueError
+from newsroom_core.run import run_once
 from newsroom_core.storyfile import StoryFileError, load_story
 from newsroom_memory.events import EventLog
 
@@ -30,6 +32,18 @@ def main(argv: list[str] | None = None) -> int:
         "pack", help="a beat name (e.g. city-hall), or a folder path (e.g. ./my-pack)"
     )
     _beats_dir_option(validate)
+
+    run = commands.add_parser("run", help="sweep a beat: find, write and verify stories")
+    run.add_argument("pack", help="a beat name (e.g. city-hall), or a folder path")
+    run.add_argument(
+        "--once", action="store_true", help="one sweep now (the only mode until the scheduler)"
+    )
+    run.add_argument(
+        "--offline", action="store_true", help="skip RSS feeds (recorded X posts only)"
+    )
+    run.add_argument("--hours", type=float, default=24.0, help="how far back to look (default 24)")
+    _home_option(run)
+    _beats_dir_option(run)
 
     queue = commands.add_parser("queue", help="the stories waiting for a person")
     queue_commands = queue.add_subparsers(dest="queue_command", required=True)
@@ -57,7 +71,45 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "beat":
         return validate_beat(args.pack, args.beats_dir)
+    if args.command == "run":
+        return run_beat(args)
     return run_queue(args)
+
+
+def run_beat(args: argparse.Namespace) -> int:
+    """0 when the sweep finished (even with nothing new), 1 with errors, 3 if the pack's missing."""
+    if not args.once:
+        print("only --once is supported until the scheduler (build plan slice 5)", file=sys.stderr)
+        return 2
+    if args.hours <= 0:
+        print("--hours must be more than 0", file=sys.stderr)
+        return 2
+    root = _find_pack(args.pack, (args.beats_dir, args.beats_dir / "examples"))
+    if root is None:
+        print(f"no beat pack {args.pack!r} in {args.beats_dir}", file=sys.stderr)
+        return 3
+    try:
+        pack = load_beat(root)
+        models = open_models()
+    except (BeatPackError, ModelError) as exc:
+        print(f"{args.pack}: {exc}", file=sys.stderr)
+        return 1
+    home = open_home(args.home)
+    now = datetime.now(UTC)
+    try:
+        report = run_once(pack, home, models, now, since=now - timedelta(hours=args.hours),
+                          offline=args.offline)  # fmt: skip
+    finally:
+        home.engine.dispose()
+    print(f"{pack.beat.beat}: {_count(report.candidates, 'candidate')}, {report.queued} queued, "
+          f"{report.blocked} blocked, {report.skipped} skipped")  # fmt: skip
+    for line in report.lines:
+        print(f"  {line}")
+    for error in report.errors:
+        print(f"  error: {error}", file=sys.stderr)
+    if report.queued or report.blocked:
+        print("review them with: newsroom queue list")
+    return 1 if report.errors else 0
 
 
 def _home_option(parser: argparse.ArgumentParser) -> None:

@@ -4,7 +4,7 @@
 
 An open-source, self-hosted AI newsroom. Pick a beat, and on a schedule its agents watch X, news and the web, check what they find against your own data, write stories with memory of what you've already covered, and save them as markdown you can publish to your site, X or anywhere else.
 
-> Status: pre-alpha. Nothing runs yet. The design is in `docs/`; the build order is in `docs/build-plan.md`.
+> Status: pre-alpha. One beat runs end to end from the CLI: the scout finds leads, the desk picks, the writer drafts, a deterministic verifier checks every quote and number, and a person approves before anything publishes. The build order is in `docs/build-plan.md`.
 
 ## Why another AI news tool?
 
@@ -25,6 +25,8 @@ git clone https://github.com/KernelMcgregor/OpenNewsroom.git
 cd OpenNewsroom
 uv sync && uv run pytest
 uv run newsroom beat validate city-hall
+uv run newsroom run city-hall --once --offline --hours 72   # needs Claude Code logged in (ADR 0007)
+uv run newsroom queue list
 pnpm install && pnpm test
 ```
 
