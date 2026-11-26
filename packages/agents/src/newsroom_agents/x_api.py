@@ -5,6 +5,7 @@ the budget has left, reads are recorded as they're returned, and a spent budget 
 The token is sent only in the Authorization header and never appears in an error message.
 """
 
+import html
 import json
 import re
 import urllib.error
@@ -34,7 +35,9 @@ class BudgetExceeded(XApiError):
 
 
 def _http_get(url: str, headers: dict[str, str]) -> tuple[int, dict[str, Any]]:
-    request = urllib.request.Request(url, headers=headers)
+    request = urllib.request.Request(url)
+    for name, value in headers.items():
+        request.add_unredirected_header(name, value)  # never forwarded to a redirect's host
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
             return response.status, json.loads(response.read(5 * 1024 * 1024))
@@ -58,29 +61,37 @@ class XApiSource:
     ) -> None:
         self._token, self._beat, self._budget = token, beat, reads_per_day
         self._usage, self._now, self._get = usage, now, get or _http_get
+        self.warnings: list[str] = []  # problems in the last call that didn't lose its posts
 
     def posts(self, handles: list[str], since: datetime) -> list[XPost]:
+        """Posts since `since`. A problem after some posts were read (and paid for) goes in
+        `warnings` instead of raising, so those posts aren't lost."""
+        self.warnings = []
         for handle in handles:
-            if not _HANDLE.match(handle):
+            if not _HANDLE.fullmatch(handle):
                 raise XApiError(f"not an X handle: {handle!r}")
+        wanted = {h[1:].casefold() for h in handles}
         now = self._now()
         since = max(since, now - timedelta(days=7) + timedelta(minutes=1))  # recent search: 7 days
         posts: list[XPost] = []
-        for query in _queries(handles):
+        queries = _queries(handles)
+        searched = False
+        for n, query in enumerate(queries):
             next_token = None
             while True:
                 left = self._budget - int(self._usage.today(self._beat, "x_reads", now))
                 if left < MIN_PAGE:
-                    if posts or next_token:
-                        return posts  # spent part-way: keep what we have
-                    raise BudgetExceeded(
-                        f"daily X read budget reached ({self._budget - left} of {self._budget})"
-                    )
+                    spent = f"daily X read budget reached ({self._budget - left} of {self._budget})"
+                    if not searched:
+                        raise BudgetExceeded(spent)
+                    unsearched = len(queries) - n - (0 if next_token else 1)
+                    self.warnings.append(f"{spent}; {unsearched} watchlist query(ies) not searched")
+                    return posts
                 params = {
                     "query": query,
                     "start_time": since.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
                     "max_results": str(min(MAX_PAGE, left)),
-                    "tweet.fields": "created_at,author_id",
+                    "tweet.fields": "created_at,author_id,note_tweet",
                     "expansions": "author_id",
                     "user.fields": "username",
                 }
@@ -90,12 +101,19 @@ class XApiSource:
                                          {"Authorization": f"Bearer {self._token}"})  # fmt: skip
                 if status != 200:
                     detail = str(body.get("title") or body.get("detail") or "error")
-                    raise XApiError(
-                        f"X API returned {status}: {detail.replace(self._token, '***')}"
-                    )
-                page = _parse(body)
-                self._usage.add(self._beat, "x_reads", len(page), now)
-                posts += page
+                    error = f"X API returned {status}: {detail.replace(self._token, '***')}"
+                    if not searched:
+                        raise XApiError(error)  # no backoff on 429 yet: the sweep reports it
+                    self.warnings.append(error)
+                    return posts
+                searched = True
+                # X bills every record it returns, author records included: count them all.
+                billed = len(body.get("data") or []) + len(
+                    body.get("includes", {}).get("users") or []
+                )
+                self._usage.add(self._beat, "x_reads", billed, now)
+                page = _parse(body, self.warnings)
+                posts += [p for p in page if p.handle[1:].casefold() in wanted]
                 next_token = body.get("meta", {}).get("next_token")
                 if not next_token:
                     break
@@ -118,14 +136,25 @@ def _queries(handles: list[str]) -> list[str]:
     return [f"({' OR '.join(q)}) -is:retweet" for q in queries]
 
 
-def _parse(body: dict[str, Any]) -> list[XPost]:
-    users = {u["id"]: u["username"] for u in body.get("includes", {}).get("users", [])}
-    posts = []
-    for item in body.get("data", []):
-        username = users.get(item.get("author_id"))
-        created = item.get("created_at")
-        if not username or not created:
-            continue
-        when = datetime.fromisoformat(created.replace("Z", "+00:00")).replace(microsecond=0)
-        posts.append(XPost(str(item["id"]), f"@{username}", str(item.get("text", "")), when))
-    return posts
+def _parse(body: dict[str, Any], warnings: list[str]) -> list[XPost]:
+    try:
+        users = {u["id"]: u["username"] for u in body.get("includes", {}).get("users") or []}
+        posts = []
+        for item in body.get("data") or []:
+            username, created, pid = (
+                users.get(item.get("author_id")),
+                item.get("created_at"),
+                item.get("id"),
+            )
+            if not username or not created or not str(pid).isdigit():
+                warnings.append("skipped a post X returned without an author, date or numeric id")
+                continue
+            when = datetime.fromisoformat(str(created).replace("Z", "+00:00")).replace(
+                microsecond=0
+            )
+            # Long posts are cut short in `text`; the whole post is in note_tweet. X escapes &<>.
+            text = (item.get("note_tweet") or {}).get("text") or item.get("text") or ""
+            posts.append(XPost(str(pid), f"@{username}", html.unescape(str(text)), when))
+        return posts
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise XApiError(f"unexpected reply from X: {exc}") from exc

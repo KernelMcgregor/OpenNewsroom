@@ -68,7 +68,7 @@ def test_posts_from_the_watchlist(usage: UsageLedger) -> None:
     query = parse_qs(urlparse(url).query)
     assert query["query"] == ["(from:CityCouncil OR from:MayorAlvarez) -is:retweet"]
     assert query["start_time"] == ["2026-11-24T15:00:00Z"]
-    assert usage.today("city-hall", "x_reads", NOW) == 2
+    assert usage.today("city-hall", "x_reads", NOW) == 4  # 2 posts + 2 author records
 
 
 def test_never_asks_for_more_than_the_budget_allows(usage: UsageLedger) -> None:
@@ -86,7 +86,8 @@ def test_follows_pages_until_the_budget_runs_out(usage: UsageLedger) -> None:
     posts = source(usage, fake, budget=25).posts(["@CityCouncil"], NOW - timedelta(hours=1))
     assert len(posts) == 15 and len(fake.calls) == 2
     assert parse_qs(urlparse(fake.calls[1][0]).query)["next_token"] == ["t2"]
-    assert parse_qs(urlparse(fake.calls[1][0]).query)["max_results"] == ["15"]
+    # 25 - (10 posts + 1 author record) = 14 left
+    assert parse_qs(urlparse(fake.calls[1][0]).query)["max_results"] == ["14"]
 
 
 def test_a_spent_budget_makes_no_call(usage: UsageLedger) -> None:
@@ -124,3 +125,68 @@ def test_errors_never_carry_the_token(usage: UsageLedger, status: int) -> None:
 def test_a_bad_handle_is_refused(usage: UsageLedger) -> None:
     with pytest.raises(XApiError, match="handle"):
         source(usage, FakeX([])).posts(["@bad handle) OR from:everyone"], NOW)
+
+
+def test_reads_count_everything_x_returned_including_authors(usage: UsageLedger) -> None:
+    body = page([("1", "CityCouncil", "a")])
+    body["data"].append({"id": "9", "text": "no author", "created_at": "2026-11-24T13:30:00.000Z",
+                         "author_id": "missing"})  # fmt: skip
+    fake = FakeX([(200, body)])
+    posts = source(usage, fake).posts(["@CityCouncil"], NOW - timedelta(hours=1))
+    assert len(posts) == 1
+    assert usage.today("city-hall", "x_reads", NOW) == 3  # two posts and one author record
+
+
+def test_text_is_decoded_and_long_posts_are_whole(usage: UsageLedger) -> None:
+    body = page(
+        [("1", "CityCouncil", "Q&amp;A at 5 &lt;today&gt;"), ("2", "CityCouncil", "Cut off…")]
+    )
+    body["data"][1]["note_tweet"] = {"text": "The whole long post, with Q&amp;A."}
+    fake = FakeX([(200, body)])
+    posts = source(usage, fake).posts(["@CityCouncil"], NOW - timedelta(hours=1))
+    assert [p.text for p in posts] == ["Q&A at 5 <today>", "The whole long post, with Q&A."]
+    assert "note_tweet" in parse_qs(urlparse(fake.calls[0][0]).query)["tweet.fields"][0]
+
+
+def test_an_error_part_way_keeps_what_was_paid_for(usage: UsageLedger) -> None:
+    fake = FakeX(
+        [
+            (200, page([("1", "CityCouncil", "a")], next_token="t2")),
+            (429, {"title": "Too Many Requests"}),
+        ]
+    )
+    x = source(usage, fake)
+    posts = x.posts(["@CityCouncil"], NOW - timedelta(hours=1))
+    assert [p.id for p in posts] == ["1"]
+    assert x.warnings and "429" in x.warnings[0]
+
+
+def test_handles_x_did_not_ask_for_are_dropped(usage: UsageLedger) -> None:
+    fake = FakeX([(200, page([("1", "SomeoneElse", "a")]))])
+    assert source(usage, fake).posts(["@CityCouncil"], NOW - timedelta(hours=1)) == []
+
+
+def test_the_token_is_not_sent_on_redirects() -> None:
+    import urllib.request
+
+    from newsroom_agents import x_api
+
+    seen: list[urllib.request.Request] = []
+
+    class Stop(Exception):
+        pass
+
+    def fake_urlopen(request: urllib.request.Request, timeout: float) -> Any:
+        seen.append(request)
+        raise Stop
+
+    import pytest as _pytest
+
+    with _pytest.MonkeyPatch.context() as mp:
+        mp.setattr(urllib.request, "urlopen", fake_urlopen)
+        with _pytest.raises(Stop):
+            x_api._http_get("https://api.x.com/2/x", {"Authorization": "Bearer t"})
+    assert (
+        "Authorization" not in seen[0].headers
+        and seen[0].unredirected_hdrs["Authorization"] == "Bearer t"
+    )

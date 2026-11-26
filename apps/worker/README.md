@@ -8,4 +8,4 @@ So far: `newsroom beat validate <name or path>` checks a beat pack, its YAML and
 
 `newsroom queue list | show ID | approve ID [--despite-problems] | reject ID --reason R` works on a newsroom home folder (`--home`, `$NEWSROOM_HOME`, default `./newsroom-data`). Approve re-verifies against today's data before publishing.
 
-`newsroom run <beat> --once [--offline] [--hours N]` sweeps a beat once: it finds candidates, writes and verifies stories, and queues them for a person, up to the beat's daily cap. The scheduler comes in slice 5.
+`newsroom run <beat> --once [--offline] [--hours N]` sweeps a beat once: it finds candidates, writes and verifies stories, and queues them for a person, up to the beat's daily cap. With `X_BEARER_TOKEN` set (and no `--offline`) it reads the watchlist live from X inside the beat's daily read budget; otherwise it uses the pack's recorded posts. Model calls stop for the day at the beat's `llm_usd_per_day` (ADR 0011).

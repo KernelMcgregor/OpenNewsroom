@@ -25,7 +25,12 @@ from jsonschema.exceptions import SchemaError
 
 
 class ModelError(RuntimeError):
-    """A model call failed or its answer didn't match the schema."""
+    """A model call failed or its answer didn't match the schema. `cost_usd` is what the failed
+    call cost, when known, so budgets still count it."""
+
+    def __init__(self, message: str, cost_usd: float | None = None) -> None:
+        super().__init__(message)
+        self.cost_usd = cost_usd
 
 
 @dataclass(frozen=True)
@@ -196,12 +201,16 @@ class ClaudeCodeModel:
             raise ModelError(
                 f"{task.name}: claude output is not a JSON object: {done.stdout[:200]!r}"
             )
-        if reply.get("is_error"):
-            raise ModelError(f"{task.name}: claude reported an error: {reply.get('result')!r:.300}")
-        if reply.get("structured_output") is None:
-            raise ModelError(f"{task.name}: claude returned no structured output")
         cost = reply.get("total_cost_usd")
-        return ModelResult(_checked(task, reply["structured_output"]), cost)
+        if reply.get("is_error"):
+            message = f"{task.name}: claude reported an error: {reply.get('result')!r:.300}"
+            raise ModelError(message, cost)
+        if reply.get("structured_output") is None:
+            raise ModelError(f"{task.name}: claude returned no structured output", cost)
+        try:
+            return ModelResult(_checked(task, reply["structured_output"]), cost)
+        except ModelError as exc:
+            raise ModelError(str(exc), cost) from exc
 
 
 @dataclass(frozen=True)
@@ -215,6 +224,7 @@ class LiteLLMModel:
             import litellm
         except ImportError as exc:
             raise ModelError("install the litellm extra: uv sync --extra litellm") from exc
+        response = None
         try:
             response = litellm.completion(
                 model=self.model,
@@ -227,15 +237,24 @@ class LiteLLMModel:
                     "json_schema": {"name": "answer", "schema": dict(task.schema), "strict": True},
                 },
             )
-            text = response.choices[0].message.content
-            output = json.loads(text)
+            output = json.loads(response.choices[0].message.content)
+            cost = _litellm_cost(litellm, response)
+            return ModelResult(_checked(task, output), cost)
+        except ModelError as exc:
+            raise ModelError(str(exc), _litellm_cost(litellm, response)) from exc
         except Exception as exc:  # provider errors come in many types
-            raise ModelError(f"{task.name}: {self.model}: {exc}") from exc
-        try:
-            cost: float | None = float(litellm.completion_cost(completion_response=response))
-        except Exception:  # unknown pricing for this model
-            cost = None
-        return ModelResult(_checked(task, output), cost)
+            raise ModelError(
+                f"{task.name}: {self.model}: {exc}", _litellm_cost(litellm, response)
+            ) from exc
+
+
+def _litellm_cost(litellm: Any, response: Any) -> float | None:
+    if response is None:
+        return None
+    try:
+        return float(litellm.completion_cost(completion_response=response))
+    except Exception:  # unknown pricing for this model
+        return None
 
 
 # Claude Code prefers an API key over the user's login, and ANTHROPIC_* (keys, base URL, model,

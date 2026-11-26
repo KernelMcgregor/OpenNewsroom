@@ -58,6 +58,7 @@ uv run mypy                      # types (strict)
 uv run newsroom beat validate city-hall   # check a beat pack and its data
 uv run pytest -m live            # tests that call a real model on your login (never in CI)
 uv run newsroom run city-hall --once --offline   # one sweep: scout, desk, writer, verifier, queue
+X_BEARER_TOKEN=... uv run newsroom run city-hall --once   # live X, inside the beat's read budget
 uv run newsroom queue list       # stories waiting for a person (also: show, approve, reject)
 uv run python -m newsroom_agents.evals desk   # prompt evals, live; attach to prompt PRs
 uv run python packages/schema/scripts/generate.py   # regenerate models after a schema change
