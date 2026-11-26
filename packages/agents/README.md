@@ -13,3 +13,5 @@ The desk editor (`newsroom_agents.desk.Desk`) skips a candidate whose evidence i
 The writer (`newsroom_agents.writer.Writer`) turns a `Brief` (type, angle, evidence, fact-source records, coverage, house style) into a `Draft` whose every claim cites ids it was given. `revise` fixes only the verifier's problems.
 
 The verifier (`newsroom_agents.verifier`, ADR 0008) is plain code. It checks exact quotes (`newsroom_agents.quotes`), re-reads cited data rows now, checks numbers and titles against them, applies the news-sourcing rule, and requires every number in the copy to belong to a claim. Outcomes: pass, fixable or block. Changes here follow the `verifier-change` skill.
+
+The live X source (`newsroom_agents.x_api.XApiSource`, ADR 0011) searches the watchlist within the beat's daily read budget, and `newsroom_agents.budget.BudgetedModel` enforces the daily model-spend limit.

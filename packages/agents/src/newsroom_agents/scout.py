@@ -130,6 +130,7 @@ class Scout:
         except Exception as exc:  # a source failing must not stop the sweep
             errors.append(f"x: {exc}")
             return []
+        errors += [f"x: {w}" for w in getattr(self._x, "warnings", [])]
         return [
             (
                 EvidenceItem(

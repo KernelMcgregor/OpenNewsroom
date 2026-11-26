@@ -149,3 +149,43 @@ def test_a_broken_pack_source_is_an_error_not_a_crash(tmp_path: Path) -> None:
     home = open_home(tmp_path / "home")
     report = run_once(load_beat(pack_copy), home, models({}), NOW, offline=True)
     assert report.errors and report.errors[0].startswith("source: x_posts.json")
+
+
+def test_the_model_budget_stops_writing(tmp_path: Path) -> None:
+    from newsroom_memory.usage import UsageLedger
+
+    home = open_home(tmp_path / "home")
+    UsageLedger(home.engine).add("city-hall", "llm_usd", 5.0, NOW)  # city-hall allows $5 a day
+    report = run_once(
+        load_beat(CITY_HALL), home, models({"desk.decide": [C.PITCH]}), NOW, offline=True
+    )
+    assert report.queued == 0 and "daily model budget" in report.errors[0]
+
+
+def test_the_live_x_source_is_used_with_a_token(tmp_path: Path, monkeypatch: Any) -> None:
+    from newsroom_agents import x_api
+
+    calls: list[str] = []
+
+    def fake_get(url: str, headers: dict[str, str]) -> tuple[int, dict[str, Any]]:
+        calls.append(url)
+        return 200, {"data": [], "meta": {"result_count": 0}}
+
+    monkeypatch.setenv("X_BEARER_TOKEN", "t")
+    monkeypatch.setattr(x_api, "_http_get", fake_get)
+    monkeypatch.setattr("newsroom_agents.scout.HttpFeedFetcher.fetch", lambda self, url: b"")
+    home = open_home(tmp_path / "home")
+    report = run_once(load_beat(CITY_HALL), home, models({}), NOW)
+    assert calls and "api.x.com" in calls[0] and report.candidates == 0
+
+
+def test_the_model_budget_ends_the_sweep_with_one_reason(tmp_path: Path) -> None:
+    from newsroom_memory.usage import UsageLedger
+
+    home = open_home(tmp_path / "home")
+    UsageLedger(home.engine).add("city-hall", "llm_usd", 5.0, NOW)
+    pack = load_beat(CITY_HALL)
+    report = run_once(pack, home, models({}), NOW, offline=True)
+    budget_errors = [e for e in report.errors if "daily model budget" in e]
+    assert len(budget_errors) == 1
+    assert any("not processed" in line for line in report.lines)

@@ -13,3 +13,5 @@ Columns filled by later slices: `evidence.fetched_at` and `evidence.raw_text` (f
 Also the entity index (`newsroom_memory.entities.EntityIndex`): `resolve("the mayor")` and `find_mentions(text)` from a beat pack's aliases.
 
 The evidence store (`newsroom_memory.evidence.EvidenceStore`) keeps every fetched post and page once per URL (`ev_` + a URL hash), cleaned of control characters and capped at 100k characters. The first version fetched is the record. Migrations turn SQLite foreign keys off while they run and check them before committing.
+
+`newsroom_memory.usage.UsageLedger` records metered spend (X reads, model dollars) per beat per UTC day, for the budgets.
