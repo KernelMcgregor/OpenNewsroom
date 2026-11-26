@@ -1,5 +1,7 @@
 """One sweep of a beat (spec: Architecture; build plan slice 4): the scout finds candidates since
-`since`, and each goes through the pipeline until the beat's daily story cap is reached. A
+`since`, and each goes through the pipeline until the beat's daily story cap is reached. X posts
+come from the live API when X_BEARER_TOKEN is set (inside the beat's daily read budget), else from
+the pack's recorded posts; every model call counts against the beat's daily model budget. A
 candidate that fails (a model error, say) is reported and the sweep carries on; a source that
 can't even be opened (a broken fixture or data file) is reported and ends the sweep cleanly. The
 scheduler that runs this on a timetable comes in slice 5.
@@ -9,16 +11,20 @@ blocked stories wait in the queue, so they count too (trust over volume, and it 
 spend). Rejected stories don't count.
 """
 
+import os
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
+from newsroom_agents.budget import BudgetedModel
 from newsroom_agents.models import Models
 from newsroom_agents.scout import FixtureXSource, HttpFeedFetcher, Scout, XSource
+from newsroom_agents.x_api import XApiSource
 from newsroom_core.beatpack import BeatPack
 from newsroom_core.home import Home
 from newsroom_core.pipeline import Pipeline
 from newsroom_memory.evidence import EvidenceStore
 from newsroom_memory.ledger import StoryLedger
+from newsroom_memory.usage import UsageLedger
 
 
 @dataclass
@@ -47,10 +53,19 @@ def run_once(
         raise ValueError("pass a time with a time zone (UTC), not a naive datetime")
     now = now.astimezone(UTC)
     since = since or now - timedelta(days=1)
+    usage = UsageLedger(home.engine)
+    budget = pack.beat.budget
+    token = os.environ.get("X_BEARER_TOKEN")
     try:
-        if x is None and pack.sources.x_fixture:
+        if x is None and token and not offline and pack.sources.x_watchlist:
+            x = XApiSource(token, pack.beat.beat, budget.x_reads_per_day, usage, now=lambda: now)
+        elif x is None and pack.sources.x_fixture:
             x = FixtureXSource(pack.root / pack.sources.x_fixture)
-        pipeline = Pipeline.open(pack, home.engine, home.stories, models.small, models.strong)
+        small, strong = (
+            BudgetedModel(m, usage, pack.beat.beat, budget.llm_usd_per_day, now=lambda: now)
+            for m in (models.small, models.strong)
+        )
+        pipeline = Pipeline.open(pack, home.engine, home.stories, small, strong)
         feeds = None if offline else HttpFeedFetcher()
         store = EvidenceStore(home.engine)
         sweep = Scout(pack.sources, pack.index, store, x=x, feeds=feeds).sweep(since, now)

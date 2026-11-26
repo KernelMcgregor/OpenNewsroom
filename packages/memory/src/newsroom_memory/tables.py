@@ -8,7 +8,9 @@ from sqlalchemy import (
     JSON,
     Column,
     DateTime,
+    Float,
     ForeignKey,
+    Index,
     Integer,
     MetaData,
     String,
@@ -114,4 +116,18 @@ story_events = Table(
     Column("at", DateTime(timezone=True), nullable=False),
     Column("status", String, nullable=False),
     Column("note", JSON, nullable=False),
+)
+
+# Metered spend per beat per UTC day: X post reads, model dollars (spec: Cost controls). Budgets
+# are enforced before each call by reading these totals.
+usage = Table(
+    "usage",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("beat", String, nullable=False),
+    Column("day", String, nullable=False),  # YYYY-MM-DD, UTC
+    Column("kind", String, nullable=False),  # x_reads | llm_usd
+    Column("amount", Float, nullable=False),
+    Column("at", DateTime(timezone=True), nullable=False),
+    Index("ix_usage_beat_day_kind", "beat", "day", "kind"),
 )
