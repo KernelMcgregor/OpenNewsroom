@@ -120,7 +120,7 @@ Example `beat.yaml` for the city-hall example pack:
 beat: city-hall
 schedule: "0 */3 * * *"        # every 3 hours
 fast_lane: true                 # watchlist polled every 15 min
-max_stories_per_day: 6
+max_stories_per_day: 6         # today's (UTC) queued, approved and published stories; blocked ones count
 approval: queue                 # queue | auto | auto_after_checks
 sources: sources.yaml
 entities: entities.yaml

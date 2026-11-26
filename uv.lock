@@ -1696,6 +1696,7 @@ name = "newsroom-worker"
 version = "0.0.0"
 source = { editable = "apps/worker" }
 dependencies = [
+    { name = "newsroom-agents" },
     { name = "newsroom-connectors" },
     { name = "newsroom-core" },
     { name = "newsroom-memory" },
@@ -1704,6 +1705,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "newsroom-agents", editable = "packages/agents" },
     { name = "newsroom-connectors", editable = "packages/connectors" },
     { name = "newsroom-core", editable = "packages/core" },
     { name = "newsroom-memory", editable = "packages/memory" },

@@ -5,6 +5,7 @@ description = "Scheduler, agent runner and CLI."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "newsroom-agents",
     "newsroom-connectors",
     "newsroom-core",
     "newsroom-memory",
@@ -23,3 +24,4 @@ newsroom-core = { workspace = true }
 newsroom-connectors = { workspace = true }
 newsroom-schema = { workspace = true }
 newsroom-memory = { workspace = true }
+newsroom-agents = { workspace = true }

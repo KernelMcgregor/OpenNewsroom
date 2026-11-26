@@ -127,3 +127,10 @@ def test_list_shows_why_a_person_must_decide(
     root, _ = queue_one(tmp_path, {"desk.decide": [C.PITCH], "writer.write": [C.STORY]})
     code, out = cli(["queue", "list", "--home", str(root)], capsys)
     assert code == 0 and "verifier v1" in out
+
+
+def test_run_refuses_non_positive_hours(capsys: pytest.CaptureFixture[str]) -> None:
+    code, out = cli(
+        ["run", "city-hall", "--once", "--hours", "0", "--beats-dir", str(REPO / "beats")], capsys
+    )
+    assert code == 2 and "--hours" in out
