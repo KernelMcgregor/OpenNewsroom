@@ -282,3 +282,72 @@ def test_common_words_do_not_make_a_span_about_the_claim() -> None:
 
     result, _ = judged(thin)
     assert any("nothing it cites supports it" in p for p in result.problems)
+
+
+def test_a_shared_name_alone_is_not_support() -> None:
+    def name_only(task: ModelTask) -> dict[str, Any]:
+        if "transit plan is dead" not in task.data[0].text:
+            return supports_all(task)
+        return {"labels": [label("p1", "supports", "Mayor Alvarez"),
+                           label("p2", "supports", "Alvarez")]}  # fmt: skip
+
+    result, _ = judged(name_only)
+    assert any("nothing it cites supports it" in p for p in result.problems)
+
+
+def test_a_support_needs_the_claims_numbers_in_its_passage() -> None:
+    # The claim's count is in another passage: this one can't support all of it.
+    post = V.ev("ev_post", "The committee approved the transit budget this afternoon.")
+    claim = DraftClaim("The committee approved the transit budget 7-2",
+                       ("ev_post", "data:votes/5521"))  # fmt: skip
+    draft = V.Draft(V.GOOD.headline, V.GOOD.dek, V.GOOD.body, (*V.GOOD.claims, claim))
+
+    def answer(task: ModelTask) -> dict[str, Any]:
+        if "approved the transit budget 7-2" not in task.data[0].text:
+            return supports_all(task)
+        return {"labels": [label("p1", "supports", "approved the transit budget"),
+                           label("p2", "silent")]}  # fmt: skip
+
+    result, _ = judged(answer, draft, [V.COUNCIL, V.MAYOR, post])
+    assert result.claims[-1].verdict == "fail"
+
+
+def test_a_claim_citing_only_a_missing_row_fails_without_the_judge() -> None:
+    claim = DraftClaim("The plan was amended", ("data:votes/9999",))
+    draft = V.Draft(V.GOOD.headline, V.GOOD.dek, V.GOOD.body, (*V.GOOD.claims, claim))
+    result, model = judged(supports_all, draft)
+    assert result.claims[-1].verdict == "fail" and result.outcome != "pass"
+    assert all("amended" not in t.data[0].text for t in model.tasks)
+
+
+def test_a_short_claim_can_still_be_supported() -> None:
+    from newsroom_agents.claim_judge import ClaimJudge, Passage
+
+    passage = Passage("ev_x", "x_post from @MayorAlvarez, 2026-11-24", "Today I resigned as mayor.",
+                      T)  # fmt: skip
+    model = ScriptedModel({"judge.claim": [{"labels": [
+        {"id": "p1", "label": "supports", "span": "I resigned as mayor"}]}]})  # fmt: skip
+    judgement = ClaimJudge(model, load_prompt("judge-claims")).judge(
+        "The mayor resigned", [passage]
+    )
+    assert judgement.labels[0].label == "supports"
+
+
+@pytest.mark.parametrize(
+    ("claim", "text", "span", "expected"),
+    [
+        ("It is so.", "The weather is nice today.", "weather", "silent"),  # no words
+        ("It was 7-2.", "Parks met at 7. Item 2 tabled.", "Parks met", "silent"),  # no number
+        ("It was 7-2.", "The vote was 7-2.", "vote was 7-2", "supports"),
+        ("About 1,200 riders", "About 1200 riders signed the petition.", "1200 riders",
+         "supports"),  # thousands separators
+    ],
+)  # fmt: skip
+def test_the_support_rule_edges(claim: str, text: str, span: str, expected: str) -> None:
+    from newsroom_agents.claim_judge import ClaimJudge, Passage
+
+    model = ScriptedModel({"judge.claim": [{"labels": [
+        {"id": "p1", "label": "supports", "span": span}]}]})  # fmt: skip
+    passage = Passage("ev_x", "article from Example, 2026-11-24", text, T)
+    judgement = ClaimJudge(model, load_prompt("judge-claims")).judge(claim, [passage])
+    assert judgement.labels[0].label == expected

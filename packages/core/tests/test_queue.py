@@ -235,3 +235,22 @@ def test_a_story_the_claim_judge_failed_needs_the_override_and_keeps_its_record(
     again = load_story(retry.path).frontmatter
     assert again.review is not None and again.review.outcome == "block"
     assert any(c.verdict == "fail" for c in again.claims)
+
+
+def test_a_retry_of_a_normal_approval_still_refuses_when_todays_data_fails(home, tmp_path) -> None:  # type: ignore[no-untyped-def]
+    import shutil
+
+    from newsroom_core.storyfile import save_story
+
+    pack_copy = Path(shutil.copytree(CITY_HALL, tmp_path / "city-hall"))
+    story_id, queue = queued(
+        home, {"desk.decide": [PITCH], "writer.write": [STORY]}, load_beat(pack_copy)
+    )
+    path = queue.path(story_id)
+    story = load_story(path)  # approved normally (a pass review), but nothing went live
+    save_story(type(story)(story.frontmatter.model_copy(update={"status": "approved"}),
+                           story.body), path)  # fmt: skip
+    votes = pack_copy / "data" / "votes.csv"
+    votes.write_text(votes.read_text().replace(",7,2,passed", ",6,3,passed"))
+    with pytest.raises(QueueError, match="7-2"):
+        queue.approve(story_id, load_beat(pack_copy), LATER, by="editor")

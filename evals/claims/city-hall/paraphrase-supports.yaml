@@ -1,5 +1,5 @@
 # Different words, same fact: support.
-claim: The council pushed its transit budget vote back to March 12.
+claim: The council's vote on the transit budget is now set for March 12.
 passages:
   - {id: ev_council, header: "x_post from @CityCouncil, 2026-11-24", text: "The full council vote on the transit budget moves to March 12."}
 expect: {ev_council: [supports]}
