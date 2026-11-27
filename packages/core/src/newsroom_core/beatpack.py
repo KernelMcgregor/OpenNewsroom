@@ -9,6 +9,7 @@ import yaml
 from jsonschema import Draft202012Validator
 from pydantic import BaseModel, ValidationError
 
+from newsroom_core.cron import Cron, CronError
 from newsroom_core.safeyaml import safe_load
 from newsroom_memory.entities import EntityIndex, collisions
 from newsroom_schema import load_schema
@@ -42,6 +43,11 @@ def load_beat(root: Path) -> BeatPack:
     beat = _validate("beat.yaml", "beat", Beat, raw, problems)
     if beat is not None and beat.beat != root.name:
         problems.append(f"beat.yaml: beat: {beat.beat!r} must match the folder name {root.name!r}")
+    if beat is not None:
+        try:
+            Cron.parse(beat.schedule)
+        except CronError as exc:
+            problems.append(f"beat.yaml: schedule: {exc}")
 
     def ref(field: str, default: str) -> Path | None:
         value = raw.get(field, default) if isinstance(raw, dict) else default

@@ -7,12 +7,13 @@ import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from newsroom_agents.models import ModelError, open_models
+from newsroom_agents.models import ModelError, Models, open_models
 from newsroom_connectors import FactSourceError, open_fact_source
-from newsroom_core.beatpack import BeatPackError, load_beat
-from newsroom_core.home import DEFAULT_HOME, open_home
+from newsroom_core.beatpack import BeatPack, BeatPackError, load_beat
+from newsroom_core.home import DEFAULT_HOME, Home, open_home
 from newsroom_core.queue import Queue, QueueError
-from newsroom_core.run import run_once
+from newsroom_core.run import RunReport, run_once
+from newsroom_core.scheduler import BeatLocked, Scheduler, beat_lock
 from newsroom_core.storyfile import StoryFileError, load_story
 from newsroom_memory.events import EventLog
 
@@ -36,12 +37,19 @@ def main(argv: list[str] | None = None) -> int:
     run = commands.add_parser("run", help="sweep a beat: find, write and verify stories")
     run.add_argument("pack", help="a beat name (e.g. city-hall), or a folder path")
     run.add_argument(
-        "--once", action="store_true", help="one sweep now (the only mode until the scheduler)"
+        "--once",
+        action="store_true",
+        help="one sweep now, then exit (default: keep sweeping on the beat's schedule)",
     )
     run.add_argument(
-        "--offline", action="store_true", help="skip RSS feeds (recorded X posts only)"
+        "--offline", action="store_true", help="skip RSS feeds and live X (recorded posts only)"
     )
-    run.add_argument("--hours", type=float, default=24.0, help="how far back to look (default 24)")
+    run.add_argument(
+        "--hours",
+        type=float,
+        default=None,
+        help="with --once: how far back to look (default: since the last full read, up to a day)",
+    )
     _home_option(run)
     _beats_dir_option(run)
 
@@ -77,11 +85,12 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def run_beat(args: argparse.Namespace) -> int:
-    """0 when the sweep finished (even with nothing new), 1 with errors, 3 if the pack's missing."""
-    if not args.once:
-        print("only --once is supported until the scheduler (build plan slice 5)", file=sys.stderr)
+    """0 when the sweep finished (even with nothing new), 1 with errors, 3 if the pack's missing.
+    Without --once, sweeps on the beat's schedule until stopped (Ctrl-C)."""
+    if args.hours is not None and not args.once:
+        print("--hours only works with --once", file=sys.stderr)
         return 2
-    if args.hours <= 0:
+    if args.hours is not None and args.hours <= 0:
         print("--hours must be more than 0", file=sys.stderr)
         return 2
     root = _find_pack(args.pack, (args.beats_dir, args.beats_dir / "examples"))
@@ -95,10 +104,16 @@ def run_beat(args: argparse.Namespace) -> int:
         print(f"{args.pack}: {exc}", file=sys.stderr)
         return 1
     home = open_home(args.home)
+    if not args.once:
+        return _schedule(pack, home, models, args.offline)
     now = datetime.now(UTC)
     try:
-        report = run_once(pack, home, models, now, since=now - timedelta(hours=args.hours),
-                          offline=args.offline)  # fmt: skip
+        with beat_lock(home, pack.beat.beat):
+            since = now - timedelta(hours=args.hours) if args.hours else None
+            report = run_once(pack, home, models, now, since=since, offline=args.offline)
+    except BeatLocked as exc:
+        print(f"{pack.beat.beat}: {exc}", file=sys.stderr)
+        return 1
     finally:
         home.engine.dispose()
     print(f"{pack.beat.beat}: {_count(report.candidates, 'candidate')}, {report.queued} queued, "
@@ -110,6 +125,26 @@ def run_beat(args: argparse.Namespace) -> int:
     if report.queued or report.blocked:
         print("review them with: newsroom queue list")
     return 1 if report.errors else 0
+
+
+def _schedule(pack: BeatPack, home: Home, models: Models, offline: bool) -> int:
+    def sweep(pack: BeatPack, home: Home, models: Models, now: datetime, lane: str) -> RunReport:
+        return run_once(pack, home, models, now, offline=offline, lane=lane)
+
+    log = lambda line: print(line, flush=True)  # noqa: E731
+    scheduler = Scheduler(pack, home, models, sweep=sweep, log=log)
+    fast = " plus the 15-minute fast lane" if pack.beat.fast_lane else ""
+    print(f"{pack.beat.beat}: sweeping on {pack.beat.schedule!r} (UTC){fast}; Ctrl-C stops")
+    try:
+        scheduler.run()
+    except KeyboardInterrupt:
+        print(f"{pack.beat.beat}: stopped")
+    except BeatLocked as exc:
+        print(f"{pack.beat.beat}: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        home.engine.dispose()
+    return 0
 
 
 def _home_option(parser: argparse.ArgumentParser) -> None:

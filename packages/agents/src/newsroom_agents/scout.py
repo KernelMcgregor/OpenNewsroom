@@ -1,6 +1,13 @@
 """The scout: reads the beat's watchlist and feeds, stores what it finds as evidence, and
 groups items into candidate events by the entities they name (spec: Sourcing, layer 1).
 
+With an inbox (the beat's, from newsroom_memory.inbox), candidates are built from everything
+in it that the desk hasn't decided on yet, not just from this read: re-reading a source makes
+no second candidate, and evidence left over from a sweep cut short is picked up by the next.
+Evidence the desk has already decided on (in the last day) joins a candidate about the same
+entities as context, so a later post can corroborate one the desk skipped; on its own it never
+makes a candidate.
+
 Pure code, no model: everything it reads is untrusted and goes into the evidence store as
 data. Items that name none of the beat's entities are skipped. Items that share any entity
 are grouped into one candidate (a connected component); the desk editor decides what the
@@ -25,6 +32,7 @@ from pydantic import ValidationError
 
 from newsroom_memory.entities import EntityIndex
 from newsroom_memory.evidence import EvidenceItem, EvidenceStore, Trust
+from newsroom_memory.inbox import Inbox
 from newsroom_schema import load_schema
 from newsroom_schema.sources import Sources
 from newsroom_schema.x_posts import XPosts
@@ -69,6 +77,7 @@ class Candidate:
 class SweepResult:
     candidates: list[Candidate]
     errors: list[str] = field(default_factory=list)
+    x_complete: bool = False  # X was read in full, with no error or warning
 
 
 class Scout:
@@ -79,31 +88,55 @@ class Scout:
         store: EvidenceStore,
         x: XSource | None = None,
         feeds: FeedFetcher | None = None,
+        inbox: tuple[Inbox, str] | None = None,
     ) -> None:
         self._sources = sources
         self._index = index
         self._store = store
         self._x = x
         self._feeds = feeds
+        self._inbox = inbox  # the inbox and the beat it belongs to
 
-    def sweep(self, since: datetime, now: datetime) -> SweepResult:
-        """Everything new since `since`, grouped into candidates, oldest first."""
+    def sweep(
+        self,
+        since: datetime,
+        now: datetime,
+        feeds_since: datetime | None = None,
+        inbox_since: datetime | None = None,
+    ) -> SweepResult:
+        """X since `since` and feeds since `feeds_since` (default `since`), grouped into
+        candidates, oldest first. With an inbox, the candidates also take in anything left in it
+        since `inbox_since` (default `since`)."""
         errors: list[str] = []
-        items = [*self._x_items(since, errors), *self._feed_items(since, now, errors)]
-        found: list[tuple[frozenset[str], datetime, str, Trust]] = []
+        x_items = self._x_items(since, errors)
+        x_complete = self._x is not None and not errors
+        items = [*x_items, *self._feed_items(feeds_since or since, now, errors)]
+        read: dict[str, datetime] = {}
         for item, seen in items:
-            mentioned = {m.entity_id for m in self._index.find_mentions(item.text)}
-            # A watched entity's own post is about it, named or not.
-            author = (
-                self._index.resolve(item.source) if item.kind == "x_post" and item.source else None
-            )
-            if author:
-                mentioned.add(author)
-            if mentioned:
-                ev = self._store.add(item, fetched_at=now)
-                found.append((frozenset(mentioned), seen, ev, item.trust))
+            if self._mentions(item):
+                read.setdefault(self._store.add(item, fetched_at=now), seen)
+        context: list[str] = []
+        if self._inbox is not None:
+            inbox, beat = self._inbox
+            inbox.add(beat, list(read), now)
+            pending = inbox.pending(beat, inbox_since or since)
+            context = inbox.considered_since(beat, inbox_since or since)
+        else:
+            pending = list(read)
+        found: list[tuple[frozenset[str], datetime, str, Trust]] = []
+        for ev in [*pending, *context]:
+            stored = self._store.get(ev)
+            if stored is None:
+                continue
+            mentioned = self._mentions(stored.item)
+            if not mentioned:  # the beat's entities changed since it was stored
+                continue
+            seen = read.get(ev) or _seen(stored.item.published_at, stored.fetched_at, now)
+            found.append((frozenset(mentioned), seen, ev, stored.item.trust))
         candidates = []
-        for group in _connected(found):
+        new = set(pending)
+        # Decided evidence is only context: a group needs something new to be a candidate.
+        for group in (g for g in _connected(found) if any(f[2] in new for f in g)):
             candidates.append(
                 Candidate(
                     entities=tuple(sorted(set().union(*(f[0] for f in group)))),
@@ -116,7 +149,14 @@ class Scout:
                 )
             )
         candidates.sort(key=lambda c: (c.first_seen, c.entities))
-        return SweepResult(candidates, errors)
+        return SweepResult(candidates, errors, x_complete)
+
+    def _mentions(self, item: EvidenceItem) -> set[str]:
+        mentioned = {m.entity_id for m in self._index.find_mentions(item.text)}
+        # A watched entity's own post is about it, named or not.
+        if item.kind == "x_post" and item.source and (author := self._index.resolve(item.source)):
+            mentioned.add(author)
+        return mentioned
 
     def _x_items(
         self, since: datetime, errors: list[str]
@@ -185,6 +225,13 @@ class Scout:
                 seen = published if published is not None and published <= now else now
                 items.append((item, seen))
         return items
+
+
+def _seen(published: datetime | None, fetched: datetime | None, now: datetime) -> datetime:
+    """When an item counts as seen: published, unless undated or future-dated."""
+    if published is not None and published <= now:
+        return published
+    return fetched or now
 
 
 def _connected[T: tuple[frozenset[str], datetime, str, Trust]](found: list[T]) -> list[list[T]]:

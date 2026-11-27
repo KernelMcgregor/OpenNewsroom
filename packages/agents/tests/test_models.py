@@ -15,6 +15,7 @@ from newsroom_agents.models import (
     LiteLLMModel,
     ModelError,
     ModelTask,
+    ModelUnavailable,
     ScriptedModel,
     Untrusted,
     open_models,
@@ -143,23 +144,29 @@ def test_claude_code_runs_locked_down(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.parametrize(
-    ("payload", "returncode", "message"),
+    ("payload", "returncode", "message", "outage"),
     [
-        (OK, 1, "exited with 1: boom"),
-        ("not json", 0, "not JSON"),
-        ({**OK, "is_error": True, "result": "rate limited"}, 0, "rate limited"),
-        ({**OK, "structured_output": {"score": "x"}}, 0, "does not match"),
-        ({**OK, "structured_output": None}, 0, "no structured output"),
-        ("[]", 0, "not a JSON object"),
-        ("null", 0, "not a JSON object"),
+        (OK, 1, "exited with 1: boom", True),
+        ("not json", 0, "not JSON", True),
+        ({**OK, "is_error": True, "result": "rate limited"}, 0, "rate limited", True),
+        ({**OK, "structured_output": {"score": "x"}}, 0, "does not match", False),
+        ({**OK, "structured_output": None}, 0, "no structured output", False),
+        ("[]", 0, "not a JSON object", True),
+        ("null", 0, "not a JSON object", True),
     ],
 )
 def test_claude_code_failures_are_model_errors(
-    monkeypatch: pytest.MonkeyPatch, payload: dict[str, Any] | str, returncode: int, message: str
+    monkeypatch: pytest.MonkeyPatch,
+    payload: dict[str, Any] | str,
+    returncode: int,
+    message: str,
+    outage: bool,
 ) -> None:
     monkeypatch.setattr(subprocess, "run", Run(payload, returncode))
-    with pytest.raises(ModelError, match=message):
+    with pytest.raises(ModelError, match=message) as caught:
         ClaudeCodeModel("sonnet").complete(TASK)
+    # An outage says nothing about the task: callers retry it later instead of giving up on it.
+    assert isinstance(caught.value, ModelUnavailable) is outage
 
 
 def test_claude_code_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -167,7 +174,7 @@ def test_claude_code_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
         raise subprocess.TimeoutExpired(args, kwargs["timeout"])
 
     monkeypatch.setattr(subprocess, "run", slow)
-    with pytest.raises(ModelError, match="timed out"):
+    with pytest.raises(ModelUnavailable, match="timed out"):
         ClaudeCodeModel("sonnet", timeout=1).complete(TASK)
 
 
@@ -233,7 +240,7 @@ def test_live_claude_code_call() -> None:
 
 
 def test_missing_claude_binary_is_a_model_error() -> None:
-    with pytest.raises(ModelError, match="could not run"):
+    with pytest.raises(ModelUnavailable, match="could not run"):
         ClaudeCodeModel("sonnet", claude="/nonexistent/claude").complete(TASK)
 
 
@@ -257,3 +264,14 @@ def test_scripted_model_leaves_the_callers_lists_alone() -> None:
     answers = [{"score": 1}]
     ScriptedModel({"desk.score": answers}).complete(TASK)
     assert answers == [{"score": 1}]
+
+
+def test_a_provider_error_is_an_outage(monkeypatch: pytest.MonkeyPatch) -> None:
+    def down(**kwargs: Any) -> Any:
+        raise ConnectionError("provider unreachable")
+
+    fake = types.ModuleType("litellm")
+    fake.completion = down  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "litellm", fake)
+    with pytest.raises(ModelUnavailable, match="unreachable"):
+        LiteLLMModel("openai/gpt-5").complete(TASK)
