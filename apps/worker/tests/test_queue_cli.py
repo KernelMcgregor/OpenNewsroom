@@ -134,3 +134,50 @@ def test_run_refuses_non_positive_hours(capsys: pytest.CaptureFixture[str]) -> N
         ["run", "city-hall", "--once", "--hours", "0", "--beats-dir", str(REPO / "beats")], capsys
     )
     assert code == 2 and "--hours" in out
+
+
+def test_run_without_once_starts_the_scheduler(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from newsroom_core.scheduler import Scheduler
+
+    started: list[str] = []
+
+    def fake_run(self: Scheduler, until: datetime | None = None) -> None:
+        started.append(self.pack.beat.beat)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(Scheduler, "run", fake_run)
+    monkeypatch.setattr("newsroom_worker.cli.open_models", lambda: _scripted())
+    code, out = cli(
+        ["run", "city-hall", "--home", str(tmp_path / "h"), "--beats-dir", str(REPO / "beats")],
+        capsys,
+    )
+    assert code == 0 and started == ["city-hall"] and "stopped" in out
+
+
+def test_run_once_refuses_while_the_beat_is_being_swept(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from newsroom_core.scheduler import beat_lock
+
+    monkeypatch.setattr("newsroom_worker.cli.open_models", lambda: _scripted())
+    home = open_home(tmp_path / "h")
+    with beat_lock(home, "city-hall"):
+        code, out = cli(["run", "city-hall", "--once", "--offline", "--home", str(tmp_path / "h"),
+                         "--beats-dir", str(REPO / "beats")], capsys)  # fmt: skip
+    assert code == 1 and "already being swept" in out
+
+
+def _scripted() -> Any:
+    from newsroom_agents.models import Models
+
+    model = ScriptedModel({})
+    return Models(model, model)
+
+
+def test_hours_needs_once(capsys: pytest.CaptureFixture[str]) -> None:
+    code, out = cli(
+        ["run", "city-hall", "--hours", "3", "--beats-dir", str(REPO / "beats")], capsys
+    )
+    assert code == 2 and "--once" in out

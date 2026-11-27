@@ -3,7 +3,7 @@
 import importlib.util
 import shutil
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -67,9 +67,16 @@ def test_a_second_sweep_can_only_build_on_what_is_not_covered(tmp_path: Path) ->
         return {"action": "skip", "reason": "Already covered.", "story_type": None, "angle": None,
                 "follows": None, "evidence_ids": seen[-1][:1]}  # fmt: skip
 
-    again = run_once(load_beat(CITY_HALL), home, models({"desk.decide": desk}), NOW, offline=True)
+    post = XPost("1861999999999999999", "@CityCouncil", "The transit budget vote is still on for "
+                 "March 12, the council says.", NOW)  # fmt: skip
+    later = NOW + timedelta(minutes=15)
+    again = run_once(load_beat(CITY_HALL), home, models({"desk.decide": desk}), later,
+                     offline=True, x=LiveX([post]))  # fmt: skip
     assert again.skipped == 1 and again.queued == 0
-    assert seen == [[C.NEWS]]  # the council and mayor posts are already cited: not choosable
+    # The new post, plus the earlier news item the first story didn't cite, back as context so
+    # the desk can see the two together. The posts the story cites still aren't choosable.
+    [choosable] = seen
+    assert len(choosable) == 2 and C.NEWS in choosable
 
 
 def test_the_daily_cap_stops_new_stories(tmp_path: Path) -> None:
@@ -183,9 +190,198 @@ def test_the_model_budget_ends_the_sweep_with_one_reason(tmp_path: Path) -> None
     from newsroom_memory.usage import UsageLedger
 
     home = open_home(tmp_path / "home")
-    UsageLedger(home.engine).add("city-hall", "llm_usd", 5.0, NOW)
+    from newsroom_agents.models import ModelResult
+
+    class Costly(ScriptedModel):
+        def complete(self, task: ModelTask) -> ModelResult:
+            return ModelResult(super().complete(task).output, 0.05)
+
+    # $4.96 spent: the desk's $0.05 call uses up the rest, so the writer can't be called.
+    UsageLedger(home.engine).add("city-hall", "llm_usd", 4.96, NOW)
     pack = load_beat(CITY_HALL)
-    report = run_once(pack, home, models({}), NOW, offline=True)
+    model = Costly({"desk.decide": [C.PITCH]})
+    report = run_once(pack, home, Models(model, model), NOW, offline=True)
     budget_errors = [e for e in report.errors if "daily model budget" in e]
     assert len(budget_errors) == 1
     assert any("not processed" in line for line in report.lines)
+
+
+class LiveX:
+    """Stands in for the live X API: records each read's `since`."""
+
+    def __init__(self, posts: list[XPost] | None = None, fail: bool = False) -> None:
+        self.reads: list[datetime] = []
+        self._posts, self._fail = posts or [], fail
+
+    def posts(self, handles: list[str], since: datetime) -> list[XPost]:
+        self.reads.append(since)
+        if self._fail:
+            raise RuntimeError("X API returned 503")
+        return self._posts
+
+
+def _cursor(home: Any) -> datetime | None:
+    from newsroom_memory.sweeps import SweepLog
+
+    return SweepLog(home.engine).last_clean("city-hall")
+
+
+def test_a_sweep_that_read_x_in_full_moves_the_cursor(tmp_path: Path) -> None:
+    home = open_home(tmp_path / "home")
+    x = LiveX()
+    run_once(load_beat(CITY_HALL), home, models({}), NOW, offline=True, x=x, lane="fast")
+    assert x.reads == [NOW - timedelta(days=1)]  # no cursor yet: the last day
+    assert _cursor(home) == NOW
+    later = NOW + timedelta(minutes=15)
+    run_once(load_beat(CITY_HALL), home, models({}), later, offline=True, x=x)
+    assert x.reads[-1] == NOW - timedelta(minutes=1)  # from the cursor, less a minute
+    assert _cursor(home) == later
+
+
+def test_recorded_posts_and_failed_reads_never_move_the_cursor(tmp_path: Path) -> None:
+    home = open_home(tmp_path / "home")
+    answers = {"desk.decide": [C.PITCH], "writer.write": [C.STORY]}
+    run_once(load_beat(CITY_HALL), home, models(answers), NOW, offline=True)  # the pack's posts
+    assert _cursor(home) is None
+    run_once(load_beat(CITY_HALL), home, models({}), NOW, offline=True, x=LiveX(fail=True))
+    assert _cursor(home) is None
+
+
+def test_a_narrower_window_than_the_cursor_does_not_move_it(tmp_path: Path) -> None:
+    home = open_home(tmp_path / "home")
+    first = NOW - timedelta(hours=6)
+    run_once(load_beat(CITY_HALL), home, models({}), first, offline=True, x=LiveX())
+    run_once(load_beat(CITY_HALL), home, models({}), NOW, since=NOW - timedelta(hours=1),
+             offline=True, x=LiveX())  # fmt: skip
+    assert _cursor(home) == first  # the 5 hours before were never read
+    run_once(load_beat(CITY_HALL), home, models({}), NOW, since=NOW - timedelta(hours=7),
+             offline=True, x=LiveX())  # fmt: skip
+    assert _cursor(home) == NOW  # a wider window covers it
+
+
+def test_a_cursor_older_than_a_day_is_reported(tmp_path: Path) -> None:
+    home = open_home(tmp_path / "home")
+    run_once(load_beat(CITY_HALL), home, models({}), NOW - timedelta(days=3), offline=True,
+             x=LiveX())  # fmt: skip
+    x = LiveX()
+    report = run_once(load_beat(CITY_HALL), home, models({}), NOW, offline=True, x=x)
+    assert x.reads == [NOW - timedelta(days=1)]
+    assert any("older than a day" in line for line in report.lines)
+
+
+def test_a_failing_feed_does_not_hold_the_x_cursor(tmp_path: Path, monkeypatch: Any) -> None:
+    def down(self: Any, url: str) -> bytes:
+        raise OSError("feed down")
+
+    monkeypatch.setattr("newsroom_agents.scout.HttpFeedFetcher.fetch", down)
+    home = open_home(tmp_path / "home")
+    report = run_once(load_beat(CITY_HALL), home, models({}), NOW, x=LiveX())
+    assert report.errors and _cursor(home) == NOW
+
+
+def test_a_candidate_is_considered_once_however_often_its_posts_are_read(tmp_path: Path) -> None:
+    home = open_home(tmp_path / "home")
+    answers = {"desk.decide": [C.PITCH], "writer.write": [C.STORY]}
+    first = run_once(load_beat(CITY_HALL), home, models(answers), NOW, offline=True)
+    assert first.queued == 1
+    again = run_once(load_beat(CITY_HALL), home, models({}), NOW + timedelta(minutes=15),
+                     offline=True)  # fmt: skip
+    assert again.candidates == 0 and not again.errors  # no second desk call
+
+
+def test_candidates_left_by_a_spent_budget_wait_for_the_next_day(tmp_path: Path) -> None:
+    from newsroom_agents.models import ModelResult
+    from newsroom_memory.usage import UsageLedger
+
+    class Costly(ScriptedModel):
+        def complete(self, task: ModelTask) -> ModelResult:
+            return ModelResult(super().complete(task).output, 0.05)
+
+    home = open_home(tmp_path / "home")
+    UsageLedger(home.engine).add("city-hall", "llm_usd", 4.96, NOW)
+    model = Costly({"desk.decide": [C.PITCH]})
+    run_once(load_beat(CITY_HALL), home, Models(model, model), NOW, offline=True)
+    tomorrow = NOW + timedelta(hours=12)  # a new UTC day, so a new budget
+    answers = {"desk.decide": [C.PITCH], "writer.write": [C.STORY]}
+    report = run_once(load_beat(CITY_HALL), home, models(answers), tomorrow, offline=True,
+                      since=tomorrow - timedelta(hours=1))  # fmt: skip
+    assert report.queued == 1  # from the inbox: the posts weren't read again
+
+
+def test_a_failing_candidate_is_retried_then_retired(tmp_path: Path) -> None:
+    from newsroom_memory.inbox import MAX_ATTEMPTS
+
+    home = open_home(tmp_path / "home")
+    results = [
+        run_once(
+            load_beat(CITY_HALL), home, models({}), NOW + timedelta(minutes=15 * n), offline=True
+        )
+        for n in range(MAX_ATTEMPTS + 1)
+    ]
+    assert [r.candidates for r in results] == [1] * MAX_ATTEMPTS + [0]
+
+
+def test_a_spent_model_budget_skips_the_sweep_before_reading_anything(tmp_path: Path) -> None:
+    from newsroom_memory.sweeps import SweepLog
+    from newsroom_memory.usage import UsageLedger
+
+    class NoX:
+        def posts(self, handles: list[str], since: datetime) -> list[XPost]:
+            raise AssertionError("X must not be read (or paid for) when nothing can be written")
+
+    home = open_home(tmp_path / "home")
+    UsageLedger(home.engine).add("city-hall", "llm_usd", 5.0, NOW)
+    report = run_once(load_beat(CITY_HALL), home, models({}), NOW, offline=True, x=NoX())
+    assert report.candidates == 0 and "daily model budget" in report.errors[0]
+    assert SweepLog(home.engine).last_clean("city-hall") is None
+
+
+def test_a_backend_outage_ends_the_sweep_and_retires_nothing(tmp_path: Path) -> None:
+    from newsroom_agents.models import ModelResult, ModelUnavailable
+    from newsroom_memory.inbox import MAX_ATTEMPTS
+
+    class Down:
+        def complete(self, task: ModelTask) -> ModelResult:
+            raise ModelUnavailable("claude timed out")
+
+    home = open_home(tmp_path / "home")
+    for n in range(MAX_ATTEMPTS + 1):
+        report = run_once(load_beat(CITY_HALL), home, Models(Down(), Down()),
+                          NOW + timedelta(minutes=15 * n), offline=True)  # fmt: skip
+        assert report.candidates == 1 and "timed out" in report.errors[-1]
+        assert any("not processed" in line for line in report.lines)
+    answers = {"desk.decide": [C.PITCH], "writer.write": [C.STORY]}
+    back = run_once(load_beat(CITY_HALL), home, models(answers), NOW + timedelta(hours=2),
+                    offline=True)  # fmt: skip
+    assert back.queued == 1
+
+
+def test_the_daily_cap_counts_only_this_beats_stories(tmp_path: Path) -> None:
+    answers = {"desk.decide": [C.PITCH], "writer.write": [C.STORY]}
+    home = open_home(tmp_path / "home")
+    run_once(load_beat(CITY_HALL), home, models(answers), NOW, offline=True)
+    parks = Path(shutil.copytree(CITY_HALL, tmp_path / "parks"))
+    beat = parks / "beat.yaml"
+    beat.write_text(beat.read_text().replace("beat: city-hall", "beat: parks")
+                    .replace("max_stories_per_day: 6", "max_stories_per_day: 1"))  # fmt: skip
+    report = run_once(load_beat(parks), home, models({}), NOW, offline=True)
+    assert not report.capped and report.candidates == 1
+
+
+def test_evidence_that_waited_more_than_a_day_is_reported(tmp_path: Path) -> None:
+    from newsroom_memory.inbox import Inbox
+
+    home = open_home(tmp_path / "home")
+    run_once(load_beat(CITY_HALL), home, Models(_Down(), _Down()), NOW, offline=True)
+    assert Inbox(home.engine).pending("city-hall", NOW - timedelta(days=1))
+    later = NOW + timedelta(days=2)
+    report = run_once(load_beat(CITY_HALL), home, models({}), later, offline=True,
+                      since=later - timedelta(hours=1))  # fmt: skip
+    assert any("more than a day" in line for line in report.lines)
+
+
+class _Down:
+    def complete(self, task: ModelTask) -> Any:
+        from newsroom_agents.models import ModelUnavailable
+
+        raise ModelUnavailable("claude timed out")

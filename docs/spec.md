@@ -89,7 +89,7 @@ Every design decision below follows from these six rules.
 
 ## Architecture
 
-Each candidate story moves through seven stages as its own state machine. The scheduler runs a full sweep every few hours, plus a 15-minute fast lane on the watchlist.
+Each candidate story moves through seven stages as its own state machine. The scheduler runs a full sweep every few hours, plus a 15-minute fast lane on the watchlist. Sweeps run one at a time per beat. X is read from where the last full read started (a minute's overlap aside), and candidates come from the beat's inbox of evidence the desk hasn't decided on, so a candidate reaches the desk once however often its posts are read (ADR 0012).
 
 ![Story pipeline: 7 stages, 2 shared stores](images/architecture.png)
 
@@ -397,7 +397,7 @@ Build the orchestration, memory, verification and publishing layers. Reuse resea
 | Web search                | Tavily by default, pluggable                                                               | Same interface for Serper, Brave and others                                |
 | X                         | Official API (pay-per-use), pluggable provider                                             | Hard daily budget                                                          |
 | Storage                   | SQLite + sqlite-vec for local (default), Postgres + pgvector for hosted                    | One schema, two backends; both tested in CI. Docker optional (ADR 0002)    |
-| Scheduler                 | APScheduler in-process; GitHub Actions cron option                                         | ARA shows Actions-only setups are popular for zero-infra users             |
+| Scheduler                 | In-process loop with a cron reader (ADR 0012); GitHub Actions cron option                  | ARA shows Actions-only setups are popular for zero-infra users             |
 | Approval UI               | FastAPI + simple HTMX page, Telegram bot later                                             | Keep it small                                                              |
 
 **Licences**

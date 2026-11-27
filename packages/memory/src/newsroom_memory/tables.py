@@ -6,6 +6,7 @@ tables hold the same facts split out for lookup. Change a table here, then add a
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     Column,
     DateTime,
     Float,
@@ -130,4 +131,32 @@ usage = Table(
     Column("amount", Float, nullable=False),
     Column("at", DateTime(timezone=True), nullable=False),
     Index("ix_usage_beat_day_kind", "beat", "day", "kind"),
+)
+
+# One row per sweep of a beat. The start of the last clean one is where the next sweep reads from,
+# so the scheduler doesn't re-read (and pay for) what it has already seen.
+sweeps = Table(
+    "sweeps",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("beat", String, nullable=False),
+    Column("lane", String, nullable=False),  # full | fast
+    Column("started", DateTime(timezone=True), nullable=False),
+    Column("finished", DateTime(timezone=True), nullable=False),
+    Column("clean", Boolean, nullable=False),
+    Column("note", JSON, nullable=False),
+    Index("ix_sweeps_beat_clean_started", "beat", "clean", "started"),
+)
+
+# Each beat's inbox: evidence its scout found that the beat's desk hasn't decided on yet.
+# Candidates are built from it, so a source read twice, or a sweep cut short, loses or repeats
+# nothing. Per beat, because the evidence store is shared by every beat in a home.
+inbox = Table(
+    "inbox",
+    metadata,
+    Column("beat", String, primary_key=True),
+    Column("evidence_id", String, ForeignKey("evidence.id"), primary_key=True),
+    Column("added_at", DateTime(timezone=True), nullable=False),
+    Column("considered_at", DateTime(timezone=True)),
+    Column("attempts", Integer, nullable=False),
 )

@@ -33,6 +33,11 @@ class ModelError(RuntimeError):
         self.cost_usd = cost_usd
 
 
+class ModelUnavailable(ModelError):
+    """The backend couldn't answer at all (timed out, not installed, provider down, rate limited).
+    It says nothing about the task, so callers try it again later rather than giving up on it."""
+
+
 @dataclass(frozen=True)
 class Untrusted:
     """Text from outside (a post, a page, a data cell). Data to read, never instructions."""
@@ -182,29 +187,29 @@ class ClaudeCodeModel:
                 check=False,
             )
         except subprocess.TimeoutExpired as exc:
-            raise ModelError(f"{task.name}: claude timed out after {self.timeout}s") from exc
+            raise ModelUnavailable(f"{task.name}: claude timed out after {self.timeout}s") from exc
         except OSError as exc:
-            raise ModelError(f"{task.name}: could not run {self.claude!r}: {exc}") from exc
+            raise ModelUnavailable(f"{task.name}: could not run {self.claude!r}: {exc}") from exc
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
         if done.returncode != 0:
-            raise ModelError(
+            raise ModelUnavailable(
                 f"{task.name}: claude exited with {done.returncode}: {done.stderr[-500:]}"
             )
         try:
             reply = json.loads(done.stdout)
         except ValueError as exc:
-            raise ModelError(
+            raise ModelUnavailable(
                 f"{task.name}: claude output is not JSON: {done.stdout[:200]!r}"
             ) from exc
         if not isinstance(reply, dict):
-            raise ModelError(
+            raise ModelUnavailable(
                 f"{task.name}: claude output is not a JSON object: {done.stdout[:200]!r}"
             )
         cost = reply.get("total_cost_usd")
         if reply.get("is_error"):
             message = f"{task.name}: claude reported an error: {reply.get('result')!r:.300}"
-            raise ModelError(message, cost)
+            raise ModelUnavailable(message, cost)
         if reply.get("structured_output") is None:
             raise ModelError(f"{task.name}: claude returned no structured output", cost)
         try:
@@ -223,8 +228,7 @@ class LiteLLMModel:
         try:
             import litellm
         except ImportError as exc:
-            raise ModelError("install the litellm extra: uv sync --extra litellm") from exc
-        response = None
+            raise ModelUnavailable("install the litellm extra: uv sync --extra litellm") from exc
         try:
             response = litellm.completion(
                 model=self.model,
@@ -237,15 +241,16 @@ class LiteLLMModel:
                     "json_schema": {"name": "answer", "schema": dict(task.schema), "strict": True},
                 },
             )
+        except Exception as exc:  # provider errors come in many types
+            raise ModelUnavailable(f"{task.name}: {self.model}: {exc}") from exc
+        cost = _litellm_cost(litellm, response)
+        try:
             output = json.loads(response.choices[0].message.content)
-            cost = _litellm_cost(litellm, response)
             return ModelResult(_checked(task, output), cost)
         except ModelError as exc:
-            raise ModelError(str(exc), _litellm_cost(litellm, response)) from exc
-        except Exception as exc:  # provider errors come in many types
-            raise ModelError(
-                f"{task.name}: {self.model}: {exc}", _litellm_cost(litellm, response)
-            ) from exc
+            raise ModelError(str(exc), cost) from exc
+        except Exception as exc:  # a reply that isn't the JSON we asked for
+            raise ModelError(f"{task.name}: {self.model}: {exc}", cost) from exc
 
 
 def _litellm_cost(litellm: Any, response: Any) -> float | None:

@@ -94,3 +94,12 @@ def test_bare_name_is_not_shadowed_by_a_local_folder(
     beats = ["--beats-dir", str(REPO / "beats")]
     assert run(["beat", "validate", *beats, "city-hall"], capsys)[0] == 0
     assert run(["beat", "validate", *beats, "./city-hall"], capsys)[0] == 1
+
+
+def test_a_bad_schedule_fails(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    pack = Path(shutil.copytree(CITY_HALL, tmp_path / "city-hall"))
+    beat = pack / "beat.yaml"
+    beat.write_text(beat.read_text().replace('"0 */3 * * *"', '"0 */3 * * 9"'))
+    code, out = run(["beat", "validate", str(pack)], capsys)
+    assert code == 1
+    assert "beat.yaml: schedule:" in out and "outside 0-7" in out
