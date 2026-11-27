@@ -33,3 +33,8 @@ output/
 .DS_Store
 .idea/
 .vscode/
+
+# Your own beat packs stay on your machine: only the shipped examples are part of the repo.
+beats/*
+!beats/examples/
+!beats/README.md
