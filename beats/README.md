@@ -12,3 +12,5 @@ A beat pack is a folder that teaches the newsroom one topic. The engine stays to
 | `story_types/` | Templates: breaking, follow-up, preview, recap, stat feature |
 
 `examples/city-hall/` is a fully fictional example. More examples in other domains are planned (see the roadmap in `docs/spec.md`).
+
+Your own beat packs go in `beats/<name>/` (or any folder, with `--beats-dir` or `NEWSROOM_BEATS`). Git ignores everything in `beats/` except `examples/`, so your packs stay on your machine and are never committed.
