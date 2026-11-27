@@ -7,6 +7,21 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 
+class TargetWords(BaseModel):
+    """
+    Target length per story type, in words (the writer aims for it when the material supports it, and never pads). Unset types use the defaults: breaking 120, follow_up 200, preview 250, recap 300, stat_feature 300.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    breaking: Annotated[int | None, Field(ge=40, le=2000)] = None
+    follow_up: Annotated[int | None, Field(ge=40, le=2000)] = None
+    preview: Annotated[int | None, Field(ge=40, le=2000)] = None
+    recap: Annotated[int | None, Field(ge=40, le=2000)] = None
+    stat_feature: Annotated[int | None, Field(ge=40, le=2000)] = None
+
+
 class Budget(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -71,6 +86,10 @@ class Beat(BaseModel):
     thread_kinds: list[Annotated[str, StringConstraints(pattern=r"^[a-z]+$")]] | None = None
     """
     Entity kinds that anchor story threads (default [event]). A candidate naming one joins that entity's thread; once the thread has a story, new stories on it are follow-ups. [] turns threads off.
+    """
+    target_words: TargetWords | None = None
+    """
+    Target length per story type, in words (the writer aims for it when the material supports it, and never pads). Unset types use the defaults: breaking 120, follow_up 200, preview 250, recap 300, stat_feature 300.
     """
     max_stories_per_day: Annotated[int, Field(ge=1)]
     approval: Literal["queue", "auto", "auto_after_checks"]

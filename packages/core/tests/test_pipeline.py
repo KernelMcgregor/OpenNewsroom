@@ -164,7 +164,7 @@ def test_a_follow_up_links_the_story_it_follows(setup) -> None:  # type: ignore[
                                              "dek": "Alvarez wrote on X.", "body": body,
                                              "claims": claims}]})  # fmt: skip
     result = Pipeline.open(pack, engine, stories, model, model).process(candidate, NOW)
-    assert result.path is not None
+    assert result.path is not None and result.story_id is not None
     frontmatter = load_story(result.path).frontmatter
     assert frontmatter.related == [earlier] and frontmatter.type == "follow_up"
     assert frontmatter.claims[0].verdict == "needs_review"  # one medium-trust source
@@ -486,3 +486,40 @@ def test_only_what_we_published_is_compared_with_a_new_story(setup) -> None:  # 
     past = pipeline._published_claims(entities)
     assert [p.text for p in past] == [c.text for c in published.claims]
     assert past[0].id == f"{first.story_id}#0" and past[0].header.startswith("our story")
+
+
+def test_the_editor_flags_sentences_and_the_writer_fixes_only_those(setup) -> None:  # type: ignore[no-untyped-def]
+    flagged = "The plan cleared committee 7-2 on Nov. 17."
+    notes = {"readability": 3, "line": 3,
+             "issues": [{"sentence": flagged, "label": "buried_news"}]}  # fmt: skip
+    edited = {**STORY, "headline": "Council vote moves to March 12"}
+    pack, engine, stories = setup
+    answers: dict[str, Any] = {"desk.decide": [PITCH], "writer.write": [STORY],
+                               "judge.writing": [notes], "writer.edit": [edited]}  # fmt: skip
+    model = ScriptedModel(answers)
+    store = EvidenceStore(engine)
+    assert pack.sources.x_fixture
+    x = FixtureXSource(pack.root / pack.sources.x_fixture)
+    [candidate] = Scout(pack.sources, pack.index, store, x=x).sweep(
+        datetime(2026, 11, 24, tzinfo=UTC), NOW).candidates  # fmt: skip
+    pipeline = Pipeline.open(pack, engine, stories, model, model, editor=model)
+    result = pipeline.process(candidate, NOW)
+    edit = next(t for t in model.tasks if t.name == "writer.edit")
+    assert any(flagged in d.text and "buried_news" in d.text for d in edit.data)
+    assert result.path is not None and result.story_id is not None
+    assert load_story(result.path).frontmatter.headline == "Council vote moves to March 12"
+    statuses = [e.status for e in EventLog(engine).history(result.story_id)]
+    assert statuses[:4] == ["planned", "researched", "drafted", "edited"]
+
+
+def test_a_clean_draft_is_not_edited(setup) -> None:  # type: ignore[no-untyped-def]
+    clean = {"readability": 5, "line": 5, "issues": []}
+    pack, engine, stories = setup
+    model = ScriptedModel({"desk.decide": [PITCH], "writer.write": [STORY],
+                           "judge.writing": [clean]})  # fmt: skip
+    assert pack.sources.x_fixture
+    x = FixtureXSource(pack.root / pack.sources.x_fixture)
+    [candidate] = Scout(pack.sources, pack.index, EvidenceStore(engine), x=x).sweep(
+        datetime(2026, 11, 24, tzinfo=UTC), NOW).candidates  # fmt: skip
+    Pipeline.open(pack, engine, stories, model, model, editor=model).process(candidate, NOW)
+    assert not any(t.name == "writer.edit" for t in model.tasks)

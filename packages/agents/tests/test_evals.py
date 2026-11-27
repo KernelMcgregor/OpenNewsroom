@@ -123,19 +123,20 @@ def _vote_delayed() -> list[Any]:
 def test_the_judge_scores_each_draft_and_low_scores_fail() -> None:
     from newsroom_agents.evals import run_writer
 
-    writer = ScriptedModel({"writer.write": [GOOD, GOOD]})
+    weak = {"sentence": "Vote moves to March 12", "label": "weak_lede"}
+    writer = ScriptedModel({"writer.write": [GOOD, GOOD], "writer.edit": [GOOD]})
     judge = ScriptedModel({"judge.writing": [
         {"readability": 5, "line": 4, "issues": []},
-        {"readability": 2, "line": 4, "issues": [
-            {"sentence": "Vote moves to March 12", "label": "weak_lede"}]},
+        {"readability": 2, "line": 4, "issues": [weak]},  # flagged: the editor pass runs
+        {"readability": 2, "line": 4, "issues": [weak]},  # still weak after the edit
     ]})  # fmt: skip
     good = run_writer(_vote_delayed(), writer, judge=judge)
     assert good.passed == 1 and good.results[0].output["judge"]["readability"] == 5
     assert good.scores == {"readability": 5.0, "line": 4.0}
     [bad] = run_writer(_vote_delayed(), writer, judge=judge).results
     assert bad.failures == ["readability 2, expected at least 3"]
-    assert list(bad.output["judge"]["issues"]) == [
-        {"sentence": "Vote moves to March 12", "label": "weak_lede"}]  # fmt: skip
+    assert bad.output["before_edit"] == {"readability": 2, "line": 4}
+    assert [t.name for t in writer.tasks].count("writer.edit") == 1
 
 
 def test_a_rhetorical_question_fails_but_a_quoted_one_does_not() -> None:
