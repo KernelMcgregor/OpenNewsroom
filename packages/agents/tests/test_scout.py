@@ -4,6 +4,7 @@ import json
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 from sqlalchemy import Engine
@@ -291,3 +292,116 @@ def test_unclosed_script_drops_the_rest() -> None:
     from newsroom_agents.scout import _plain
 
     assert _plain("Kept <script>never closed, so this and <p>all that follows</p> go") == "Kept"
+
+
+class FakeSearch:
+    def __init__(self, results: dict[str, list[Any]], fail: bool = False) -> None:
+        self.results, self.fail = results, fail
+        self.asked: list[str] = []
+
+    def search(self, query: str, days: int) -> list[Any]:
+        self.asked.append(query)
+        if self.fail:
+            raise RuntimeError("search provider down")
+        return self.results.get(query, [])
+
+
+class FakePages:
+    def __init__(self, pages: dict[str, bytes]) -> None:
+        self.pages, self.fetched = pages, []  # type: ignore[var-annotated]
+
+    def fetch(self, url: str) -> bytes:
+        self.fetched.append(url)
+        if url not in self.pages:
+            raise OSError("unreachable")
+        return self.pages[url]
+
+
+PAGE = (
+    b"<html><script>x()</script><p>The Parks Board put off its pool vote, Director Ruiz "
+    b'said: "We need more time."</p></html>'
+)
+
+
+def test_search_hits_are_low_trust_leads_stored_as_the_publishers_own_text(engine: Engine) -> None:
+    from newsroom_agents.web_search import SearchResult
+
+    hit = SearchResult("https://www.news.example.org/pool", "Parks Board delays pool",
+                       'Summary: Ruiz said "we are giving up."', NOW)  # fmt: skip
+    other = SearchResult("https://news.example.org/cats", "Cat show", "Cats.", NOW)
+    seeded = SOURCES.model_copy(update={"search_seeds": ["pool vote", "parks"]})
+    search = FakeSearch({"pool vote": [hit, other]})
+    pages = FakePages({hit.url: PAGE})
+    result = Scout(seeded, INDEX, EvidenceStore(engine), search=search,
+                   pages=pages).sweep(SINCE, NOW)  # fmt: skip
+    assert search.asked == ["pool vote", "parks"]
+    assert pages.fetched == [hit.url]  # only hits that name the beat's entities are fetched
+    [candidate] = result.candidates
+    stored = EvidenceStore(engine).get(candidate.evidence_ids[0])
+    assert stored is not None
+    assert (stored.item.kind, stored.item.trust, stored.item.source) == (
+        "article", "low", "news.example.org")  # fmt: skip
+    # The page as published, never the provider's snippet: quotes are checked against this.
+    assert stored.item.text == ("Parks Board delays pool\n\nThe Parks Board put off its pool "
+                                'vote, Director Ruiz said: "We need more time."')  # fmt: skip
+    assert "giving up" not in stored.item.text
+
+
+def test_an_unfetchable_page_is_kept_as_its_title_only(engine: Engine) -> None:
+    from newsroom_agents.web_search import SearchResult
+
+    hit = SearchResult("https://news.example.org/pool", "Parks Board delays pool vote",
+                       'Ruiz said "never."', NOW)  # fmt: skip
+    seeded = SOURCES.model_copy(update={"search_seeds": ["pool"]})
+    Scout(seeded, INDEX, EvidenceStore(engine), search=FakeSearch({"pool": [hit]}),
+          pages=FakePages({})).sweep(SINCE, NOW)  # fmt: skip
+    from newsroom_memory.evidence import evidence_id
+
+    stored = EvidenceStore(engine).get(evidence_id(hit.url))
+    assert stored is not None and stored.item.text == "Parks Board delays pool vote"
+
+
+def test_a_failing_search_is_reported_and_does_not_spoil_the_x_read(engine: Engine) -> None:
+    seeded = SOURCES.model_copy(update={"search_seeds": ["pool vote"]})
+    x = FakeX([post(1, "@ParksBoard", "The Parks Board meets Tuesday.", 9)])
+    result = Scout(seeded, INDEX, EvidenceStore(engine), x=x,
+                   search=FakeSearch({}, fail=True)).sweep(SINCE, NOW)  # fmt: skip
+    assert result.x_complete and any("search" in e for e in result.errors)
+    assert len(result.candidates) == 1
+
+
+def test_a_spent_search_budget_stops_the_seeds_and_old_or_claimed_hits_are_dropped(
+    engine: Engine,
+) -> None:
+    from datetime import timedelta
+
+    from newsroom_agents.web_search import SearchBudgetExceeded, SearchResult
+
+    class Budgeted(FakeSearch):
+        def search(self, query: str, days: int) -> list[Any]:
+            self.asked.append(query)
+            if query == "flaky":
+                raise RuntimeError("timeout")
+            if query == "spent":
+                raise SearchBudgetExceeded("daily search budget reached (20 of 20)")
+            return self.results.get(query, [])
+
+    def hit(url: str, when: datetime | None) -> SearchResult:
+        return SearchResult(url, "Parks Board news", "The Parks Board met.", when)
+
+    seeded = SOURCES.model_copy(update={"search_seeds": ["flaky", "pool", "spent", "never"]})
+    search = Budgeted({"pool": [
+        hit("https://www.news.example/a", NOW),
+        hit("https://news.example/old", SINCE - timedelta(days=2)),  # older than the window
+        hit("https://x.com/ParksBoard/status/9", NOW),  # X posts come from the X source
+        hit("https://example.com/parks-item", NOW),  # a configured feed's own site
+        hit("https://blog.example.com/parks", NOW),  # ... or another part of it
+        hit("https://news.example/undated", None),  # undated: can't tell if it's news
+    ]})  # fmt: skip
+    pages = FakePages({})
+    result = Scout(seeded, INDEX, EvidenceStore(engine), search=search,
+                   pages=pages).sweep(SINCE, NOW)  # fmt: skip
+    assert search.asked == ["flaky", "pool", "spent"]
+    [candidate] = result.candidates
+    [stored] = [EvidenceStore(engine).get(e) for e in candidate.evidence_ids]
+    assert stored is not None and stored.item.source == "news.example"

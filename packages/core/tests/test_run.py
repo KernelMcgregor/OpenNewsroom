@@ -385,3 +385,53 @@ class _Down:
         from newsroom_agents.models import ModelUnavailable
 
         raise ModelUnavailable("claude timed out")
+
+
+def test_full_sweeps_search_the_web_and_the_fast_lane_does_not(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    from newsroom_agents import web_search
+
+    queries: list[str] = []
+
+    def fake_post(url: str, body: dict[str, Any], headers: dict[str, str]) -> Any:
+        queries.append(body["query"])
+        return 200, {"results": []}
+
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-k")
+    monkeypatch.setattr(web_search, "_http_post", fake_post)
+    monkeypatch.setattr("newsroom_agents.scout.HttpFeedFetcher.fetch", lambda self, url: b"")
+    home = open_home(tmp_path / "home")
+    pack = load_beat(CITY_HALL)
+    run_once(pack, home, models({}), NOW, x=LiveX(), lane="fast")
+    assert queries == []
+    run_once(pack, home, models({}), NOW, x=LiveX(), lane="full")
+    assert queries == ["city council vote", "transit budget"]
+    run_once(pack, home, models({}), NOW, x=LiveX(), lane="full", offline=True)
+    assert len(queries) == 2  # offline: no web
+
+
+def test_no_search_budget_means_no_search(tmp_path: Path, monkeypatch: Any) -> None:
+    from newsroom_agents import web_search
+
+    def fake_post(url: str, body: dict[str, Any], headers: dict[str, str]) -> Any:
+        raise AssertionError("searched without a budget")
+
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-k")
+    monkeypatch.setattr(web_search, "_http_post", fake_post)
+    monkeypatch.setattr("newsroom_agents.scout.HttpFeedFetcher.fetch", lambda self, url: b"")
+    pack = load_beat(CITY_HALL)
+    budget = pack.beat.budget.model_copy(update={"searches_per_day": None})
+    unbudgeted = replace(pack, beat=pack.beat.model_copy(update={"budget": budget}))
+    report = run_once(unbudgeted, open_home(tmp_path / "home"), models({}), NOW, x=LiveX())
+    assert not any("search" in e for e in report.errors)
+
+
+def test_a_bad_search_key_skips_search_not_the_sweep(tmp_path: Path, monkeypatch: Any) -> None:
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-a\nb")
+    monkeypatch.setattr("newsroom_agents.scout.HttpFeedFetcher.fetch", lambda self, url: b"")
+    home = open_home(tmp_path / "home")
+    x = LiveX()
+    report = run_once(load_beat(CITY_HALL), home, models({}), NOW, x=x, lane="full")
+    assert x.reads and any("control characters" in e for e in report.errors)
+    assert _cursor(home) == NOW

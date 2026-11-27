@@ -208,3 +208,22 @@ def test_the_query_searched_first_rotates_daily_so_no_handle_is_always_last(
         assert len(fake.calls) >= 2
         firsts.append(parse_qs(urlparse(fake.calls[0][0]).query)["query"][0])
     assert len(set(firsts)) > 1
+
+
+def test_a_token_with_a_stray_newline_is_cleaned_and_errors_hide_it(usage: UsageLedger) -> None:
+    fake = FakeX([(200, page([]))])
+    XApiSource(TOKEN + "\n", "city-hall", 1500, usage, now=lambda: NOW, get=fake).posts(
+        ["@CityCouncil"], NOW - timedelta(hours=1)
+    )
+    assert fake.calls[0][1]["Authorization"] == f"Bearer {TOKEN}"
+    with pytest.raises(XApiError, match="control characters"):
+        XApiSource("a\nb", "city-hall", 1500, usage)
+
+    def broken(url: str, headers: dict[str, str]) -> Any:
+        raise ValueError(f"Invalid header value {headers['Authorization']!r}")
+
+    with pytest.raises(XApiError) as caught:
+        XApiSource(TOKEN, "city-hall", 1500, usage, now=lambda: NOW, get=broken).posts(
+            ["@CityCouncil"], NOW - timedelta(hours=1)
+        )
+    assert TOKEN not in str(caught.value) and "ValueError" in str(caught.value)

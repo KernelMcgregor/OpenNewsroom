@@ -20,6 +20,7 @@ style: style.md
 budget:
   x_reads_per_day: 1500         # ~$7.50/day at $0.005 per read
   llm_usd_per_day: 5
+  searches_per_day: 20          # web searches (TAVILY_API_KEY); full sweeps only
 publish:
   - site_markdown
   - x_thread

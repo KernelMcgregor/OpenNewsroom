@@ -17,6 +17,8 @@ the ledger.
 
 import calendar
 import json
+import math
+import urllib.parse
 import urllib.request
 from collections import defaultdict
 from collections.abc import Iterable
@@ -30,6 +32,7 @@ import feedparser
 from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
+from newsroom_agents.web_search import SearchBudgetExceeded, WebSearch
 from newsroom_memory.entities import EntityIndex
 from newsroom_memory.evidence import EvidenceItem, EvidenceStore, Trust
 from newsroom_memory.inbox import Inbox
@@ -89,6 +92,8 @@ class Scout:
         x: XSource | None = None,
         feeds: FeedFetcher | None = None,
         inbox: tuple[Inbox, str] | None = None,
+        search: WebSearch | None = None,
+        pages: FeedFetcher | None = None,
     ) -> None:
         self._sources = sources
         self._index = index
@@ -96,6 +101,8 @@ class Scout:
         self._x = x
         self._feeds = feeds
         self._inbox = inbox  # the inbox and the beat it belongs to
+        self._search = search
+        self._pages = pages  # fetches search hits' pages (newsroom_agents.pages)
 
     def sweep(
         self,
@@ -110,7 +117,8 @@ class Scout:
         errors: list[str] = []
         x_items = self._x_items(since, errors)
         x_complete = self._x is not None and not errors
-        items = [*x_items, *self._feed_items(feeds_since or since, now, errors)]
+        items = [*x_items, *self._feed_items(feeds_since or since, now, errors),
+                 *self._search_items(feeds_since or since, now, errors)]  # fmt: skip
         read: dict[str, datetime] = {}
         for item, seen in items:
             if self._mentions(item):
@@ -187,6 +195,56 @@ class Scout:
             if p.handle.casefold() in trust and p.created_at >= since
         ]
 
+    def _search_items(
+        self, since: datetime, now: datetime, errors: list[str]
+    ) -> list[tuple[EvidenceItem, datetime]]:
+        """The beat's search seeds. Results are low-trust leads from sites we don't know."""
+        if self._search is None:
+            return []
+        days = max(1, math.ceil((now - since).total_seconds() / 86400))
+        # Sites we read directly own their URLs: a search hit must not get there first and be
+        # stored (for good) as a low-trust snippet of them.
+        claimed = {"x.com", "twitter.com"}
+        for feed in self._sources.rss or []:
+            host = _host(feed.url)  # feeds.example.com claims example.com too
+            claimed |= {host, host.split(".", 1)[1]} if host.count(".") >= 2 else {host}
+        items = []
+        for seed in self._sources.search_seeds or []:
+            try:
+                results = self._search.search(seed, days)
+            except Exception as exc:  # a failing search must not stop the sweep
+                errors.append(f"search {seed!r}: {exc}")
+                if isinstance(exc, SearchBudgetExceeded):
+                    break
+                continue
+            for r in results:
+                host = _host(r.url)
+                if r.published_at is None or r.published_at < since or not host:
+                    continue  # undated: no telling whether it's news
+                if any(host == c or host.endswith(f".{c}") for c in claimed):
+                    continue
+                title = _plain(r.title)
+                # The snippet only decides whether the page is worth fetching. It may be the
+                # provider's own extract, so it is never stored: quotes are checked against
+                # evidence, and evidence must be what the publisher wrote.
+                lead = EvidenceItem(r.url, "article", "low", f"{title}\n\n{_plain(r.content)}")
+                if not self._mentions(lead):
+                    continue
+                text = title
+                if self._pages is not None:
+                    try:
+                        page = _plain(self._pages.fetch(r.url).decode("utf-8", "replace"))
+                        text = f"{title}\n\n{page}" if page else title
+                    except Exception:  # unreachable or refused: keep the title only
+                        pass
+                if not text:
+                    continue
+                item = EvidenceItem(url=r.url, kind="article", trust="low", text=text,
+                                    source=host, title=title or None,
+                                    published_at=r.published_at)  # fmt: skip
+                items.append((item, _seen(r.published_at, None, now)))
+        return items
+
     def _feed_items(
         self, since: datetime, now: datetime, errors: list[str]
     ) -> list[tuple[EvidenceItem, datetime]]:
@@ -225,6 +283,11 @@ class Scout:
                 seen = published if published is not None and published <= now else now
                 items.append((item, seen))
         return items
+
+
+def _host(url: str) -> str:
+    """The site a URL is on, without a leading www.: who owns a search hit."""
+    return (urllib.parse.urlsplit(url).hostname or "").removeprefix("www.")
 
 
 def _seen(published: datetime | None, fetched: datetime | None, now: datetime) -> datetime:
