@@ -119,6 +119,10 @@ def run_once(
         feeds = None if offline else HttpFeedFetcher()
         store = EvidenceStore(home.engine)
         inbox = Inbox(home.engine)
+        expired = inbox.expire(pack.beat.beat, now - LOOKBACK, now)
+        if expired:
+            lines.append(f"{expired} item(s) waited more than a day undecided (daily cap, budget "
+                         "or outage) and were dropped from the inbox")  # fmt: skip
         scout = Scout(pack.sources, pack.index, store, x=x, feeds=feeds,
                       inbox=(inbox, pack.beat.beat))  # fmt: skip
         sweep = scout.sweep(x_since, now, feeds_since=since or now - LOOKBACK,

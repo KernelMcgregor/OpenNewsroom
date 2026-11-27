@@ -63,3 +63,24 @@ def test_recently_considered_evidence_is_there_for_context(stored: tuple[Inbox, 
     inbox.add("parks", [b], NOW)
     inbox.mark_considered("parks", [b], NOW)
     assert inbox.considered_since("city-hall", DAY_AGO) == [a]
+
+
+def test_evidence_left_undecided_for_too_long_is_expired_and_counted(
+    stored: tuple[Inbox, list[str]],
+) -> None:
+    inbox, (a, b, _) = stored
+    inbox.add("city-hall", [a], NOW - timedelta(days=2))
+    inbox.add("city-hall", [b], NOW)
+    assert inbox.expire("city-hall", DAY_AGO, NOW) == 1
+    assert inbox.expire("city-hall", DAY_AGO, NOW) == 0  # once
+    assert inbox.pending("city-hall", NOW - timedelta(days=3)) == [b]
+
+
+def test_a_failure_leaves_decided_context_decided(stored: tuple[Inbox, list[str]]) -> None:
+    inbox, (a, b, _) = stored
+    inbox.add("city-hall", [a, b], NOW)
+    inbox.mark_considered("city-hall", [a], NOW)
+    for _ in range(MAX_ATTEMPTS):
+        inbox.record_failure("city-hall", [a, b], NOW)
+    assert inbox.pending("city-hall", DAY_AGO) == []
+    assert inbox.considered_since("city-hall", DAY_AGO) == [a, b]

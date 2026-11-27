@@ -8,6 +8,6 @@ So far: `newsroom beat validate <name or path>` checks a beat pack, its YAML and
 
 `newsroom queue list | show ID | approve ID [--despite-problems] | reject ID --reason R` works on a newsroom home folder (`--home`, `$NEWSROOM_HOME`, default `./newsroom-data`). Approve re-verifies against today's data before publishing.
 
-`newsroom run <beat> [--offline]` keeps sweeping on the beat's `schedule` (cron, UTC) plus the 15-minute fast lane when `fast_lane` is on, one sweep at a time, until Ctrl-C (ADR 0012). X is read from where the last full read started; candidates come from the beat's inbox (ADR 0012).
+`newsroom run <beat> [--offline]` keeps sweeping on the beat's `schedule` (cron, UTC) plus the 15-minute fast lane when `fast_lane` is on, one sweep at a time, until Ctrl-C (ADR 0012). The first sweep is the next one due (at most 15 minutes away with the fast lane on); run `--once` first for an immediate one. X is read from where the last full read started; candidates come from the beat's inbox (ADR 0012).
 
 `newsroom run <beat> --once [--offline] [--hours N]` sweeps a beat once (by default reading X from the cursor; `--hours` reads a fixed window and doesn't move it unless the window covers it): it finds candidates, writes and verifies stories, and queues them for a person, up to the beat's daily cap. With `X_BEARER_TOKEN` set (and no `--offline`) it reads the watchlist live from X inside the beat's daily read budget; otherwise it uses the pack's recorded posts. Model calls stop for the day at the beat's `llm_usd_per_day` (ADR 0011).

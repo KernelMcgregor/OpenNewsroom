@@ -47,6 +47,7 @@ def _try_lock(handle: IO[str]) -> bool:
     if sys.platform == "win32":  # pragma: no cover - Windows
         import msvcrt
 
+        handle.seek(0)  # lock and unlock the same byte
         try:
             msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
         except OSError:
@@ -98,7 +99,9 @@ class Scheduler:
             now = self._clock()
             next_full = self._cron.next_after(now)
             next_fast = now + FAST_LANE_EVERY
-            self._log(f"{_stamp(now)} {beat}: next full sweep {_stamp(next_full)}")
+            first = min(next_full, next_fast) if self.pack.beat.fast_lane else next_full
+            self._log(f"{_stamp(now)} {beat}: first sweep {_stamp(first)}, "
+                      f"next full sweep {_stamp(next_full)}")  # fmt: skip
             while until is None or now < until:
                 fast = bool(self.pack.beat.fast_lane)
                 due = min(next_full, next_fast) if fast else next_full

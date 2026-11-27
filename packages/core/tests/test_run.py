@@ -366,3 +366,22 @@ def test_the_daily_cap_counts_only_this_beats_stories(tmp_path: Path) -> None:
                     .replace("max_stories_per_day: 6", "max_stories_per_day: 1"))  # fmt: skip
     report = run_once(load_beat(parks), home, models({}), NOW, offline=True)
     assert not report.capped and report.candidates == 1
+
+
+def test_evidence_that_waited_more_than_a_day_is_reported(tmp_path: Path) -> None:
+    from newsroom_memory.inbox import Inbox
+
+    home = open_home(tmp_path / "home")
+    run_once(load_beat(CITY_HALL), home, Models(_Down(), _Down()), NOW, offline=True)
+    assert Inbox(home.engine).pending("city-hall", NOW - timedelta(days=1))
+    later = NOW + timedelta(days=2)
+    report = run_once(load_beat(CITY_HALL), home, models({}), later, offline=True,
+                      since=later - timedelta(hours=1))  # fmt: skip
+    assert any("more than a day" in line for line in report.lines)
+
+
+class _Down:
+    def complete(self, task: ModelTask) -> Any:
+        from newsroom_agents.models import ModelUnavailable
+
+        raise ModelUnavailable("claude timed out")

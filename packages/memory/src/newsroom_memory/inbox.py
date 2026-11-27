@@ -54,6 +54,18 @@ class Inbox:
         with self._engine.connect() as conn:
             return list(conn.execute(query).scalars())
 
+    def expire(self, beat: str, before: datetime, at: datetime) -> int:
+        """Take evidence added before `before` that is still undecided out of the inbox, and say
+        how much: it's too old to make a story, and it shouldn't vanish without a trace."""
+        with self._engine.begin() as conn:
+            result = conn.execute(
+                update(inbox)
+                .where(inbox.c.beat == beat, inbox.c.considered_at.is_(None))
+                .where(inbox.c.added_at < before.astimezone(UTC))
+                .values(considered_at=at.astimezone(UTC))
+            )
+            return int(result.rowcount)
+
     def mark_considered(self, beat: str, evidence_ids: list[str], at: datetime) -> None:
         with self._engine.begin() as conn:
             conn.execute(
