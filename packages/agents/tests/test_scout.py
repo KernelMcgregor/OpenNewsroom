@@ -306,59 +306,22 @@ class FakeSearch:
         return self.results.get(query, [])
 
 
-class FakePages:
-    def __init__(self, pages: dict[str, bytes]) -> None:
-        self.pages, self.fetched = pages, []  # type: ignore[var-annotated]
-
-    def fetch(self, url: str) -> bytes:
-        self.fetched.append(url)
-        if url not in self.pages:
-            raise OSError("unreachable")
-        return self.pages[url]
-
-
-PAGE = (
-    b"<html><script>x()</script><p>The Parks Board put off its pool vote, Director Ruiz "
-    b'said: "We need more time."</p></html>'
-)
-
-
-def test_search_hits_are_low_trust_leads_stored_as_the_publishers_own_text(engine: Engine) -> None:
+def test_search_hits_are_stored_as_leads(engine: Engine) -> None:
     from newsroom_agents.web_search import SearchResult
 
-    hit = SearchResult("https://www.news.example.org/pool", "Parks Board delays pool",
-                       'Summary: Ruiz said "we are giving up."', NOW)  # fmt: skip
+    hit = SearchResult("https://www.news.example.org/pool", "Parks Board delays <b>pool</b>",
+                       "The Parks Board put off its pool vote.", NOW)  # fmt: skip
     other = SearchResult("https://news.example.org/cats", "Cat show", "Cats.", NOW)
     seeded = SOURCES.model_copy(update={"search_seeds": ["pool vote", "parks"]})
     search = FakeSearch({"pool vote": [hit, other]})
-    pages = FakePages({hit.url: PAGE})
-    result = Scout(seeded, INDEX, EvidenceStore(engine), search=search,
-                   pages=pages).sweep(SINCE, NOW)  # fmt: skip
+    result = Scout(seeded, INDEX, EvidenceStore(engine), search=search).sweep(SINCE, NOW)
     assert search.asked == ["pool vote", "parks"]
-    assert pages.fetched == [hit.url]  # only hits that name the beat's entities are fetched
-    [candidate] = result.candidates
+    [candidate] = result.candidates  # the cat show names no entity
     stored = EvidenceStore(engine).get(candidate.evidence_ids[0])
     assert stored is not None
     assert (stored.item.kind, stored.item.trust, stored.item.source) == (
-        "article", "low", "news.example.org")  # fmt: skip
-    # The page as published, never the provider's snippet: quotes are checked against this.
-    assert stored.item.text == ("Parks Board delays pool\n\nThe Parks Board put off its pool "
-                                'vote, Director Ruiz said: "We need more time."')  # fmt: skip
-    assert "giving up" not in stored.item.text
-
-
-def test_an_unfetchable_page_is_kept_as_its_title_only(engine: Engine) -> None:
-    from newsroom_agents.web_search import SearchResult
-
-    hit = SearchResult("https://news.example.org/pool", "Parks Board delays pool vote",
-                       'Ruiz said "never."', NOW)  # fmt: skip
-    seeded = SOURCES.model_copy(update={"search_seeds": ["pool"]})
-    Scout(seeded, INDEX, EvidenceStore(engine), search=FakeSearch({"pool": [hit]}),
-          pages=FakePages({})).sweep(SINCE, NOW)  # fmt: skip
-    from newsroom_memory.evidence import evidence_id
-
-    stored = EvidenceStore(engine).get(evidence_id(hit.url))
-    assert stored is not None and stored.item.text == "Parks Board delays pool vote"
+        "search_result", "low", "news.example.org")  # fmt: skip
+    assert stored.item.text == "Parks Board delays pool\n\nThe Parks Board put off its pool vote."
 
 
 def test_a_failing_search_is_reported_and_does_not_spoil_the_x_read(engine: Engine) -> None:
@@ -398,9 +361,7 @@ def test_a_spent_search_budget_stops_the_seeds_and_old_or_claimed_hits_are_dropp
         hit("https://blog.example.com/parks", NOW),  # ... or another part of it
         hit("https://news.example/undated", None),  # undated: can't tell if it's news
     ]})  # fmt: skip
-    pages = FakePages({})
-    result = Scout(seeded, INDEX, EvidenceStore(engine), search=search,
-                   pages=pages).sweep(SINCE, NOW)  # fmt: skip
+    result = Scout(seeded, INDEX, EvidenceStore(engine), search=search).sweep(SINCE, NOW)
     assert search.asked == ["flaky", "pool", "spent"]
     [candidate] = result.candidates
     [stored] = [EvidenceStore(engine).get(e) for e in candidate.evidence_ids]

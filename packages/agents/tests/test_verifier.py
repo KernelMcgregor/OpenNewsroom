@@ -403,3 +403,78 @@ def test_a_score_needs_two_adjacent_columns() -> None:
     facts = Facts()
     facts.rows[("votes", "5521")] = {"id": "5521", "age": "7", "date": "2026-11-17", "count": "2"}
     assert verify(GOOD, facts).claims[1].verdict == "fail"
+
+
+# --- web search results are leads, never sources (ADR 0015) ---
+
+
+def hit(id: str, text: str, host: str, trust: Trust = "low") -> StoredEvidence:
+    item = EvidenceItem(f"https://{host}/{id}", "search_result", trust, text, host, None, T)
+    return StoredEvidence(id, item, T)
+
+
+def test_a_quote_found_only_in_a_search_snippet_fails() -> None:
+    # The provider's snippet may be its own extract: a quote must come from what the person wrote.
+    snippet = hit("ev_hit", 'Mayor Alvarez: "We will win this vote," she told reporters.',
+                  "news.example")  # fmt: skip
+    draft = Draft(GOOD.headline, GOOD.dek, GOOD.body + '\n\n"We will win this vote," she said.',
+                  GOOD.claims)  # fmt: skip
+    result = verify(draft, evidence=[COUNCIL, MAYOR, snippet])
+    assert result.outcome != "pass"
+    assert any("We will win this vote" in p for p in result.problems)
+
+
+def test_the_same_quote_from_a_post_passes() -> None:
+    post = ev("ev_post", "We will win this vote. See you March 12.", source="@MayorAlvarez")
+    draft = Draft(GOOD.headline, GOOD.dek, GOOD.body + '\n\n"We will win this vote," she said.',
+                  GOOD.claims)  # fmt: skip
+    assert verify(draft, evidence=[COUNCIL, MAYOR, post]).outcome == "pass"
+
+
+def test_two_search_results_never_corroborate_each_other() -> None:
+    a = hit("ev_a", "The mayor will present a new plan in March.", "one.example")
+    b = hit("ev_b", "The mayor will present a new plan in March.", "two.example")
+    draft = Draft(GOOD.headline, GOOD.dek, GOOD.body,
+                  (*GOOD.claims, DraftClaim("The mayor will present a new plan",
+                                            ("ev_a", "ev_b"))))  # fmt: skip
+    result = verify(draft, evidence=[COUNCIL, MAYOR, a, b])
+    check = result.claims[-1]
+    assert check.verdict == "needs_review" and "search" in " ".join(check.problems)
+
+
+def test_a_search_result_marked_high_trust_still_does_not_count() -> None:
+    forged = hit("ev_f", "The mayor will present a new plan in March.", "gov.example", "high")
+    claim = DraftClaim("The mayor will present a new plan", ("ev_f",))
+    draft = Draft(GOOD.headline, GOOD.dek, GOOD.body, (*GOOD.claims, claim))
+    assert verify(draft, evidence=[COUNCIL, MAYOR, forged]).claims[-1].verdict == "needs_review"
+
+
+def test_a_search_result_beside_a_real_source_is_fine() -> None:
+    a = hit("ev_a", "The council vote on the transit budget moves to March 12.", "one.example")
+    claims = (DraftClaim("The vote moves to March 12, 2027", ("ev_council", "ev_a",
+                                                              "data:votes/5530")),
+              *GOOD.claims[1:])  # fmt: skip
+    result = verify(Draft(GOOD.headline, GOOD.dek, GOOD.body, claims),
+                    evidence=[COUNCIL, MAYOR, a])  # fmt: skip
+    assert result.outcome == "pass" and result.claims[0].verdict == "pass"
+
+
+def test_a_figure_found_only_in_a_search_snippet_needs_a_person() -> None:
+    # A real source is cited, but the number comes only from the provider's snippet.
+    post = ev("ev_post", "The mayor will present a new plan.", source="@MayorAlvarez")
+    snippet = hit("ev_hit", "The mayor's plan costs $40 million.", "news.example")
+    claim = DraftClaim("The mayor's plan costs $40 million", ("ev_post", "ev_hit"))
+    body = GOOD.body + "\n\nThe mayor's plan costs $40 million."
+    result = verify(Draft(GOOD.headline, GOOD.dek, body, (*GOOD.claims, claim)),
+                    evidence=[COUNCIL, MAYOR, post, snippet])  # fmt: skip
+    check = result.claims[-1]
+    assert check.verdict == "needs_review" and "web search" in " ".join(check.problems)
+
+
+def test_a_data_row_beside_a_search_result_stands_on_the_data() -> None:
+    snippet = hit("ev_hit", "The plan cleared committee 7-2.", "news.example")
+    both = DraftClaim("The plan cleared committee 7-2 on Nov. 17", ("data:votes/5521", "ev_hit"))
+    claims = (GOOD.claims[0], both, GOOD.claims[2])
+    result = verify(Draft(GOOD.headline, GOOD.dek, GOOD.body, claims),
+                    evidence=[COUNCIL, MAYOR, snippet])  # fmt: skip
+    assert result.claims[1].verdict == "pass" and result.outcome == "pass"

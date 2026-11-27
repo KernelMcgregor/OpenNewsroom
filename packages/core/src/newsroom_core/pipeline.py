@@ -253,7 +253,10 @@ class Pipeline:
         # reader sees where every quote is from and approval re-checks against the same items.
         for quote in extract_quotes(f"{draft.headline}\n{draft.dek}\n{draft.body}"):
             cited |= dict.fromkeys(
-                e for e, item in evidence.items() if quote_in(quote, [item.item.text])
+                e
+                for e, item in evidence.items()
+                # A search snippet is never where a quote came from (ADR 0015).
+                if item.item.kind != "search_result" and quote_in(quote, [item.item.text])
             )
         _, disclosure = split_style(self.pack.style)
         data: dict[str, Any] = {

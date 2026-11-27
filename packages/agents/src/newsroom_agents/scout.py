@@ -93,7 +93,6 @@ class Scout:
         feeds: FeedFetcher | None = None,
         inbox: tuple[Inbox, str] | None = None,
         search: WebSearch | None = None,
-        pages: FeedFetcher | None = None,
     ) -> None:
         self._sources = sources
         self._index = index
@@ -102,7 +101,6 @@ class Scout:
         self._feeds = feeds
         self._inbox = inbox  # the inbox and the beat it belongs to
         self._search = search
-        self._pages = pages  # fetches search hits' pages (newsroom_agents.pages)
 
     def sweep(
         self,
@@ -204,10 +202,8 @@ class Scout:
         days = max(1, math.ceil((now - since).total_seconds() / 86400))
         # Sites we read directly own their URLs: a search hit must not get there first and be
         # stored (for good) as a low-trust snippet of them.
-        claimed = {"x.com", "twitter.com"}
-        for feed in self._sources.rss or []:
-            host = _host(feed.url)  # feeds.example.com claims example.com too
-            claimed |= {host, host.split(".", 1)[1]} if host.count(".") >= 2 else {host}
+        # A feed claims its own host and subdomains, never a parent: news.co.uk can't claim co.uk.
+        claimed = {"x.com", "twitter.com", *(_host(f.url) for f in self._sources.rss or [])}
         items = []
         for seed in self._sources.search_seeds or []:
             try:
@@ -223,23 +219,13 @@ class Scout:
                     continue  # undated: no telling whether it's news
                 if any(host == c or host.endswith(f".{c}") for c in claimed):
                     continue
-                title = _plain(r.title)
-                # The snippet only decides whether the page is worth fetching. It may be the
-                # provider's own extract, so it is never stored: quotes are checked against
-                # evidence, and evidence must be what the publisher wrote.
-                lead = EvidenceItem(r.url, "article", "low", f"{title}\n\n{_plain(r.content)}")
-                if not self._mentions(lead):
-                    continue
-                text = title
-                if self._pages is not None:
-                    try:
-                        page = _plain(self._pages.fetch(r.url).decode("utf-8", "replace"))
-                        text = f"{title}\n\n{page}" if page else title
-                    except Exception:  # unreachable or refused: keep the title only
-                        pass
+                title, snippet = _plain(r.title), _plain(r.content)
+                text = f"{title}\n\n{snippet}" if snippet else title
                 if not text:
                     continue
-                item = EvidenceItem(url=r.url, kind="article", trust="low", text=text,
+                # A lead, never a source: the verifier checks no quote against it and doesn't
+                # count it for the sourcing rule (ADR 0015). It can still raise a candidate.
+                item = EvidenceItem(url=r.url, kind="search_result", trust="low", text=text,
                                     source=host, title=title or None,
                                     published_at=r.published_at)  # fmt: skip
                 items.append((item, _seen(r.published_at, None, now)))

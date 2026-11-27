@@ -3,7 +3,8 @@ citations and no refetching all read from here.
 
 Evidence is untrusted input. It is cleaned and capped on the way in, and a URL is stored once:
 what we fetched first is the record, so a later edit can't rewrite what a story cited. A row a
-story created before anything was fetched (no text yet) is filled in by the first fetch.
+story created before anything was fetched (no text yet) is filled in by the first fetch that
+isn't a web search result (ADR 0015). Kind and trust never change once stored.
 """
 
 import hashlib
@@ -12,8 +13,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
 
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, false, select
 from sqlalchemy.dialects import postgresql, sqlite
+from sqlalchemy.sql.elements import ColumnElement
 
 from newsroom_memory.tables import evidence
 
@@ -22,7 +24,9 @@ MAX_SOURCE_CHARS = 200
 # Control characters except tab and newline: they hide text from readers and break prompts.
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 
-Kind = Literal["x_post", "article", "document", "video", "other"]
+# search_result: a web search hit (title and the provider's snippet): a lead, never a source for
+# a quote or for the sourcing rule (ADR 0015).
+Kind = Literal["x_post", "article", "document", "video", "search_result", "other"]
 Trust = Literal["high", "medium", "low"]
 
 
@@ -57,6 +61,12 @@ class EvidenceStore:
         """Store an item and return its id. A URL already fetched keeps its first version."""
         ev = evidence_id(item.url)
         dialect = postgresql if self._engine.dialect.name == "postgresql" else sqlite
+        # Only an empty placeholder is filled, and never by a search result (a lead, ADR 0015):
+        # the placeholder's kind and trust came from a story file, and a snippet must not borrow
+        # them. A stored row's kind and trust never change (the ledger checks them).
+        replaceable: ColumnElement[bool] = evidence.c.raw_text.is_(None)
+        if item.kind == "search_result":
+            replaceable = false()
         fetched = {
             "raw_text": _clean(item.text),
             "source": _clean(item.source)[:MAX_SOURCE_CHARS] if item.source else None,
@@ -68,9 +78,7 @@ class EvidenceStore:
             conn.execute(
                 dialect.insert(evidence)
                 .values(id=ev, url=item.url, kind=item.kind, trust=item.trust, **fetched)
-                .on_conflict_do_update(
-                    index_elements=["id"], set_=fetched, where=evidence.c.raw_text.is_(None)
-                )
+                .on_conflict_do_update(index_elements=["id"], set_=fetched, where=replaceable)
             )
             stored_url = conn.execute(select(evidence.c.url).where(evidence.c.id == ev)).scalar()
             if stored_url != item.url:  # raised inside the transaction, so nothing is written

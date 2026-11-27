@@ -9,7 +9,9 @@ Checks, in order:
    from the brief; a row that no longer exists blocks. Its dates, scores and numbers must match
    its cited rows and evidence by meaning: whole dates, scores in the data's column order, and
    numbers with their sign and %, never a row's id or the pieces of a date. Evidence it cites
-   needs a high-trust source or two independent ones, else a person must confirm it.
+   needs a high-trust source or two independent ones, else a person must confirm it. Web search
+   results are leads, never sources: no quote can come from one, and they never count toward
+   the sourcing rule, whatever trust they carry (ADR 0015).
 3. Titles. Anywhere in the copy, anyone the beat's data knows (a row with a name and a title),
    named with another title the data holds, fails: before the name, or in apposition.
 4. Coverage. Every date, score and number in the copy must belong to a claim or an exact quote.
@@ -63,7 +65,8 @@ class Verifier:
     def verify(self, draft: Draft, evidence: Mapping[str, StoredEvidence]) -> Verification:
         raw_copy = f"{draft.headline}\n{draft.dek}\n{draft.body}"
         raw_claims = "\n\n".join(c.text for c in draft.claims)
-        texts = [e.item.text for e in evidence.values()]
+        # A search snippet may be the provider's own words: never what a quote is checked against.
+        texts = [e.item.text for e in evidence.values() if e.item.kind != "search_result"]
         # The raw text, exactly as it will be displayed: quote_problems refuses anything whose
         # display differs from what's checked. Decoding is only for reading numbers and titles.
         problems = quote_problems(f"{raw_copy}\n\n{raw_claims}", texts)
@@ -92,7 +95,7 @@ class Verifier:
         outcome: Outcome = "block" if blocked else "fixable" if problems else "pass"
         reasons = [V1_NEEDS_HUMAN]
         if any(c.verdict == "needs_review" for c in checks):
-            reasons.append("a claim rests on one source that isn't high trust")
+            reasons.append("a claim rests on one source that isn't high trust, or on web search")
         return Verification(outcome, tuple(checks), tuple(problems), tuple(reasons))
 
     def _read_rows(self, claims: tuple[DraftClaim, ...]) -> dict[str, Record | None]:
@@ -124,6 +127,7 @@ def _check_claim(
     allowed: list[Fact] = []
     cited_rows: list[Record] = []
     cited: list[StoredEvidence] = []
+    leads: list[Fact] = []  # figures only a search result gives
     if not claim.via:
         problems.append("cites nothing")
     for ref in claim.via:
@@ -142,23 +146,36 @@ def _check_claim(
         elif ref in evidence:
             item = evidence[ref].item
             cited.append(evidence[ref])
-            allowed += _facts(item.text)
+            # A search snippet may be the provider's words: its figures are only leads.
+            found = leads if item.kind == "search_result" else allowed
+            found += _facts(item.text)
             if item.published_at:
-                allowed += _facts(item.published_at.date().isoformat())
+                found += _facts(item.published_at.date().isoformat())
         else:
             problems.append(f"cites {ref}, which the story wasn't given")
-    missing = [
-        f.text
+    unsupported = [
+        f
         for f in dict.fromkeys(_facts(decode(claim.text)))
         if not any(_same(f, a, strict_year=True) for a in allowed)
         and not _score_in_rows(f, cited_rows)
     ]
+    from_leads = [f.text for f in unsupported
+                  if any(_same(f, a, strict_year=True) for a in leads)]  # fmt: skip
+    missing = [f.text for f in unsupported if f.text not in from_leads]
     if missing and not blocks:
         verb = "is" if len(missing) == 1 else "are"
         problems.append(f"{', '.join(missing)} {verb} not in {', '.join(claim.via)}")
     problems += _title_problems(decode(claim.text), cited_rows, titles)
     verdict: Verdict = "fail" if problems else "pass"
-    if verdict == "pass" and cited and not _well_sourced(cited):
+    sources = [e for e in cited if e.item.kind != "search_result"]
+    if verdict == "pass" and from_leads:
+        verdict = "needs_review"
+        problems.append(f"{', '.join(from_leads)} only in web search results: a person must "
+                        "confirm it")  # fmt: skip
+    elif verdict == "pass" and cited and not sources and not cited_rows:
+        verdict = "needs_review"
+        problems.append("rests only on web search results: a person must confirm it")
+    elif verdict == "pass" and sources and not _well_sourced(sources):
         verdict = "needs_review"
         problems.append("one source, not high trust: a person must confirm it")
     return ClaimCheck(claim.text, claim.via, verdict, tuple(problems)), blocks
