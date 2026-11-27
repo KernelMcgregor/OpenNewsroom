@@ -4,8 +4,8 @@ Dedupe comes first and needs no model: a candidate whose every item is already c
 is skipped. Otherwise the small model sees the candidate's evidence and our recent coverage of
 the same entities, all as untrusted data, and answers pitch, follow_up or skip. Items a story
 already cites are shown as context but can't be the evidence for a new one, and the answer may
-only name stories it was shown; the schema enforces both. (Assigning threads, so a candidate on
-an existing thread becomes a follow-up deterministically, is planned for slice 5.)
+only name stories it was shown; the schema enforces both. Threads are assigned after the desk,
+in code (newsroom_core.pipeline, ADR 0013): a pitch on an existing thread becomes a follow-up.
 """
 
 from dataclasses import dataclass

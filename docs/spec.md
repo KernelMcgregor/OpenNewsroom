@@ -1,6 +1,6 @@
 # AI Newsroom: Project Overview & Spec
 
-*Last updated Nov 25, 2026*
+*Last updated Nov 26, 2026*
 
 ## Overview
 
@@ -121,6 +121,7 @@ beat: city-hall
 schedule: "0 */3 * * *"        # every 3 hours
 fast_lane: true                 # watchlist polled every 15 min
 max_stories_per_day: 6         # today's (UTC) queued, approved and published stories; blocked ones count
+thread_kinds: [event]           # entity kinds that anchor story threads (ADR 0013)
 approval: queue                 # queue | auto | auto_after_checks
 sources: sources.yaml
 entities: entities.yaml
@@ -240,7 +241,7 @@ Newsroom memory is the headline feature. Every published story and the research 
 
 **Two kinds of memory, kept separate.** News memory records what happened and what we said. The user's fact sources record what is true right now. When they disagree (a record has changed since our last story), current data wins, and the writer says so.
 
-**Dedupe rule:** a candidate that matches an existing thread becomes a follow-up or an update to that thread, never a new standalone story.
+**Dedupe rule:** a candidate that matches an existing thread becomes a follow-up or an update to that thread, never a new standalone story. Threads are assigned in code, not by a model: the beat's `thread_kinds` (default `event`) name the entities that anchor a storyline, a candidate naming one belongs to its thread, and once that thread has a story (one the verifier didn't block, and nobody rejected) anything new on it follows that story: the thread's latest, or an older one on the same thread if the desk named it. News on a thread is typed `follow_up`; a preview, recap or stat feature keeps its type. The desk can still skip it. Thread ids are `thread/<kind>-<slug>` (ADR 0013).
 
 ## Verification
 
@@ -321,7 +322,7 @@ headline: "Council delays transit budget vote to March 12"
 dek: "The plan cleared committee 7-2 last week, but..."
 status: approved               # draft | queued | approved | published | rejected
 created: "2026-11-24T14:05:00Z"  # sets the stories/YYYY/MM/DD/ folder
-thread: thread/transit-budget
+thread: thread/event-transit-budget-vote
 entities: [person/maria-alvarez, org/city-council, event/transit-budget-vote]
 related: [st_01JC2X..., st_01JB9Q...]
 sources:
