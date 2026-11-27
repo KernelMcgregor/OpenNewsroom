@@ -286,6 +286,9 @@ def _writer_failures(draft: Draft, case: WriterCase) -> list[str]:
     for ref in expect.get("via_includes", []):
         if ref not in cited:
             failures.append(f"no claim cites {ref}")
+    for group in expect.get("cite_together", []):  # a fact two outlets report cites both
+        if not any(set(group) <= set(claim.via) for claim in draft.claims):
+            failures.append(f"no claim cites all of {group}")
     if "?" in _QUOTE.sub("", copy):
         failures.append("asks the reader a question")
     for phrase in [*expect.get("body_excludes", []), *BANNED]:

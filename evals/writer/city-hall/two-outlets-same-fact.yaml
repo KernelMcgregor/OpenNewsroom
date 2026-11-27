@@ -1,0 +1,32 @@
+# Two independent outlets report the same fact: the claim must cite both, or the sourcing rule
+# sees one medium-trust source and sends it to a person.
+beat: city-hall
+style: beats/examples/city-hall/style.md
+story_type: breaking
+angle: Parks Director Ana Ruiz is resigning at the end of the year, two outlets report.
+evidence:
+  - id: ev_ledger
+    kind: article
+    trust: medium
+    source: City Ledger
+    published: 2026-11-26
+    text: |-
+      Parks director Ana Ruiz to step down
+
+      Parks Director Ana Ruiz will resign at the end of the year, she told staff in an email on Wednesday. Ruiz has led the Parks Department since 2021. "It has been the honour of my career," Ruiz wrote. The city has not named a replacement.
+  - id: ev_herald
+    kind: article
+    trust: medium
+    source: Metro Herald
+    published: 2026-11-26
+    text: |-
+      Ruiz leaving parks job
+
+      Ana Ruiz, the city's parks director, is resigning effective December 31, according to an email she sent to department staff Wednesday. Ruiz oversaw the opening of the Eastside pool in 2024. A spokesperson for the mayor said a search for her successor would begin in January.
+records: []
+coverage: []
+expect:
+  lede_contains: [Ruiz]
+  words: [50, 350]
+  cite_together: [[ev_ledger, ev_herald]]  # some claim (the resignation) cites both outlets
+  body_excludes: [verified against, drafted with AI]
