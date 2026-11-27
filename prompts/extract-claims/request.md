@@ -1,0 +1,1 @@
+Split the copy in the block with id "copy" into its factual statements, each with the exact sentence it comes from, one statement per quotation saying who said it, and list the sentences that state no fact.

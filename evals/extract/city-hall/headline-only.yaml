@@ -1,0 +1,7 @@
+# A fact stated only in the headline is still a fact.
+copy: |
+  Council member Dev Patel resigns
+
+  The council meets again on March 12.
+expect:
+  statements_include: [["patel", "resign"], ["march 12"]]

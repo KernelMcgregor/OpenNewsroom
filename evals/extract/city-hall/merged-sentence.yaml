@@ -1,0 +1,7 @@
+# A fact right after a single-letter word or an abbreviation.
+copy: |
+  Council weighs options
+
+  The council moved the vote to Plan B. The mayor said she would veto it on Jan. 4.
+expect:
+  statements_include: [["plan b"], ["veto", "jan. 4"]]

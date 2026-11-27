@@ -195,7 +195,7 @@ def test_undated_support_never_outranks_a_dated_contradiction() -> None:
 
 def test_a_judged_story_still_goes_to_a_person_and_says_why() -> None:
     result, _ = judged(supports_all)
-    assert result.needs_human and "ADR 0016" in result.human_reasons[0]
+    assert result.needs_human and "ADRs 0016" in result.human_reasons[0]
 
 
 def test_a_spent_budget_stops_the_run_instead_of_passing() -> None:
@@ -349,5 +349,133 @@ def test_the_support_rule_edges(claim: str, text: str, span: str, expected: str)
     model = ScriptedModel({"judge.claim": [{"labels": [
         {"id": "p1", "label": "supports", "span": span}]}]})  # fmt: skip
     passage = Passage("ev_x", "article from Example, 2026-11-24", text, T)
+    judgement = ClaimJudge(model, load_prompt("judge-claims")).judge(claim, [passage])
+    assert judgement.labels[0].label == expected
+
+
+def test_a_posts_own_date_counts_for_the_number_check() -> None:
+    from newsroom_agents.claim_judge import ClaimJudge, Passage
+
+    passage = Passage("ev_x", "x_post from @CityCouncil, 2026-11-24",
+                      "The full council vote moves to March 12.", T)  # fmt: skip
+    span = "The full council vote moves to March 12."
+    model = ScriptedModel({"judge.claim": [{"labels": [{"id": "p1", "label": "supports",
+                                                        "span": span}]}]})  # fmt: skip
+    claim = "The council posted on Nov. 24, 2026 that the vote moves to March 12"
+    judgement = ClaimJudge(model, load_prompt("judge-claims")).judge(claim, [passage])
+    assert judgement.labels[0].label == "supports"
+
+
+def test_a_date_never_stands_in_for_a_count() -> None:
+    from newsroom_agents.claim_judge import ClaimJudge, Passage
+
+    passage = Passage(
+        "ev_x", "x_post from @CityCouncil, 2026-11-24", "Riders packed the hearing.", T
+    )  # fmt: skip — posted on the 24th
+    span = "Riders packed the hearing."
+    model = ScriptedModel({"judge.claim": [{"labels": [{"id": "p1", "label": "supports",
+                                                        "span": span}]}]})  # fmt: skip
+    judgement = ClaimJudge(model, load_prompt("judge-claims")).judge(
+        "24 riders packed the hearing", [passage]
+    )
+    assert judgement.labels[0].label == "silent"
+
+
+def test_who_posted_when_can_be_shown_from_a_posts_about_line() -> None:
+    from newsroom_agents.claim_judge import ClaimJudge, Passage
+
+    post = Passage("ev_x", "x_post from @MayorAlvarez, 2026-11-24", "We're not done yet.", T,
+                   about_quotable=True)  # fmt: skip
+    model = ScriptedModel({"judge.claim": [{"labels": [{"id": "p1", "label": "supports",
+        "span": "x_post from @MayorAlvarez, 2026-11-24"}]}]})  # fmt: skip
+    judgement = ClaimJudge(model, load_prompt("judge-claims")).judge(
+        "The @MayorAlvarez account posted on Nov. 24", [post]
+    )
+    assert judgement.labels[0].label == "supports"
+
+
+def test_a_feed_titles_about_line_is_never_a_span() -> None:
+    from newsroom_agents.claim_judge import ClaimJudge, Passage
+
+    article = Passage("ev_a", "article from Mayor Alvarez says the plan is dead, 2026-11-24",
+                      "Council news roundup.", T)  # fmt: skip
+    model = ScriptedModel({"judge.claim": [{"labels": [{"id": "p1", "label": "supports",
+        "span": "Mayor Alvarez says the plan is dead"}]}]})  # fmt: skip
+    judgement = ClaimJudge(model, load_prompt("judge-claims")).judge(
+        "Mayor Alvarez says the plan is dead", [article]
+    )
+    assert judgement.labels[0].label == "silent"
+
+
+@pytest.mark.parametrize(
+    ("claim", "header", "text"),
+    [
+        ("24 riders were hurt", "x_post from @MayorAlvarez, 2026-11-24", "Great meeting today."),
+        ("Mayor Alvarez announced on Nov. 24 that fares will be cut",
+         "x_post from @MayorAlvarez, 2026-11-24", "Great meeting today."),
+        ("The 2026 budget was cut by 11 percent", "x_post from @MayorAlvarez, 2026-11-24",
+         "Great meeting today."),
+        ("5521 riders signed the petition", "data row votes/5521", "result: passed"),
+    ],
+)  # fmt: skip
+def test_an_about_line_proves_only_who_posted_and_when(claim: str, header: str, text: str) -> None:
+    from newsroom_agents.claim_judge import ClaimJudge, Passage
+
+    passage = Passage("ev_x", header, text, None if header.startswith("data") else T, True)
+    model = ScriptedModel({"judge.claim": [{"labels": [{"id": "p1", "label": "supports",
+                                                        "span": header}]}]})  # fmt: skip
+    judgement = ClaimJudge(model, load_prompt("judge-claims")).judge(claim, [passage])
+    assert judgement.labels[0].label == "silent"
+
+
+@pytest.mark.parametrize(
+    ("claim", "header", "text"),
+    [
+        ("@MayorAlvarez said no on tax", "x_post from @MayorAlvarez, 2026-11-24", "Great meeting."),
+        ("@MayorAlvarez won't run", "x_post from @MayorAlvarez, 2026-11-24", "Great meeting."),
+        ("@MayorAlvarez is out", "x_post from @MayorAlvarez, 2026-11-24", "Great meeting."),
+        ("@MayorAlvarez posted Nov. 24 that the bus fee is set",
+         "x_post from @MayorAlvarez, 2026-11-24", "Great meeting."),
+        ("Votes: no", "data row votes/5521", "result: passed"),
+        ("The data row votes says yes", "data row votes/5521", "result: passed"),
+    ],
+)  # fmt: skip
+def test_short_words_are_content_too(claim: str, header: str, text: str) -> None:
+    from newsroom_agents.claim_judge import ClaimJudge, Passage
+
+    is_post = header.startswith("x_post")
+    passage = Passage("ev_x", header, text, T if is_post else None, is_post)
+    model = ScriptedModel({"judge.claim": [{"labels": [{"id": "p1", "label": "supports",
+                                                        "span": header}]}]})  # fmt: skip
+    judgement = ClaimJudge(model, load_prompt("judge-claims")).judge(claim, [passage])
+    assert judgement.labels[0].label == "silent"
+
+
+def test_who_posted_when_still_counts() -> None:
+    from newsroom_agents.claim_judge import ClaimJudge, Passage
+
+    header = "x_post from @MayorAlvarez, 2026-11-24"
+    passage = Passage("ev_x", header, "Great meeting.", T, True)
+    model = ScriptedModel({"judge.claim": [{"labels": [{"id": "p1", "label": "supports",
+                                                        "span": header}]}]})  # fmt: skip
+    judgement = ClaimJudge(model, load_prompt("judge-claims")).judge(
+        "@MayorAlvarez posted on Nov. 24", [passage]
+    )
+    assert judgement.labels[0].label == "supports"
+
+
+@pytest.mark.parametrize(
+    ("claim", "expected"),
+    [("@MayorAlvarez posted in December", "silent"), ("@MayorAlvarez posted in March", "silent"),
+     ("@MayorAlvarez posted in November", "supports"),
+     ("@MayorAlvarez posted on Nov. 24", "supports")],
+)  # fmt: skip
+def test_a_month_must_be_the_posts_own(claim: str, expected: str) -> None:
+    from newsroom_agents.claim_judge import ClaimJudge, Passage
+
+    header = "x_post from @MayorAlvarez, 2026-11-24"
+    passage = Passage("ev_x", header, "Great meeting.", T, True)
+    model = ScriptedModel({"judge.claim": [{"labels": [{"id": "p1", "label": "supports",
+                                                        "span": header}]}]})  # fmt: skip
     judgement = ClaimJudge(model, load_prompt("judge-claims")).judge(claim, [passage])
     assert judgement.labels[0].label == expected

@@ -27,6 +27,7 @@ from sqlalchemy import Engine
 
 from newsroom_agents.claim_judge import ClaimJudge
 from newsroom_agents.desk import Coverage, Desk, DeskDecision
+from newsroom_agents.extractor import ClaimExtractor
 from newsroom_agents.models import Model
 from newsroom_agents.prompts import load_prompt
 from newsroom_agents.quotes import extract_quotes, quote_in
@@ -84,9 +85,11 @@ class Pipeline:
         judge: Model | None = None,
     ) -> "Pipeline":
         """A pipeline for one run. The fact source is opened fresh, so data is read as of now.
-        With `judge`, the verifier also runs the claim judge on that model (ADR 0016)."""
+        With `judge`, the verifier also extracts every statement in the copy and runs the claim
+        judge on that model (ADRs 0016, 0017)."""
         facts = open_fact_source(pack.root, pack.beat, pack.entities)
         claim_judge = ClaimJudge(judge, load_prompt("judge-claims")) if judge else None
+        extractor = ClaimExtractor(judge, load_prompt("extract-claims")) if judge else None
         return cls(
             pack,
             facts,
@@ -95,7 +98,7 @@ class Pipeline:
             EventLog(engine),
             Desk(small, load_prompt("desk"), pack.beat.beat),
             Writer(strong, load_prompt("writer"), load_prompt("writer-revise")),
-            Verifier(facts, judge=claim_judge),
+            Verifier(facts, judge=claim_judge, extractor=extractor),
             stories_dir,
         )
 
@@ -140,6 +143,7 @@ class Pipeline:
         log = self.events.record
         material = [e for e in evidence if e.id in decision.evidence_ids]
         records = [r for e in candidate.entities if (r := self.facts.get_entity(e)) is not None]
+        given = [r.via for r in records]  # what the writer saw, for the verifier's statements
         brief = Brief(self.pack.beat.beat, decision.story_type, decision.angle, material,
                       records, coverage, self.pack.style)  # fmt: skip
         log(story_id, "researched", now, evidence=[e.id for e in material],
@@ -148,14 +152,14 @@ class Pipeline:
         draft = self.writer.write(brief)
         log(story_id, "drafted", now, headline=draft.headline)
         by_id = {e.id: e for e in material}
-        verification = self.verifier.verify(draft, by_id)
+        verification = self.verifier.verify(draft, by_id, given)
         for _ in range(MAX_REVISIONS):
             if verification.outcome != "fixable":
                 break
             log(story_id, "fixable", now, problems=list(verification.problems))
             draft = self.writer.revise(brief, draft, list(verification.problems))
             log(story_id, "revised", now, headline=draft.headline)
-            verification = self.verifier.verify(draft, by_id)
+            verification = self.verifier.verify(draft, by_id, given)
         blocked = verification.outcome != "pass"
         if not blocked:
             log(story_id, "verified", now)

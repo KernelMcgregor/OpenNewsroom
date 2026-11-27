@@ -6,6 +6,8 @@ Each passage goes in two blocks: `pN.about` (what it is, who published it, when:
 the source, flattened so it can't fake another block) and `pN` (its text). The judge labels every
 passage exactly once, supports, contradicts or silent, quoting the exact span it relies on.
 Code then reads the answer strictly:
+- a span may come from the passage's text, or from its about line when that line is trusted
+  (an X post's handle and date, a data row's id): never from a feed's own title;
 - a support counts as silent (it proves nothing) unless its span is in the passage and shares a
   number, or three real words (all, for a shorter claim), with the claim, and the passage
   holds every number the claim gives
@@ -87,6 +89,9 @@ class Passage:
     header: str  # what it is and who published it, for attribution
     text: str
     published: datetime | None  # None for a data row: the fact source is current
+    # The about line can be a span (who posted, when) only when it comes from records we trust:
+    # an X post's handle and date from X. Never a feed's own title, and never a data row's id.
+    about_quotable: bool = False
 
 
 @dataclass(frozen=True)
@@ -124,19 +129,24 @@ class ClaimJudge:
         if sorted(answered) != sorted(keys):
             raise ModelError("judge.claim: the answer didn't label every passage exactly once")
         by_key = {item["id"]: item for item in answer}
-        claim_words, claim_numbers = _words(claim), _numbers(claim)
+        claim_words = _words(claim)
         labels, unproven = [], []
         for key, p in zip(keys, passages, strict=True):
             label: Label = by_key[key]["label"]
             span: str = by_key[key]["span"]
-            found = bool(span.strip()) and _normal(span) in _normal(p.text)
-            if label == "contradicts" and not found:
+            text, about = _normal(p.text), _normal(_flat(p.header))
+            in_text = bool(span.strip()) and _normal(span) in text
+            in_about = p.about_quotable and bool(span.strip()) and _normal(span) in about
+            if label == "contradicts" and not (in_text or in_about):
                 unproven.append(p.id)
                 label = "silent"
-            if label == "supports" and not (
-                found and _about(span, claim_words) and claim_numbers <= _numbers(p.text)
-            ):
-                label = "silent"  # a span it can't show, about nothing in the claim, or short
+            if label == "supports":
+                if in_text:
+                    backed = _about(span, claim_words) and _numbers_backed(claim, p, text)
+                else:  # an about line proves who posted and when, and nothing else
+                    backed = in_about and _who_when_only(claim, p)
+                if not backed:
+                    label = "silent"  # a span it can't show, about nothing in the claim, or short
             labels.append(PassageLabel(p.id, label, span if label != "silent" else ""))
         return Judgement(labels, tuple(unproven))
 
@@ -156,6 +166,53 @@ def _about(span: str, claim_words: set[str]) -> bool:
     shared = _words(span) & claim_words
     words = {w for w in claim_words if not w.isdigit()}
     return any(w.isdigit() for w in shared) or len(shared) >= max(1, min(3, len(words)))
+
+
+_MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+_NAMED_DATE = re.compile(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+"
+                         r"(\d{1,2})\b(?:,?\s+(\d{4})\b)?", re.IGNORECASE)  # fmt: skip
+_ISO_DATE = re.compile(r"\b(\d{4})-(\d{2})-(\d{2})\b")
+
+
+# Words a who-posted-when claim may use beyond its about line.
+_POSTING = frozenset(["posted", "post", "posts", "wrote", "said", "says", "tweeted", "announced",
+                      "account", "shared", "published"])  # fmt: skip
+_MONTH_NAMES = ["january", "february", "march", "april", "may", "june", "july", "august",
+                "september", "october", "november", "december"]  # fmt: skip
+_FUNCTION = frozenset(["on", "at", "in", "from", "by", "the", "a", "an", "via"])
+
+
+def _who_when_only(claim: str, p: Passage) -> bool:
+    """Does the claim say only what the about line shows (who posted, when)?"""
+    tokens = set(re.findall(r"[^\W_]+", _normal(claim)))  # every word, however short
+    allowed = set(re.findall(r"[^\W_]+", _normal(_flat(p.header)))) | _POSTING | _FUNCTION
+    if p.published is not None:  # only the post's own month, never another
+        name = _MONTH_NAMES[p.published.month - 1]
+        allowed |= {name, name[:3]} | ({"sept"} if p.published.month == 9 else set())
+    left = {t for t in tokens if not t.isdigit()} - allowed
+    return not left and _numbers_backed(claim, p, "")
+
+
+def _numbers_backed(claim: str, p: Passage, shown: str) -> bool:
+    """Every number the claim gives is in the passage's text, except a whole date (month and
+    day, and year if given) that is the passage's own publish date: "posted Nov. 24". A date
+    never stands in for a count."""
+    text = claim
+    if p.published is not None:
+        when = p.published
+
+        def own(month: int, day: int, year: int | None) -> bool:
+            return (month, day) == (when.month, when.day) and year in (None, when.year)
+
+        def named(m: re.Match[str]) -> str:
+            year = int(m[3]) if m[3] else None
+            return " " if own(_MONTHS.index(m[1][:3].casefold()) + 1, int(m[2]), year) else m[0]
+
+        def iso(m: re.Match[str]) -> str:
+            return " " if own(int(m[2]), int(m[3]), int(m[1])) else m[0]
+
+        text = _ISO_DATE.sub(iso, _NAMED_DATE.sub(named, text))
+    return _numbers(text) <= _numbers(shown)
 
 
 def _numbers(text: str) -> set[int]:

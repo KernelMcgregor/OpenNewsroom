@@ -1,0 +1,9 @@
+# Two quotes, two speakers: each statement names the right one.
+copy: |
+  Committee splits on fare increase
+
+  "This leans too hard on riders," Council member Dev Patel said.
+
+  Mayor Maria Alvarez disagreed: "The plan is fair."
+expect:
+  statements_include: [["patel", "leans too hard on riders"], ["alvarez", "the plan is fair"]]
