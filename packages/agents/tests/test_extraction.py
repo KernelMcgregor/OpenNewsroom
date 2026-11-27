@@ -335,3 +335,92 @@ def test_a_citation_the_judge_found_silent_does_not_back_a_story() -> None:
         result = _full(model).verify(draft, {e.id: e for e in [V.COUNCIL, V.MAYOR]})
         assert result.claims[0].verdict == "pass", via
         assert not result.backed and not result.auto_publishable, via
+
+
+# --- the sourcing rule counts what the judge found supporting, not every citation ---
+
+LEDGER = V.ev("ev_ledger", "Parks Director Ana Ruiz will resign at the end of the year.",
+              trust="medium", source="City Ledger")  # fmt: skip
+HERALD = V.ev("ev_herald", "Ruiz oversaw the opening of the Eastside pool, the Herald reports.",
+              trust="medium", source="Metro Herald")  # fmt: skip
+RESIGN = "Parks Director Ana Ruiz will resign at the end of the year"
+POOL = "Ruiz oversaw the opening of the Eastside pool"
+
+
+def _topical(task: Any) -> dict[str, Any]:
+    """Supports where the passage states the claim's subject; silent elsewhere."""
+    claim = task.data[0].text
+    labels = []
+    for d in J._passages(task):
+        for key in ("resign", "Eastside"):
+            if key in claim and key in d.text:
+                labels.append(J.label(d.id, "supports", d.text))
+                break
+        else:
+            labels.append(J.label(d.id, "silent", ""))
+    return {"labels": labels}
+
+
+def _ruiz(claims: tuple[DraftClaim, ...], extra: tuple[Any, ...] = ()) -> Any:
+    body = f"{RESIGN}.\n\n{POOL}."
+    draft = V.Draft("Ruiz to resign", "", body, claims)
+    # An extractor answer that covers the copy, so nothing but the sourcing rule stands between
+    # these claims and the publish gate.
+    covered = {"statements": [{"statement": RESIGN, "sentence": f"{RESIGN}."},
+                              {"statement": POOL, "sentence": f"{POOL}."}],
+               "no_facts": ["Ruiz to resign"]}  # fmt: skip
+    model = ScriptedModel({"extract.claims": [covered], "judge.claim": _topical,
+                           "judge.consistency": _topical})  # fmt: skip
+    return _full(model).verify(draft, {e.id: e for e in [LEDGER, HERALD, *extra]})
+
+
+def test_padding_a_claim_with_a_second_outlet_doesnt_make_it_well_sourced() -> None:
+    """Adversarial: each claim rests on one medium-trust outlet but cites both. The judge finds
+    the extra citation silent, so each claim still has one source: a person must confirm it,
+    and the story can never publish on its own."""
+    padded = (DraftClaim(RESIGN, ("ev_ledger", "ev_herald")),
+              DraftClaim(POOL, ("ev_herald", "ev_ledger")))  # fmt: skip
+    result = _ruiz(padded)
+    assert [c.verdict for c in result.claims] == ["needs_review", "needs_review"]
+    assert all(any("one source" in p for p in c.problems) for c in result.claims)
+    assert not result.auto_publishable
+
+
+def test_honest_single_citations_get_the_same_verdict_as_padded_ones() -> None:
+    honest = (DraftClaim(RESIGN, ("ev_ledger",)), DraftClaim(POOL, ("ev_herald",)))
+    assert [c.verdict for c in _ruiz(honest).claims] == ["needs_review", "needs_review"]
+
+
+def test_a_fact_both_outlets_state_is_well_sourced() -> None:
+    both = V.ev("ev_herald", "Ana Ruiz, the parks director, will resign at the end of the year.",
+                trust="medium", source="Metro Herald")  # fmt: skip
+    draft = V.Draft("Ruiz to resign", "", f"{RESIGN}.",
+                    (DraftClaim(RESIGN, ("ev_ledger", "ev_herald")),))  # fmt: skip
+    model = ScriptedModel({"extract.claims": [{"statements": [], "no_facts": []}],
+                           "judge.claim": _topical, "judge.consistency": _topical})  # fmt: skip
+    result = _full(model).verify(draft, {e.id: e for e in [LEDGER, both]})
+    assert result.claims[0].verdict == "pass", result.claims[0].problems
+    assert set(result.claims[0].supported_by) == {"ev_ledger", "ev_herald"}
+
+
+def test_without_padding_the_same_story_would_publish_on_its_own() -> None:
+    """The control for the padding test: two claims each well sourced by both outlets."""
+    both = V.ev("ev_herald", f"{RESIGN}. {POOL}, the Herald reports.", trust="medium",
+                source="Metro Herald")  # fmt: skip
+    ledger = V.ev("ev_ledger", f"{RESIGN}. {POOL}.", trust="medium", source="City Ledger")
+    claims = (DraftClaim(RESIGN, ("ev_ledger", "ev_herald")),
+              DraftClaim(POOL, ("ev_herald", "ev_ledger")))  # fmt: skip
+    result = _ruiz(claims, extra=(both, ledger))
+    assert [c.verdict for c in result.claims] == ["pass", "pass"]
+    assert result.backed
+
+
+def test_a_low_trust_post_echoing_a_claim_is_not_a_second_source() -> None:
+    """Adversarial: a stranger repeats the outlet's sentence. The judge rightly finds it
+    supports the words, but a low-trust post is a lead, never an independent source."""
+    echo = V.ev("ev_rando", f"{RESIGN}!!", trust="low", source="@rando")
+    claims = (DraftClaim(RESIGN, ("ev_ledger", "ev_rando")),
+              DraftClaim(POOL, ("ev_herald", "ev_rando")))  # fmt: skip
+    result = _ruiz(claims, extra=(echo,))
+    assert result.claims[0].verdict == "needs_review"
+    assert not result.auto_publishable
