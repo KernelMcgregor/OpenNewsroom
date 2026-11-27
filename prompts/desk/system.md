@@ -13,3 +13,4 @@ Rules:
 - List only the evidence ids that belong to the story you pitch. Leave out items about something else, even if they name the same people.
 - Items marked "already cited by one of our stories" are context: we have reported them. They can't be the evidence for a new story; if they are all there is, skip.
 - Keep the reason to one or two plain sentences.
+- The beat's editors may say what counts as news on their beat, after these rules. Where they do, their judgment replaces the general one above on what is news (a beat may count opinion, a public feud or trash talk as news); the other rules still apply.

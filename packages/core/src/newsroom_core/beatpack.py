@@ -34,6 +34,7 @@ class BeatPack:
     style: str
     index: EntityIndex
     templates: dict[str, str] = field(default_factory=dict)  # story_types/<type>.md
+    news: str = ""  # news.md: what counts as news on this beat, for the desk (ADR 0026)
 
 
 def load_beat(root: Path) -> BeatPack:
@@ -104,13 +105,30 @@ def load_beat(root: Path) -> BeatPack:
                 problems.append(f"{name}: is empty")
 
     templates = _templates(root, problems)
+    news = _news(root, problems)
     if problems or beat is None or sources is None or entities is None:
         raise BeatPackError(problems)
-    return BeatPack(root, beat, sources, entities, style, EntityIndex(entities), templates)
+    return BeatPack(root, beat, sources, entities, style, EntityIndex(entities), templates, news)
 
 
 # The desk's types, and the brief the pipeline makes of single-source news (ADR 0021).
 STORY_TYPES = (*DESK_TYPES, "brief")
+
+
+def _news(root: Path, problems: list[str]) -> str:
+    """news.md, optional: the beat's own idea of what counts as news (ADR 0026). Pack
+    configuration, so the desk takes it as instructions, like the writer takes the house style."""
+    path = root / "news.md"
+    if not path.is_file():
+        return ""
+    try:
+        text = path.read_text("utf-8").strip()
+    except UnicodeDecodeError:
+        problems.append("news.md: not valid UTF-8")
+        return ""
+    if not text:
+        problems.append("news.md: is empty")
+    return text
 
 
 def _templates(root: Path, problems: list[str]) -> dict[str, str]:

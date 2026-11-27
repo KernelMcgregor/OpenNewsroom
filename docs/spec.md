@@ -77,7 +77,7 @@ Every design decision below follows from these six rules.
 
 1.  **Trust over volume.** A missed story costs little. A wrong one costs the site its credibility. Default caps keep output to a handful of stories per beat per day.
 
-2.  **Tweets are leads, not facts.** A post on X triggers research. Nothing is published until a second independent source or the user's own data backs it up. A story with one source is written short (breaking news as a brief), and only if that source is high trust or the beat's data covers the story's own subject; otherwise it stays a lead (ADR 0021).
+2.  **Tweets are leads, not facts.** A post on X triggers research. Nothing is published until a second independent source or the user's own data backs it up. A story with one source is written short (breaking news as a brief), and only if that source is high trust or the beat's data covers the story's own subject; otherwise it stays a lead (ADR 0021). A beat can opt in to `single_source_briefs`: then one medium-trust outlet also makes a short story (breaking news becomes a brief), which always waits for a person (ADR 0026).
 
 3.  **Your data is the source of truth.** Records, stats, rankings and titles come from the user's structured database, never from the model's memory or a scraped page.
 
@@ -113,6 +113,7 @@ A pack contains:
 | `data/`        | The user's structured data for the built-in read-only fact source (e.g. one CSV per table) |
 | `style.md`      | House style, story types, banned phrasings, disclosure line  |
 | `story_types/`  | Templates: breaking, follow-up, preview, recap, stat feature |
+| `news.md`       | Optional: what counts as news on this beat (opinion, feuds, trash talk...), for the desk editor (ADR 0026) |
 
 Example `beat.yaml` for the city-hall example pack:
 
@@ -123,6 +124,7 @@ fast_lane: true                 # watchlist polled every 15 min
 max_stories_per_day: 6         # today's (UTC) queued, approved and published stories; blocked ones count
 thread_kinds: [event]           # entity kinds that anchor story threads (ADR 0013)
 approval: queue                 # the publish gate (required): queue = off | auto or auto_after_checks = on (ADR 0022)
+single_source_briefs: false     # true: one medium-trust outlet makes a short story that waits for a person (ADR 0026)
 sources: sources.yaml
 entities: entities.yaml
 data_connector:                 # built-in, read-only (ADR 0005)

@@ -159,3 +159,19 @@ def test_a_bad_template_file_is_a_problem(tmp_path: Path, name: str, content: st
     (copy / "story_types" / name).write_text(content)
     with pytest.raises(BeatPackError, match=problem):
         load_beat(copy)
+
+
+def test_the_beats_news_judgment_is_optional(pack: Path) -> None:
+    (pack / "news.md").unlink(missing_ok=True)
+    assert load_beat(pack).news == ""
+    (pack / "news.md").write_text("Sharp public exchanges between members are news here.\n")
+    assert load_beat(pack).news == "Sharp public exchanges between members are news here."
+
+
+@pytest.mark.parametrize(
+    ("content", "problem"),
+    [(b" \n", "news.md: is empty"), (b"\xff\xfe", "news.md: not valid UTF-8")],
+)
+def test_a_bad_news_judgment_file_is_a_problem(pack: Path, content: bytes, problem: str) -> None:
+    (pack / "news.md").write_bytes(content)
+    assert problem in _problems(pack)

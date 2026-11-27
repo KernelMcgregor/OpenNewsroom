@@ -176,3 +176,21 @@ def test_no_evidence_available_is_skipped_without_a_model_call() -> None:
     d, model = desk(None)
     decision = d.decide(CANDIDATE, [], coverage=[], cited=set())
     assert decision.action == "skip" and model.tasks == []
+
+
+def test_the_beats_news_judgment_reaches_the_desk_as_its_own_instructions() -> None:
+    """news.md is the pack owner's configuration (like the house style for the writer), so it
+    joins the system instructions, after the defaults; scraped text never does."""
+    model = ScriptedModel({"desk.decide": [PITCH]})
+    news = "On this beat, a fighter's public call-out of a rival is news."
+    Desk(model, load_prompt("desk"), beat="parks", news=news).decide(CANDIDATE, EVIDENCE, [], set())
+    [task] = model.tasks
+    assert task.system.startswith(load_prompt("desk").system)
+    assert task.system.rstrip().endswith(news)
+    assert news not in task.request
+
+
+def test_without_news_judgment_the_desk_prompt_is_unchanged() -> None:
+    model = ScriptedModel({"desk.decide": [PITCH]})
+    Desk(model, load_prompt("desk"), beat="parks").decide(CANDIDATE, EVIDENCE, [], set())
+    assert model.tasks[0].system == load_prompt("desk").system

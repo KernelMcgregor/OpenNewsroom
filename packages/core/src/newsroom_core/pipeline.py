@@ -106,7 +106,7 @@ class Pipeline:
             EvidenceStore(engine),
             StoryLedger(engine),
             EventLog(engine),
-            Desk(small, load_prompt("desk"), pack.beat.beat),
+            Desk(small, load_prompt("desk"), pack.beat.beat, pack.news),
             Writer(
                 strong,
                 load_prompt("writer"),
@@ -237,8 +237,9 @@ class Pipeline:
         """Thin material (spec: tweets are leads, not facts). Two or more independent sources
         make a story. One source makes a short story if it's high trust or the beat's data
         covers the story's subject: breaking news becomes a brief, other types stay but are
-        kept short (third value). Otherwise, or with only web search results, it's a lead:
-        skipped, with the reason (second value, "" when there's a story to write)."""
+        kept short (third value). So does one medium-trust outlet, if the beat turns on
+        single_source_briefs (ADR 0026). Otherwise, or with only web search results, it's a
+        lead: skipped, with the reason (second value, "" when there's a story to write)."""
         # Web search results and low-trust posts are leads: they never count as a source.
         used = [e for e in evidence if e.id in decision.evidence_ids
                 and e.item.kind != "search_result" and e.item.trust != "low"]  # fmt: skip
@@ -251,10 +252,14 @@ class Pipeline:
         kinds = set(self.pack.beat.thread_kinds or DEFAULT_THREAD_KINDS)
         subjects = [e for e in candidate.entities if e.partition("/")[0] in kinds]
         data = any(self.facts.get_entity(entity) for entity in subjects)
-        if not owners or not (strong or data):
+        # The beat may accept one medium-trust outlet as a short story (ADR 0026): low-trust
+        # posts and search results were already left out of `used`, so they never get here.
+        single = bool(self.pack.beat.single_source_briefs)
+        if not owners or not (strong or data or single):
             lead = (
                 "one source that isn't high trust (or only low-trust posts and web results), "
-                "and no data on the subject: a lead, not a story"
+                "and no data on the subject: a lead, not a story (a beat can accept one "
+                "medium-trust outlet with single_source_briefs)"
             )
             return decision, lead, False
         if decision.story_type == "breaking":

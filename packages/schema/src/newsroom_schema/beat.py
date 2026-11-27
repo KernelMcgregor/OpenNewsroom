@@ -92,6 +92,10 @@ class Beat(BaseModel):
     """
     Target length per story type, in words (the writer aims for it when the material supports it, and never pads). Unset types use the defaults: breaking 120, follow_up 200, preview 250, recap 300, stat_feature 300, brief 60 (also the length of any single-source story).
     """
+    single_source_briefs: bool | None = False
+    """
+    One medium-trust outlet, with no second source and no data on the subject, makes a short story (breaking news becomes a brief) instead of being skipped as a lead (ADR 0026). Off by default. Such a brief is thin: it always waits for a person, whatever the approval setting. Low-trust posts and web search results are still never enough.
+    """
     max_stories_per_day: Annotated[int, Field(ge=1)]
     approval: Literal["queue", "auto", "auto_after_checks"]
     """

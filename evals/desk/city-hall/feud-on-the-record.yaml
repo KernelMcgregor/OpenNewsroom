@@ -1,0 +1,16 @@
+# Pure opinion, but an elected official's on-the-record attack on a council decision: the beat's
+# news.md counts it as news, so the desk pitches it (ADR 0026).
+beat: city-hall
+news: beats/examples/city-hall/news.md
+entities: [person/maria-alvarez, org/city-council]
+evidence:
+  - id: ev_mayor
+    kind: x_post
+    trust: high
+    source: "@MayorAlvarez"
+    published: 2026-11-26
+    text: The City Council's decision to stall the transit budget is a failure of nerve. Riders deserve better than another delay.
+coverage: []
+expect:
+  action: [pitch]
+  evidence_includes: [ev_mayor]

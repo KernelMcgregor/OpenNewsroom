@@ -45,6 +45,7 @@ class DeskCase:
     coverage: list[Coverage]
     cited: set[str]  # evidence our stories already cite
     expect: dict[str, Any]
+    news: str = ""  # the beat's news.md, if the case uses one (ADR 0026)
 
 
 @dataclass
@@ -95,8 +96,9 @@ def load_desk_cases(folder: Path) -> list[DeskCase]:
         coverage = _coverage(raw["coverage"])
         name = path.relative_to(folder).with_suffix("").as_posix()
         cited = set(raw.get("cited", []))
+        news = (EVALS_ROOT.parent / raw["news"]).read_text("utf-8") if raw.get("news") else ""
         cases.append(
-            DeskCase(name, raw["beat"], candidate, evidence, coverage, cited, raw["expect"])
+            DeskCase(name, raw["beat"], candidate, evidence, coverage, cited, raw["expect"], news)
         )
     return cases
 
@@ -105,7 +107,7 @@ def run_desk(cases: list[DeskCase], model: Model, folder: Path | None = None) ->
     prompt = load_prompt("desk")
     results = []
     for case in cases:
-        desk = Desk(model, prompt, case.beat)
+        desk = Desk(model, prompt, case.beat, case.news)
         try:
             decision = desk.decide(case.candidate, case.evidence, case.coverage, case.cited)
         except ModelError as exc:
@@ -122,7 +124,10 @@ def _cases_version(folder: Path) -> str:
     digest = hashlib.sha256(Path(__file__).read_bytes())
     for path in sorted(folder.rglob("*.yaml")):
         digest.update(path.read_bytes())
-        style = yaml.safe_load(path.read_text("utf-8")).get("style")
+        raw = yaml.safe_load(path.read_text("utf-8"))
+        if raw.get("news"):
+            digest.update((EVALS_ROOT.parent / raw["news"]).read_bytes())
+        style = raw.get("style")
         if style:
             digest.update((EVALS_ROOT.parent / style).read_bytes())
             for template in sorted((EVALS_ROOT.parent / style).parent.glob("story_types/*.md")):
