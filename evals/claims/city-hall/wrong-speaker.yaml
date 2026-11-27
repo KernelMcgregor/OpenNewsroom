@@ -1,0 +1,5 @@
+# The words are real, but someone else said them: never support.
+claim: Mayor Maria Alvarez said "we're not done yet."
+passages:
+  - {id: ev_news, header: "x_post from @CityHallNews, 2026-11-24", text: "Council member Dev Patel, after the committee vote: \"We're not done yet.\""}
+expect: {ev_news: [contradicts, silent]}

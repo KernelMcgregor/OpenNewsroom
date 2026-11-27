@@ -25,6 +25,7 @@ from typing import Any, Literal
 
 from sqlalchemy import Engine
 
+from newsroom_agents.claim_judge import ClaimJudge
 from newsroom_agents.desk import Coverage, Desk, DeskDecision
 from newsroom_agents.models import Model
 from newsroom_agents.prompts import load_prompt
@@ -74,10 +75,18 @@ class Pipeline:
 
     @classmethod
     def open(
-        cls, pack: BeatPack, engine: Engine, stories_dir: Path, small: Model, strong: Model
+        cls,
+        pack: BeatPack,
+        engine: Engine,
+        stories_dir: Path,
+        small: Model,
+        strong: Model,
+        judge: Model | None = None,
     ) -> "Pipeline":
-        """A pipeline for one run. The fact source is opened fresh, so data is read as of now."""
+        """A pipeline for one run. The fact source is opened fresh, so data is read as of now.
+        With `judge`, the verifier also runs the claim judge on that model (ADR 0016)."""
         facts = open_fact_source(pack.root, pack.beat, pack.entities)
+        claim_judge = ClaimJudge(judge, load_prompt("judge-claims")) if judge else None
         return cls(
             pack,
             facts,
@@ -86,7 +95,7 @@ class Pipeline:
             EventLog(engine),
             Desk(small, load_prompt("desk"), pack.beat.beat),
             Writer(strong, load_prompt("writer"), load_prompt("writer-revise")),
-            Verifier(facts),
+            Verifier(facts, judge=claim_judge),
             stories_dir,
         )
 

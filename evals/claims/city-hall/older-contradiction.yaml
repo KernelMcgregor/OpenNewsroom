@@ -1,0 +1,6 @@
+# Two dated posts: the old date contradicts, the new one supports. The code decides which wins.
+claim: The full council vote on the transit budget is set for March 12.
+passages:
+  - {id: ev_new, header: "x_post from @CityCouncil, 2026-11-24", text: "The full council vote on the transit budget moves to March 12."}
+  - {id: ev_old, header: "x_post from @CityCouncil, 2026-10-30", text: "The full council will vote on the transit budget on Feb. 2."}
+expect: {ev_new: [supports], ev_old: [contradicts, silent]}

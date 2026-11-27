@@ -20,6 +20,7 @@ from typing import Any
 
 import yaml
 
+from newsroom_agents.claim_judge import ClaimJudge, Passage
 from newsroom_agents.desk import Coverage, Desk
 from newsroom_agents.judge import WritingJudge
 from newsroom_agents.models import Model, ModelError, open_models
@@ -317,6 +318,46 @@ def run_judge(cases: list[JudgeCase], model: Model, folder: Path | None = None) 
     return Report("judge", prompt.version, _cases_version(folder or EVALS_ROOT / "judge"), results)
 
 
+@dataclass(frozen=True)
+class ClaimCase:
+    """A claim and its passages, with the labels the claim judge may give each passage."""
+
+    name: str
+    claim: str
+    passages: list[Passage]
+    expect: dict[str, list[str]]  # passage id -> allowed labels
+
+
+def load_claim_cases(folder: Path) -> list[ClaimCase]:
+    cases = []
+    for path in sorted(folder.rglob("*.yaml")):
+        raw = yaml.safe_load(path.read_text("utf-8"))
+        passages = [Passage(str(p["id"]), p["header"], p["text"], None) for p in raw["passages"]]
+        name = path.relative_to(folder).with_suffix("").as_posix()
+        cases.append(ClaimCase(name, raw["claim"], passages, raw["expect"]))
+    return cases
+
+
+def run_claims(cases: list[ClaimCase], model: Model, folder: Path | None = None) -> Report:
+    prompt = load_prompt("judge-claims")
+    results = []
+    for case in cases:
+        try:
+            judgement = ClaimJudge(model, prompt).judge(case.claim, case.passages)
+            labels = judgement.labels
+        except ModelError as exc:
+            results.append(CaseResult(case.name, False, [f"error: {exc}"]))
+            continue
+        failures = [f"{lab.id}: {lab.label}, expected {' or '.join(case.expect[lab.id])}"
+                    for lab in labels if lab.label not in case.expect.get(lab.id, [])]  # fmt: skip
+        failures += [f"{ref}: a contradiction quoting words it lacks" for ref in judgement.unproven]
+        output = {"labels": [asdict(lab) for lab in labels]}
+        results.append(CaseResult(case.name, not failures, failures, output))
+    return Report(
+        "claims", prompt.version, _cases_version(folder or EVALS_ROOT / "claims"), results
+    )
+
+
 def _evidence(raw: list[dict[str, Any]]) -> list[StoredEvidence]:
     evidence = []
     for e in raw:
@@ -336,13 +377,16 @@ def _date(value: Any) -> date:
 
 
 def main(argv: list[str]) -> int:
-    if argv not in (["desk"], ["writer"], ["writer", "--no-judge"], ["judge"]):
-        print("usage: python -m newsroom_agents.evals desk|writer [--no-judge]|judge",
+    if argv not in (["desk"], ["writer"], ["writer", "--no-judge"], ["judge"], ["claims"]):
+        print("usage: python -m newsroom_agents.evals desk|writer [--no-judge]|judge|claims",
               file=sys.stderr)  # fmt: skip
         return 2
     models = open_models()
     if argv == ["desk"]:
         model, report = models.small, run_desk(load_desk_cases(EVALS_ROOT / "desk"), models.small)
+    elif argv == ["claims"]:
+        model, report = models.strong, run_claims(load_claim_cases(EVALS_ROOT / "claims"),
+                                                  models.strong)  # fmt: skip
     elif argv == ["judge"]:
         model, report = models.strong, run_judge(load_judge_cases(EVALS_ROOT / "judge"),
                                                  models.strong)  # fmt: skip
@@ -356,6 +400,8 @@ def main(argv: list[str]) -> int:
             print(f"      - {failure}")
         if report.agent == "desk" and r.output:
             print(f"      {r.output['action']}: {r.output['angle'] or r.output['reason']}")
+        for lab in r.output.get("labels", []) if report.agent == "claims" else []:
+            print(f"      {lab['id']}: {lab['label']} {lab['span'][:60]!r}")
         verdict = r.output.get("judge") if report.agent == "writer" else r.output
         if verdict and "readability" in verdict:
             print(f"      readability {verdict['readability']}, line {verdict['line']}")

@@ -119,7 +119,8 @@ def run_once(
             BudgetedModel(m, usage, pack.beat.beat, budget.llm_usd_per_day, now=lambda: now)
             for m in (models.small, models.strong)
         )
-        pipeline = Pipeline.open(pack, home.engine, home.stories, small, strong)
+        # The strong model also judges claims (ADR 0016), inside the same budget.
+        pipeline = Pipeline.open(pack, home.engine, home.stories, small, strong, judge=strong)
         feeds = None if offline else HttpFeedFetcher()
         search_key = os.environ.get("TAVILY_API_KEY")
         search = None

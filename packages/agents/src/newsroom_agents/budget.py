@@ -8,12 +8,13 @@ One process at a time: two simultaneous sweeps could each pass the check (ADR 00
 from collections.abc import Callable
 from datetime import UTC, datetime
 
-from newsroom_agents.models import Model, ModelError, ModelResult, ModelTask
+from newsroom_agents.models import Model, ModelError, ModelResult, ModelTask, ModelUnavailable
 from newsroom_memory.usage import UsageLedger
 
 
-class BudgetReached(ModelError):
-    """Today's model budget is spent: no further call will be made today."""
+class BudgetReached(ModelUnavailable):
+    """Today's model budget is spent: no further call will be made today. Like an outage, it
+    says nothing about the task, so nothing should be judged or retired because of it."""
 
 
 class BudgetedModel:

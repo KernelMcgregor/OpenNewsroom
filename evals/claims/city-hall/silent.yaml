@@ -1,0 +1,5 @@
+# A passage about something else says nothing either way.
+claim: The mayor will present a new capital plan in January.
+passages:
+  - {id: ev_council, header: "x_post from @CityCouncil, 2026-11-24", text: "The full council vote on the transit budget moves to March 12."}
+expect: {ev_council: [silent]}

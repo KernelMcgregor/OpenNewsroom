@@ -16,18 +16,27 @@ Checks, in order:
    named with another title the data holds, fails: before the name, or in apposition.
 4. Coverage. Every date, score and number in the copy must belong to a claim or an exact quote.
 
+5. Judged (v2, ADR 0016), when the verifier has a claim judge: every claim the code checks
+   passed goes to a separate model call that sees only the claim and the passages it cites. A
+   claim needs a passage that supports it, with an exact span, and no contradicting passage as
+   new as its newest support. The judge can only fail claims; it never passes one the code failed.
+
 Outcomes: pass, fixable (back to the writer with the problems), block (to the human queue with
-the reason). `human_reasons` says why a person must still approve: v1 can't judge the meaning of
-claims without numbers, so it always holds that reason while the verifier is v1 (ADR 0008).
+the reason). `human_reasons` says why a person must still approve. A person approves every story
+for now: v1 can't judge what claims without numbers mean (ADR 0008), and the judge doesn't yet
+check statements no claim lists (ADR 0016).
 """
 
 import re
 import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Literal
 from urllib.parse import urlparse
 
+from newsroom_agents.claim_judge import ClaimJudge, Passage
+from newsroom_agents.models import ModelError, ModelUnavailable
 from newsroom_agents.quotes import decode, extract_quotes, quote_problems
 from newsroom_agents.writer import Draft, DraftClaim
 from newsroom_connectors.facts import FactSource, Record
@@ -35,7 +44,12 @@ from newsroom_memory.evidence import StoredEvidence
 
 Outcome = Literal["pass", "fixable", "block"]
 V1_NEEDS_HUMAN = "verifier v1 can't judge what claims without numbers mean (ADR 0008)"
+JUDGED_NEEDS_HUMAN = ("claims were judged against their sources, but statements no claim lists "
+                      "aren't checked yet: a person approves every story (ADR 0016)")  # fmt: skip
 Verdict = Literal["pass", "fail", "needs_review"]
+_NEWEST = datetime.max.replace(tzinfo=UTC)
+_OLDEST = datetime.min.replace(tzinfo=UTC)
+_SOURCING = ("not high trust", "web search")  # the sourcing rule's needs_review problems
 
 
 @dataclass(frozen=True)
@@ -59,8 +73,9 @@ class Verification:
 
 
 class Verifier:
-    def __init__(self, facts: FactSource) -> None:
+    def __init__(self, facts: FactSource, judge: ClaimJudge | None = None) -> None:
         self._facts = facts
+        self._judge = judge
 
     def verify(self, draft: Draft, evidence: Mapping[str, StoredEvidence]) -> Verification:
         raw_copy = f"{draft.headline}\n{draft.dek}\n{draft.body}"
@@ -85,6 +100,16 @@ class Verifier:
             blocked = blocked or blocks
             if check.verdict == "fail":
                 problems.extend(f'claim "{claim.text}": {p}' for p in check.problems)
+        judge_failed = judged_any = False
+        if self._judge is not None:
+            for i, claim in enumerate(draft.claims):
+                if checks[i].verdict == "fail":
+                    continue  # the judge never sees a claim the code failed
+                checks[i], unusable = _judged(self._judge, claim, checks[i], evidence, rows)
+                judge_failed = judge_failed or unusable
+                judged_any = judged_any or not unusable
+                if checks[i].verdict == "fail":
+                    problems.extend(f'claim "{claim.text}": {p}' for p in checks[i].problems)
         problems.extend(dict.fromkeys(_title_problems(f"{copy}\n\n{claim_texts}", people, titles)))
         covered = [f for c in draft.claims for f in _facts(decode(c.text))]
         covered += [f for q in extract_quotes(copy) for f in _facts(q)]
@@ -93,9 +118,12 @@ class Verifier:
             if not any(_same(fact, other, strict_year=True) for other in covered):
                 problems.append(f"{fact.text} in the copy is in no claim or quote")
         outcome: Outcome = "block" if blocked else "fixable" if problems else "pass"
-        reasons = [V1_NEEDS_HUMAN]
-        if any(c.verdict == "needs_review" for c in checks):
+        reasons = [JUDGED_NEEDS_HUMAN if judged_any else V1_NEEDS_HUMAN]
+        if any(c.verdict == "needs_review" and any(p in q for q in c.problems for p in _SOURCING)
+               for c in checks):  # fmt: skip
             reasons.append("a claim rests on one source that isn't high trust, or on web search")
+        if judge_failed:
+            reasons.append("the claim judge couldn't judge a claim: a person must check it")
         return Verification(outcome, tuple(checks), tuple(problems), tuple(reasons))
 
     def _read_rows(self, claims: tuple[DraftClaim, ...]) -> dict[str, Record | None]:
@@ -113,6 +141,64 @@ class Verifier:
             for r in self._facts.records(table)
             if r.fields.get("name") and r.fields.get("title")
         ]
+
+
+def _judged(
+    judge: ClaimJudge,
+    claim: DraftClaim,
+    check: ClaimCheck,
+    evidence: Mapping[str, StoredEvidence],
+    rows: Mapping[str, Record | None],
+) -> tuple[ClaimCheck, bool]:
+    """The check after the claim judge. Returns it and whether the judge's answer was
+    unusable. An outage (ModelUnavailable) propagates: the run stops, nothing is judged."""
+    passages = []
+    for ref in dict.fromkeys(claim.via):
+        row = rows.get(ref)
+        if row is not None:
+            text = "\n".join(f"{k}: {v}" for k, v in row.fields.items() if v and k != "id")
+            passages.append(Passage(ref, f"data row {row.table}/{row.key}", text, None))
+        elif ref in evidence and evidence[ref].item.kind != "search_result":
+            item = evidence[ref].item
+            when = item.published_at.date().isoformat() if item.published_at else "undated"
+            header = f"{item.kind} from {item.source or 'unknown'}, {when}"
+            passages.append(Passage(ref, header, item.text, item.published_at))
+    if not passages:
+        return check, False  # only web search: already needs a person
+    try:
+        judgement = judge.judge(claim.text, passages)
+        labels = judgement.labels
+    except ModelUnavailable:  # an outage or a spent budget: stop, judge nothing
+        raise
+    except ModelError:
+        problem = "the claim judge's answer was unusable: a person must confirm it"
+        verdict: Verdict = "needs_review"
+        return ClaimCheck(check.text, check.via, verdict, (*check.problems, problem)), True
+    # Data rows are current. Undated evidence is as old as can be when it supports, and as
+    # new as can be when it contradicts: it never outranks a dated passage in its favour.
+    rows_now = {p.id for p in passages if p.published is None and p.id.startswith("data:")}
+    published = {p.id: p.published for p in passages}
+
+    def age(ref: str, supporting: bool) -> datetime:
+        if ref in rows_now:
+            return _NEWEST
+        return published[ref] or (_OLDEST if supporting else _NEWEST)
+
+    supported = [age(lab.id, True) for lab in labels if lab.label == "supports"]
+    latest = max(supported) if supported else None
+    problems = [] if supported else ["nothing it cites supports it"]
+    for lab in labels:
+        # A contradiction older than the newest support is history the support replaced
+        # (a vote moved, then moved again).
+        if lab.label == "contradicts" and (latest is None or age(lab.id, False) >= latest):
+            problems.append(f'{lab.id} contradicts it: "{lab.span}"')
+    if problems:  # proven failures fail the claim, whatever else the judge said
+        return ClaimCheck(check.text, check.via, "fail", (*check.problems, *problems)), False
+    if judgement.unproven:
+        unproven = (f"the claim judge said {', '.join(judgement.unproven)} contradicts it but "
+                    "couldn't show where: a person must confirm it")  # fmt: skip
+        return ClaimCheck(check.text, check.via, "needs_review", (*check.problems, unproven)), True
+    return check, False
 
 
 def _check_claim(

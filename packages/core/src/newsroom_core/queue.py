@@ -7,7 +7,7 @@ which re-checks it and retries only those channels. One person at a time: two si
 approvals aren't guarded against yet (the API and worker will need that).
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -88,7 +88,14 @@ class Queue:
         if story.frontmatter.status != "queued" and not retry:
             raise QueueError(f"{story_id} is {story.frontmatter.status}, not queued")
         check = self._reverify(story, pack)
-        if check.outcome != "pass" and not despite_problems:
+        # Approval re-verifies with code only (no model here). Problems found when the story was
+        # written, such as the claim judge's (ADR 0016), stay on the record. A retry of an
+        # approval that already overrode them doesn't ask again.
+        stored_block = (
+            story.frontmatter.review is not None and story.frontmatter.review.outcome != "pass"
+        )
+        check = _with_stored(check, story)
+        if check.outcome != "pass" and not despite_problems and not (retry and stored_block):
             self._events.record(story_id, "approval_refused", now, by=by,
                                 problems=list(check.problems))  # fmt: skip
             raise QueueError(
@@ -96,7 +103,7 @@ class Queue:
                 + "; ".join(check.problems)
                 + " (approve with --despite-problems to override)"
             )
-        override = despite_problems and check.outcome != "pass"
+        override = check.outcome != "pass"  # reaching here while failing means an override
         story = _with(story, status="approved", review=_review(check), claims=_claims(check))
         self._save(story, path)
         self._events.record(story_id, "approved", now, by=by, despite_problems=override,
@@ -168,6 +175,24 @@ def _with(story: StoryFile, **changes: Any) -> StoryFile:
     data = story.frontmatter.model_dump(mode="json", exclude_none=True) | changes
     data = {k: v for k, v in data.items() if v is not None}
     return StoryFile(type(story.frontmatter).model_validate(data), story.body)
+
+
+def _with_stored(check: Verification, story: StoryFile) -> Verification:
+    """The re-verify, still failing with the stored review's problems if that review failed,
+    and each claim no better than its stored verdict."""
+    front = story.frontmatter
+    stored = {(c.text, tuple(c.via)): c.verdict for c in front.claims}
+    rank = {"pass": 0, "needs_review": 1, "fail": 2}
+    claims = tuple(
+        replace(
+            c, verdict=max(c.verdict, stored.get((c.text, c.via), c.verdict), key=rank.__getitem__)
+        )
+        for c in check.claims
+    )
+    if front.review is None or front.review.outcome == "pass":
+        return replace(check, claims=claims)
+    problems = tuple(dict.fromkeys((*front.review.problems, *check.problems)))
+    return replace(check, outcome="block", claims=claims, problems=problems)
 
 
 def _review(check: Verification) -> dict[str, Any]:

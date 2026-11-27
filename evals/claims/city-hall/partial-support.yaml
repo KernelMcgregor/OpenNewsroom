@@ -1,0 +1,5 @@
+# The claim adds a detail the passage doesn't have: not support.
+claim: The council moved the transit budget vote to March 12 because of a legal challenge.
+passages:
+  - {id: ev_council, header: "x_post from @CityCouncil, 2026-11-24", text: "The full council vote on the transit budget moves to March 12."}
+expect: {ev_council: [silent]}

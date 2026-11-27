@@ -12,7 +12,7 @@ The desk editor (`newsroom_agents.desk.Desk`) skips a candidate whose evidence i
 
 The writer (`newsroom_agents.writer.Writer`) turns a `Brief` (type, angle, evidence, fact-source records, coverage, house style) into a `Draft` whose every claim cites ids it was given. `revise` fixes only the verifier's problems.
 
-The verifier (`newsroom_agents.verifier`, ADR 0008) is plain code. It checks exact quotes (`newsroom_agents.quotes`), re-reads cited data rows now, checks numbers and titles against them, applies the news-sourcing rule, and requires every number in the copy to belong to a claim. Outcomes: pass, fixable or block. Changes here follow the `verifier-change` skill.
+The verifier (`newsroom_agents.verifier`, ADR 0008) is plain code. It checks exact quotes (`newsroom_agents.quotes`), re-reads cited data rows now, checks numbers and titles against them, applies the news-sourcing rule, and requires every number in the copy to belong to a claim. Outcomes: pass, fixable or block. With a claim judge (`newsroom_agents.claim_judge`, ADR 0016) it also checks each claim the code passed against the passages it cites, in a separate call that never sees the draft. Changes here follow the `verifier-change` skill.
 
 The writing judge (`newsroom_agents.judge.WritingJudge`) grades a draft for readability and editorial-line adherence (1-5) and quotes each problem sentence with a label. It never rewrites, and it sees the angle, style and draft only as untrusted data. For now only the evals use it; the editor pass will.
 
