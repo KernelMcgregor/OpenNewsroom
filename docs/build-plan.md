@@ -52,6 +52,19 @@ The MVP gate (from the spec's roadmap) is: **one beat runs end to end from the C
 
 **Done when:** the MVP gate above is met.
 
+**Status (2026-11-27):** everything above is built except the two-week run on a real beat, which needs a real beat pack and its credentials:
+- the live X watchlist and daily budgets (ADR 0011);
+- web search, with results as leads (ADRs 0014, 0015);
+- the scheduler (ADR 0012);
+- threads (ADR 0013);
+- writing-quality evals and the editor pass, target length, briefs for thin material, templates and the outline (ADRs 0021, 0024);
+- verifier v2: the claim judge, claim extraction and attribution, and consistency (ADRs 0016 to 0018);
+- the `x_thread` and `webhook` publishers (ADRs 0019, 0020);
+- the publish gate, off by default (ADR 0022);
+- "research this topic" assignments from the CLI (ADR 0023).
+
+To start the run, copy `beats/examples/city-hall/` to a real beat (the `add-beat-pack` skill), set `X_BEARER_TOKEN` and the channels' keys, keep `approval: queue` at first, and run `uv run newsroom run <beat>`. Log every error found.
+
 ## After the MVP
 
 Follow the roadmap phases in `docs/spec.md`: v0.2 (memory recall, packages, sections, web UI, more publishers), then v1.0 (live stories, corrections, auto-linking, MCP server, second example beat).
