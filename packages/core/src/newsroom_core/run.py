@@ -33,6 +33,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
+from newsroom_agents.articles import ArticleReader
 from newsroom_agents.budget import BudgetedModel, BudgetReached
 from newsroom_agents.models import Models, ModelUnavailable
 from newsroom_agents.scout import FixtureXSource, HttpFeedFetcher, Scout, XSource
@@ -144,8 +145,10 @@ def run_once(
         if expired:
             lines.append(f"{expired} item(s) waited more than a day undecided (daily cap, budget "
                          "or outage) and were dropped from the inbox")  # fmt: skip
+        articles = None if offline else ArticleReader()
         scout = Scout(pack.sources, pack.index, store, x=x, feeds=feeds,
-                      inbox=(inbox, pack.beat.beat), search=search)  # fmt: skip
+                      inbox=(inbox, pack.beat.beat), search=search,
+                      articles=articles)  # fmt: skip
         sweep = scout.sweep(x_since, now, feeds_since=since or now - LOOKBACK,
                             inbox_since=now - LOOKBACK)  # fmt: skip
     except Exception as exc:  # a broken fixture, data file or database: report it, don't crash

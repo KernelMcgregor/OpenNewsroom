@@ -8,6 +8,9 @@ Evidence the desk has already decided on (in the last day) joins a candidate abo
 entities as context, so a later post can corroborate one the desk skipped; on its own it never
 makes a candidate.
 
+For a new feed item that names the beat's entities, the scout reads the full article on the
+feed's own site (ADR 0025, newsroom_agents.articles), falling back to the feed's teaser.
+
 Pure code, no model: everything it reads is untrusted and goes into the evidence store as
 data. Items that name none of the beat's entities are skipped. Items that share any entity
 are grouped into one candidate (a connected component); the desk editor decides what the
@@ -22,7 +25,7 @@ import urllib.parse
 import urllib.request
 from collections import defaultdict
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from html.parser import HTMLParser
 from pathlib import Path
@@ -34,7 +37,7 @@ from pydantic import ValidationError
 
 from newsroom_agents.web_search import SearchBudgetExceeded, WebSearch
 from newsroom_memory.entities import EntityIndex
-from newsroom_memory.evidence import EvidenceItem, EvidenceStore, Trust
+from newsroom_memory.evidence import EvidenceItem, EvidenceStore, Trust, evidence_id
 from newsroom_memory.inbox import Inbox
 from newsroom_schema import load_schema
 from newsroom_schema.sources import Sources
@@ -42,6 +45,7 @@ from newsroom_schema.x_posts import XPosts
 
 TRUST_ORDER: dict[Trust, int] = {"low": 0, "medium": 1, "high": 2}
 MAX_FEED_BYTES = 5 * 1024 * 1024
+MAX_ARTICLES_PER_SWEEP = 20  # article pages read in one sweep (ADR 0025)
 USER_AGENT = "newsroom/0.0 (+https://github.com/KernelMcgregor/OpenNewsroom)"
 
 
@@ -63,6 +67,12 @@ class XSource(Protocol):
 
 class FeedFetcher(Protocol):
     def fetch(self, url: str) -> bytes: ...
+
+
+class ArticleSource(Protocol):
+    """Reads a feed item's article page on the feed's own site (newsroom_agents.articles)."""
+
+    def read(self, url: str, feed_url: str) -> str: ...
 
 
 @dataclass(frozen=True)
@@ -93,6 +103,7 @@ class Scout:
         feeds: FeedFetcher | None = None,
         inbox: tuple[Inbox, str] | None = None,
         search: WebSearch | None = None,
+        articles: ArticleSource | None = None,
     ) -> None:
         self._sources = sources
         self._index = index
@@ -101,6 +112,7 @@ class Scout:
         self._feeds = feeds
         self._inbox = inbox  # the inbox and the beat it belongs to
         self._search = search
+        self._articles = articles
 
     def sweep(
         self,
@@ -156,6 +168,11 @@ class Scout:
             )
         candidates.sort(key=lambda c: (c.first_seen, c.entities))
         return SweepResult(candidates, errors, x_complete)
+
+    def _stored(self, url: str) -> bool:
+        """Fetched before (a row a story made before any fetch has no text yet)."""
+        stored = self._store.get(evidence_id(url))
+        return stored is not None and bool(stored.item.text)
 
     def _mentions(self, item: EvidenceItem) -> set[str]:
         mentioned = {m.entity_id for m in self._index.find_mentions(item.text)}
@@ -237,6 +254,7 @@ class Scout:
         if self._feeds is None:
             return []
         items = []
+        fetches = 0  # article pages read this sweep (ADR 0025)
         for feed in self._sources.rss or []:
             try:
                 parsed = feedparser.parse(self._feeds.fetch(feed.url))
@@ -264,11 +282,39 @@ class Scout:
                     title=title or None,
                     published_at=published,
                 )
+                # The full article, for a new item on the beat: the teaser rarely holds the
+                # facts and quotes. A stored URL keeps its first version, so it's never refetched.
+                if (
+                    self._articles is not None
+                    and feed.full_text is not False
+                    and fetches < MAX_ARTICLES_PER_SWEEP
+                    and self._mentions(item)
+                    and not self._stored(link)
+                ):
+                    fetches += 1
+                    try:
+                        article = self._articles.read(link, feed.url)
+                    except Exception as exc:  # the teaser is still worth having
+                        errors.append(f"{link}: article not read: {exc}")
+                    else:
+                        # The page's own words, past its headline, must name the beat: a
+                        # paywall or a swapped page doesn't replace the feed's own teaser.
+                        own = _without(article, title)
+                        if self._mentions(replace(item, text=own)):
+                            item = replace(item, text=f"{title}\n\n{own}" if title else own)
                 # Undated or future-dated: treat as seen now. The desk dedupes repeats against
                 # the ledger.
                 seen = published if published is not None and published <= now else now
                 items.append((item, seen))
         return items
+
+
+def _without(article: str, title: str) -> str:
+    """The article's paragraphs, less any that just repeat the headline."""
+    headline = " ".join(title.casefold().split())
+    return "\n\n".join(
+        p for p in article.split("\n\n") if " ".join(p.casefold().split()) != headline
+    )
 
 
 def _host(url: str) -> str:

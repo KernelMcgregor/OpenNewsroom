@@ -29,6 +29,10 @@ class RssItem(BaseModel):
     )
     url: Annotated[str, Field(pattern="^https?://\\S+$")]
     trust: Literal["high", "medium", "low"]
+    full_text: bool | None = True
+    """
+    Read each new item's article page on the feed's own site for its full text (ADR 0025). False keeps only the feed's headline and summary.
+    """
 
 
 class Sources(BaseModel):

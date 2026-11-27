@@ -366,3 +366,105 @@ def test_a_spent_search_budget_stops_the_seeds_and_old_or_claimed_hits_are_dropp
     [candidate] = result.candidates
     [stored] = [EvidenceStore(engine).get(e) for e in candidate.evidence_ids]
     assert stored is not None and stored.item.source == "news.example"
+
+
+class FakeArticles:
+    def __init__(self, pages: dict[str, str | Exception]) -> None:
+        self.pages = pages
+        self.read_: list[tuple[str, str]] = []
+
+    def read(self, url: str, feed_url: str) -> str:
+        self.read_.append((url, feed_url))
+        page = self.pages.get(url, 'The Parks Board voted 4-3 to delay. "Not yet," Ana Ruiz said.')
+        if isinstance(page, Exception):
+            raise page
+        return page
+
+
+FEED = "https://example.com/parks.rss"
+
+
+def with_articles(
+    engine: Engine, articles: FakeArticles, sources: Sources = SOURCES, rss: bytes = RSS
+) -> Scout:
+    return Scout(sources, INDEX, EvidenceStore(engine), feeds=FakeFeeds({FEED: rss}),
+                 articles=articles)  # fmt: skip
+
+
+def test_a_new_item_on_the_beat_is_stored_with_its_full_article(engine: Engine) -> None:
+    articles = FakeArticles({})
+    [candidate] = with_articles(engine, articles).sweep(SINCE, NOW).candidates
+    item = EvidenceStore(engine).get(candidate.evidence_ids[0]).item  # type: ignore[union-attr]
+    assert item.text == ('Parks Board delays pool vote\n\nThe Parks Board voted 4-3 to delay. '
+                         '"Not yet," Ana Ruiz said.')  # fmt: skip
+    assert item.kind == "article" and item.trust == "medium"
+    assert articles.read_ == [("https://example.com/pool", FEED)]  # the old item isn't read
+
+
+def test_an_article_that_cant_be_read_keeps_the_teaser(engine: Engine) -> None:
+    articles = FakeArticles({"https://example.com/pool": RuntimeError("returned 403")})
+    result = with_articles(engine, articles).sweep(SINCE, NOW)
+    item = EvidenceStore(engine).get(result.candidates[0].evidence_ids[0]).item  # type: ignore[union-attr]
+    assert item.text == "Parks Board delays pool vote\n\nThe Parks Board put off its vote."
+    assert result.errors == ["https://example.com/pool: article not read: returned 403"]
+
+
+def test_a_page_about_something_else_keeps_the_teaser(engine: Engine) -> None:
+    """A link whose page names nothing on the beat (a paywall, a swapped page) isn't trusted
+    over the feed's own teaser."""
+    articles = FakeArticles({"https://example.com/pool": "Subscribe to keep reading."})
+    [candidate] = with_articles(engine, articles).sweep(SINCE, NOW).candidates
+    item = EvidenceStore(engine).get(candidate.evidence_ids[0]).item  # type: ignore[union-attr]
+    assert item.text.endswith("The Parks Board put off its vote.")
+
+
+def test_a_paywall_showing_the_headline_keeps_the_teaser(engine: Engine) -> None:
+    """A paywall page repeats the headline, which names the beat; the rest of it doesn't."""
+    paywall = "Parks Board delays pool vote\n\nSubscribe to keep reading."
+    articles = FakeArticles({"https://example.com/pool": paywall})
+    [candidate] = with_articles(engine, articles).sweep(SINCE, NOW).candidates
+    item = EvidenceStore(engine).get(candidate.evidence_ids[0]).item  # type: ignore[union-attr]
+    assert item.text == "Parks Board delays pool vote\n\nThe Parks Board put off its vote."
+
+
+def test_the_headline_isnt_stored_twice(engine: Engine) -> None:
+    page = "Parks Board delays pool vote\n\nThe Parks Board voted 4-3 to delay."
+    articles = FakeArticles({"https://example.com/pool": page})
+    [candidate] = with_articles(engine, articles).sweep(SINCE, NOW).candidates
+    item = EvidenceStore(engine).get(candidate.evidence_ids[0]).item  # type: ignore[union-attr]
+    assert item.text == page
+
+
+def test_items_off_the_beat_and_items_already_stored_are_not_fetched(engine: Engine) -> None:
+    off_beat = RSS.replace(b"Parks Board delays", b"Library delays").replace(
+        b"&lt;b&gt;Parks Board&lt;/b&gt;", b"library"
+    )
+    articles = FakeArticles({})
+    with_articles(engine, articles, rss=off_beat).sweep(SINCE, NOW)
+    assert articles.read_ == []
+    with_articles(engine, articles).sweep(SINCE, NOW)
+    with_articles(engine, articles).sweep(SINCE, NOW)  # stored now: never fetched again
+    assert len(articles.read_) == 1
+
+
+def test_a_feed_can_turn_full_text_off(engine: Engine) -> None:
+    sources = Sources.model_validate(
+        {"rss": [{"url": FEED, "trust": "medium", "full_text": False}]}
+    )
+    articles = FakeArticles({})
+    with_articles(engine, articles, sources=sources).sweep(SINCE, NOW)
+    assert articles.read_ == []
+
+
+def test_one_sweep_reads_at_most_so_many_articles(engine: Engine) -> None:
+    from newsroom_agents.scout import MAX_ARTICLES_PER_SWEEP
+
+    entries = "".join(
+        f"<item><title>Parks Board item {n}</title><link>https://example.com/{n}</link>"
+        "<pubDate>Mon, 24 Nov 2026 10:00:00 GMT</pubDate></item>"
+        for n in range(MAX_ARTICLES_PER_SWEEP + 5)
+    )
+    rss = f'<rss version="2.0"><channel><title>P</title>{entries}</channel></rss>'
+    articles = FakeArticles({})
+    with_articles(engine, articles, rss=rss.encode()).sweep(SINCE, NOW)
+    assert len(articles.read_) == MAX_ARTICLES_PER_SWEEP

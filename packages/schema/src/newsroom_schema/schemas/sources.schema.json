@@ -41,6 +41,11 @@
           },
           "trust": {
             "$ref": "#/$defs/Trust"
+          },
+          "full_text": {
+            "type": "boolean",
+            "default": true,
+            "description": "Read each new item's article page on the feed's own site for its full text (ADR 0025). False keeps only the feed's headline and summary."
           }
         }
       }
