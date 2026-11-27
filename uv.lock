@@ -1700,6 +1700,7 @@ dependencies = [
     { name = "newsroom-connectors" },
     { name = "newsroom-core" },
     { name = "newsroom-memory" },
+    { name = "newsroom-publishers" },
     { name = "newsroom-schema" },
 ]
 
@@ -1709,6 +1710,7 @@ requires-dist = [
     { name = "newsroom-connectors", editable = "packages/connectors" },
     { name = "newsroom-core", editable = "packages/core" },
     { name = "newsroom-memory", editable = "packages/memory" },
+    { name = "newsroom-publishers", editable = "packages/publishers" },
     { name = "newsroom-schema", editable = "packages/schema" },
 ]
 

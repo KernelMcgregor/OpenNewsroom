@@ -272,3 +272,98 @@ def test_approval_keeps_the_stored_reasons_a_person_was_given(home) -> None:  # 
     approved = queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
     after = load_story(approved.path).frontmatter.review
     assert after is not None and flag in after.needs_human
+
+
+def test_an_approved_story_goes_out_as_an_x_thread_after_the_site(home) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_publishers.x_thread import XCredentials, XThread
+
+    posted: list[dict[str, Any]] = []
+
+    def fake_x(url: str, body: dict[str, Any], headers: dict[str, str]) -> Any:
+        posted.append(body)
+        return 201, {"data": {"id": str(2000 + len(posted))}}
+
+    engine, root = home
+    story_id, _ = queued(home, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    x = XThread(XCredentials("k", "s", "t", "ts"), post=fake_x)
+    queue = Queue(engine, root / "stories", root / "site", "https://news.example.com", x_thread=x)
+    result = queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    assert result.published == ["site_markdown", "x_thread"]
+    channels = load_story(result.path).frontmatter.channels or {}
+    assert channels["x_thread"].remote_id == "2001"
+    assert "news.example.com/2026/11/24/" in posted[-1]["text"]  # the site's link, last
+
+
+def test_without_the_sites_link_the_thread_fails_and_can_be_retried(home) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_publishers.x_thread import XCredentials, XThread
+
+    engine, root = home
+    story_id, _ = queued(home, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    x = XThread(XCredentials("k", "s", "t", "ts"), post=lambda *a: (201, {"data": {"id": "1"}}))
+    queue = Queue(engine, root / "stories", root / "site", None, x_thread=x)  # no base URL
+    result = queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    assert result.published == ["site_markdown"] and result.failed == ["x_thread"]
+
+
+def test_a_partly_posted_thread_is_never_posted_again(home) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_publishers.x_thread import XCredentials, XThread
+
+    calls: list[dict[str, Any]] = []
+
+    def flaky(url: str, body: dict[str, Any], headers: dict[str, str]) -> Any:
+        calls.append(body)
+        if len(calls) == 2:
+            return 503, {"title": "Service Unavailable"}
+        return 201, {"data": {"id": str(3000 + len(calls))}}
+
+    engine, root = home
+    story_id, _ = queued(home, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    x = XThread(XCredentials("k", "s", "t", "ts"), post=flaky)
+    queue = Queue(engine, root / "stories", root / "site", "https://news.example.com", x_thread=x)
+    first = queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    assert first.failed == ["x_thread"] and "3001" in first.errors["x_thread"]
+    channel = (load_story(first.path).frontmatter.channels or {})["x_thread"]
+    assert (channel.status, channel.remote_id) == ("failed", "3001")
+    before = len(calls)
+    retry = queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    assert len(calls) == before and retry.failed == ["x_thread"]
+    assert "by hand" in retry.errors["x_thread"]
+
+
+def test_a_channel_the_log_shows_went_out_is_not_posted_twice(home, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_publishers.x_thread import XCredentials, XThread
+
+    calls: list[dict[str, Any]] = []
+
+    def fake_x(url: str, body: dict[str, Any], headers: dict[str, str]) -> Any:
+        calls.append(body)
+        return 201, {"data": {"id": str(4000 + len(calls))}}
+
+    engine, root = home
+    story_id, _ = queued(home, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    x = XThread(XCredentials("k", "s", "t", "ts"), post=fake_x)
+    queue = Queue(engine, root / "stories", root / "site", "https://news.example.com", x_thread=x)
+    original = Queue._save
+
+    def flaky(self: Queue, story: Any, path: Path) -> None:
+        if story.frontmatter.status == "published":
+            raise OSError("disk full")
+        original(self, story, path)
+
+    monkeypatch.setattr(Queue, "_save", flaky)
+    with pytest.raises(OSError):
+        queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    monkeypatch.setattr(Queue, "_save", original)
+    posted = len(calls)
+    retry = queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    assert len(calls) == posted  # the log says both went out: nothing is posted again
+    channels = load_story(retry.path).frontmatter.channels or {}
+    assert channels["x_thread"].status == "published" and channels["x_thread"].remote_id == "4001"
+
+
+def test_a_live_story_with_nothing_left_to_post_is_not_approved_again(home) -> None:  # type: ignore[no-untyped-def]
+    story_id, queue = queued(home, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    first = queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    assert first.skipped == ["x_thread"]  # no keys: nothing more can go out
+    with pytest.raises(QueueError, match="published"):
+        queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")

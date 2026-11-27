@@ -7,7 +7,7 @@ which re-checks it and retries only those channels. One person at a time: two si
 approvals aren't guarded against yet (the API and worker will need that).
 """
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -23,6 +23,7 @@ from newsroom_memory.events import EventLog
 from newsroom_memory.evidence import EvidenceStore
 from newsroom_memory.ledger import StoryLedger
 from newsroom_publishers.site_markdown import PublishError, SiteMarkdown
+from newsroom_publishers.x_thread import XThread, XThreadPartial
 
 
 class QueueError(ValueError):
@@ -45,18 +46,26 @@ class Approval:
     path: Path
     published: list[str]
     failed: list[str]
-    skipped: list[str]  # publishers the beat names that aren't built yet
+    skipped: list[str]  # publishers the beat names that aren't set up
+    errors: dict[str, str] = field(default_factory=dict)  # why each failed channel failed
 
 
 class Queue:
     def __init__(
-        self, engine: Engine, stories_dir: Path, site_dir: Path, site_url: str | None = None
+        self,
+        engine: Engine,
+        stories_dir: Path,
+        site_dir: Path,
+        site_url: str | None = None,
+        x_thread: XThread | None = None,
     ) -> None:
         self._stories = stories_dir
         self._ledger = StoryLedger(engine)
         self._events = EventLog(engine)
         self._store = EvidenceStore(engine)
-        self._publishers = {"site_markdown": SiteMarkdown(site_dir, site_url)}
+        self._publishers: dict[str, Any] = {"site_markdown": SiteMarkdown(site_dir, site_url)}
+        if x_thread is not None:  # only with the posting account's keys (ADR 0019)
+            self._publishers["x_thread"] = x_thread
 
     def pending(self) -> list[QueueItem]:
         items = []
@@ -84,9 +93,13 @@ class Queue:
         now = _utc(now)
         path = self.path(story_id)
         story = load_story(path)
-        retry = story.frontmatter.status == "approved"  # some channels didn't publish last time
-        if story.frontmatter.status != "queued" and not retry:
-            raise QueueError(f"{story_id} is {story.frontmatter.status}, not queued")
+        status = story.frontmatter.status
+        done = {n for n, c in (story.frontmatter.channels or {}).items() if c.status == "published"}
+        # A retry: approved before, and a channel the beat names that's set up here hasn't gone out.
+        waiting = [n for n in pack.beat.publish if n in self._publishers and n not in done]
+        retry = status in ("approved", "published") and bool(waiting)
+        if status != "queued" and not retry:
+            raise QueueError(f"{story_id} is {status}, not queued")
         check = self._reverify(story, pack)
         # Approval re-verifies with code only (no model here). Problems found when the story was
         # written, such as the claim judge's (ADR 0016), stay on the record. A retry of an
@@ -104,7 +117,10 @@ class Queue:
                 + " (approve with --despite-problems to override)"
             )
         override = check.outcome != "pass"  # reaching here while failing means an override
-        story = _with(story, status="approved", review=_review(check), claims=_claims(check))
+        if status == "published":  # live already: its record stays as the page shows it
+            story = _with(story, status="approved")
+        else:
+            story = _with(story, status="approved", review=_review(check), claims=_claims(check))
         self._save(story, path)
         self._events.record(story_id, "approved", now, by=by, despite_problems=override,
                             outcome=check.outcome, retry=retry)  # fmt: skip
@@ -113,6 +129,8 @@ class Queue:
             story.frontmatter.model_dump(mode="json").get("channels") or {}
         )
         published, failed, skipped = [], [], []
+        errors: dict[str, str] = {}
+        went_out = self._went_out(story_id)  # what the log says was posted, file or no file
         for name in pack.beat.publish:
             publisher = self._publishers.get(name)
             if publisher is None:
@@ -120,12 +138,30 @@ class Queue:
                 continue
             if channels.get(name, {}).get("status") == "published":
                 continue  # a retry publishes only what didn't go out
+            if name in went_out:  # posted, but the story file never heard: record, don't repost
+                channels[name] = went_out[name]
+                published.append(name)
+                continue
+            earlier = channels.get(name, {})
+            if earlier.get("status") == "failed" and earlier.get("remote_id"):
+                failed.append(name)
+                errors[name] = (f"{name} partly went out earlier (first post "
+                                f"{earlier['remote_id']}): finish or delete it by hand; to post it "
+                                "again, remove the channel from the story file")  # fmt: skip
+                continue
             try:
-                result = publisher.publish(publisher.render(story.frontmatter, story.body))
+                # Rendered with the channels as they stand: x_thread links to the site's page.
+                now_story = _with(story, channels=channels or None)
+                result = publisher.publish(publisher.render(now_story.frontmatter, story.body))
             except (PublishError, OSError) as exc:
                 channels[name] = {"status": "failed"}
+                if isinstance(exc, XThreadPartial) and (exc.posted or exc.uncertain):
+                    # Posts can't be taken back: remember them, so nothing reposts on its own.
+                    channels[name]["remote_id"] = exc.posted[0] if exc.posted else "unconfirmed"
                 failed.append(name)
-                self._events.record(story_id, "publish_failed", now, channel=name, error=str(exc))
+                errors[name] = str(exc)
+                self._events.record(story_id, "publish_failed", now, channel=name, error=str(exc),
+                                    posted=getattr(exc, "posted", []))  # fmt: skip
                 continue
             channels[name] = {"status": "published", "remote_id": result.remote_id,
                               "published_at": _stamp(now)}  # fmt: skip
@@ -134,7 +170,8 @@ class Queue:
             published.append(name)
             # Logged before the story file is updated, so a live page is never unrecorded.
             self._events.record(story_id, "published", now, channel=name,
-                                remote_id=result.remote_id, url=result.url)  # fmt: skip
+                                remote_id=result.remote_id, url=result.url,
+                                published_at=_stamp(now))  # fmt: skip
         live = any(c.get("status") == "published" for c in channels.values())
         story = _with(story, status="published" if live else "approved", channels=channels or None)
         try:
@@ -142,7 +179,7 @@ class Queue:
         except Exception as exc:
             self._events.record(story_id, "save_failed", now, error=str(exc), channels=channels)
             raise
-        return Approval(path, published, failed, skipped)
+        return Approval(path, published, failed, skipped, errors)
 
     def reject(self, story_id: str, now: datetime, by: str, reason: str) -> None:
         path = self.path(story_id)
@@ -156,6 +193,19 @@ class Queue:
                              "one that never went live, can be rejected")  # fmt: skip
         self._save(_with(story, status="rejected"), path)
         self._events.record(story_id, "rejected", _utc(now), by=by, reason=reason)
+
+    def _went_out(self, story_id: str) -> dict[str, dict[str, Any]]:
+        """Channels the event log says were published, as channel states."""
+        states: dict[str, dict[str, Any]] = {}
+        for event in self._events.history(story_id):
+            if event.status == "published" and event.note.get("channel"):
+                state = {"status": "published", "remote_id": event.note.get("remote_id"),
+                         "published_at": event.note.get("published_at")
+                         or _stamp(event.at)}  # fmt: skip
+                if event.note.get("url"):
+                    state["url"] = event.note["url"]
+                states[str(event.note["channel"])] = state
+        return states
 
     def _reverify(self, story: StoryFile, pack: BeatPack) -> Verification:
         """The verifier again, with data read now and the evidence the story cites."""
