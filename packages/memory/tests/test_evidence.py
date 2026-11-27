@@ -96,3 +96,29 @@ def test_source_is_cleaned_and_capped(store: EvidenceStore) -> None:
     stored = store.get(store.add(item, fetched_at=NOW))
     assert stored is not None and stored.item.source is not None
     assert stored.item.source.startswith("Feedx") and len(stored.item.source) == 200
+
+
+def test_a_search_result_never_fills_a_placeholder(store: EvidenceStore) -> None:
+    from sqlalchemy import insert
+
+    from newsroom_memory.tables import evidence
+
+    url = "https://news.example/story"
+    with store._engine.begin() as conn:  # a story file listed it before anything fetched it
+        conn.execute(insert(evidence).values(id=evidence_id(url), url=url, kind="article",
+                                             trust="high"))  # fmt: skip
+    hit = EvidenceItem(url, "search_result", "low", 'Ruiz said "we are giving up."')
+    stored = store.get(store.add(hit, fetched_at=NOW))
+    assert stored is not None and (stored.item.kind, stored.item.text) == ("article", "")
+    real = EvidenceItem(url, "article", "high", "The article itself.")
+    filled = store.get(store.add(real, fetched_at=NOW))
+    assert filled is not None and filled.item.text == "The article itself."
+
+
+def test_a_url_first_found_by_search_stays_a_lead(store: EvidenceStore) -> None:
+    url = "https://www.example.com/story"
+    store.add(EvidenceItem(url, "search_result", "low", "Snippet."), fetched_at=NOW)
+    store.add(EvidenceItem(url, "article", "medium", "The article itself."), fetched_at=NOW)
+    stored = store.get(evidence_id(url))
+    assert stored is not None and (stored.item.kind, stored.item.text) == ("search_result",
+                                                                           "Snippet.")  # fmt: skip

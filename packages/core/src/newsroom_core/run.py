@@ -35,7 +35,6 @@ from datetime import UTC, datetime, timedelta
 
 from newsroom_agents.budget import BudgetedModel, BudgetReached
 from newsroom_agents.models import Models, ModelUnavailable
-from newsroom_agents.pages import PublicPageFetcher
 from newsroom_agents.scout import FixtureXSource, HttpFeedFetcher, Scout, XSource
 from newsroom_agents.web_search import SearchError, TavilySearch
 from newsroom_agents.x_api import XApiSource
@@ -123,12 +122,11 @@ def run_once(
         pipeline = Pipeline.open(pack, home.engine, home.stories, small, strong)
         feeds = None if offline else HttpFeedFetcher()
         search_key = os.environ.get("TAVILY_API_KEY")
-        search, pages = None, None
+        search = None
         if lane == "full" and not offline and search_key and budget.searches_per_day:
             try:
                 search = TavilySearch(search_key, pack.beat.beat, budget.searches_per_day, usage,
                                       now=lambda: now)  # fmt: skip
-                pages = PublicPageFetcher()
             except SearchError as exc:  # a bad optional key costs the search, not the sweep
                 lines_errors.append(f"search: {exc}")
         store = EvidenceStore(home.engine)
@@ -138,7 +136,7 @@ def run_once(
             lines.append(f"{expired} item(s) waited more than a day undecided (daily cap, budget "
                          "or outage) and were dropped from the inbox")  # fmt: skip
         scout = Scout(pack.sources, pack.index, store, x=x, feeds=feeds,
-                      inbox=(inbox, pack.beat.beat), search=search, pages=pages)  # fmt: skip
+                      inbox=(inbox, pack.beat.beat), search=search)  # fmt: skip
         sweep = scout.sweep(x_since, now, feeds_since=since or now - LOOKBACK,
                             inbox_since=now - LOOKBACK)  # fmt: skip
     except Exception as exc:  # a broken fixture, data file or database: report it, don't crash

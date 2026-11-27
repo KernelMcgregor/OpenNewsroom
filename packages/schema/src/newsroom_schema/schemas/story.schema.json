@@ -160,6 +160,7 @@
             "x_post",
             "article",
             "document",
+            "search_result",
             "video",
             "other"
           ]

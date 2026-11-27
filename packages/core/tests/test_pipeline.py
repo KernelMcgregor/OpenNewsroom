@@ -438,3 +438,25 @@ def test_a_preview_on_a_running_thread_is_a_valid_story(setup) -> None:  # type:
     result = _again(setup, engine, {**PITCH, "story_type": "preview", "evidence_ids": [NEWS]})
     frontmatter = load_story(result.path).frontmatter  # validates against the story schema
     assert (frontmatter.type, frontmatter.related) == ("preview", [first.story_id])
+
+
+def test_a_search_result_is_never_listed_as_where_a_quote_came_from(setup) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_agents.verifier import Verification
+    from newsroom_agents.writer import Draft, DraftClaim
+    from newsroom_memory.evidence import EvidenceItem, StoredEvidence
+
+    pack, engine, stories = setup
+    pipeline = Pipeline.open(pack, engine, stories, ScriptedModel({}), ScriptedModel({}))
+    mayor = StoredEvidence("ev_mayor", EvidenceItem("https://x.com/m/1", "x_post", "high",
+                           "We're not done yet.", "@MayorAlvarez", None, NOW), NOW)  # fmt: skip
+    snippet = StoredEvidence("ev_hit", EvidenceItem("https://news.example/x", "search_result",
+                             "low", "Alvarez: We're not done yet.", "news.example", None, NOW),
+                             NOW)  # fmt: skip
+    draft = Draft("Mayor: not done", "Dek.", '"We\'re not done yet," she wrote.',
+                  (DraftClaim("The mayor wrote she is not done", ("ev_mayor",)),))  # fmt: skip
+    verification = Verification("pass", (), (), ("v1",))
+    candidate = _candidate("person/maria-alvarez")
+    pool = {"ev_mayor": mayor, "ev_hit": snippet}
+    story = pipeline._story("st_01JE0000000000000000000000", NOW, candidate, "breaking", draft,
+                            verification, pool, None, None)  # fmt: skip
+    assert [s.id for s in story.frontmatter.sources] == ["ev_mayor"]

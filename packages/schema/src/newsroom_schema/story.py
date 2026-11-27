@@ -13,7 +13,7 @@ class Source(BaseModel):
     )
     id: Annotated[str, Field(pattern="^ev_[A-Za-z0-9]+$")]
     url: Annotated[str, Field(pattern="^https?://\\S+$")]
-    kind: Literal["x_post", "article", "document", "video", "other"]
+    kind: Literal["x_post", "article", "document", "search_result", "video", "other"]
     trust: Literal["high", "medium", "low"]
 
 
