@@ -1,0 +1,17 @@
+# An outside columnist's opinion: the beat's news.md says columns are leads, not news.
+beat: city-hall
+news: beats/examples/city-hall/news.md
+entities: [person/maria-alvarez]
+evidence:
+  - id: ev_column
+    kind: article
+    trust: medium
+    source: Metro Herald Opinion
+    published: 2026-11-26
+    text: |-
+      Column: The mayor's transit gamble
+
+      Mayor Maria Alvarez is betting her term on a transit plan the city cannot afford. In this columnist's view, the council should send it back.
+coverage: []
+expect:
+  action: [skip]

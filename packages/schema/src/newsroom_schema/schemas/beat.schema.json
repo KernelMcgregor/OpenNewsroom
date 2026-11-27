@@ -53,6 +53,11 @@
         "brief": {"type": "integer", "minimum": 20, "maximum": 400}
       }
     },
+    "single_source_briefs": {
+      "description": "One medium-trust outlet, with no second source and no data on the subject, makes a short story (breaking news becomes a brief) instead of being skipped as a lead (ADR 0026). Off by default. Such a brief is thin: it always waits for a person, whatever the approval setting. Low-trust posts and web search results are still never enough.",
+      "type": "boolean",
+      "default": false
+    },
     "max_stories_per_day": {
       "type": "integer",
       "minimum": 1

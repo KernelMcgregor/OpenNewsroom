@@ -707,3 +707,51 @@ def test_the_story_types_template_reaches_the_writer(setup) -> None:  # type: ig
     _, _, model = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
     write = next(t for t in model.tasks if t.name == "writer.write")
     assert "Template for this story type" in write.system and "Inverted pyramid" in write.system
+
+
+# --- single_source_briefs: one medium-trust outlet makes a brief, when the beat says so ---
+
+
+def _with_single_source_briefs(setup: Any) -> Any:
+    from dataclasses import replace as swap
+
+    pack, engine, stories = setup
+    beat = pack.beat.model_copy(update={"single_source_briefs": True})
+    return swap(pack, beat=beat), engine, stories
+
+
+def test_by_default_one_medium_trust_outlet_is_a_lead(setup) -> None:  # type: ignore[no-untyped-def]
+    assert not setup[0].beat.single_source_briefs
+    result, _ = _single(setup, ("person/maria-alvarez",), "medium", kind="article")
+    assert result.action == "skipped" and "lead" in result.reason
+
+
+def test_with_the_setting_one_medium_trust_outlet_makes_a_thin_brief(setup) -> None:  # type: ignore[no-untyped-def]
+    _, model = _single(_with_single_source_briefs(setup), ("person/maria-alvarez",), "medium",
+                       kind="article")  # fmt: skip
+    write = next(t for t in model.tasks if t.name == "writer.write")
+    assert "Story type: brief" in write.request and "about 60 words" in write.request
+
+
+def test_with_the_setting_low_trust_and_search_results_are_still_leads(setup) -> None:  # type: ignore[no-untyped-def]
+    on = _with_single_source_briefs(setup)
+    result, _ = _single(on, ("person/maria-alvarez",), "low")
+    assert result.action == "skipped" and "lead" in result.reason
+    result, _ = _single(on, ("person/maria-alvarez",), "medium", kind="search_result")
+    assert result.action == "skipped" and "lead" in result.reason
+
+
+def test_a_single_source_brief_is_thin_so_never_published_alone(setup) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_agents.desk import DeskDecision
+
+    pack, engine, stories = _with_single_source_briefs(setup)
+    ev = _store(engine, "https://news.example/one", "article", "medium", "One Outlet",
+                "The mayor may present a new plan.")  # fmt: skip
+    pipeline = Pipeline.open(pack, engine, stories, ScriptedModel({}), ScriptedModel({}))
+    from newsroom_agents.scout import Candidate
+
+    candidate = Candidate(("person/maria-alvarez",), (ev,), NOW, NOW, "medium")
+    decision = DeskDecision("pitch", "r", "breaking", "The mayor may present a plan.", None, (ev,))
+    stored = [EvidenceStore(engine).get(ev)]
+    decided, lead, thin = pipeline._sourcing(candidate, decision, stored)  # type: ignore[arg-type]
+    assert (decided.story_type, lead, thin) == ("brief", "", True)
