@@ -184,3 +184,18 @@ def test_tables_and_records(data: Path) -> None:
     assert facts.tables() == ["events", "org", "person", "votes"]
     assert [r.via for r in facts.records("person")] == ["data:person/7", "data:person/8"]
     assert facts.records("nope") == []
+
+
+def test_a_beat_without_data_gets_an_empty_fact_source(tmp_path: Path) -> None:
+    from newsroom_connectors import open_fact_source
+    from newsroom_schema.beat import Beat
+
+    budget = {"x_reads_per_day": 0, "llm_usd_per_day": 1}
+    beat = Beat.model_validate({
+        "beat": "x", "schedule": "0 */3 * * *", "max_stories_per_day": 1, "approval": "queue",
+        "sources": "sources.yaml", "entities": "entities.yaml", "style": "style.md",
+        "budget": budget, "publish": ["site_markdown"]})  # fmt: skip
+    facts = open_fact_source(tmp_path, beat, [])
+    assert facts.tables() == [] and facts.get_entity("person/a") is None
+    assert facts.get_record("people", "1") is None and facts.check() == []
+    assert facts.search("anything") == [] and facts.records("people") == []
