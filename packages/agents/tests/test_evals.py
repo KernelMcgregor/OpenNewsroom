@@ -176,3 +176,23 @@ def test_a_judge_that_paraphrases_fails_its_case() -> None:
     model = ScriptedModel({"judge.writing": [{"readability": 5, "line": 5, "issues": [loose]}]})
     [result] = run_judge(clean, model).results
     assert result.failures == ["misquoted: 'The council will vote in March.'"]
+
+
+def test_a_question_in_the_headline_fails_too() -> None:
+    from newsroom_agents.evals import run_writer
+
+    asks = {**GOOD, "headline": "Is the transit budget doomed?"}
+    [result] = run_writer(_vote_delayed(), ScriptedModel({"writer.write": [asks]})).results
+    assert "asks the reader a question" in result.failures
+
+
+def test_the_last_recorded_scores_are_found(tmp_path: Path) -> None:
+    import json
+
+    from newsroom_agents.evals import _last_scores
+
+    path = tmp_path / "writer.jsonl"
+    assert _last_scores(path) is None
+    path.write_text(json.dumps({"scores": {"readability": 3.6, "line": 3.4}}) + "\n"
+                    + json.dumps({"scores": None}) + "\n")  # fmt: skip
+    assert _last_scores(path) == {"readability": 3.6, "line": 3.4}

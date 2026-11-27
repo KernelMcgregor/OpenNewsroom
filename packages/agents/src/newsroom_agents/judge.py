@@ -20,7 +20,7 @@ ISSUE_LABELS = ("slop_phrase", "weak_lede", "buried_news", "repetition", "unsupp
 
 @dataclass(frozen=True)
 class Issue:
-    sentence: str  # exactly as it appears in the draft
+    sentence: str  # copied exactly from the draft (a sentence, or the part of one at fault)
     label: str
 
 

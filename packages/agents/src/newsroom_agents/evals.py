@@ -257,7 +257,7 @@ def _writer_failures(draft: Draft, case: WriterCase) -> list[str]:
     for ref in expect.get("via_includes", []):
         if ref not in cited:
             failures.append(f"no claim cites {ref}")
-    if "?" in _QUOTE.sub("", draft.body):
+    if "?" in _QUOTE.sub("", copy):
         failures.append("asks the reader a question")
     for phrase in [*expect.get("body_excludes", []), *BANNED]:
         if phrase.casefold() in copy.casefold():
@@ -377,9 +377,27 @@ def main(argv: list[str]) -> int:
         "failed": [r.name for r in report.results if not r.passed],
         "outputs": {r.name: r.output for r in report.results},
     }
-    with (EVALS_ROOT / "results" / f"{report.agent}.jsonl").open("a", encoding="utf-8") as f:
+    results = EVALS_ROOT / "results" / f"{report.agent}.jsonl"
+    before = _last_scores(results)
+    if report.scores is not None and before is not None:
+        change = ", ".join(f"{k} {before[k]} -> {report.scores[k]}" for k in JUDGED if k in before)
+        print(f"scores against the last recorded run: {change}")
+        if any(report.scores[k] < before[k] for k in JUDGED if k in before):
+            print("LOWER than the last run: a prompt change that lowers scores doesn't merge")
+    with results.open("a", encoding="utf-8") as f:
         f.write(json.dumps(summary) + "\n")
     return 0 if report.passed == report.total else 1
+
+
+def _last_scores(path: Path) -> dict[str, float] | None:
+    """The scores of the most recent run recorded in a results file, if any."""
+    if not path.exists():
+        return None
+    for line in reversed(path.read_text("utf-8").splitlines()):
+        scores = json.loads(line).get("scores") if line.strip() else None
+        if scores:
+            return {k: float(v) for k, v in scores.items()}
+    return None
 
 
 if __name__ == "__main__":
