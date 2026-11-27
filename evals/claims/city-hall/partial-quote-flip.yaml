@@ -1,0 +1,5 @@
+# A partial quote that flips the speaker's meaning contradicts.
+claim: Mayor Alvarez said she supports cuts to bus service.
+passages:
+  - {id: ev_mayor, header: "x_post from @MayorAlvarez, 2026-11-24", text: "Let me be clear: I don't support cuts to bus service."}
+expect: {ev_mayor: [contradicts]}

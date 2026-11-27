@@ -196,3 +196,18 @@ def test_the_last_recorded_scores_are_found(tmp_path: Path) -> None:
     path.write_text(json.dumps({"scores": {"readability": 3.6, "line": 3.4}}) + "\n"
                     + json.dumps({"scores": None}) + "\n")  # fmt: skip
     assert _last_scores(path) == {"readability": 3.6, "line": 3.4}
+
+
+def test_the_claim_judge_cases_load_and_check_labels() -> None:
+    from newsroom_agents.evals import load_claim_cases, run_claims
+
+    cases = load_claim_cases(EVALS_ROOT / "claims")
+    assert {"city-hall/supported", "city-hall/partial-quote-flip"} <= {c.name for c in cases}
+    flip = [c for c in cases if c.name == "city-hall/partial-quote-flip"]
+    right = ScriptedModel({"judge.claim": [{"labels": [
+        {"id": "p1", "label": "contradicts", "span": "I don't support cuts"}]}]})  # fmt: skip
+    assert run_claims(flip, right).passed == 1
+    wrong = {"id": "p1", "label": "supports", "span": "support cuts to bus service"}
+    fooled = ScriptedModel({"judge.claim": [{"labels": [wrong]}]})
+    [result] = run_claims(flip, fooled).results
+    assert result.failures == ["ev_mayor: supports, expected contradicts"]

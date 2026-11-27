@@ -47,7 +47,12 @@ def run(
 def test_newsroom_run_city_hall_once_produces_a_verified_story_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    code, home = run(tmp_path, {"desk.decide": [C.PITCH], "writer.write": [C.STORY]}, monkeypatch)
+    def supports(task: Any) -> dict[str, Any]:  # the claim judge (ADR 0016) finds support
+        passages = [d for d in task.data if d.id != "claim" and not d.id.endswith(".about")]
+        return {"labels": [{"id": d.id, "label": "supports", "span": d.text} for d in passages]}
+
+    answers = {"desk.decide": [C.PITCH], "writer.write": [C.STORY], "judge.claim": supports}
+    code, home = run(tmp_path, answers, monkeypatch)
     assert code == 0, capsys.readouterr()
     [path] = (home / "stories").rglob("*.md")
     story = load_story(path)

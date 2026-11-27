@@ -1,0 +1,5 @@
+# The beat's own data row supports the committee count.
+claim: The Budget and Finance Committee approved the transit budget 7-2.
+passages:
+  - {id: "data:votes/5521", header: "data row votes/5521", text: "name: Transit budget\nbody: Budget and Finance Committee\nstage: committee\ndate: 2026-11-17\nyes: 7\nno: 2\nresult: passed"}
+expect: {"data:votes/5521": [supports]}

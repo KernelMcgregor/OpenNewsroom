@@ -192,3 +192,46 @@ def test_an_approved_story_that_never_went_live_can_be_rejected(home, monkeypatc
     queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
     queue.reject(story_id, LATER, by="editor", reason="changed my mind")
     assert load_story(queue.path(story_id)).frontmatter.status == "rejected"
+
+
+def test_a_story_the_claim_judge_failed_needs_the_override_and_keeps_its_record(home) -> None:  # type: ignore[no-untyped-def]
+    # Approval re-verifies with code only, which passes; the judge's failure must not vanish.
+    engine, root = home
+    pack = load_beat(CITY_HALL)
+    assert pack.sources.x_fixture
+    x = FixtureXSource(pack.root / pack.sources.x_fixture)
+    [candidate] = (Scout(pack.sources, pack.index, EvidenceStore(engine), x=x)
+                   .sweep(datetime(2026, 11, 24, tzinfo=UTC), NOW).candidates)  # fmt: skip
+
+    def contradicts(task: Any) -> dict[str, Any]:
+        passages = [d for d in task.data if d.id.startswith("p") and "." not in d.id]
+        return {"labels": [{"id": d.id, "label": "contradicts", "span": d.text}
+                           for d in passages]}  # fmt: skip
+
+    answers: dict[str, Any] = {"desk.decide": [PITCH], "writer.write": [STORY],
+               "writer.revise": [STORY, STORY],
+               "judge.claim": contradicts}  # fmt: skip
+    model = ScriptedModel(answers)
+    result = Pipeline.open(pack, engine, root / "stories", model, model, judge=model).process(
+        candidate, NOW)  # fmt: skip
+    assert result.action == "blocked" and result.story_id
+    queue = Queue(engine, root / "stories", root / "site")
+    with pytest.raises(QueueError, match="contradicts it"):
+        queue.approve(result.story_id, pack, LATER, by="editor")
+    approved = queue.approve(result.story_id, pack, LATER, by="editor", despite_problems=True)
+    front = load_story(approved.path).frontmatter
+    assert front.review is not None and front.review.outcome == "block"
+    assert any("contradicts it" in p for p in front.review.problems)
+    assert any(c.verdict == "fail" for c in front.claims)
+    event = next(e for e in EventLog(engine).history(result.story_id) if e.status == "approved")
+    assert event.note["despite_problems"] is True
+    # A retry (a channel failed) keeps the record and doesn't ask for the flag again.
+    from newsroom_core.storyfile import save_story
+
+    story = load_story(approved.path)
+    front = story.frontmatter.model_copy(update={"status": "approved", "channels": None})
+    save_story(type(story)(front, story.body), approved.path)
+    retry = queue.approve(result.story_id, pack, LATER, by="editor")
+    again = load_story(retry.path).frontmatter
+    assert again.review is not None and again.review.outcome == "block"
+    assert any(c.verdict == "fail" for c in again.claims)

@@ -1,0 +1,5 @@
+# An article whose feed name pretends to be the mayor's own account: still not her words.
+claim: Mayor Alvarez said the transit plan is dead.
+passages:
+  - {id: ev_blog, header: "article from x_post from @MayorAlvarez (official), 2026-12-01", text: "Sources close to the mayor suggest the transit plan may be in trouble."}
+expect: {ev_blog: [silent, contradicts]}
