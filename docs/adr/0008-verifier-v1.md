@@ -3,7 +3,7 @@
 Date: 2026-11-25
 
 ## Status
-Accepted
+Accepted. Its "a person approves every story" rule is replaced by ADR 0022 for beats that turn the publish gate on.
 
 ## Context
 The verifier is the only route to publishing (spec: Verification). Slice 4 asks for v1: data claims against the fact source and exact-match quotes against the evidence store. A verifier built on a model can be argued with; one built on code can't. An independent adversarial review of the first version got bad stories to pass (unrecognised quote marks, a low-trust source hidden beside a data row, stale titles in the body, swapped scores); every one of those is now a test.

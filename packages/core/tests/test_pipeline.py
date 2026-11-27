@@ -658,3 +658,13 @@ def test_an_unusable_editor_is_skipped_and_a_spent_budget_stops_the_run(setup) -
     pipeline = Pipeline.open(pack, engine, stories, model2, model2, editor=Spent())
     with pytest.raises(BudgetReached):
         pipeline.process(candidate, NOW)
+
+
+def test_a_pipeline_with_a_judge_sets_up_every_check(setup) -> None:  # type: ignore[no-untyped-def]
+    pack, engine, stories = setup
+    model = ScriptedModel({})
+    pipeline = Pipeline.open(pack, engine, stories, model, model, judge=model)
+    from newsroom_agents.writer import Draft
+
+    result = pipeline.verifier.verify(Draft("h", "d", "b", ()), {})
+    assert result.fully_checked

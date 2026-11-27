@@ -95,7 +95,7 @@ class Beat(BaseModel):
     max_stories_per_day: Annotated[int, Field(ge=1)]
     approval: Literal["queue", "auto", "auto_after_checks"]
     """
-    queue: every story waits for a human. auto: publish after the verifier passes. auto_after_checks: auto, but anything flagged goes to the queue.
+    The publish gate (ADR 0022). queue (off): every story waits for a person. auto and auto_after_checks (on, the same): a story that passes every verifier v2 check with no doubt publishes on its own; anything flagged waits for a person.
     """
     sources: Annotated[str, Field(pattern="^[A-Za-z0-9_.][A-Za-z0-9_./-]*$")]
     """

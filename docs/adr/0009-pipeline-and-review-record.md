@@ -3,7 +3,7 @@
 Date: 2026-11-25
 
 ## Status
-Accepted
+Accepted. Where it says only a person approves, ADR 0022 adds the publish gate for beats that turn it on.
 
 ## Context
 ADR 0008 says a person approves every story while the verifier is v1. The story file is the source of truth (CLAUDE.md), yet the verifier's story-wide findings (a fabricated quote in the body that no claim covers, say) had nowhere to live in it: claims could all read `pass` on a blocked story.

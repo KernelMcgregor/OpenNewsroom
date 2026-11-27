@@ -97,7 +97,7 @@ Agents run top to bottom, one story at a time. Memory and your own data sit besi
 
 **Model split.** Scout and desk editor use a small, cheap model (triage, scoring, dedupe). Writer and verifier use a strong model. The verifier should be a separate call with no access to the writer's reasoning, so it isn't grading its own work.
 
-**Story statuses:** `candidate → planned → researched → drafted → verified → queued → approved → published`, with `rejected` and `merged` (folded into an existing thread) as exits. Every transition is logged, so a run can be replayed and debugged. The event log also records the verifier's sub-steps between `drafted` and `verified`: `fixable` (sent back) and `revised` (ADR 0009). While the verifier is v1, the pipeline stops at `queued`: only a person approves.
+**Story statuses:** `candidate → planned → researched → drafted → verified → queued → approved → published`, with `rejected` and `merged` (folded into an existing thread) as exits. Every transition is logged, so a run can be replayed and debugged. The event log also records the verifier's sub-steps between `drafted` and `verified`: `fixable` (sent back) and `revised` (ADR 0009). The pipeline stops at `queued`. A person approves, unless the beat turns the publish gate on and the story passed every check with no doubt (ADR 0022).
 
 ## Beat packs
 
@@ -122,7 +122,7 @@ schedule: "0 */3 * * *"        # every 3 hours
 fast_lane: true                 # watchlist polled every 15 min
 max_stories_per_day: 6         # today's (UTC) queued, approved and published stories; blocked ones count
 thread_kinds: [event]           # entity kinds that anchor story threads (ADR 0013)
-approval: queue                 # queue | auto | auto_after_checks
+approval: queue                 # the publish gate (required): queue = off | auto or auto_after_checks = on (ADR 0022)
 sources: sources.yaml
 entities: entities.yaml
 data_connector:                 # built-in, read-only (ADR 0005)

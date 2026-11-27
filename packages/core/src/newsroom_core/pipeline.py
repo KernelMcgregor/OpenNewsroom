@@ -3,16 +3,17 @@
     desk -> planned -> researched -> drafted -> verified/fixable (up to two revisions) -> queued
 
 Every transition is logged with its reason, so a run can be replayed. A story always ends
-`queued` for a person while the verifier is v1 (ADR 0008), whatever the beat's approval mode:
-`approved` and `published` only ever come from a human action. A story still failing after two
-revisions is queued as blocked, with the verifier's report in the story file's `review` block
-(ADR 0009). If anything fails mid-run, the chain ends with a `rejected` event and no file is left.
-The log also records sub-steps the spec's status list doesn't name (`fixable`, `revised`).
+`queued`: `approved` and `published` come from an approval, a person's or, for a clean story on
+a beat that turns the publish gate on, the gate's through the same queue (ADR 0022). A story
+still failing after two revisions is queued as blocked, with the verifier's report in the story
+file's `review` block (ADR 0009). If anything fails mid-run, the chain ends with a `rejected`
+event and no file is left. The log also records sub-steps the spec's status list doesn't name
+(`fixable`, `revised`).
 
 Threads (spec: Dedupe rule; ADR 0013) are assigned in code, not by the model. The beat's
 `thread_kinds` (default: event) say which entities anchor a storyline: a candidate naming one
-belongs to that entity's thread. Once a thread has a story, anything new on it is a follow-up
-to the thread's latest story, whatever the desk called it; the desk can still skip it.
+belongs to that entity's thread. Once a thread has a story, anything new on it is a follow-up to
+the thread's latest story, whatever the desk called it; the desk can still skip it.
 """
 
 import contextlib
@@ -58,6 +59,7 @@ class Result:
     path: Path | None
     verification: Verification | None
     reason: str
+    thin: bool = False  # one source: never published without a person (ADR 0022)
 
 
 class Pipeline:
@@ -209,7 +211,8 @@ class Pipeline:
                 self.ledger.delete(story_id)
             raise
         reason = "blocked: " + "; ".join(verification.problems) if blocked else decision.reason
-        return Result("blocked" if blocked else "queued", story_id, path, verification, reason)
+        return Result("blocked" if blocked else "queued", story_id, path, verification, reason,
+                      thin)  # fmt: skip
 
     def _sourcing(
         self, candidate: Candidate, decision: DeskDecision, evidence: list[StoredEvidence]
@@ -374,7 +377,7 @@ class Pipeline:
             "type": story_type,
             "headline": draft.headline,
             "dek": draft.dek,
-            "status": "queued",  # v1: a person approves every story (ADR 0008)
+            "status": "queued",  # approved later by a person, or by the publish gate (ADR 0022)
             "created": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "entities": list(candidate.entities),
             "sources": [
