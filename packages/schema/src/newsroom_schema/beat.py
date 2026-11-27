@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 class TargetWords(BaseModel):
     """
-    Target length per story type, in words (the writer aims for it when the material supports it, and never pads). Unset types use the defaults: breaking 120, follow_up 200, preview 250, recap 300, stat_feature 300.
+    Target length per story type, in words (the writer aims for it when the material supports it, and never pads). Unset types use the defaults: breaking 120, follow_up 200, preview 250, recap 300, stat_feature 300, brief 60 (also the length of any single-source story).
     """
 
     model_config = ConfigDict(
@@ -20,6 +20,7 @@ class TargetWords(BaseModel):
     preview: Annotated[int | None, Field(ge=40, le=2000)] = None
     recap: Annotated[int | None, Field(ge=40, le=2000)] = None
     stat_feature: Annotated[int | None, Field(ge=40, le=2000)] = None
+    brief: Annotated[int | None, Field(ge=20, le=400)] = None
 
 
 class Budget(BaseModel):
@@ -89,7 +90,7 @@ class Beat(BaseModel):
     """
     target_words: TargetWords | None = None
     """
-    Target length per story type, in words (the writer aims for it when the material supports it, and never pads). Unset types use the defaults: breaking 120, follow_up 200, preview 250, recap 300, stat_feature 300.
+    Target length per story type, in words (the writer aims for it when the material supports it, and never pads). Unset types use the defaults: breaking 120, follow_up 200, preview 250, recap 300, stat_feature 300, brief 60 (also the length of any single-source story).
     """
     max_stories_per_day: Annotated[int, Field(ge=1)]
     approval: Literal["queue", "auto", "auto_after_checks"]

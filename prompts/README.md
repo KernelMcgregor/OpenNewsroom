@@ -17,4 +17,5 @@ A prompt's version is the first 12 hex characters of a hash of both files. Eval 
 | `extract-claims/` | Claim extractor: every factual statement in the copy, with its exact sentence, and each quote's speaker | strong |
 | `judge-consistency/` | Consistency judge: does a new claim make something we published no longer accurate? | strong |
 | `judge-claims/` | Claim judge: supports, contradicts or silent per cited passage, with the exact span | strong |
+| `writer-edit/` | Writer: fix only the sentences the editor flagged | strong |
 | `judge-writing/` | Writing judge: readability and line scores, quoted problem sentences; never rewrites | strong |

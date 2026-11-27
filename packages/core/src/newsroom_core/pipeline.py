@@ -22,6 +22,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlparse
 
 from sqlalchemy import Engine
 
@@ -34,7 +35,7 @@ from newsroom_agents.prompts import load_prompt
 from newsroom_agents.quotes import extract_quotes, quote_in
 from newsroom_agents.scout import Candidate
 from newsroom_agents.verifier import Verification, Verifier
-from newsroom_agents.writer import Brief, Draft, Writer, split_style
+from newsroom_agents.writer import TARGET_WORDS, Brief, Draft, Writer, split_style
 from newsroom_connectors import FactSource, open_fact_source
 from newsroom_core.beatpack import BeatPack
 from newsroom_core.ids import new_story_id, slugify
@@ -128,6 +129,10 @@ class Pipeline:
         if not (decision.story_type and decision.angle):
             raise ValueError("the desk pitched a story without a type or angle")
         thread, decision = self._thread(candidate, decision, threads)
+        decision, lead, thin = self._sourcing(candidate, decision, evidence)
+        if lead:
+            self.events.record(_candidate_key(candidate), "rejected", now, reason=lead)
+            return Result("skipped", None, None, None, lead)
         coverage = self._with_followed(coverage, decision.follows)
 
         story_id = new_story_id(now)
@@ -136,7 +141,7 @@ class Pipeline:
                            follows=decision.follows, thread=thread)  # fmt: skip
         try:
             return self._write_and_check(story_id, now, candidate, decision, evidence, coverage,
-                                         thread)  # fmt: skip
+                                         thread, thin)  # fmt: skip
         except Exception as exc:
             with contextlib.suppress(Exception):  # never let logging hide the original error
                 self.events.record(story_id, "rejected", now, reason=f"error: {exc}")
@@ -151,6 +156,7 @@ class Pipeline:
         evidence: list[StoredEvidence],
         coverage: list[Coverage],
         thread: str | None,
+        thin: bool = False,
     ) -> Result:
         assert decision.story_type and decision.angle  # checked by the caller; for mypy
         log = self.events.record
@@ -158,7 +164,10 @@ class Pipeline:
         records = [r for e in candidate.entities if (r := self.facts.get_entity(e)) is not None]
         given = [r.via for r in records]  # what the writer saw, for the verifier's statements
         past = self._published_claims(candidate.entities)  # what we've said before (ADR 0018)
-        target = self._target_words(decision.story_type)
+        if thin:  # one source: short, whatever its type
+            target = self._target_words("brief") or TARGET_WORDS["brief"]
+        else:
+            target = self._target_words(decision.story_type)
         brief = Brief(self.pack.beat.beat, decision.story_type, decision.angle, material,
                       records, coverage, self.pack.style, target)  # fmt: skip
         log(story_id, "researched", now, evidence=[e.id for e in material],
@@ -201,6 +210,32 @@ class Pipeline:
             raise
         reason = "blocked: " + "; ".join(verification.problems) if blocked else decision.reason
         return Result("blocked" if blocked else "queued", story_id, path, verification, reason)
+
+    def _sourcing(
+        self, candidate: Candidate, decision: DeskDecision, evidence: list[StoredEvidence]
+    ) -> tuple[DeskDecision, str, bool]:
+        """Thin material (spec: tweets are leads, not facts). Two or more independent sources
+        make a story. One source makes a short story if it's high trust or the beat's data
+        covers the story's subject: breaking news becomes a brief, other types stay but are
+        kept short (third value). Otherwise, or with only web search results, it's a lead:
+        skipped, with the reason (second value, "" when there's a story to write)."""
+        used = [e for e in evidence
+                if e.id in decision.evidence_ids and e.item.kind != "search_result"]  # fmt: skip
+        owners = {(e.item.source or urlparse(e.item.url).netloc).casefold() for e in used}
+        if len(owners) >= 2:
+            return decision, "", False
+        strong = any(e.item.trust == "high" for e in used)
+        # Data on the subject: a row for the storyline's own entity (the kinds that anchor
+        # threads, an event by default), not just for someone the story mentions.
+        kinds = set(self.pack.beat.thread_kinds or DEFAULT_THREAD_KINDS)
+        subjects = [e for e in candidate.entities if e.partition("/")[0] in kinds]
+        data = any(self.facts.get_entity(entity) for entity in subjects)
+        if not owners or not (strong or data):
+            return decision, ("one source that isn't high trust, and no data on the subject: a "
+                              "lead, not a story"), False  # fmt: skip
+        if decision.story_type == "breaking":
+            decision = replace(decision, story_type="brief")
+        return decision, "", True
 
     def _target_words(self, story_type: str) -> int:
         """The beat's target length for this story type, or 0 for the type's default."""

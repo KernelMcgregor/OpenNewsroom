@@ -16,7 +16,7 @@ from newsroom_connectors.facts import Record
 from newsroom_memory.evidence import StoredEvidence
 
 TARGET_WORDS = {"breaking": 120, "follow_up": 200, "preview": 250, "recap": 300,
-                "stat_feature": 300}  # fmt: skip
+                "stat_feature": 300, "brief": 60}  # fmt: skip
 
 
 @dataclass(frozen=True)

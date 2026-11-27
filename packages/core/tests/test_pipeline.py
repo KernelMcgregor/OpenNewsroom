@@ -377,7 +377,7 @@ def test_a_blocked_story_does_not_anchor_its_thread(setup) -> None:  # type: ign
     assert first.action == "blocked"
     result = _again(setup, engine, {**PITCH, "evidence_ids": [NEWS]})
     frontmatter = load_story(result.path).frontmatter
-    assert frontmatter.type == "breaking" and not frontmatter.related
+    assert frontmatter.type == "brief" and not frontmatter.related  # one source: a brief
     assert frontmatter.thread == THREAD
 
 
@@ -417,7 +417,7 @@ def test_a_beat_can_turn_threads_off(setup) -> None:  # type: ignore[no-untyped-
     first, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]}, pack=none)
     assert load_story(first.path).frontmatter.thread is None
     result = _again(setup, engine, {**PITCH, "evidence_ids": [NEWS]}, pack=none)
-    assert load_story(result.path).frontmatter.type == "breaking"  # nothing to follow
+    assert load_story(result.path).frontmatter.type == "brief"  # nothing to follow; one source
 
 
 def test_a_story_from_before_threads_still_anchors_its_event(setup) -> None:  # type: ignore[no-untyped-def]
@@ -523,3 +523,138 @@ def test_a_clean_draft_is_not_edited(setup) -> None:  # type: ignore[no-untyped-
         datetime(2026, 11, 24, tzinfo=UTC), NOW).candidates  # fmt: skip
     Pipeline.open(pack, engine, stories, model, model, editor=model).process(candidate, NOW)
     assert not any(t.name == "writer.edit" for t in model.tasks)
+
+
+# --- thin material: a lead, a brief, or a story (spec: tweets are leads, not facts) ---
+
+
+def _store(engine: Any, url: str, kind: str, trust: str, source: str, text: str) -> str:
+    from newsroom_memory.evidence import EvidenceItem
+
+    return EvidenceStore(engine).add(EvidenceItem(url, kind, trust, text, source, None, NOW), NOW)  # type: ignore[arg-type]
+
+
+def test_one_source_with_the_beats_data_becomes_a_brief(setup) -> None:  # type: ignore[no-untyped-def]
+    council_only = {**STORY, "body": "The full council vote on the transit budget moves to "
+                    "March 12, the council said.\n\nThe plan cleared committee 7-2 on Nov. 17.",
+                    "claims": STORY["claims"][:2]}  # fmt: skip
+    result, _, model = run(setup, {"desk.decide": [{**PITCH, "evidence_ids": [COUNCIL]}],
+                                   "writer.write": [council_only]})  # fmt: skip
+    write = next(t for t in model.tasks if t.name == "writer.write")
+    assert "Story type: brief" in write.request and "about 60 words" in write.request
+    assert load_story(result.path).frontmatter.type == "brief"
+
+
+def test_one_low_trust_source_and_no_data_is_a_lead_not_a_story(setup) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_agents.scout import Candidate
+
+    pack, engine, stories = setup
+    ev = _store(engine, "https://x.com/rumor/1", "x_post", "medium", "@CityHallNews",
+                "Word is the parks director may resign.")  # fmt: skip
+    candidate = Candidate(("org/parks-board-example",), (ev,), NOW, NOW, "medium")
+    pitch = {**PITCH, "evidence_ids": [ev]}
+    model = ScriptedModel({"desk.decide": [pitch]})
+    result = Pipeline.open(pack, engine, stories, model, model).process(candidate, NOW)
+    assert result.action == "skipped" and "lead" in result.reason
+    assert not any(t.name == "writer.write" for t in model.tasks)
+
+
+def test_two_independent_sources_make_a_full_story(setup) -> None:  # type: ignore[no-untyped-def]
+    result, _, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    assert load_story(result.path).frontmatter.type == "breaking"
+
+
+def test_a_thin_follow_up_keeps_its_type_and_is_kept_short(setup, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    requests: list[str] = []
+    original = ScriptedModel.complete
+
+    def spy(self: ScriptedModel, task: ModelTask) -> Any:
+        if task.name == "writer.write":
+            requests.append(task.request)
+        return original(self, task)
+
+    monkeypatch.setattr(ScriptedModel, "complete", spy)
+    _, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    result = _again(setup, engine, {**PITCH, "evidence_ids": [NEWS]})
+    assert load_story(result.path).frontmatter.type == "follow_up"
+    assert "about 60 words" in requests[-1]
+
+
+def _single(setup: Any, entities: tuple[str, ...], trust: str, kind: str = "x_post") -> Any:
+    from newsroom_agents.scout import Candidate
+
+    pack, engine, stories = setup
+    ev = _store(engine, f"https://x.com/someone/{trust}{kind}", kind, trust, "@Someone",
+                "The mayor may present a new plan.")  # fmt: skip
+    candidate = Candidate(entities, (ev,), NOW, NOW, "medium")
+    model = ScriptedModel({"desk.decide": [{**PITCH, "evidence_ids": [ev]}],
+                           "writer.write": [STORY]})  # fmt: skip
+    try:
+        return Pipeline.open(pack, engine, stories, model, model).process(candidate, NOW), model
+    except Exception as exc:  # past the sourcing rule: the scripted story doesn't fit this lead
+        return exc, model
+
+
+def test_a_rumor_about_someone_the_data_knows_is_still_a_lead(setup) -> None:  # type: ignore[no-untyped-def]
+    result, _ = _single(setup, ("person/maria-alvarez",), "medium")
+    assert result.action == "skipped" and "lead" in result.reason
+
+
+def test_one_source_with_data_on_the_storys_event_is_kept_short(setup) -> None:  # type: ignore[no-untyped-def]
+    _, model = _single(setup, ("event/transit-budget-vote",), "medium")
+    write = next(t for t in model.tasks if t.name == "writer.write")
+    assert "Story type: brief" in write.request
+
+
+def test_only_search_results_are_a_lead(setup) -> None:  # type: ignore[no-untyped-def]
+    result, _ = _single(setup, ("event/transit-budget-vote",), "high", kind="search_result")
+    assert result.action == "skipped" and "lead" in result.reason
+
+
+def test_an_edit_that_changes_a_quote_is_still_caught(setup) -> None:  # type: ignore[no-untyped-def]
+    notes = {"readability": 3, "line": 3,
+             "issues": [{"sentence": "The plan cleared committee 7-2 on Nov. 17.",
+                         "label": "buried_news"}]}  # fmt: skip
+    answers: dict[str, Any] = {"desk.decide": [PITCH], "writer.write": [STORY],
+                               "judge.writing": [notes], "writer.edit": [FABRICATED],
+                               "writer.revise": [FABRICATED, FABRICATED]}  # fmt: skip
+    pack, engine, stories = setup
+    model = ScriptedModel(answers)
+    assert pack.sources.x_fixture
+    x = FixtureXSource(pack.root / pack.sources.x_fixture)
+    [candidate] = Scout(pack.sources, pack.index, EvidenceStore(engine), x=x).sweep(
+        datetime(2026, 11, 24, tzinfo=UTC), NOW).candidates  # fmt: skip
+    result = Pipeline.open(pack, engine, stories, model, model, editor=model).process(
+        candidate, NOW
+    )
+    assert result.action == "blocked" and "We will win this vote" in result.reason
+
+
+def test_an_unusable_editor_is_skipped_and_a_spent_budget_stops_the_run(setup) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_agents.budget import BudgetReached
+
+    pack, engine, stories = setup
+    assert pack.sources.x_fixture
+    x = FixtureXSource(pack.root / pack.sources.x_fixture)
+    [candidate] = Scout(pack.sources, pack.index, EvidenceStore(engine), x=x).sweep(
+        datetime(2026, 11, 24, tzinfo=UTC), NOW).candidates  # fmt: skip
+    model = ScriptedModel({"desk.decide": [PITCH], "writer.write": [STORY]})  # no judge answer
+    result = Pipeline.open(pack, engine, stories, model, model, editor=model).process(
+        candidate, NOW
+    )
+    assert result.action == "queued" and result.story_id
+    assert "edit_skipped" in [e.status for e in EventLog(engine).history(result.story_id)]
+
+    class Spent:
+        def complete(self, task: ModelTask) -> Any:
+            raise BudgetReached("judge.writing: daily model budget reached")
+
+    # The first story cites the council and mayor posts; the news post is still choosable.
+    claims = [{"text": "Mayor Maria Alvarez says the delay gives residents time", "via": [NEWS]}]
+    news_story = {**STORY, "body": "Mayor Maria Alvarez says the delay gives residents more "
+                  "time to weigh in.", "claims": claims}  # fmt: skip
+    model2 = ScriptedModel({"desk.decide": [{**PITCH, "evidence_ids": [NEWS]}],
+                            "writer.write": [news_story]})  # fmt: skip
+    pipeline = Pipeline.open(pack, engine, stories, model2, model2, editor=Spent())
+    with pytest.raises(BudgetReached):
+        pipeline.process(candidate, NOW)

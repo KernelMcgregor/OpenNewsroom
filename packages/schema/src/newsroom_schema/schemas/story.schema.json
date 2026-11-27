@@ -38,7 +38,8 @@
         "follow_up",
         "preview",
         "recap",
-        "stat_feature"
+        "stat_feature",
+        "brief"
       ]
     },
     "headline": {
