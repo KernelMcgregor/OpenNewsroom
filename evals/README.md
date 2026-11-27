@@ -6,14 +6,17 @@ Run live, on the model you've configured (ADR 0007):
 
 ```bash
 uv run python -m newsroom_agents.evals desk     # small model
-uv run python -m newsroom_agents.evals writer   # strong model
+uv run python -m newsroom_agents.evals writer   # strong model, graded by the writing judge
+uv run python -m newsroom_agents.evals writer --no-judge   # code checks only
+uv run python -m newsroom_agents.evals judge    # the judge's own golden cases
 ```
 
 Attach the output to any PR that changes a prompt; a change that lowers the score doesn't merge. CI tests the harness with scripted answers, never with a real model.
 
 | Folder | Agent | Checks |
 | --- | --- | --- |
-| `writer/<beat>/` | Writer and revise | lede carries the news, length, required citations, banned phrases, quotes exactly in the evidence, nothing injected, no self-declared verification |
+| `writer/<beat>/` | Writer and revise | lede carries the news, length, required citations, banned phrases, no rhetorical questions, quotes exactly in the evidence, nothing injected, no self-declared verification; then the writing judge's readability and line scores, each at least `min_scores` (default 3) |
+| `judge/<beat>/` | Writing judge | scores within the expected range for fixed sloppy and clean drafts, the labels it must flag, and every problem sentence quoted exactly |
 | `desk/<beat>/` | Desk editor | action, the story it follows, evidence kept or dropped, words the angle must never contain (injection) |
 
-LLM-judge scores for readability and editorial-line adherence come later (spec: Writing quality, item 6).
+The writing judge (`prompts/judge-writing/`, spec: Writing quality, item 6) is a separate call that grades and never rewrites. Writer results record its average scores in `scores`, so they can be tracked over time; a prompt change that lowers them doesn't merge. A change to the judge's prompt needs a `judge` run. Each writer run prints its scores against the last recorded run and says so when they're lower. For now the judge runs on the same strong model as the writer, so it grades its own model family's copy and may under-flag that family's habits; a different judge model is a configuration change away.

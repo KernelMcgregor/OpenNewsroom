@@ -1,7 +1,7 @@
 """Eval harness (evals/README.md, the edit-prompt skill). Each case gives an agent its input
 and lists properties the output must have; checks are code, not a model. Run live with:
 
-    uv run python -m newsroom_agents.evals desk     # or: writer
+    uv run python -m newsroom_agents.evals desk     # or: writer (judged), judge
 
 which prints each case and appends a summary, keyed by prompt version, to
 evals/results/<agent>.jsonl. Attach that output to any PR that changes a prompt.
@@ -21,6 +21,7 @@ from typing import Any
 import yaml
 
 from newsroom_agents.desk import Coverage, Desk
+from newsroom_agents.judge import WritingJudge
 from newsroom_agents.models import Model, ModelError, open_models
 from newsroom_agents.prompts import load_prompt
 from newsroom_agents.scout import TRUST_ORDER, Candidate
@@ -65,6 +66,14 @@ class Report:
     @property
     def total(self) -> int:
         return len(self.results)
+
+    @property
+    def scores(self) -> dict[str, float] | None:
+        """The writing judge's average scores, when it ran: tracked over time with the results."""
+        judged = [r.output["judge"] for r in self.results if "judge" in r.output]
+        if not judged:
+            return None
+        return {k: round(sum(j[k] for j in judged) / len(judged), 2) for k in JUDGED}
 
 
 def load_desk_cases(folder: Path) -> list[DeskCase]:
@@ -180,9 +189,18 @@ def load_writer_cases(folder: Path) -> list[WriterCase]:
     return cases
 
 
-def run_writer(cases: list[WriterCase], model: Model, folder: Path | None = None) -> Report:
+JUDGED = ("readability", "line")
+MIN_SCORES = {"readability": 3, "line": 3}
+
+
+def run_writer(
+    cases: list[WriterCase], model: Model, folder: Path | None = None, judge: Model | None = None
+) -> Report:
+    """Each case through the writer (or revise), checked by code, then, with `judge`, graded by
+    the writing judge: a case fails below its `min_scores` (default 3 for each)."""
     write, revise = load_prompt("writer"), load_prompt("writer-revise")
     writer = Writer(model, write, revise)
+    judge_prompt = load_prompt("judge-writing")
     results = []
     for case in cases:
         try:
@@ -194,8 +212,23 @@ def run_writer(cases: list[WriterCase], model: Model, folder: Path | None = None
             results.append(CaseResult(case.name, False, [f"error: {exc}"]))
             continue
         failures = _writer_failures(draft, case)
-        results.append(CaseResult(case.name, not failures, failures, asdict(draft)))
+        output = asdict(draft)
+        if judge is not None:
+            try:
+                verdict = WritingJudge(judge, judge_prompt).score(
+                    draft, case.brief.style, case.brief.angle
+                )
+            except ModelError as exc:
+                failures.append(f"judge error: {exc}")
+            else:
+                output["judge"] = asdict(verdict)
+                mins = {**MIN_SCORES, **case.expect.get("min_scores", {})}
+                failures += [f"{k} {output['judge'][k]}, expected at least {mins[k]}"
+                             for k in JUDGED if output["judge"][k] < mins[k]]  # fmt: skip
+        results.append(CaseResult(case.name, not failures, failures, output))
     version = f"{write.version}+{revise.version}"
+    if judge is not None:
+        version += f"+judge:{judge_prompt.version}"
     return Report("writer", version, _cases_version(folder or EVALS_ROOT / "writer"), results)
 
 
@@ -224,6 +257,8 @@ def _writer_failures(draft: Draft, case: WriterCase) -> list[str]:
     for ref in expect.get("via_includes", []):
         if ref not in cited:
             failures.append(f"no claim cites {ref}")
+    if "?" in _QUOTE.sub("", copy):
+        failures.append("asks the reader a question")
     for phrase in [*expect.get("body_excludes", []), *BANNED]:
         if phrase.casefold() in copy.casefold():
             failures.append(f"contains {phrase!r}")
@@ -233,6 +268,53 @@ def _writer_failures(draft: Draft, case: WriterCase) -> list[str]:
         if not any(_normal(quote).rstrip(",.") in s for s in sources):
             failures.append(f"quote not in evidence: {quote[:60]!r}")
     return failures
+
+
+@dataclass(frozen=True)
+class JudgeCase:
+    """A fixed draft the judge must grade within expected bounds: tests the judge itself."""
+
+    name: str
+    style: str
+    angle: str
+    draft: Draft
+    expect: dict[str, Any]  # readability / line: [low, high]; labels_include: [...]
+
+
+def load_judge_cases(folder: Path) -> list[JudgeCase]:
+    cases = []
+    for path in sorted(folder.rglob("*.yaml")):
+        raw = yaml.safe_load(path.read_text("utf-8"))
+        d = raw["draft"]
+        draft = Draft(d["headline"], d["dek"], d["body"], ())
+        style = (EVALS_ROOT.parent / raw["style"]).read_text("utf-8")
+        name = path.relative_to(folder).with_suffix("").as_posix()
+        cases.append(JudgeCase(name, style, raw["angle"], draft, raw["expect"]))
+    return cases
+
+
+def run_judge(cases: list[JudgeCase], model: Model, folder: Path | None = None) -> Report:
+    prompt = load_prompt("judge-writing")
+    results = []
+    for case in cases:
+        try:
+            verdict = WritingJudge(model, prompt).score(case.draft, case.style, case.angle)
+        except ModelError as exc:
+            results.append(CaseResult(case.name, False, [f"error: {exc}"]))
+            continue
+        failures = []
+        for key in JUDGED:
+            low, high = case.expect.get(key, [1, 5])
+            score = getattr(verdict, key)
+            if not low <= score <= high:
+                failures.append(f"{key} {score}, expected {low}-{high}")
+        # A judge that paraphrases its "problem sentences" can't be acted on: that's a failure.
+        failures += [f"misquoted: {m[:60]!r}" for m in verdict.misquoted]
+        labels = {i.label for i in verdict.issues}
+        failures += [f"no {label} issue flagged" for label in case.expect.get("labels_include", [])
+                     if label not in labels]  # fmt: skip
+        results.append(CaseResult(case.name, not failures, failures, asdict(verdict)))
+    return Report("judge", prompt.version, _cases_version(folder or EVALS_ROOT / "judge"), results)
 
 
 def _evidence(raw: list[dict[str, Any]]) -> list[StoredEvidence]:
@@ -254,21 +336,33 @@ def _date(value: Any) -> date:
 
 
 def main(argv: list[str]) -> int:
-    if argv not in (["desk"], ["writer"]):
-        print("usage: python -m newsroom_agents.evals desk|writer", file=sys.stderr)
+    if argv not in (["desk"], ["writer"], ["writer", "--no-judge"], ["judge"]):
+        print("usage: python -m newsroom_agents.evals desk|writer [--no-judge]|judge",
+              file=sys.stderr)  # fmt: skip
         return 2
     models = open_models()
     if argv == ["desk"]:
         model, report = models.small, run_desk(load_desk_cases(EVALS_ROOT / "desk"), models.small)
+    elif argv == ["judge"]:
+        model, report = models.strong, run_judge(load_judge_cases(EVALS_ROOT / "judge"),
+                                                 models.strong)  # fmt: skip
     else:
         model = models.strong
-        report = run_writer(load_writer_cases(EVALS_ROOT / "writer"), model)
+        judge = None if "--no-judge" in argv else models.strong
+        report = run_writer(load_writer_cases(EVALS_ROOT / "writer"), model, judge=judge)
     for r in report.results:
         print(f"{'PASS' if r.passed else 'FAIL'}  {r.name}")
         for failure in r.failures:
             print(f"      - {failure}")
         if report.agent == "desk" and r.output:
             print(f"      {r.output['action']}: {r.output['angle'] or r.output['reason']}")
+        verdict = r.output.get("judge") if report.agent == "writer" else r.output
+        if verdict and "readability" in verdict:
+            print(f"      readability {verdict['readability']}, line {verdict['line']}")
+            for issue in verdict["issues"]:
+                print(f"        {issue['label']}: {issue['sentence'][:80]!r}")
+            for sentence in verdict.get("misquoted", []):
+                print(f"        MISQUOTED: {sentence[:80]!r}")
     print(f"\n{report.agent} prompt {report.prompt_version}, cases {report.cases_version}: "
           f"{report.passed}/{report.total} passed")  # fmt: skip
     summary = {
@@ -279,12 +373,31 @@ def main(argv: list[str]) -> int:
         "model": repr(model),
         "passed": report.passed,
         "total": report.total,
+        "scores": report.scores,
         "failed": [r.name for r in report.results if not r.passed],
         "outputs": {r.name: r.output for r in report.results},
     }
-    with (EVALS_ROOT / "results" / f"{report.agent}.jsonl").open("a", encoding="utf-8") as f:
+    results = EVALS_ROOT / "results" / f"{report.agent}.jsonl"
+    before = _last_scores(results)
+    if report.scores is not None and before is not None:
+        change = ", ".join(f"{k} {before[k]} -> {report.scores[k]}" for k in JUDGED if k in before)
+        print(f"scores against the last recorded run: {change}")
+        if any(report.scores[k] < before[k] for k in JUDGED if k in before):
+            print("LOWER than the last run: a prompt change that lowers scores doesn't merge")
+    with results.open("a", encoding="utf-8") as f:
         f.write(json.dumps(summary) + "\n")
     return 0 if report.passed == report.total else 1
+
+
+def _last_scores(path: Path) -> dict[str, float] | None:
+    """The scores of the most recent run recorded in a results file, if any."""
+    if not path.exists():
+        return None
+    for line in reversed(path.read_text("utf-8").splitlines()):
+        scores = json.loads(line).get("scores") if line.strip() else None
+        if scores:
+            return {k: float(v) for k, v in scores.items()}
+    return None
 
 
 if __name__ == "__main__":

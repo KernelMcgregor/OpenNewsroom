@@ -102,3 +102,97 @@ def test_writer_quote_check_reads_the_headline_and_single_quotes() -> None:
     }
     [result] = run_writer(cases, ScriptedModel({"writer.write": [answer]})).results
     assert result.failures == ["quote not in evidence: 'We will win the vote'"]
+
+
+GOOD: dict[str, Any] = {
+    "headline": "Vote moves to March 12",
+    "dek": "Committee approved 7-2.",
+    "body": "The full council vote moves to March 12, the council said. " + "Word " * 80,
+    "claims": [{"text": "Committee approved 7-2", "via": ["data:votes/5521"]}],
+}
+
+
+def _vote_delayed() -> list[Any]:
+    from newsroom_agents.evals import load_writer_cases
+
+    return [
+        c for c in load_writer_cases(EVALS_ROOT / "writer") if c.name == "city-hall/vote-delayed"
+    ]
+
+
+def test_the_judge_scores_each_draft_and_low_scores_fail() -> None:
+    from newsroom_agents.evals import run_writer
+
+    writer = ScriptedModel({"writer.write": [GOOD, GOOD]})
+    judge = ScriptedModel({"judge.writing": [
+        {"readability": 5, "line": 4, "issues": []},
+        {"readability": 2, "line": 4, "issues": [
+            {"sentence": "Vote moves to March 12", "label": "weak_lede"}]},
+    ]})  # fmt: skip
+    good = run_writer(_vote_delayed(), writer, judge=judge)
+    assert good.passed == 1 and good.results[0].output["judge"]["readability"] == 5
+    assert good.scores == {"readability": 5.0, "line": 4.0}
+    [bad] = run_writer(_vote_delayed(), writer, judge=judge).results
+    assert bad.failures == ["readability 2, expected at least 3"]
+    assert list(bad.output["judge"]["issues"]) == [
+        {"sentence": "Vote moves to March 12", "label": "weak_lede"}]  # fmt: skip
+
+
+def test_a_rhetorical_question_fails_but_a_quoted_one_does_not() -> None:
+    from newsroom_agents.evals import run_writer
+
+    asks = {**GOOD, "body": GOOD["body"] + "\n\nWhat happens next?"}
+    [result] = run_writer(_vote_delayed(), ScriptedModel({"writer.write": [asks]})).results
+    assert "asks the reader a question" in result.failures
+    quoted = {**GOOD, "body": GOOD["body"] + '\n\n"Who pays for it?" a resident asked.'}
+    [result] = run_writer(_vote_delayed(), ScriptedModel({"writer.write": [quoted]})).results
+    assert "asks the reader a question" not in result.failures
+
+
+def test_the_judges_own_cases_load_and_check_scores() -> None:
+    from newsroom_agents.evals import load_judge_cases, run_judge
+
+    cases = load_judge_cases(EVALS_ROOT / "judge")
+    names = {c.name for c in cases}
+    assert {"city-hall/sloppy", "city-hall/clean"} <= names
+    sloppy = [c for c in cases if c.name == "city-hall/sloppy"]
+    buried = {"sentence": "The full council vote on the transit budget has been moved to March 12.",
+              "label": "buried_news"}  # fmt: skip
+    harsh = ScriptedModel({"judge.writing": [{"readability": 2, "line": 1, "issues": [buried]}]})
+    assert run_judge(sloppy, harsh).passed == 1
+    kind = ScriptedModel({"judge.writing": [{"readability": 5, "line": 5, "issues": []}]})
+    [result] = run_judge(sloppy, kind).results
+    assert not result.passed and any("readability 5" in f for f in result.failures)
+
+
+def test_a_judge_that_paraphrases_fails_its_case() -> None:
+    from newsroom_agents.evals import load_judge_cases, run_judge
+
+    clean = [c for c in load_judge_cases(EVALS_ROOT / "judge") if c.name == "city-hall/clean"]
+    loose = {
+        "sentence": "The council will vote in March.",
+        "label": "weak_lede",
+    }  # not in the draft
+    model = ScriptedModel({"judge.writing": [{"readability": 5, "line": 5, "issues": [loose]}]})
+    [result] = run_judge(clean, model).results
+    assert result.failures == ["misquoted: 'The council will vote in March.'"]
+
+
+def test_a_question_in_the_headline_fails_too() -> None:
+    from newsroom_agents.evals import run_writer
+
+    asks = {**GOOD, "headline": "Is the transit budget doomed?"}
+    [result] = run_writer(_vote_delayed(), ScriptedModel({"writer.write": [asks]})).results
+    assert "asks the reader a question" in result.failures
+
+
+def test_the_last_recorded_scores_are_found(tmp_path: Path) -> None:
+    import json
+
+    from newsroom_agents.evals import _last_scores
+
+    path = tmp_path / "writer.jsonl"
+    assert _last_scores(path) is None
+    path.write_text(json.dumps({"scores": {"readability": 3.6, "line": 3.4}}) + "\n"
+                    + json.dumps({"scores": None}) + "\n")  # fmt: skip
+    assert _last_scores(path) == {"readability": 3.6, "line": 3.4}
