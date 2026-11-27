@@ -425,3 +425,13 @@ def test_no_search_budget_means_no_search(tmp_path: Path, monkeypatch: Any) -> N
     unbudgeted = replace(pack, beat=pack.beat.model_copy(update={"budget": budget}))
     report = run_once(unbudgeted, open_home(tmp_path / "home"), models({}), NOW, x=LiveX())
     assert not any("search" in e for e in report.errors)
+
+
+def test_a_bad_search_key_skips_search_not_the_sweep(tmp_path: Path, monkeypatch: Any) -> None:
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-a\nb")
+    monkeypatch.setattr("newsroom_agents.scout.HttpFeedFetcher.fetch", lambda self, url: b"")
+    home = open_home(tmp_path / "home")
+    x = LiveX()
+    report = run_once(load_beat(CITY_HALL), home, models({}), NOW, x=x, lane="full")
+    assert x.reads and any("control characters" in e for e in report.errors)
+    assert _cursor(home) == NOW

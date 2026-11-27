@@ -35,8 +35,9 @@ from datetime import UTC, datetime, timedelta
 
 from newsroom_agents.budget import BudgetedModel, BudgetReached
 from newsroom_agents.models import Models, ModelUnavailable
+from newsroom_agents.pages import PublicPageFetcher
 from newsroom_agents.scout import FixtureXSource, HttpFeedFetcher, Scout, XSource
-from newsroom_agents.web_search import TavilySearch
+from newsroom_agents.web_search import SearchError, TavilySearch
 from newsroom_agents.x_api import XApiSource
 from newsroom_core.beatpack import BeatPack
 from newsroom_core.home import Home
@@ -83,6 +84,7 @@ def run_once(
     token = os.environ.get("X_BEARER_TOKEN")
     log = SweepLog(home.engine)
     lines: list[str] = []
+    lines_errors: list[str] = []
     try:
         cursor = log.last_clean(pack.beat.beat)
     except Exception as exc:
@@ -121,10 +123,14 @@ def run_once(
         pipeline = Pipeline.open(pack, home.engine, home.stories, small, strong)
         feeds = None if offline else HttpFeedFetcher()
         search_key = os.environ.get("TAVILY_API_KEY")
-        search = None
+        search, pages = None, None
         if lane == "full" and not offline and search_key and budget.searches_per_day:
-            search = TavilySearch(search_key, pack.beat.beat, budget.searches_per_day, usage,
-                                  now=lambda: now)  # fmt: skip
+            try:
+                search = TavilySearch(search_key, pack.beat.beat, budget.searches_per_day, usage,
+                                      now=lambda: now)  # fmt: skip
+                pages = PublicPageFetcher()
+            except SearchError as exc:  # a bad optional key costs the search, not the sweep
+                lines_errors.append(f"search: {exc}")
         store = EvidenceStore(home.engine)
         inbox = Inbox(home.engine)
         expired = inbox.expire(pack.beat.beat, now - LOOKBACK, now)
@@ -132,14 +138,14 @@ def run_once(
             lines.append(f"{expired} item(s) waited more than a day undecided (daily cap, budget "
                          "or outage) and were dropped from the inbox")  # fmt: skip
         scout = Scout(pack.sources, pack.index, store, x=x, feeds=feeds,
-                      inbox=(inbox, pack.beat.beat), search=search)  # fmt: skip
+                      inbox=(inbox, pack.beat.beat), search=search, pages=pages)  # fmt: skip
         sweep = scout.sweep(x_since, now, feeds_since=since or now - LOOKBACK,
                             inbox_since=now - LOOKBACK)  # fmt: skip
     except Exception as exc:  # a broken fixture, data file or database: report it, don't crash
         report = RunReport(errors=[f"source: {exc}"])
         _record(log, pack, lane, now, report, clean=False)
         return report
-    report = RunReport(candidates=len(sweep.candidates), lines=lines)
+    report = RunReport(candidates=len(sweep.candidates), lines=lines, errors=lines_errors)
     report.errors += [f"source: {e}" for e in sweep.errors]
     live_x = x is not None and not isinstance(x, FixtureXSource)
     clean = live_x and sweep.x_complete and x_since <= from_cursor

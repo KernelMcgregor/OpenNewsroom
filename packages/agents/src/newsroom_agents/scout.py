@@ -93,6 +93,7 @@ class Scout:
         feeds: FeedFetcher | None = None,
         inbox: tuple[Inbox, str] | None = None,
         search: WebSearch | None = None,
+        pages: FeedFetcher | None = None,
     ) -> None:
         self._sources = sources
         self._index = index
@@ -101,6 +102,7 @@ class Scout:
         self._feeds = feeds
         self._inbox = inbox  # the inbox and the beat it belongs to
         self._search = search
+        self._pages = pages  # fetches search hits' pages (newsroom_agents.pages)
 
     def sweep(
         self,
@@ -202,7 +204,10 @@ class Scout:
         days = max(1, math.ceil((now - since).total_seconds() / 86400))
         # Sites we read directly own their URLs: a search hit must not get there first and be
         # stored (for good) as a low-trust snippet of them.
-        claimed = {"x.com", "twitter.com", *(_host(f.url) for f in self._sources.rss or [])}
+        claimed = {"x.com", "twitter.com"}
+        for feed in self._sources.rss or []:
+            host = _host(feed.url)  # feeds.example.com claims example.com too
+            claimed |= {host, host.split(".", 1)[1]} if host.count(".") >= 2 else {host}
         items = []
         for seed in self._sources.search_seeds or []:
             try:
@@ -214,11 +219,25 @@ class Scout:
                 continue
             for r in results:
                 host = _host(r.url)
-                if (r.published_at is not None and r.published_at < since) or host in claimed:
+                if r.published_at is None or r.published_at < since or not host:
+                    continue  # undated: no telling whether it's news
+                if any(host == c or host.endswith(f".{c}") for c in claimed):
                     continue
-                title, content = _plain(r.title), _plain(r.content)
-                text = f"{title}\n\n{content}" if content else title
-                if not text or not host:
+                title = _plain(r.title)
+                # The snippet only decides whether the page is worth fetching. It may be the
+                # provider's own extract, so it is never stored: quotes are checked against
+                # evidence, and evidence must be what the publisher wrote.
+                lead = EvidenceItem(r.url, "article", "low", f"{title}\n\n{_plain(r.content)}")
+                if not self._mentions(lead):
+                    continue
+                text = title
+                if self._pages is not None:
+                    try:
+                        page = _plain(self._pages.fetch(r.url).decode("utf-8", "replace"))
+                        text = f"{title}\n\n{page}" if page else title
+                    except Exception:  # unreachable or refused: keep the title only
+                        pass
+                if not text:
                     continue
                 item = EvidenceItem(url=r.url, kind="article", trust="low", text=text,
                                     source=host, title=title or None,
