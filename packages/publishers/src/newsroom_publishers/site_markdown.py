@@ -13,6 +13,7 @@ import unicodedata
 from dataclasses import dataclass
 from datetime import UTC
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -36,6 +37,25 @@ class Published:
     url: str | None  # absolute, when the site's base URL is known
 
 
+def public_fields(story: Story) -> dict[str, Any]:
+    """What a reader may see of a story: never its status, review or channel state."""
+    data = story.model_dump(mode="json", exclude_none=True)
+    public = {
+        "id": data["id"],
+        "title": data["headline"],
+        "dek": data.get("dek"),
+        "date": data["created"],
+        "type": data["type"],
+        "thread": data.get("thread"),
+        "entities": data["entities"],
+        "related": data.get("related"),
+        "sources": data["sources"],
+        "claims": data["claims"],  # for a "How we verified this" box
+        "ai_disclosure": data["ai_disclosure"],
+    }
+    return {k: v for k, v in public.items() if v is not None}
+
+
 class SiteMarkdown:
     name = "site_markdown"
 
@@ -48,21 +68,7 @@ class SiteMarkdown:
     def render(self, story: Story, body: str) -> SitePage:
         if story.status != "approved":
             raise PublishError(f"{story.id} is {story.status}; only approved stories publish")
-        data = story.model_dump(mode="json", exclude_none=True)
-        public = {
-            "id": data["id"],
-            "title": data["headline"],
-            "dek": data.get("dek"),
-            "date": data["created"],
-            "type": data["type"],
-            "thread": data.get("thread"),
-            "entities": data["entities"],
-            "related": data.get("related"),
-            "sources": data["sources"],
-            "claims": data["claims"],  # for a "How we verified this" box
-            "ai_disclosure": data["ai_disclosure"],
-        }
-        public = {k: v for k, v in public.items() if v is not None}
+        public = public_fields(story)
         front = yaml.safe_dump(public, sort_keys=False, allow_unicode=True, width=1_000_000)
         day = story.created.astimezone(UTC).strftime("%Y/%m/%d")  # the UTC date, like the stories
         path = f"{day}/{_slug(story.headline)}.md"

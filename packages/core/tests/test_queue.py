@@ -367,3 +367,26 @@ def test_a_live_story_with_nothing_left_to_post_is_not_approved_again(home) -> N
     assert first.skipped == ["x_thread"]  # no keys: nothing more can go out
     with pytest.raises(QueueError, match="published"):
         queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+
+
+def test_an_approved_story_is_delivered_to_the_webhook(home) -> None:  # type: ignore[no-untyped-def]
+    from dataclasses import replace
+
+    from newsroom_publishers.webhook import Webhook
+
+    sent: list[bytes] = []
+
+    def receiver(url: str, data: bytes, headers: dict[str, str]) -> int:
+        sent.append(data)
+        return 200
+
+    engine, root = home
+    story_id, _ = queued(home, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    pack = load_beat(CITY_HALL)
+    pack = replace(
+        pack, beat=pack.beat.model_copy(update={"publish": ["site_markdown", "webhook"]})
+    )
+    hook = Webhook("https://hooks.example.com/n", "s" * 20, post=receiver, sleep=lambda s: None)
+    queue = Queue(engine, root / "stories", root / "site", webhook=hook)
+    result = queue.approve(story_id, pack, LATER, by="editor")
+    assert result.published == ["site_markdown", "webhook"] and len(sent) == 1

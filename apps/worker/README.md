@@ -6,7 +6,7 @@ Must not: contain pipeline logic; it calls `packages/core`.
 
 So far: `newsroom beat validate <name or path>` checks a beat pack, its YAML and its fact-source data, listing every problem with its file and field. Beat names are looked up in `./beats` (and `./beats/examples`) unless `--beats-dir` or `NEWSROOM_BEATS` says otherwise. Exit codes: 0 valid, 1 problems, 2 usage error, 3 pack not found.
 
-`newsroom queue list | show ID | approve ID [--despite-problems] | reject ID --reason R` works on a newsroom home folder (`--home`, `$NEWSROOM_HOME`, default `./newsroom-data`). Approve re-verifies against today's data before publishing, to `site_markdown` and, with the posting account's X keys set, `x_thread` (ADR 0019).
+`newsroom queue list | show ID | approve ID [--despite-problems] | reject ID --reason R` works on a newsroom home folder (`--home`, `$NEWSROOM_HOME`, default `./newsroom-data`). Approve re-verifies against today's data before publishing, to `site_markdown` and, when set up, `x_thread` (the posting account's X keys, ADR 0019) and `webhook` (`WEBHOOK_URL`, `WEBHOOK_SECRET`, ADR 0020).
 
 `newsroom run <beat> [--offline]` keeps sweeping on the beat's `schedule` (cron, UTC) plus the 15-minute fast lane when `fast_lane` is on, one sweep at a time, until Ctrl-C (ADR 0012). The first sweep is the next one due (at most 15 minutes away with the fast lane on); run `--once` first for an immediate one. X is read from where the last full read started; candidates come from the beat's inbox (ADR 0012).
 

@@ -353,7 +353,7 @@ The full contract is the JSON Schema in `packages/schema` (`story.schema.json`);
 | Publisher             | Output                                                                     | Priority |
 |-----------------------|----------------------------------------------------------------------------|----------|
 | `site_markdown`       | Writes the approved story as a markdown page into a site folder for static sites (Astro, Next, Hugo); built (ADR 0010) | MVP      |
-| `webhook`             | POSTs HMAC-signed story JSON to any URL, with retries                      | MVP      |
+| `webhook`             | POSTs HMAC-signed story JSON to any URL, with retries (built, ADR 0020)                      | MVP      |
 | `x_thread`            | Hook post, up to 5 posts of the story's own words, a last post with the disclosure and link (built, ADR 0019)                         | MVP      |
 | `x_article`           | Long-form X post from the body                                             | v0.2     |
 | `ghost` / `wordpress` | Draft or published post via their APIs                                     | v0.2     |
