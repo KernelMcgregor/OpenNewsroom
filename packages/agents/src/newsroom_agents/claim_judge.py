@@ -6,8 +6,10 @@ Each passage goes in two blocks: `pN.about` (what it is, who published it, when:
 the source, flattened so it can't fake another block) and `pN` (its text). The judge labels every
 passage exactly once, supports, contradicts or silent, quoting the exact span it relies on.
 Code then reads the answer strictly:
-- a support whose span isn't in the passage, or shares no real word or number with the claim,
-  counts as silent (it proves nothing);
+- a support counts as silent (it proves nothing) unless its span is in the passage and shares a
+  number, or three real words (all, for a shorter claim), with the claim, and the passage
+  holds every number the claim gives
+  (a passage that supports all of a claim has all of its figures);
 - a contradiction whose span isn't in the passage is unproven: kept apart, so the verifier sends
   the claim to a person (it never just disappears) while proven failures still fail it;
 - a passage labelled twice or left out makes the answer unusable (ModelError).
@@ -122,7 +124,7 @@ class ClaimJudge:
         if sorted(answered) != sorted(keys):
             raise ModelError("judge.claim: the answer didn't label every passage exactly once")
         by_key = {item["id"]: item for item in answer}
-        claim_words = _words(claim)
+        claim_words, claim_numbers = _words(claim), _numbers(claim)
         labels, unproven = [], []
         for key, p in zip(keys, passages, strict=True):
             label: Label = by_key[key]["label"]
@@ -131,8 +133,10 @@ class ClaimJudge:
             if label == "contradicts" and not found:
                 unproven.append(p.id)
                 label = "silent"
-            if label == "supports" and not (found and _words(span) & claim_words):
-                label = "silent"  # a span it can't show, or one about nothing in the claim
+            if label == "supports" and not (
+                found and _about(span, claim_words) and claim_numbers <= _numbers(p.text)
+            ):
+                label = "silent"  # a span it can't show, about nothing in the claim, or short
             labels.append(PassageLabel(p.id, label, span if label != "silent" else ""))
         return Judgement(labels, tuple(unproven))
 
@@ -144,6 +148,19 @@ def _flat(text: str) -> str:
 
 def _normal(text: str) -> str:
     return " ".join(text.replace(chr(0x2019), "'").replace(chr(0x2018), "'").split()).casefold()
+
+
+def _about(span: str, claim_words: set[str]) -> bool:
+    """A span is about the claim when it shares a number with it, or three of its real words
+    (all of them, for a claim with fewer): a name and a title alone are only its subject."""
+    shared = _words(span) & claim_words
+    words = {w for w in claim_words if not w.isdigit()}
+    return any(w.isdigit() for w in shared) or len(shared) >= max(1, min(3, len(words)))
+
+
+def _numbers(text: str) -> set[int]:
+    """Bare digit runs, thousands separators removed (1,200 is 1200)."""
+    return {int(n) for n in re.findall(r"\d+", re.sub(r"(?<=\d),(?=\d{3}\b)", "", text))}
 
 
 def _words(text: str) -> set[str]:

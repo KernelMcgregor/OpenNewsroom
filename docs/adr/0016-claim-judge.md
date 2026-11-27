@@ -17,7 +17,10 @@ Verifier v1 is plain code. It can't tell what a claim without numbers means: "th
 
   The judge never sees the draft, the angle or the other claims.
 - **Every label must quote the exact span it relies on, and code reads the answer strictly.** Spans are compared ignoring whitespace, case and curly apostrophes.
-  - A support counts as silent when its span isn't in the passage, or when the span shares no number or real word with the claim (4+ letters, not a common word like "said" or "that").
+  - A support counts as silent unless all three hold:
+    - its span is in the passage;
+    - the span shares a number, or three real words (or all of them, and at least one, for a claim with fewer; 4+ letters, not common words like "said" or "that"), with the claim, so a name and title alone don't count;
+    - the passage's text (not its about line) holds every number the claim gives. Numbers are matched as bare digit runs, with thousands separators removed, so "11/17" against "Nov. 17" fails; a writer should use the source's format. A false failure only sends the claim back to the writer.
   - A contradiction whose span isn't in the passage is unproven: the claim goes to a person (`needs_review`), unless proven problems already fail it.
   - A passage labelled twice or left out makes the answer unusable. A doubt is never read in the story's favour.
 - **The verifier runs the judge after its code checks, only on claims those checks didn't fail.** A claim fails (`fixable`, so it goes back to the writer) when:
