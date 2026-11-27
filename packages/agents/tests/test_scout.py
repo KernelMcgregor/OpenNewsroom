@@ -4,6 +4,7 @@ import json
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 from sqlalchemy import Engine
@@ -291,3 +292,74 @@ def test_unclosed_script_drops_the_rest() -> None:
     from newsroom_agents.scout import _plain
 
     assert _plain("Kept <script>never closed, so this and <p>all that follows</p> go") == "Kept"
+
+
+class FakeSearch:
+    def __init__(self, results: dict[str, list[Any]], fail: bool = False) -> None:
+        self.results, self.fail = results, fail
+        self.asked: list[str] = []
+
+    def search(self, query: str, days: int) -> list[Any]:
+        self.asked.append(query)
+        if self.fail:
+            raise RuntimeError("search provider down")
+        return self.results.get(query, [])
+
+
+def test_search_results_are_low_trust_leads(engine: Engine) -> None:
+    from newsroom_agents.web_search import SearchResult
+
+    hit = SearchResult("https://news.example.com/pool", "Parks Board delays pool",
+                       "The Parks Board put off its pool vote.", NOW)  # fmt: skip
+    seeded = SOURCES.model_copy(update={"search_seeds": ["pool vote", "parks"]})
+    search = FakeSearch({"pool vote": [hit]})
+    result = Scout(seeded, INDEX, EvidenceStore(engine), search=search).sweep(SINCE, NOW)
+    assert search.asked == ["pool vote", "parks"]
+    [candidate] = result.candidates
+    stored = EvidenceStore(engine).get(candidate.evidence_ids[0])
+    assert stored is not None
+    assert (stored.item.kind, stored.item.trust, stored.item.source) == (
+        "article", "low", "news.example.com")  # fmt: skip
+    assert stored.item.text == "Parks Board delays pool\n\nThe Parks Board put off its pool vote."
+
+
+def test_a_failing_search_is_reported_and_does_not_spoil_the_x_read(engine: Engine) -> None:
+    seeded = SOURCES.model_copy(update={"search_seeds": ["pool vote"]})
+    x = FakeX([post(1, "@ParksBoard", "The Parks Board meets Tuesday.", 9)])
+    result = Scout(seeded, INDEX, EvidenceStore(engine), x=x,
+                   search=FakeSearch({}, fail=True)).sweep(SINCE, NOW)  # fmt: skip
+    assert result.x_complete and any("search" in e for e in result.errors)
+    assert len(result.candidates) == 1
+
+
+def test_a_spent_search_budget_stops_the_seeds_and_old_or_claimed_hits_are_dropped(
+    engine: Engine,
+) -> None:
+    from datetime import timedelta
+
+    from newsroom_agents.web_search import SearchBudgetExceeded, SearchResult
+
+    class Budgeted(FakeSearch):
+        def search(self, query: str, days: int) -> list[Any]:
+            self.asked.append(query)
+            if query == "flaky":
+                raise RuntimeError("timeout")
+            if query == "spent":
+                raise SearchBudgetExceeded("daily search budget reached (20 of 20)")
+            return self.results.get(query, [])
+
+    def hit(url: str, when: datetime) -> SearchResult:
+        return SearchResult(url, "Parks Board news", "The Parks Board met.", when)
+
+    seeded = SOURCES.model_copy(update={"search_seeds": ["flaky", "pool", "spent", "never"]})
+    search = Budgeted({"pool": [
+        hit("https://www.news.example/a", NOW),
+        hit("https://news.example/old", SINCE - timedelta(days=2)),  # older than the window
+        hit("https://x.com/ParksBoard/status/9", NOW),  # X posts come from the X source
+        hit("https://example.com/parks-item", NOW),  # a configured feed's own site
+    ]})  # fmt: skip
+    result = Scout(seeded, INDEX, EvidenceStore(engine), search=search).sweep(SINCE, NOW)
+    assert search.asked == ["flaky", "pool", "spent"]
+    [candidate] = result.candidates
+    [stored] = [EvidenceStore(engine).get(e) for e in candidate.evidence_ids]
+    assert stored is not None and stored.item.source == "news.example"

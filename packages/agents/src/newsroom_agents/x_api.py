@@ -59,6 +59,9 @@ class XApiSource:
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         get: Get | None = None,
     ) -> None:
+        token = token.strip()  # a CRLF .env leaves "\r"; urllib's error would then echo it
+        if any(ord(c) < 32 or ord(c) == 127 for c in token):
+            raise XApiError("X_BEARER_TOKEN contains control characters")
         self._token, self._beat, self._budget = token, beat, reads_per_day
         self._usage, self._now, self._get = usage, now, get or _http_get
         self.warnings: list[str] = []  # problems in the last call that didn't lose its posts
@@ -101,8 +104,11 @@ class XApiSource:
                 }
                 if next_token:
                     params["next_token"] = next_token
-                status, body = self._get(f"{SEARCH}?{urllib.parse.urlencode(params)}",
-                                         {"Authorization": f"Bearer {self._token}"})  # fmt: skip
+                url = f"{SEARCH}?{urllib.parse.urlencode(params)}"
+                try:
+                    status, body = self._get(url, {"Authorization": f"Bearer {self._token}"})
+                except Exception as exc:  # the kind only: messages can echo the request headers
+                    status, body = 0, {"title": f"request failed ({type(exc).__name__})"}
                 if status != 200:
                     detail = str(body.get("title") or body.get("detail") or "error")
                     error = f"X API returned {status}: {detail.replace(self._token, '***')}"

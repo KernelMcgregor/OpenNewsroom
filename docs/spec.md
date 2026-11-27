@@ -134,6 +134,7 @@ style: style.md
 budget:
   x_reads_per_day: 1500         # ~$7.50/day at $0.005 per read
   llm_usd_per_day: 5
+  searches_per_day: 20          # web searches; full sweeps run each search seed (ADR 0014)
 publish:
   - site_markdown
   - x_thread
@@ -194,6 +195,8 @@ Sourcing uses two layers: a cheap curated watchlist catches most breaking news, 
 
 **Layer 2: agentic expansion (on a spike or on schedule)**
 
+So far, full sweeps run the pack's `search_seeds` through web search as low-trust leads (ADR 0014); the steps below are the plan.
+
 1.  **Detect.** Group incoming items into candidate events by entity and keyword ("resigns" + a person's name). A spike in mentions, or one post from a high-trust account, opens a candidate.
 
 2.  **Plan.** Borrowing STORM's question-asking step, the planner writes the questions a reporter would ask: who is affected, is it confirmed, what changes, what's the history?
@@ -204,7 +207,7 @@ Sourcing uses two layers: a cheap curated watchlist catches most breaking news, 
 
 **Cost controls**
 
-- Daily read budgets per beat, enforced before every X call.
+- Daily read budgets per beat, enforced before every X call, and a daily web search budget (ADR 0014).
 
 - Dedupe before enrichment, so a story already in the ledger never triggers a second search.
 

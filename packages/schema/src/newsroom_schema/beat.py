@@ -13,6 +13,10 @@ class Budget(BaseModel):
     )
     x_reads_per_day: Annotated[int, Field(ge=0)]
     llm_usd_per_day: Annotated[float, Field(ge=0.0)]
+    searches_per_day: Annotated[int | None, Field(ge=0)] = None
+    """
+    Web searches a day (full sweeps run each search seed). Unset or 0: no web search.
+    """
 
 
 class DataConnector(BaseModel):

@@ -15,6 +15,8 @@ What to read, and what to write about, are kept apart (ADR 0012):
   live X in full, less a minute for posts X indexes late, and never more than a day back. Only
   such a sweep moves the cursor, and only if it read from at or before it. Feeds are free, so
   they're read over the last day every time; the inbox keeps them from repeating.
+- Full sweeps (not the fast lane) also run the pack's search seeds through web search when
+  TAVILY_API_KEY is set and the beat has a `searches_per_day` budget (ADR 0014).
 - A sweep that can't write anything (the model budget or the daily cap already spent) reads
   nothing, so no X reads are paid for.
 
@@ -34,6 +36,7 @@ from datetime import UTC, datetime, timedelta
 from newsroom_agents.budget import BudgetedModel, BudgetReached
 from newsroom_agents.models import Models, ModelUnavailable
 from newsroom_agents.scout import FixtureXSource, HttpFeedFetcher, Scout, XSource
+from newsroom_agents.web_search import TavilySearch
 from newsroom_agents.x_api import XApiSource
 from newsroom_core.beatpack import BeatPack
 from newsroom_core.home import Home
@@ -117,6 +120,11 @@ def run_once(
         )
         pipeline = Pipeline.open(pack, home.engine, home.stories, small, strong)
         feeds = None if offline else HttpFeedFetcher()
+        search_key = os.environ.get("TAVILY_API_KEY")
+        search = None
+        if lane == "full" and not offline and search_key and budget.searches_per_day:
+            search = TavilySearch(search_key, pack.beat.beat, budget.searches_per_day, usage,
+                                  now=lambda: now)  # fmt: skip
         store = EvidenceStore(home.engine)
         inbox = Inbox(home.engine)
         expired = inbox.expire(pack.beat.beat, now - LOOKBACK, now)
@@ -124,7 +132,7 @@ def run_once(
             lines.append(f"{expired} item(s) waited more than a day undecided (daily cap, budget "
                          "or outage) and were dropped from the inbox")  # fmt: skip
         scout = Scout(pack.sources, pack.index, store, x=x, feeds=feeds,
-                      inbox=(inbox, pack.beat.beat))  # fmt: skip
+                      inbox=(inbox, pack.beat.beat), search=search)  # fmt: skip
         sweep = scout.sweep(x_since, now, feeds_since=since or now - LOOKBACK,
                             inbox_since=now - LOOKBACK)  # fmt: skip
     except Exception as exc:  # a broken fixture, data file or database: report it, don't crash

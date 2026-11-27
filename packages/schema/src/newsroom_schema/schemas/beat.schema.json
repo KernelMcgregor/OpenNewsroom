@@ -79,6 +79,11 @@
         "llm_usd_per_day": {
           "type": "number",
           "minimum": 0
+        },
+        "searches_per_day": {
+          "description": "Web searches a day (full sweeps run each search seed). Unset or 0: no web search.",
+          "type": "integer",
+          "minimum": 0
         }
       }
     },
