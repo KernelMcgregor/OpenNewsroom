@@ -16,6 +16,8 @@ from newsroom_core.run import RunReport, run_once
 from newsroom_core.scheduler import BeatLocked, Scheduler, beat_lock
 from newsroom_core.storyfile import StoryFileError, load_story
 from newsroom_memory.events import EventLog
+from newsroom_publishers.site_markdown import PublishError
+from newsroom_publishers.webhook import Webhook
 from newsroom_publishers.x_thread import XCredentials, XThread
 
 EXIT_CODES = "exit codes: 0 valid, 1 problems found, 2 usage error, 3 pack not found"
@@ -155,6 +157,19 @@ def _x_thread() -> XThread | None:
     return XThread(XCredentials(*values)) if all(values) else None
 
 
+def _webhook() -> Webhook | None:
+    """The webhook publisher, when WEBHOOK_URL and WEBHOOK_SECRET are set. A bad setting is
+    reported and the channel left off, so the other queue commands still work."""
+    url, secret = os.environ.get("WEBHOOK_URL", "").strip(), os.environ.get("WEBHOOK_SECRET", "")
+    if not url:
+        return None
+    try:
+        return Webhook(url, secret)
+    except PublishError as exc:
+        print(f"webhook not set up: {exc}", file=sys.stderr)
+        return None
+
+
 def _home_option(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--home",
@@ -177,7 +192,7 @@ def _beats_dir_option(parser: argparse.ArgumentParser) -> None:
 def run_queue(args: argparse.Namespace) -> int:
     home = open_home(args.home)
     queue = Queue(home.engine, home.stories, home.site, os.environ.get("NEWSROOM_SITE_URL"),
-                  x_thread=_x_thread())  # fmt: skip
+                  x_thread=_x_thread(), webhook=_webhook())  # fmt: skip
     now = datetime.now(UTC)
     try:
         if args.queue_command == "list":
@@ -220,8 +235,9 @@ def run_queue(args: argparse.Namespace) -> int:
         for name in approval.failed:
             print(f"  FAILED to publish to {name}: {approval.errors.get(name, 'see the log')}")
         for name in approval.skipped:
-            why = ("set X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN and X_ACCESS_SECRET"
-                   if name == "x_thread" else "this publisher isn't built yet")  # fmt: skip
+            why = {"x_thread": "set X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN and X_ACCESS_SECRET",
+                   "webhook": "set WEBHOOK_URL and WEBHOOK_SECRET"}.get(
+                       name, "this publisher isn't built yet")  # fmt: skip
             print(f"  skipped {name}: {why}")
         return 1 if approval.failed else 0  # a failed channel can be retried with approve
     except (QueueError, BeatPackError, FactSourceError, StoryFileError, OSError) as exc:

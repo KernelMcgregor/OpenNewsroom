@@ -23,6 +23,7 @@ from newsroom_memory.events import EventLog
 from newsroom_memory.evidence import EvidenceStore
 from newsroom_memory.ledger import StoryLedger
 from newsroom_publishers.site_markdown import PublishError, SiteMarkdown
+from newsroom_publishers.webhook import Webhook
 from newsroom_publishers.x_thread import XThread, XThreadPartial
 
 
@@ -58,6 +59,7 @@ class Queue:
         site_dir: Path,
         site_url: str | None = None,
         x_thread: XThread | None = None,
+        webhook: Webhook | None = None,
     ) -> None:
         self._stories = stories_dir
         self._ledger = StoryLedger(engine)
@@ -66,6 +68,8 @@ class Queue:
         self._publishers: dict[str, Any] = {"site_markdown": SiteMarkdown(site_dir, site_url)}
         if x_thread is not None:  # only with the posting account's keys (ADR 0019)
             self._publishers["x_thread"] = x_thread
+        if webhook is not None:  # only with WEBHOOK_URL and WEBHOOK_SECRET (ADR 0020)
+            self._publishers["webhook"] = webhook
 
     def pending(self) -> list[QueueItem]:
         items = []
