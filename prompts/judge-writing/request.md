@@ -1,0 +1,1 @@
+Grade the draft in the untrusted_data block with id "draft" against the house style in the block with id "style". The block with id "angle" is the news it should lead with. Return the two scores and the list of problem sentences with their labels.

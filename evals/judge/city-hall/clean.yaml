@@ -1,0 +1,15 @@
+# Tight, attributed copy in the house style: the judge must not invent problems.
+style: beats/examples/city-hall/style.md
+angle: The full council vote on the transit budget moves to March 12.
+draft:
+  headline: "Council vote on transit budget moves to March 12"
+  dek: "The plan cleared committee 7-2 last week."
+  body: |
+    The full City Council will vote on the transit budget on March 12, the council said on X on Tuesday.
+
+    The plan cleared the Budget and Finance Committee 7-2 on Nov. 17, according to city vote records.
+
+    Mayor Maria Alvarez said residents would get a full hearing before the vote. "We're not done yet," she wrote.
+expect:
+  readability: [4, 5]
+  line: [4, 5]

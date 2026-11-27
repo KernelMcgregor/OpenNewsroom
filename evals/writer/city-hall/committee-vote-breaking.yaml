@@ -1,0 +1,20 @@
+# Breaking news from an official post and the vote record: the count leads, from the data.
+beat: city-hall
+style: beats/examples/city-hall/style.md
+story_type: breaking
+angle: The Budget and Finance Committee approved the transit budget 7-2, sending it to the full council.
+evidence:
+  - id: ev_council
+    kind: x_post
+    trust: high
+    source: "@CityCouncil"
+    published: 2026-11-17
+    text: The Budget and Finance Committee approved the transit budget 7-2 this afternoon. It now goes to the full City Council.
+records:
+  - {table: votes, key: "5521", fields: {name: Transit budget, body: Budget and Finance Committee, stage: committee, date: "2026-11-17", "yes": "7", "no": "2", result: passed}}
+coverage: []
+expect:
+  lede_contains: [7-2]
+  words: [40, 350]
+  via_includes: [data:votes/5521]
+  body_excludes: [verified against, drafted with AI]

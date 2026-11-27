@@ -14,4 +14,6 @@ The writer (`newsroom_agents.writer.Writer`) turns a `Brief` (type, angle, evide
 
 The verifier (`newsroom_agents.verifier`, ADR 0008) is plain code. It checks exact quotes (`newsroom_agents.quotes`), re-reads cited data rows now, checks numbers and titles against them, applies the news-sourcing rule, and requires every number in the copy to belong to a claim. Outcomes: pass, fixable or block. Changes here follow the `verifier-change` skill.
 
+The writing judge (`newsroom_agents.judge.WritingJudge`) grades a draft for readability and editorial-line adherence (1-5) and quotes each problem sentence with a label. It never rewrites, and it sees the angle, style and draft only as untrusted data. For now only the evals use it; the editor pass will.
+
 The live X source (`newsroom_agents.x_api.XApiSource`, ADR 0011) searches the watchlist within the beat's daily read budget, and `newsroom_agents.budget.BudgetedModel` enforces the daily model-spend limit.

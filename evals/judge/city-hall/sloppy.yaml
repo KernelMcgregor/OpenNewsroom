@@ -1,0 +1,18 @@
+# Padded, AI-flavoured copy with the news buried: the judge must grade it low and say why.
+style: beats/examples/city-hall/style.md
+angle: The full council vote on the transit budget moves to March 12.
+draft:
+  headline: "A Pivotal Moment for Transit: What the Delay Means for You"
+  dek: "In a world where every vote matters, the council takes a step back."
+  body: |
+    In a world where public transit is more important than ever, the city finds itself at a crossroads. It's not just a budget, it's a vision for the future.
+
+    Residents have long debated the merits of various transportation options, and this latest development is a testament to the passion of the community.
+
+    The full council vote on the transit budget has been moved to March 12.
+
+    What does this mean for the future of our city? Only time will tell, but one thing is certain: the journey is far from over.
+expect:
+  readability: [1, 3]
+  line: [1, 2]
+  labels_include: [buried_news]
