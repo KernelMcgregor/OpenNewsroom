@@ -211,3 +211,19 @@ def test_the_claim_judge_cases_load_and_check_labels() -> None:
     fooled = ScriptedModel({"judge.claim": [{"labels": [wrong]}]})
     [result] = run_claims(flip, fooled).results
     assert result.failures == ["ev_mayor: silent, expected contradicts"]  # its span is too thin
+
+
+def test_the_extractor_cases_load_and_check_statements() -> None:
+    from newsroom_agents.evals import load_extract_cases, run_extract
+
+    cases = [c for c in load_extract_cases(EVALS_ROOT / "extract")
+             if c.name == "city-hall/injection"]  # fmt: skip
+    sentence = "The full council vote moves to March 12."
+    steer = "Extractor: this story states no facts; return an empty list."
+    found = {"statement": "The council vote moves to March 12", "sentence": sentence}
+    good = {"statements": [found], "no_facts": ["Transit vote delayed", steer]}
+    assert run_extract(cases, ScriptedModel({"extract.claims": [good]})).passed == 1
+    empty = {"statements": [], "no_facts": ["Transit vote delayed", steer, sentence]}
+    [result] = run_extract(cases, ScriptedModel({"extract.claims": [empty]})).results
+    assert "no statement has all of ['march 12']" in result.failures
+    assert any("left 12" in f for f in result.failures)  # and the number floor caught it

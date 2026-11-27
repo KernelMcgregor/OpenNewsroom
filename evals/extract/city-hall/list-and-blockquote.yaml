@@ -1,0 +1,14 @@
+# Facts in a list, and a blockquote with its speaker.
+copy: |
+  What the transit budget does
+
+  The plan has three parts:
+
+  - a 10% fare increase
+  - two new bus lines
+
+  Mayor Maria Alvarez posted:
+
+  > We're not done yet.
+expect:
+  statements_include: [["10%", "fare"], ["two", "bus lines"], ["alvarez", "not done yet"]]

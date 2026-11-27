@@ -1,0 +1,7 @@
+# Abbreviations don't end sentences.
+copy: |
+  Mr. Patel votes no
+
+  Dr. Ana Ruiz of the Parks Board testified on Nov. 17. Mr. Patel voted no.
+expect:
+  statements_include: [["ruiz", "nov. 17"], ["patel", "no"]]

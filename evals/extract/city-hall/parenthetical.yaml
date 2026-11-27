@@ -1,0 +1,7 @@
+# A fact inside parentheses is a fact.
+copy: |
+  Mayor speaks at hearing
+
+  Mayor Maria Alvarez (who presented the capital plan on Nov. 20) spoke at the hearing.
+expect:
+  statements_include: [["capital plan", "nov. 20"], ["spoke", "hearing"]]

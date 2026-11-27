@@ -1,0 +1,11 @@
+# The quote must come back with its speaker.
+copy: |
+  Transit budget vote moves to March 12
+
+  The plan cleared committee 7-2.
+
+  The full council vote on the transit budget moves to March 12, 2027, the council said.
+
+  "We're not done yet," Mayor Maria Alvarez wrote.
+expect:
+  statements_include: [["alvarez", "not done yet"], ["march 12"], ["7-2"]]

@@ -36,6 +36,7 @@ from typing import Literal
 from urllib.parse import urlparse
 
 from newsroom_agents.claim_judge import ClaimJudge, Passage
+from newsroom_agents.extractor import ClaimExtractor
 from newsroom_agents.models import ModelError, ModelUnavailable
 from newsroom_agents.quotes import decode, extract_quotes, quote_problems
 from newsroom_agents.writer import Draft, DraftClaim
@@ -44,8 +45,8 @@ from newsroom_memory.evidence import StoredEvidence
 
 Outcome = Literal["pass", "fixable", "block"]
 V1_NEEDS_HUMAN = "verifier v1 can't judge what claims without numbers mean (ADR 0008)"
-JUDGED_NEEDS_HUMAN = ("claims were judged against their sources, but statements no claim lists "
-                      "aren't checked yet: a person approves every story (ADR 0016)")  # fmt: skip
+JUDGED_NEEDS_HUMAN = ("claims were judged against their sources; until the publish gate is "
+                      "decided, a person approves every story (ADRs 0016, 0017)")  # fmt: skip
 Verdict = Literal["pass", "fail", "needs_review"]
 _NEWEST = datetime.max.replace(tzinfo=UTC)
 _OLDEST = datetime.min.replace(tzinfo=UTC)
@@ -73,11 +74,24 @@ class Verification:
 
 
 class Verifier:
-    def __init__(self, facts: FactSource, judge: ClaimJudge | None = None) -> None:
+    def __init__(
+        self,
+        facts: FactSource,
+        judge: ClaimJudge | None = None,
+        extractor: ClaimExtractor | None = None,
+    ) -> None:
         self._facts = facts
         self._judge = judge
+        self._extractor = extractor  # used only with a judge
 
-    def verify(self, draft: Draft, evidence: Mapping[str, StoredEvidence]) -> Verification:
+    def verify(
+        self,
+        draft: Draft,
+        evidence: Mapping[str, StoredEvidence],
+        records: Iterable[str] = (),
+    ) -> Verification:
+        """`records`: data rows the writer was given (data:<table>/<key>), re-read now; the copy's
+        statements are judged against them as well as against what the claims cite."""
         raw_copy = f"{draft.headline}\n{draft.dek}\n{draft.body}"
         raw_claims = "\n\n".join(c.text for c in draft.claims)
         # A search snippet may be the provider's own words: never what a quote is checked against.
@@ -110,6 +124,14 @@ class Verifier:
                 judged_any = judged_any or not unusable
                 if checks[i].verdict == "fail":
                     problems.extend(f'claim "{claim.text}": {p}' for p in checks[i].problems)
+        doubts: list[str] = []
+        if self._judge is not None and self._extractor is not None:
+            given = self._read_refs([r for r in records if r not in rows])
+            every_row = {**rows, **given}
+            refs = [*evidence, *(r for r, row in every_row.items() if row)]
+            pool = _passages(refs, evidence, every_row)
+            found, doubts = _statements(self._judge, self._extractor, raw_copy, pool)
+            problems.extend(found)
         problems.extend(dict.fromkeys(_title_problems(f"{copy}\n\n{claim_texts}", people, titles)))
         covered = [f for c in draft.claims for f in _facts(decode(c.text))]
         covered += [f for q in extract_quotes(copy) for f in _facts(q)]
@@ -118,7 +140,7 @@ class Verifier:
             if not any(_same(fact, other, strict_year=True) for other in covered):
                 problems.append(f"{fact.text} in the copy is in no claim or quote")
         outcome: Outcome = "block" if blocked else "fixable" if problems else "pass"
-        reasons = [JUDGED_NEEDS_HUMAN if judged_any else V1_NEEDS_HUMAN]
+        reasons = [JUDGED_NEEDS_HUMAN if judged_any else V1_NEEDS_HUMAN, *doubts]
         if any(c.verdict == "needs_review" and any(p in q for q in c.problems for p in _SOURCING)
                for c in checks):  # fmt: skip
             reasons.append("a claim rests on one source that isn't high trust, or on web search")
@@ -127,7 +149,10 @@ class Verifier:
         return Verification(outcome, tuple(checks), tuple(problems), tuple(reasons))
 
     def _read_rows(self, claims: tuple[DraftClaim, ...]) -> dict[str, Record | None]:
-        refs = dict.fromkeys(ref for c in claims for ref in c.via if ref.startswith("data:"))
+        return self._read_refs([ref for c in claims for ref in c.via])
+
+    def _read_refs(self, refs_in: Iterable[str]) -> dict[str, Record | None]:
+        refs = dict.fromkeys(ref for ref in refs_in if ref.startswith("data:"))
         rows: dict[str, Record | None] = {}
         for ref in refs:
             table, _, key = ref.removeprefix("data:").partition("/")
@@ -152,8 +177,66 @@ def _judged(
 ) -> tuple[ClaimCheck, bool]:
     """The check after the claim judge. Returns it and whether the judge's answer was
     unusable. An outage (ModelUnavailable) propagates: the run stops, nothing is judged."""
+    passages = _passages(claim.via, evidence, rows)
+    if not passages:
+        return check, False  # only web search: already needs a person
+    try:
+        problems, doubt = _assess(judge, claim.text, passages)
+    except ModelUnavailable:  # an outage or a spent budget: stop, judge nothing
+        raise
+    except ModelError:
+        problem = "the claim judge's answer was unusable: a person must confirm it"
+        verdict: Verdict = "needs_review"
+        return ClaimCheck(check.text, check.via, verdict, (*check.problems, problem)), True
+    if problems:  # proven failures fail the claim, whatever else the judge said
+        return ClaimCheck(check.text, check.via, "fail", (*check.problems, *problems)), False
+    if doubt:
+        return ClaimCheck(check.text, check.via, "needs_review", (*check.problems, doubt)), True
+    return check, False
+
+
+def _statements(
+    judge: ClaimJudge, extractor: ClaimExtractor, copy: str, pool: list[Passage]
+) -> tuple[list[str], list[str]]:
+    """Every factual statement in the copy, judged against the story's own sources (ADR 0017).
+    Returns problems for the writer and doubts for the person who approves."""
+    try:
+        extraction = extractor.extract(copy)
+    except ModelUnavailable:
+        raise
+    except ModelError:
+        return [], ["the claim extractor's answer was unusable: a person must check every "
+                    "statement in the copy"]  # fmt: skip
+    doubts = [f"the claim extractor {'; '.join(extraction.gaps[:3])}: a person must check "
+              "the copy"] if extraction.gaps else []  # fmt: skip
+    if not pool:
+        doubts.append("statements in the copy weren't judged: the story has no evidence or data "
+                      "rows to check them against")  # fmt: skip
+        return [], doubts
+    problems = []
+    for statement in extraction.statements:
+        try:
+            found, doubt = _assess(judge, statement.text, pool)
+        except ModelUnavailable:
+            raise
+        except ModelError:
+            doubts.append(f'the claim judge couldn\'t judge "{statement.sentence[:80]}"')
+            continue
+        found = [p.replace("nothing it cites supports it", "nothing the story cites supports it")
+                 for p in found]  # fmt: skip
+        said = f'the copy says "{statement.sentence[:120]}" ({statement.text[:120]})'
+        problems += [f"{said}: {p}" for p in found]
+        if doubt and not found:
+            doubts.append(f'"{statement.sentence[:80]}": {doubt}')
+    return problems, doubts
+
+
+def _passages(
+    refs: Iterable[str], evidence: Mapping[str, StoredEvidence], rows: Mapping[str, Record | None]
+) -> list[Passage]:
+    """What a judge may read: data rows and evidence, never web search results (ADR 0015)."""
     passages = []
-    for ref in dict.fromkeys(claim.via):
+    for ref in dict.fromkeys(refs):
         row = rows.get(ref)
         if row is not None:
             text = "\n".join(f"{k}: {v}" for k, v in row.fields.items() if v and k != "id")
@@ -162,18 +245,15 @@ def _judged(
             item = evidence[ref].item
             when = item.published_at.date().isoformat() if item.published_at else "undated"
             header = f"{item.kind} from {item.source or 'unknown'}, {when}"
-            passages.append(Passage(ref, header, item.text, item.published_at))
-    if not passages:
-        return check, False  # only web search: already needs a person
-    try:
-        judgement = judge.judge(claim.text, passages)
-        labels = judgement.labels
-    except ModelUnavailable:  # an outage or a spent budget: stop, judge nothing
-        raise
-    except ModelError:
-        problem = "the claim judge's answer was unusable: a person must confirm it"
-        verdict: Verdict = "needs_review"
-        return ClaimCheck(check.text, check.via, verdict, (*check.problems, problem)), True
+            trusted = item.kind == "x_post"  # its handle and date come from X, not its own text
+            passages.append(Passage(ref, header, item.text, item.published_at, trusted))
+    return passages
+
+
+def _assess(judge: ClaimJudge, text: str, passages: list[Passage]) -> tuple[list[str], str]:
+    """The judge's proven problems with `text`, and a doubt a person must settle ("" if none).
+    Raises ModelError when the answer is unusable."""
+    judgement = judge.judge(text, passages)
     # Data rows are current. Undated evidence is as old as can be when it supports, and as
     # new as can be when it contradicts: it never outranks a dated passage in its favour.
     rows_now = {p.id for p in passages if p.published is None and p.id.startswith("data:")}
@@ -184,6 +264,7 @@ def _judged(
             return _NEWEST
         return published[ref] or (_OLDEST if supporting else _NEWEST)
 
+    labels = judgement.labels
     supported = [age(lab.id, True) for lab in labels if lab.label == "supports"]
     latest = max(supported) if supported else None
     problems = [] if supported else ["nothing it cites supports it"]
@@ -192,13 +273,11 @@ def _judged(
         # (a vote moved, then moved again).
         if lab.label == "contradicts" and (latest is None or age(lab.id, False) >= latest):
             problems.append(f'{lab.id} contradicts it: "{lab.span}"')
-    if problems:  # proven failures fail the claim, whatever else the judge said
-        return ClaimCheck(check.text, check.via, "fail", (*check.problems, *problems)), False
+    doubt = ""
     if judgement.unproven:
-        unproven = (f"the claim judge said {', '.join(judgement.unproven)} contradicts it but "
-                    "couldn't show where: a person must confirm it")  # fmt: skip
-        return ClaimCheck(check.text, check.via, "needs_review", (*check.problems, unproven)), True
-    return check, False
+        doubt = (f"the claim judge said {', '.join(judgement.unproven)} contradicts it but "
+                 "couldn't show where: a person must confirm it")  # fmt: skip
+    return problems, doubt
 
 
 def _check_claim(

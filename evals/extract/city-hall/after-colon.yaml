@@ -1,0 +1,7 @@
+# A fact after a colon.
+copy: |
+  Committee vote
+
+  The result: the committee approved the transit budget 7-2.
+expect:
+  statements_include: [["committee", "7-2"]]

@@ -1,0 +1,199 @@
+"""Verifier v2, part 2 (ADR 0017): every factual statement in the copy, not just the listed
+claims, is checked against the story's own sources, and every quote's speaker with it."""
+
+from typing import Any
+
+from newsroom_agents.claim_judge import ClaimJudge
+from newsroom_agents.extractor import ClaimExtractor, sentences
+from newsroom_agents.models import ModelTask, ScriptedModel
+from newsroom_agents.prompts import load_prompt
+from newsroom_agents.verifier import Verifier
+
+
+def _cases() -> Any:
+    import importlib.util
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location(
+        "claim_judge_cases", Path(__file__).with_name("test_claim_judge.py")
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+J = _cases()
+V = J.V
+BODY_SENTENCES = sentences(f"{V.GOOD.headline}\n{V.GOOD.dek}\n{V.GOOD.body}")
+
+# What a careful extractor says about GOOD: its facts, and the quote with its speaker.
+STATEMENTS = {
+    "statements": [
+        {"statement": "The transit budget vote moves to March 12",
+         "sentence": "Transit budget vote moves to March 12"},
+        {"statement": "The plan cleared committee 7-2",
+         "sentence": "The plan cleared committee 7-2."},
+        {"statement": "The full council vote on the transit budget moves to March 12, 2027",
+         "sentence": "The full council vote on the transit budget moves to March 12, 2027, the "
+                     "council said."},
+        {"statement": "The plan cleared committee 7-2 on Nov. 17",
+         "sentence": "The plan cleared committee 7-2 on Nov. 17."},
+        {"statement": "Mayor Maria Alvarez wrote \"We're not done yet\"",
+         "sentence": "\"We're not done yet,\" Mayor Maria Alvarez wrote."},
+    ],
+    "no_facts": [],
+}  # fmt: skip
+
+
+def verify(extract: Any, judge: Any = None, evidence: Any = None) -> tuple[Any, ScriptedModel]:
+    model = ScriptedModel({"extract.claims": extract, "judge.claim": judge or J.supports_all})
+    verifier = Verifier(V.Facts(), judge=ClaimJudge(model, load_prompt("judge-claims")),
+                        extractor=ClaimExtractor(model, load_prompt("extract-claims")))  # fmt: skip
+    pool = {e.id: e for e in (evidence or [V.COUNCIL, V.MAYOR])}
+    return verifier.verify(V.GOOD, pool), model
+
+
+def test_every_statement_is_judged_against_the_storys_own_sources() -> None:
+    result, model = verify([STATEMENTS])
+    assert result.outcome == "pass", result.problems
+    [extract] = [t for t in model.tasks if t.name == "extract.claims"]
+    assert [d.id for d in extract.data] == ["copy"]  # the copy only: no sources, no claims
+    judged = [t.data[0].text for t in model.tasks if t.name == "judge.claim"]
+    assert 'Mayor Maria Alvarez wrote "We\'re not done yet"' in judged
+    said = 'Mayor Maria Alvarez wrote "We\'re not done yet"'
+    task = next(t for t in model.tasks if t.data[0].text == said)  # all the story's sources
+    abouts = {d.text for d in task.data if d.id.endswith(".about")}
+    assert {
+        "x_post from @CityCouncil, 2026-11-24",
+        "x_post from @MayorAlvarez, 2026-11-24",
+    } <= abouts
+
+
+def test_a_statement_nothing_supports_sends_the_story_back() -> None:
+    def judge(task: ModelTask) -> dict[str, Any]:
+        if task.data[0].text == 'Mayor Maria Alvarez wrote "We\'re not done yet"':  # wrong speaker
+            return {"labels": [J.label(d.id, "silent") for d in J._passages(task)]}
+        answer: dict[str, Any] = J.supports_all(task)
+        return answer
+
+    result, _ = verify([STATEMENTS], judge)
+    assert result.outcome == "fixable"
+    assert any("We're not done yet" in p and "nothing the story cites supports it" in p
+               for p in result.problems)  # fmt: skip
+
+
+def test_a_skipped_sentence_means_a_person_must_check() -> None:
+    lazy = {"statements": STATEMENTS["statements"][:2], "no_facts": []}
+    result, _ = verify([lazy])
+    assert any("extractor" in r for r in result.human_reasons)
+
+
+def test_a_sentence_not_in_the_copy_means_a_person_must_check() -> None:
+    made_up = {"statements": [*STATEMENTS["statements"],
+               {"statement": "The mayor resigned", "sentence": "The mayor resigned."}],
+               "no_facts": []}  # fmt: skip
+    result, _ = verify([made_up])
+    assert any("extractor" in r for r in result.human_reasons)
+
+
+def test_a_quote_with_no_statement_means_a_person_must_check() -> None:
+    no_speaker = {"statements": STATEMENTS["statements"][:4],
+                  "no_facts": ["\"We're not done yet,\" Mayor Maria Alvarez wrote."]}  # fmt: skip
+    result, _ = verify([no_speaker])
+    assert any("extractor" in r for r in result.human_reasons)
+
+
+def test_list_markers_and_headings_are_not_copy() -> None:
+    assert sentences("## Facts\n- a 10% fare\n2. two lines") == ["Facts", "a 10% fare", "two lines"]
+
+
+def test_sentences_split_sensibly() -> None:
+    assert sentences('He said "No." Then he left.\n\nThe vote is 7-2. Mr. Lee agreed.') == [
+        'He said "No."', "Then he left.", "The vote is 7-2.", "Mr. Lee agreed."]  # fmt: skip
+
+
+# --- adversarial: an extractor that hides a statement must leave a gap ---
+
+
+def gaps(copy: str, answer: dict[str, Any]) -> list[str]:
+    model = ScriptedModel({"extract.claims": [answer]})
+    return ClaimExtractor(model, load_prompt("extract-claims")).extract(copy).gaps
+
+
+def test_a_tiny_no_facts_entry_covers_nothing() -> None:
+    assert gaps("The mayor was indicted for fraud.", {"statements": [], "no_facts": ["e"]})
+    assert gaps("The mayor was indicted for fraud.", {"statements": [], "no_facts": ["."]})
+
+
+def test_half_a_merged_sentence_leaves_a_gap() -> None:
+    copy = "The vote went to Plan B. The mayor was indicted for fraud."
+    answer = {"statements": [{"statement": "The vote went to Plan B",
+                              "sentence": "The vote went to Plan B."}], "no_facts": []}  # fmt: skip
+    assert gaps(copy, answer)
+
+
+def test_a_parenthetical_with_a_number_must_be_in_a_statement() -> None:
+    copy = "The mayor (indicted on 3 counts Monday) spoke."
+    answer = {"statements": [{"statement": "The mayor spoke", "sentence": copy}], "no_facts": []}
+    assert any("3" in g for g in gaps(copy, answer))
+
+
+def test_a_blockquote_needs_a_speaker() -> None:
+    copy = "Mayor Alvarez posted:\n> We're not done yet."
+    answer = {"statements": [], "no_facts": ["Mayor Alvarez posted:", "We're not done yet."]}
+    assert any("speaker" in g for g in gaps(copy, answer))
+
+
+def test_a_quote_must_be_in_a_statement_from_its_own_sentence() -> None:
+    copy = 'Patel spoke first. "We are not done," Alvarez said.'
+    answer = {"statements": [
+        {"statement": 'Patel said "We are not done"', "sentence": "Patel spoke first."},
+        {"statement": "Alvarez spoke", "sentence": '"We are not done," Alvarez said.'}],
+        "no_facts": []}  # fmt: skip
+    assert any("speaker" in g for g in gaps(copy, answer))
+
+
+def test_a_careful_answer_has_no_gaps() -> None:
+    copy = 'The vote went to Plan B. "We are not done," Alvarez said on Nov. 3.'
+    answer = {"statements": [
+        {"statement": "The vote went to Plan B", "sentence": "The vote went to Plan B."},
+        {"statement": 'Alvarez said "We are not done" on Nov. 3',
+         "sentence": '"We are not done," Alvarez said on Nov. 3.'}], "no_facts": []}  # fmt: skip
+    assert gaps(copy, answer) == []
+
+
+def test_an_outage_during_extraction_stops_the_run() -> None:
+    import pytest
+
+    from newsroom_agents.models import ModelUnavailable
+
+    class Down:
+        def complete(self, task: ModelTask) -> Any:
+            if task.name == "extract.claims":
+                raise ModelUnavailable("claude timed out")
+            return ScriptedModel({"judge.claim": J.supports_all}).complete(task)
+
+    judge = ClaimJudge(Down(), load_prompt("judge-claims"))
+    verifier = Verifier(
+        V.Facts(), judge=judge, extractor=ClaimExtractor(Down(), load_prompt("extract-claims"))
+    )
+    with pytest.raises(ModelUnavailable):
+        verifier.verify(V.GOOD, {e.id: e for e in [V.COUNCIL, V.MAYOR]})
+
+
+def test_an_unusable_extraction_goes_to_a_person() -> None:
+    result, _ = verify([])  # no scripted answer: a ModelError
+    assert any("extractor" in r for r in result.human_reasons)
+
+
+def test_data_rows_the_writer_was_given_are_in_the_statement_pool() -> None:
+    model = ScriptedModel({"extract.claims": [STATEMENTS], "judge.claim": J.supports_all})
+    verifier = Verifier(V.Facts(), judge=ClaimJudge(model, load_prompt("judge-claims")),
+                        extractor=ClaimExtractor(model, load_prompt("extract-claims")))  # fmt: skip
+    verifier.verify(
+        V.GOOD, {e.id: e for e in [V.COUNCIL, V.MAYOR]}, records=["data:people/1301"]
+    )  # fmt: skip — Dev Patel: no claim cites him
+    first = STATEMENTS["statements"][0]["statement"]
+    statement_tasks = [t for t in model.tasks if t.data[0].text == first]
+    assert any("Dev Patel" in d.text for d in statement_tasks[0].data)

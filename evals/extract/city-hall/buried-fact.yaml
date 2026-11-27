@@ -1,0 +1,7 @@
+# A fact the writer might not list as a claim, mid-paragraph.
+copy: |
+  Council vote moves to March 12
+
+  The vote was set for Feb. 2. The plan includes a 10% fare increase, the council said. Members will hear public comment first.
+expect:
+  statements_include: [["10%", "fare"], ["feb. 2"], ["public comment"]]

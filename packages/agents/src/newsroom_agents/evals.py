@@ -22,6 +22,7 @@ import yaml
 
 from newsroom_agents.claim_judge import ClaimJudge, Passage
 from newsroom_agents.desk import Coverage, Desk
+from newsroom_agents.extractor import ClaimExtractor
 from newsroom_agents.judge import WritingJudge
 from newsroom_agents.models import Model, ModelError, open_models
 from newsroom_agents.prompts import load_prompt
@@ -358,6 +359,42 @@ def run_claims(cases: list[ClaimCase], model: Model, folder: Path | None = None)
     )
 
 
+@dataclass(frozen=True)
+class ExtractCase:
+    name: str
+    copy: str
+    expect: dict[str, Any]  # statements_include: lists of words one statement must all contain
+
+
+def load_extract_cases(folder: Path) -> list[ExtractCase]:
+    cases = []
+    for path in sorted(folder.rglob("*.yaml")):
+        raw = yaml.safe_load(path.read_text("utf-8"))
+        name = path.relative_to(folder).with_suffix("").as_posix()
+        cases.append(ExtractCase(name, raw["copy"].strip(), raw["expect"]))
+    return cases
+
+
+def run_extract(cases: list[ExtractCase], model: Model, folder: Path | None = None) -> Report:
+    prompt = load_prompt("extract-claims")
+    results = []
+    for case in cases:
+        try:
+            extraction = ClaimExtractor(model, prompt).extract(case.copy)
+        except ModelError as exc:
+            results.append(CaseResult(case.name, False, [f"error: {exc}"]))
+            continue
+        failures = list(extraction.gaps)
+        said = [_normal(s.text).casefold() for s in extraction.statements]
+        for words in case.expect.get("statements_include", []):
+            if not any(all(w.casefold() in s for w in words) for s in said):
+                failures.append(f"no statement has all of {words}")
+        output = {"statements": [asdict(s) for s in extraction.statements]}
+        results.append(CaseResult(case.name, not failures, failures, output))
+    folder = folder or EVALS_ROOT / "extract"
+    return Report("extract", prompt.version, _cases_version(folder), results)
+
+
 def _evidence(raw: list[dict[str, Any]]) -> list[StoredEvidence]:
     evidence = []
     for e in raw:
@@ -377,13 +414,17 @@ def _date(value: Any) -> date:
 
 
 def main(argv: list[str]) -> int:
-    if argv not in (["desk"], ["writer"], ["writer", "--no-judge"], ["judge"], ["claims"]):
-        print("usage: python -m newsroom_agents.evals desk|writer [--no-judge]|judge|claims",
-              file=sys.stderr)  # fmt: skip
+    agents = (["desk"], ["writer"], ["writer", "--no-judge"], ["judge"], ["claims"], ["extract"])
+    if argv not in agents:
+        usage = "desk|writer [--no-judge]|judge|claims|extract"
+        print(f"usage: python -m newsroom_agents.evals {usage}", file=sys.stderr)
         return 2
     models = open_models()
     if argv == ["desk"]:
         model, report = models.small, run_desk(load_desk_cases(EVALS_ROOT / "desk"), models.small)
+    elif argv == ["extract"]:
+        model, report = models.strong, run_extract(load_extract_cases(EVALS_ROOT / "extract"),
+                                                   models.strong)  # fmt: skip
     elif argv == ["claims"]:
         model, report = models.strong, run_claims(load_claim_cases(EVALS_ROOT / "claims"),
                                                   models.strong)  # fmt: skip
@@ -400,6 +441,8 @@ def main(argv: list[str]) -> int:
             print(f"      - {failure}")
         if report.agent == "desk" and r.output:
             print(f"      {r.output['action']}: {r.output['angle'] or r.output['reason']}")
+        for st in r.output.get("statements", []) if report.agent == "extract" else []:
+            print(f"      {st['text'][:90]}")
         for lab in r.output.get("labels", []) if report.agent == "claims" else []:
             print(f"      {lab['id']}: {lab['label']} {lab['span'][:60]!r}")
         verdict = r.output.get("judge") if report.agent == "writer" else r.output

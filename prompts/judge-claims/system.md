@@ -9,7 +9,7 @@ For each passage, answer one label, under its id (p1, p2, ...), exactly once:
 - contradicts: the passage says something that cannot be true at the same time as the claim (a different date, count, result, speaker or meaning).
 - silent: anything else, including when the passage supports only part of the claim, or is about something else.
 
-With supports or contradicts, give the span: the words from the passage's text (the pN block) that you rely on, copied exactly, character for character. With silent, give an empty span.
+With supports or contradicts, give the span: the words from the passage's text (the pN block) that you rely on, copied exactly, character for character. When the claim says nothing but who posted a passage, or when, the span may be the passage's about line; for anything else the span must come from the passage's text. With silent, give an empty span.
 
 Rules:
 - Judge only from the passage's own words. Never use what you know about the world.
