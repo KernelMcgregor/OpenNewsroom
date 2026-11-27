@@ -1,0 +1,143 @@
+"""Assignments (spec: Assignments, "research this topic"; ADR 0023).
+
+research: a person's topic is searched on X (recent search, one page of at most 12 posts, inside
+the beat's read budget) and the web (inside the search budget); a source that fails is noted on
+the pitch and the rest carry on; everything found is stored as evidence (untrusted data, with the
+watchlist's trust for accounts it knows and low trust for anyone else, and web search results as
+leads), and the pitch agent comes back with findings, angles and sourcing strength. Nothing is
+written yet.
+
+write: the angle the person picks becomes the desk's decision, and the normal pipeline takes over:
+the desk's rules, threads, the sourcing rule (a lead stays a lead), the writer, the editor pass and
+the full verifier. An assigned story always waits in the queue for a person (the publish gate is
+for sweeps), and it doesn't count against the daily cap a person asked past.
+"""
+
+from datetime import UTC, datetime, timedelta
+from typing import Protocol
+
+from newsroom_agents.budget import BudgetedModel, BudgetReached
+from newsroom_agents.desk import DeskDecision
+from newsroom_agents.models import Models, ModelUnavailable
+from newsroom_agents.pitch import Pitch, Pitcher
+from newsroom_agents.prompts import load_prompt
+from newsroom_agents.scout import TRUST_ORDER, Candidate, XPost
+from newsroom_agents.web_search import WebSearch
+from newsroom_core.beatpack import BeatPack
+from newsroom_core.home import Home
+from newsroom_core.ids import new_story_id
+from newsroom_core.pipeline import Pipeline, Result
+from newsroom_memory.assignments import Assignment, AssignmentStore
+from newsroom_memory.evidence import EvidenceItem, EvidenceStore, Trust
+from newsroom_memory.usage import UsageLedger
+
+LOOKBACK = timedelta(days=3)
+MAX_POSTS, MAX_HITS = 12, 8  # what one assignment reads from X and from the web
+
+
+class AssignmentError(ValueError):
+    pass
+
+
+class TopicSearch(Protocol):
+    def search(self, topic: str, since: datetime) -> list[XPost]: ...
+
+
+def research(
+    pack: BeatPack,
+    home: Home,
+    topic: str,
+    now: datetime,
+    models: Models,
+    x: TopicSearch | None = None,
+    web: WebSearch | None = None,
+) -> Assignment:
+    """Search for the topic, store what's found, and pitch it. Sources that fail are skipped
+    (the pitch says what was found); a model outage or a spent budget raises."""
+    topic = " ".join(topic.split())
+    if not topic:
+        raise AssignmentError("give a topic to research")
+    now = now.astimezone(UTC).replace(microsecond=0)
+    trust = {w.handle.casefold(): w.trust for w in pack.sources.x_watchlist or []}
+    posts: list[EvidenceItem] = []
+    hits: list[EvidenceItem] = []
+    problems: list[str] = []
+    if x is not None:
+        try:
+            for post in x.search(topic, now - LOOKBACK)[:MAX_POSTS]:
+                known: Trust = trust.get(post.handle.casefold(), "low")
+                posts.append(EvidenceItem(post.url, "x_post", known, post.text, post.handle,
+                                          None, post.created_at))  # fmt: skip
+        except (ModelUnavailable, BudgetReached):
+            raise
+        except Exception as exc:  # a source failing costs that source, not the assignment
+            problems.append(f"x: {exc}")
+        problems += [f"x: {w}" for w in getattr(x, "warnings", [])]
+    if web is not None:
+        try:
+            for hit in web.search(topic, LOOKBACK.days)[:MAX_HITS]:
+                text = f"{hit.title}\n\n{hit.content}" if hit.content else hit.title
+                host = hit.url.split("/")[2].removeprefix("www.") if "//" in hit.url else None
+                hits.append(EvidenceItem(hit.url, "search_result", "low", text, host, hit.title,
+                                         hit.published_at))  # fmt: skip
+        except Exception as exc:
+            problems.append(f"web: {exc}")
+    items = posts + hits
+    store = EvidenceStore(home.engine)
+    ids = list(dict.fromkeys(store.add(item, fetched_at=now) for item in items))
+    evidence = [e for e in map(store.get, ids) if e is not None]
+    pitcher = Pitcher(_budgeted(pack, home, models, now).strong, load_prompt("pitch"))
+    pitch = pitcher.pitch(pack.beat.beat, topic, evidence)
+    assignment_id = new_story_id(now).replace("st_", "as_", 1)
+    AssignmentStore(home.engine).add(assignment_id, pack.beat.beat, topic, now,
+                                     pitch.to_json() | {"evidence_ids": ids,
+                                                        "problems": problems})  # fmt: skip
+    found = AssignmentStore(home.engine).get(assignment_id)
+    assert found is not None
+    return found
+
+
+def write(
+    pack: BeatPack, home: Home, assignment_id: str, angle: int, now: datetime, models: Models
+) -> Result:
+    """Write the picked angle (1-based) through the normal pipeline."""
+    assignments = AssignmentStore(home.engine)
+    assignment = assignments.get(assignment_id)
+    if assignment is None or assignment.beat != pack.beat.beat:
+        raise AssignmentError(f"no assignment {assignment_id} on {pack.beat.beat}")
+    if assignment.status != "pitched":
+        raise AssignmentError(f"{assignment_id} is {assignment.status}, not waiting for an angle")
+    pitch = Pitch.from_json(assignment.pitch)
+    if not 1 <= angle <= len(pitch.angles):
+        raise AssignmentError(f"{assignment_id} has no angle {angle} "
+                              f"(it has {len(pitch.angles)})")  # fmt: skip
+    chosen = pitch.angles[angle - 1]
+    now = now.astimezone(UTC).replace(microsecond=0)
+    store = EvidenceStore(home.engine)
+    evidence = [e for e in map(store.get, chosen.evidence_ids) if e is not None]
+    texts = [assignment.topic, chosen.angle, *(e.item.text for e in evidence)]
+    mentioned = {m.entity_id for t in texts for m in pack.index.find_mentions(t)}
+    # A watched account's own post is about it, named or not (as the scout counts it).
+    authors = {pack.index.resolve(e.item.source) for e in evidence
+               if e.item.kind == "x_post" and e.item.source}  # fmt: skip
+    entities = sorted(mentioned | {a for a in authors if a})
+    seen = [e.item.published_at or now for e in evidence] or [now]
+    candidate = Candidate(tuple(entities), tuple(e.id for e in evidence), min(seen), max(seen),
+                          max((e.item.trust for e in evidence), key=TRUST_ORDER.__getitem__,
+                              default="low"))  # fmt: skip
+    decision = DeskDecision("pitch", f"assigned: {assignment.topic}", chosen.story_type,  # type: ignore[arg-type]
+                            chosen.angle, None, candidate.evidence_ids)  # fmt: skip
+    budgeted = _budgeted(pack, home, models, now)
+    pipeline = Pipeline.open(pack, home.engine, home.stories, budgeted.small, budgeted.strong,
+                             judge=budgeted.strong, editor=budgeted.strong)  # fmt: skip
+    result = pipeline.process(candidate, now, decision=decision)
+    if result.story_id is not None:
+        assignments.mark(assignment_id, "written", result.story_id)
+    return result
+
+
+def _budgeted(pack: BeatPack, home: Home, models: Models, now: datetime) -> Models:
+    usage, limit = UsageLedger(home.engine), pack.beat.budget.llm_usd_per_day
+    small, strong = (BudgetedModel(m, usage, pack.beat.beat, limit, now=lambda: now)
+                     for m in (models.small, models.strong))  # fmt: skip
+    return Models(small, strong)

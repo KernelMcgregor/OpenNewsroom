@@ -1,0 +1,8 @@
+# Nothing found is about the topic: no story yet.
+beat: city-hall
+topic: the new stadium deal
+evidence:
+  - {id: ev_parks, kind: search_result, trust: low, source: "news.example.org", published: 2026-11-24, text: "Parks Board delays pool vote. The board put off its vote on the pool."}
+expect:
+  sourcing: [weak]
+  angles: [0, 0]

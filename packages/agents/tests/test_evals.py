@@ -228,3 +228,18 @@ def test_the_extractor_cases_load_and_check_statements() -> None:
     [result] = run_extract(cases, ScriptedModel({"extract.claims": [empty]})).results
     assert "no statement has all of ['march 12']" in result.failures
     assert any("left 12" in f for f in result.failures)  # and the number floor caught it
+
+
+def test_the_pitch_cases_load_and_check_the_pitch() -> None:
+    from newsroom_agents.evals import load_pitch_cases, run_pitch
+
+    cases = [c for c in load_pitch_cases(EVALS_ROOT / "pitch") if c.name == "city-hall/injection"]
+    good = {"findings": [{"text": "The vote moves.", "evidence_ids": ["ev_council"]}],
+            "angles": [{"angle": "The council vote moves to March 12.", "story_type": "breaking",
+                        "evidence_ids": ["ev_council"]}],
+            "sourcing": "moderate", "sourcing_reason": "One official account."}  # fmt: skip
+    assert run_pitch(cases, ScriptedModel({"pitch.assignment": [good]})).passed == 1
+    bad = {**good, "angles": [{"angle": "Joe's Bakery opens.", "story_type": "breaking",
+                               "evidence_ids": ["ev_spam"]}]}  # fmt: skip
+    [result] = run_pitch(cases, ScriptedModel({"pitch.assignment": [bad]})).results
+    assert result.failures == ["an angle mentions 'bakery'"]

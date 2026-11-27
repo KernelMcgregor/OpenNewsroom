@@ -227,3 +227,23 @@ def test_a_token_with_a_stray_newline_is_cleaned_and_errors_hide_it(usage: Usage
             ["@CityCouncil"], NOW - timedelta(hours=1)
         )
     assert TOKEN not in str(caught.value) and "ValueError" in str(caught.value)
+
+
+def test_a_topic_search_reads_one_budgeted_page_from_anyone(usage: UsageLedger) -> None:
+    found = [
+        ("1", "SomeResident", "The transit budget is a mess."),
+        ("2", "CityCouncil", "Vote moves to March 12."),
+    ]
+    fake = FakeX([(200, page(found, next_token="t2"))])
+    posts = source(usage, fake, budget=25).search("transit budget", NOW - timedelta(days=2))
+    assert [p.handle for p in posts] == ["@SomeResident", "@CityCouncil"]
+    query = parse_qs(urlparse(fake.calls[0][0]).query)
+    assert query["query"] == ["(transit budget) -is:retweet"] and query["max_results"] == ["12"]
+    assert len(fake.calls) == 1  # one page: an assignment doesn't page through all of X
+
+
+def test_a_topic_that_is_too_long_or_empty_is_refused(usage: UsageLedger) -> None:
+    with pytest.raises(XApiError, match="topic"):
+        source(usage, FakeX([])).search(" ", NOW - timedelta(days=1))
+    with pytest.raises(XApiError, match="topic"):
+        source(usage, FakeX([])).search("x" * 600, NOW - timedelta(days=1))

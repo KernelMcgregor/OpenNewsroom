@@ -74,17 +74,39 @@ class XApiSource:
             if not _HANDLE.fullmatch(handle):
                 raise XApiError(f"not an X handle: {handle!r}")
         wanted = {h[1:].casefold() for h in handles}
-        now = self._now()
-        since = max(since, now - timedelta(days=7) + timedelta(minutes=1))  # recent search: 7 days
-        posts: list[XPost] = []
         queries = _queries(handles)
         # When the budget runs out part-way, later queries go unsearched: start somewhere new
         # each day so the same handles aren't always the ones left out.
-        start = now.astimezone(UTC).date().toordinal() % len(queries) if queries else 0
+        today = self._now().astimezone(UTC).date().toordinal()
+        start = today % len(queries) if queries else 0
         queries = queries[start:] + queries[:start]
+        return self._run(queries, since, lambda p: p.handle[1:].casefold() in wanted)
+
+    def search(self, topic: str, since: datetime, limit: int = 12) -> list[XPost]:
+        """Recent posts from anyone about a topic a person asked to research (an assignment):
+        one page of at most `limit` posts (X's minimum page is 10), inside the read budget."""
+        self.warnings = []
+        query = f"({' '.join(topic.split())}) -is:retweet"
+        overhead = len(query) - len(" ".join(topic.split()))
+        if not topic.strip() or len(query) > MAX_QUERY:
+            raise XApiError(f"a topic must be 1 to {MAX_QUERY - overhead} characters")
+        return self._run([query], since, lambda p: True, max_pages=1, page=max(MIN_PAGE, limit))
+
+    def _run(
+        self,
+        queries: list[str],
+        since: datetime,
+        keep: Callable[[XPost], bool],
+        max_pages: int | None = None,
+        page: int = MAX_PAGE,
+    ) -> list[XPost]:
+        now = self._now()
+        since = max(since, now - timedelta(days=7) + timedelta(minutes=1))  # recent search: 7 days
+        posts: list[XPost] = []
         searched = False
         for n, query in enumerate(queries):
             next_token = None
+            pages = 0
             while True:
                 left = self._budget - int(self._usage.today(self._beat, "x_reads", now))
                 if left < MIN_PAGE:
@@ -92,12 +114,12 @@ class XApiSource:
                     if not searched:
                         raise BudgetExceeded(spent)
                     unsearched = len(queries) - n - (0 if next_token else 1)
-                    self.warnings.append(f"{spent}; {unsearched} watchlist query(ies) not searched")
+                    self.warnings.append(f"{spent}; {unsearched} query(ies) not searched")
                     return posts
                 params = {
                     "query": query,
                     "start_time": since.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                    "max_results": str(min(MAX_PAGE, left)),
+                    "max_results": str(min(page, MAX_PAGE, left)),
                     "tweet.fields": "created_at,author_id,note_tweet",
                     "expansions": "author_id",
                     "user.fields": "username",
@@ -122,10 +144,10 @@ class XApiSource:
                     body.get("includes", {}).get("users") or []
                 )
                 self._usage.add(self._beat, "x_reads", billed, now)
-                page = _parse(body, self.warnings)
-                posts += [p for p in page if p.handle[1:].casefold() in wanted]
+                posts += [p for p in _parse(body, self.warnings) if keep(p)]
                 next_token = body.get("meta", {}).get("next_token")
-                if not next_token:
+                pages += 1
+                if not next_token or (max_pages is not None and pages >= max_pages):
                     break
         return posts
 

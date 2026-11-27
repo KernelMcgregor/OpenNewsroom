@@ -86,7 +86,7 @@ class Desk:
             follows=out["follows"],
             evidence_ids=tuple(out["evidence_ids"]),
         )
-        _check(decision)
+        check_decision(decision)
         if decision.action == "skip":  # nothing downstream may act on a skip's leftovers
             return DeskDecision("skip", decision.reason, None, None, None, ())
         return decision
@@ -121,7 +121,7 @@ def _schema(evidence_ids: list[str], story_ids: list[str]) -> dict[str, Any]:
     }
 
 
-def _check(d: DeskDecision) -> None:
+def check_decision(d: DeskDecision) -> None:
     """Rules the schema can't say: what each action needs."""
     problem = None
     if d.action in ("pitch", "follow_up") and not (d.angle and d.story_type):
