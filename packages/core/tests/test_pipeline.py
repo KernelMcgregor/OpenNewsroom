@@ -418,3 +418,23 @@ def test_a_beat_can_turn_threads_off(setup) -> None:  # type: ignore[no-untyped-
     assert load_story(first.path).frontmatter.thread is None
     result = _again(setup, engine, {**PITCH, "evidence_ids": [NEWS]}, pack=none)
     assert load_story(result.path).frontmatter.type == "breaking"  # nothing to follow
+
+
+def test_a_story_from_before_threads_still_anchors_its_event(setup) -> None:  # type: ignore[no-untyped-def]
+    base, _, _ = setup
+    unthreaded = replace(base, beat=base.beat.model_copy(update={"thread_kinds": []}))
+    first, engine, _ = run(
+        setup, {"desk.decide": [PITCH], "writer.write": [STORY]}, pack=unthreaded
+    )
+    assert load_story(first.path).frontmatter.thread is None  # as slice 4 wrote them
+    result = _again(setup, engine, {**PITCH, "evidence_ids": [NEWS]})
+    frontmatter = load_story(result.path).frontmatter
+    assert frontmatter.type == "follow_up" and frontmatter.related == [first.story_id]
+    assert frontmatter.thread == THREAD
+
+
+def test_a_preview_on_a_running_thread_is_a_valid_story(setup) -> None:  # type: ignore[no-untyped-def]
+    first, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    result = _again(setup, engine, {**PITCH, "story_type": "preview", "evidence_ids": [NEWS]})
+    frontmatter = load_story(result.path).frontmatter  # validates against the story schema
+    assert (frontmatter.type, frontmatter.related) == ("preview", [first.story_id])

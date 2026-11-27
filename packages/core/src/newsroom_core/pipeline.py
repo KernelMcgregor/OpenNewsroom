@@ -17,6 +17,7 @@ to the thread's latest story, whatever the desk called it; the desk can still sk
 
 import contextlib
 import hashlib
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -176,10 +177,7 @@ class Pipeline:
     ) -> tuple[str | None, DeskDecision]:
         """The candidate's thread, and the desk's decision made a follow-up when the thread
         already has a story. `threads` maps our stories to their threads, newest first."""
-        kinds = set(DEFAULT_THREAD_KINDS if self.pack.beat.thread_kinds is None
-                    else self.pack.beat.thread_kinds)  # fmt: skip
-        split = (e.partition("/") for e in candidate.entities)
-        anchors = list(dict.fromkeys(f"thread/{k}-{slug}" for k, _, slug in split if k in kinds))
+        anchors = self._anchors(candidate.entities)
         if not anchors:  # no storyline of its own: a follow-up stays on the story it follows
             return (threads.get(decision.follows) if decision.follows else None), decision
         latest = next(((sid, t) for sid, t in threads.items() if t in anchors), None)
@@ -193,6 +191,13 @@ class Pipeline:
         story_type = "follow_up" if decision.story_type == "breaking" else decision.story_type
         return thread, replace(decision, action="follow_up", story_type=story_type,
                                follows=story_id, reason=why + decision.reason)  # fmt: skip
+
+    def _anchors(self, entities: Iterable[str]) -> list[str]:
+        """The threads these entities anchor, by id."""
+        kinds = set(DEFAULT_THREAD_KINDS if self.pack.beat.thread_kinds is None
+                    else self.pack.beat.thread_kinds)  # fmt: skip
+        split = (e.partition("/") for e in entities)
+        return sorted({f"thread/{k}-{slug}" for k, _, slug in split if k in kinds})
 
     def _with_followed(self, coverage: list[Coverage], follows: str | None) -> list[Coverage]:
         """The story a follow-up follows is always in the writer's coverage, first."""
@@ -224,7 +229,11 @@ class Pipeline:
         cited = {src.id for s in stories for src in s.frontmatter.sources}
         # A story the verifier blocked may never run, so it can't be what others follow.
         runnable = [s for s in stories if not _blocked(s.frontmatter)]
-        threads = {s.frontmatter.id: s.frontmatter.thread for s in runnable}
+        # A story saved without a thread (before threads, or under other thread_kinds) is on the
+        # thread its own entities anchor, so it still counts as the storyline's coverage.
+        threads = {s.frontmatter.id: s.frontmatter.thread
+                   or next(iter(self._anchors(s.frontmatter.entities)), None)
+                   for s in runnable}  # fmt: skip
         return coverage, cited, threads
 
     def _story(

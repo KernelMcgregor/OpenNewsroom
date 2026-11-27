@@ -10,8 +10,9 @@ The spec's dedupe rule says a candidate that matches an existing thread becomes 
 
 ## Decision
 - A beat pack names its storyline entities in `beat.yaml` `thread_kinds` (default `[event]`; `[]` turns threads off). This keeps the engine topic-agnostic: a sports pack might use `game`, a company pack `deal`.
-- A candidate naming one of those entities belongs to that entity's thread, `thread/<kind>-<slug>`. When it names several, the one with our most recent story wins, then the first by id.
+- A candidate naming one of those entities belongs to that entity's thread, `thread/<kind>-<slug>`. When it names several, the one with our most recent story wins; with no story on any of them, the first by thread id.
 - The pipeline applies the rule after the desk, in code. When the thread already has a story that wasn't rejected or blocked by the verifier, a pitch becomes a follow-up of the thread's latest story, and a follow-up naming a story off the thread is pointed at the thread's latest; a follow-up of an older story on the same thread is the desk's call and stands. A `breaking` pitch is retyped `follow_up`; a preview, recap or stat feature keeps its type (the spec's "follow-up or update"). The followed story is always in the writer's coverage, even when newer stories pushed it off the list. The desk can still skip. The `planned` event records the thread and why the decision changed.
+- A story saved without a thread (before this change, or under different `thread_kinds`) counts as being on the thread its own entities anchor, so old coverage still turns new pitches into follow-ups.
 - A new story with no thread entity gets no thread. A follow-up of it inherits the thread of the story it follows, if any.
 - The desk prompt is unchanged, so no eval run is needed.
 
