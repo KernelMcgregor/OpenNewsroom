@@ -189,10 +189,13 @@ def _with_stored(check: Verification, story: StoryFile) -> Verification:
         )
         for c in check.claims
     )
+    # The reasons a person was given (consistency flags, extractor doubts) stay on the record.
+    stored_reasons = front.review.needs_human if front.review else []
+    human = tuple(dict.fromkeys((*check.human_reasons, *stored_reasons)))
     if front.review is None or front.review.outcome == "pass":
-        return replace(check, claims=claims)
+        return replace(check, claims=claims, human_reasons=human)
     problems = tuple(dict.fromkeys((*front.review.problems, *check.problems)))
-    return replace(check, outcome="block", claims=claims, problems=problems)
+    return replace(check, outcome="block", claims=claims, problems=problems, human_reasons=human)
 
 
 def _review(check: Verification) -> dict[str, Any]:

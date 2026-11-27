@@ -254,3 +254,21 @@ def test_a_retry_of_a_normal_approval_still_refuses_when_todays_data_fails(home,
     votes.write_text(votes.read_text().replace(",7,2,passed", ",6,3,passed"))
     with pytest.raises(QueueError, match="7-2"):
         queue.approve(story_id, load_beat(pack_copy), LATER, by="editor")
+
+
+def test_approval_keeps_the_stored_reasons_a_person_was_given(home) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_core.storyfile import save_story
+
+    story_id, queue = queued(home, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    path = queue.path(story_id)
+    story = load_story(path)
+    flag = 'claim "x" contradicts our story st_01JB0000000000000000000000: "Feb. 2"'
+    review = story.frontmatter.review
+    assert review is not None
+    front = story.frontmatter.model_copy(
+        update={"review": review.model_copy(update={"needs_human": [*review.needs_human, flag]})}
+    )
+    save_story(type(story)(front, story.body), path)
+    approved = queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    after = load_story(approved.path).frontmatter.review
+    assert after is not None and flag in after.needs_human

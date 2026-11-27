@@ -460,3 +460,29 @@ def test_a_search_result_is_never_listed_as_where_a_quote_came_from(setup) -> No
     story = pipeline._story("st_01JE0000000000000000000000", NOW, candidate, "breaking", draft,
                             verification, pool, None, None)  # fmt: skip
     assert [s.id for s in story.frontmatter.sources] == ["ev_mayor"]
+
+
+def test_only_what_we_published_is_compared_with_a_new_story(setup) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_memory.ledger import StoryLedger
+
+    first, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    pack, _, stories = setup
+    pipeline = Pipeline.open(pack, engine, stories, ScriptedModel({}), ScriptedModel({}))
+    entities = ("event/transit-budget-vote",)
+    assert pipeline._published_claims(entities) == []  # queued: not something we published
+    stored = StoryLedger(engine).get(first.story_id)
+    assert stored is not None
+    approved = stored.frontmatter.model_copy(update={"status": "approved"})
+    StoryLedger(engine).save(approved, stored.body)  # approved, but nothing went live
+    assert pipeline._published_claims(entities) == []
+    live = stored.frontmatter.model_validate(
+        stored.frontmatter.model_dump(mode="json", exclude_none=True)
+        | {"status": "approved", "channels": {"site_markdown": {"status": "published"}}}
+    )
+    StoryLedger(engine).save(live, stored.body)  # approved, and a channel went live
+    assert len(pipeline._published_claims(entities)) == len(live.claims)
+    published = stored.frontmatter.model_copy(update={"status": "published"})
+    StoryLedger(engine).save(published, stored.body)
+    past = pipeline._published_claims(entities)
+    assert [p.text for p in past] == [c.text for c in published.claims]
+    assert past[0].id == f"{first.story_id}#0" and past[0].header.startswith("our story")

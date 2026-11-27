@@ -108,8 +108,8 @@ class PassageLabel:
 
 
 class ClaimJudge:
-    def __init__(self, model: Model, prompt: Prompt) -> None:
-        self._model, self._prompt = model, prompt
+    def __init__(self, model: Model, prompt: Prompt, name: str = "judge.claim") -> None:
+        self._model, self._prompt, self._name = model, prompt, name
 
     def judge(self, claim: str, passages: list[Passage]) -> Judgement:
         """A label for every passage, in order. Raises ModelError if the answer is unusable."""
@@ -118,7 +118,7 @@ class ClaimJudge:
         for key, p in zip(keys, passages, strict=True):
             blocks += [Untrusted(f"{key}.about", _flat(p.header)), Untrusted(key, p.text)]
         task = ModelTask(
-            name="judge.claim",
+            name=self._name,
             system=self._prompt.system,
             request=self._prompt.fill(),
             data=tuple(blocks),
@@ -127,7 +127,7 @@ class ClaimJudge:
         answer = self._model.complete(task).output["labels"]
         answered = [item["id"] for item in answer]
         if sorted(answered) != sorted(keys):
-            raise ModelError("judge.claim: the answer didn't label every passage exactly once")
+            raise ModelError(f"{self._name}: the answer didn't label every passage exactly once")
         by_key = {item["id"]: item for item in answer}
         claim_words = _words(claim)
         labels, unproven = [], []

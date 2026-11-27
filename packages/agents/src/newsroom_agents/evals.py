@@ -339,12 +339,16 @@ def load_claim_cases(folder: Path) -> list[ClaimCase]:
     return cases
 
 
-def run_claims(cases: list[ClaimCase], model: Model, folder: Path | None = None) -> Report:
-    prompt = load_prompt("judge-claims")
+def run_claims(
+    cases: list[ClaimCase], model: Model, folder: Path | None = None, agent: str = "claims"
+) -> Report:
+    """The claim judge's cases, or (agent="consistency") the consistency judge's: same shape."""
+    prompt = load_prompt("judge-consistency" if agent == "consistency" else "judge-claims")
     results = []
     for case in cases:
         try:
-            judgement = ClaimJudge(model, prompt).judge(case.claim, case.passages)
+            name = "judge.consistency" if agent == "consistency" else "judge.claim"
+            judgement = ClaimJudge(model, prompt, name).judge(case.claim, case.passages)
             labels = judgement.labels
         except ModelError as exc:
             results.append(CaseResult(case.name, False, [f"error: {exc}"]))
@@ -354,9 +358,7 @@ def run_claims(cases: list[ClaimCase], model: Model, folder: Path | None = None)
         failures += [f"{ref}: a contradiction quoting words it lacks" for ref in judgement.unproven]
         output = {"labels": [asdict(lab) for lab in labels]}
         results.append(CaseResult(case.name, not failures, failures, output))
-    return Report(
-        "claims", prompt.version, _cases_version(folder or EVALS_ROOT / "claims"), results
-    )
+    return Report(agent, prompt.version, _cases_version(folder or EVALS_ROOT / agent), results)
 
 
 @dataclass(frozen=True)
@@ -414,9 +416,10 @@ def _date(value: Any) -> date:
 
 
 def main(argv: list[str]) -> int:
-    agents = (["desk"], ["writer"], ["writer", "--no-judge"], ["judge"], ["claims"], ["extract"])
+    agents = (["desk"], ["writer"], ["writer", "--no-judge"], ["judge"], ["claims"], ["extract"],
+              ["consistency"])  # fmt: skip
     if argv not in agents:
-        usage = "desk|writer [--no-judge]|judge|claims|extract"
+        usage = "desk|writer [--no-judge]|judge|claims|extract|consistency"
         print(f"usage: python -m newsroom_agents.evals {usage}", file=sys.stderr)
         return 2
     models = open_models()
@@ -425,6 +428,9 @@ def main(argv: list[str]) -> int:
     elif argv == ["extract"]:
         model, report = models.strong, run_extract(load_extract_cases(EVALS_ROOT / "extract"),
                                                    models.strong)  # fmt: skip
+    elif argv == ["consistency"]:
+        cases = load_claim_cases(EVALS_ROOT / "consistency")
+        model, report = models.strong, run_claims(cases, models.strong, agent="consistency")
     elif argv == ["claims"]:
         model, report = models.strong, run_claims(load_claim_cases(EVALS_ROOT / "claims"),
                                                   models.strong)  # fmt: skip
@@ -443,7 +449,7 @@ def main(argv: list[str]) -> int:
             print(f"      {r.output['action']}: {r.output['angle'] or r.output['reason']}")
         for st in r.output.get("statements", []) if report.agent == "extract" else []:
             print(f"      {st['text'][:90]}")
-        for lab in r.output.get("labels", []) if report.agent == "claims" else []:
+        for lab in r.output.get("labels", []) if report.agent in ("claims", "consistency") else []:
             print(f"      {lab['id']}: {lab['label']} {lab['span'][:60]!r}")
         verdict = r.output.get("judge") if report.agent == "writer" else r.output
         if verdict and "readability" in verdict:
