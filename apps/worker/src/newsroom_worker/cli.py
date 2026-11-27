@@ -12,7 +12,7 @@ from newsroom_connectors import FactSourceError, open_fact_source
 from newsroom_core.beatpack import BeatPack, BeatPackError, load_beat
 from newsroom_core.home import DEFAULT_HOME, Home, open_home
 from newsroom_core.queue import Queue, QueueError
-from newsroom_core.run import RunReport, run_once
+from newsroom_core.run import GATE_ON, RunReport, run_once
 from newsroom_core.scheduler import BeatLocked, Scheduler, beat_lock
 from newsroom_core.storyfile import StoryFileError, load_story
 from newsroom_memory.events import EventLog
@@ -113,14 +113,16 @@ def run_beat(args: argparse.Namespace) -> int:
     try:
         with beat_lock(home, pack.beat.beat):
             since = now - timedelta(hours=args.hours) if args.hours else None
-            report = run_once(pack, home, models, now, since=since, offline=args.offline)
+            report = run_once(pack, home, models, now, since=since, offline=args.offline,
+                              queue=_gate_queue(pack, home))  # fmt: skip
     except BeatLocked as exc:
         print(f"{pack.beat.beat}: {exc}", file=sys.stderr)
         return 1
     finally:
         home.engine.dispose()
     print(f"{pack.beat.beat}: {_count(report.candidates, 'candidate')}, {report.queued} queued, "
-          f"{report.blocked} blocked, {report.skipped} skipped")  # fmt: skip
+          f"{report.published} published on their own, {report.blocked} blocked, "
+          f"{report.skipped} skipped")  # fmt: skip
     for line in report.lines:
         print(f"  {line}")
     for error in report.errors:
@@ -131,8 +133,10 @@ def run_beat(args: argparse.Namespace) -> int:
 
 
 def _schedule(pack: BeatPack, home: Home, models: Models, offline: bool) -> int:
+    queue = _gate_queue(pack, home)
+
     def sweep(pack: BeatPack, home: Home, models: Models, now: datetime, lane: str) -> RunReport:
-        return run_once(pack, home, models, now, offline=offline, lane=lane)
+        return run_once(pack, home, models, now, offline=offline, lane=lane, queue=queue)
 
     log = lambda line: print(line, flush=True)  # noqa: E731
     scheduler = Scheduler(pack, home, models, sweep=sweep, log=log)
@@ -155,6 +159,17 @@ def _x_thread() -> XThread | None:
     names = ("X_API_KEY", "X_API_SECRET", "X_ACCESS_TOKEN", "X_ACCESS_SECRET")
     values = [os.environ.get(n, "").strip() for n in names]
     return XThread(XCredentials(*values)) if all(values) else None
+
+
+def _gate_queue(pack: BeatPack, home: Home) -> Queue | None:
+    """The publish gate's way out (ADR 0022): a queue only when the beat turns the gate on."""
+    return _queue(home) if pack.beat.approval in GATE_ON else None
+
+
+def _queue(home: Home) -> Queue:
+    """The approval queue with the channels this machine is set up for."""
+    return Queue(home.engine, home.stories, home.site, os.environ.get("NEWSROOM_SITE_URL"),
+                 x_thread=_x_thread(), webhook=_webhook())  # fmt: skip
 
 
 def _webhook() -> Webhook | None:
@@ -191,8 +206,7 @@ def _beats_dir_option(parser: argparse.ArgumentParser) -> None:
 
 def run_queue(args: argparse.Namespace) -> int:
     home = open_home(args.home)
-    queue = Queue(home.engine, home.stories, home.site, os.environ.get("NEWSROOM_SITE_URL"),
-                  x_thread=_x_thread(), webhook=_webhook())  # fmt: skip
+    queue = _queue(home)
     now = datetime.now(UTC)
     try:
         if args.queue_command == "list":

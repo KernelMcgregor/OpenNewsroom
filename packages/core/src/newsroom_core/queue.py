@@ -1,10 +1,11 @@
-"""The approval queue (spec: Output format and publishers). Only a person moves a story past
-`queued`: approve re-verifies it against today's data (spec: Freshness) and publishes it to the
-beat's publishers; reject marks it rejected, which frees its evidence for future stories. A story
-the verifier still fails needs an explicit override, recorded with who gave it. Each publish is
-logged as it happens; an approved story whose channels didn't all publish can be approved again,
-which re-checks it and retries only those channels. One person at a time: two simultaneous
-approvals aren't guarded against yet (the API and worker will need that).
+"""The approval queue (spec: Output format and publishers). A person moves a story past `queued`,
+or the publish gate does for a clean story when the beat turns it on (ADR 0022), through the
+same approve: approve re-verifies it against today's data (spec: Freshness) and publishes it to
+the beat's publishers; reject marks it rejected, which frees its evidence for future stories. A
+story the verifier still fails needs an explicit override, recorded with who gave it. Each
+publish is logged as it happens; an approved story whose channels didn't all publish can be
+approved again, which re-checks it and retries only those channels. One person at a time: two
+simultaneous approvals aren't guarded against yet (the API and worker will need that).
 """
 
 from dataclasses import dataclass, field, replace

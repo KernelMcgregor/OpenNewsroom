@@ -435,3 +435,116 @@ def test_a_bad_search_key_skips_search_not_the_sweep(tmp_path: Path, monkeypatch
     report = run_once(load_beat(CITY_HALL), home, models({}), NOW, x=x, lane="full")
     assert x.reads and any("control characters" in e for e in report.errors)
     assert _cursor(home) == NOW
+
+
+# --- the publish gate (ADR 0022): off by default; on, only clean stories publish alone ---
+
+
+def _gate(tmp_path: Path, monkeypatch: Any, approval: str, clean: bool) -> tuple[Any, Any]:
+    from newsroom_agents.verifier import Verification
+    from newsroom_core.queue import Queue
+
+    monkeypatch.setattr(Verification, "auto_publishable", property(lambda self: clean))
+    home = open_home(tmp_path / "home")
+    pack = load_beat(CITY_HALL)
+    pack = replace(pack, beat=pack.beat.model_copy(update={"approval": approval}))
+    queue = Queue(home.engine, home.stories, home.site)
+    answers = {"desk.decide": [C.PITCH], "writer.write": [C.STORY]}
+    report = run_once(pack, home, models(answers), NOW, offline=True, queue=queue)
+    return report, home
+
+
+def _status(home: Any) -> str:
+    [path] = home.stories.rglob("*.md")
+    return str(load_story(path).frontmatter.status)
+
+
+def test_with_the_gate_off_a_clean_story_waits_for_a_person(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    report, home = _gate(tmp_path, monkeypatch, "queue", clean=True)
+    assert report.queued == 1 and report.published == 0 and _status(home) == "queued"
+
+
+def test_with_the_gate_on_a_clean_story_publishes_on_its_own(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    report, home = _gate(tmp_path, monkeypatch, "auto_after_checks", clean=True)
+    assert report.published == 1 and _status(home) == "published"
+    assert any("published on its own" in line for line in report.lines)
+    from newsroom_memory.events import EventLog
+
+    [path] = home.stories.rglob("*.md")
+    story_id = load_story(path).frontmatter.id
+    approved = next(e for e in EventLog(home.engine).history(story_id) if e.status == "approved")
+    assert approved.note["by"] == "newsroom (auto)"
+
+
+def test_with_the_gate_on_a_doubtful_story_still_waits(tmp_path: Path, monkeypatch: Any) -> None:
+    report, home = _gate(tmp_path, monkeypatch, "auto", clean=False)
+    assert report.published == 0 and _status(home) == "queued"
+
+
+def test_a_single_source_story_never_publishes_on_its_own(tmp_path: Path, monkeypatch: Any) -> None:
+    from newsroom_agents.verifier import Verification
+    from newsroom_core.queue import Queue
+
+    monkeypatch.setattr(Verification, "auto_publishable", property(lambda self: True))
+    home = open_home(tmp_path / "home")
+    pack = load_beat(CITY_HALL)
+    pack = replace(pack, beat=pack.beat.model_copy(update={"approval": "auto_after_checks"}))
+    council_only = {**C.STORY, "body": "The full council vote on the transit budget moves to "
+                    "March 12, the council said.\n\nThe plan cleared committee 7-2 on Nov. 17.",
+                    "claims": C.STORY["claims"][:2]}  # fmt: skip
+    answers = {"desk.decide": [{**C.PITCH, "evidence_ids": [C.COUNCIL]}],
+               "writer.write": [council_only]}  # fmt: skip
+    report = run_once(pack, home, models(answers), NOW, offline=True,
+                      queue=Queue(home.engine, home.stories, home.site))  # fmt: skip
+    assert report.published == 0 and _status(home) == "queued"
+    assert any("one source" in line for line in report.lines)
+
+
+def test_without_a_queue_nothing_publishes_on_its_own(tmp_path: Path, monkeypatch: Any) -> None:
+    from newsroom_agents.verifier import Verification
+
+    monkeypatch.setattr(Verification, "auto_publishable", property(lambda self: True))
+    home = open_home(tmp_path / "home")
+    pack = load_beat(CITY_HALL)
+    pack = replace(pack, beat=pack.beat.model_copy(update={"approval": "auto"}))
+    answers = {"desk.decide": [C.PITCH], "writer.write": [C.STORY]}
+    report = run_once(pack, home, models(answers), NOW, offline=True)
+    assert report.published == 0 and _status(home) == "queued"
+
+
+def test_a_refused_or_failed_auto_publish_is_reported_and_the_sweep_goes_on(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    from newsroom_core.queue import Queue, QueueError
+
+    def refuse(self: Queue, *args: Any, **kwargs: Any) -> Any:
+        raise QueueError("the verifier still fails this story against today's data")
+
+    monkeypatch.setattr(Queue, "approve", refuse)
+    report, _ = _gate(tmp_path, monkeypatch, "auto_after_checks", clean=True)
+    assert report.published == 0 and any("stays queued" in line for line in report.lines)
+
+    def crash(self: Queue, *args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("fact source unreadable")
+
+    monkeypatch.setattr(Queue, "approve", crash)
+    report, _ = _gate(tmp_path / "2", monkeypatch, "auto_after_checks", clean=True)
+    assert report.published == 0 and any("fact source unreadable" in e for e in report.errors)
+
+
+def test_an_auto_approval_that_reached_no_channel_is_an_error(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    from newsroom_core.queue import Approval, Queue
+
+    def nowhere(self: Queue, story_id: str, *args: Any, **kwargs: Any) -> Any:
+        return Approval(Path("x"), [], ["site_markdown"], [], {"site_markdown": "disk full"})
+
+    monkeypatch.setattr(Queue, "approve", nowhere)
+    report, _ = _gate(tmp_path, monkeypatch, "auto_after_checks", clean=True)
+    assert report.published == 0
+    assert any("disk full" in e and "queue approve" in e for e in report.errors)

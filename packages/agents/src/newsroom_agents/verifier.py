@@ -22,15 +22,15 @@ Checks, in order:
    new as its newest support. The judge can only fail claims; it never passes one the code failed.
 
 Outcomes: pass, fixable (back to the writer with the problems), block (to the human queue with
-the reason). `human_reasons` says why a person must still approve. A person approves every story
-for now: v1 can't judge what claims without numbers mean (ADR 0008), and the judge doesn't yet
-check statements no claim lists (ADR 0016).
+the reason). `human_reasons` says why a person should look. A person approves every story unless
+the beat turns the publish gate on (ADR 0022), and then only a fully checked story whose only
+reason is the standard note (`auto_publishable`) may publish alone.
 """
 
 import re
 import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Literal
 from urllib.parse import urlparse
@@ -45,8 +45,10 @@ from newsroom_memory.evidence import StoredEvidence
 
 Outcome = Literal["pass", "fixable", "block"]
 V1_NEEDS_HUMAN = "verifier v1 can't judge what claims without numbers mean (ADR 0008)"
-JUDGED_NEEDS_HUMAN = ("claims were judged against their sources; until the publish gate is "
-                      "decided, a person approves every story (ADRs 0016, 0017)")  # fmt: skip
+JUDGED_NEEDS_HUMAN = (
+    "claims were judged against their sources (ADRs 0016, 0017); a person approves unless "
+    "the beat lets clean stories publish alone (ADR 0022)"
+)
 Verdict = Literal["pass", "fail", "needs_review"]
 _NEWEST = datetime.max.replace(tzinfo=UTC)
 _OLDEST = datetime.min.replace(tzinfo=UTC)
@@ -59,6 +61,7 @@ class ClaimCheck:
     via: tuple[str, ...]
     verdict: Verdict
     problems: tuple[str, ...]
+    supported_by: tuple[str, ...] = ()  # what the claim judge found supports it (ADR 0022)
 
 
 @dataclass(frozen=True)
@@ -67,10 +70,29 @@ class Verification:
     claims: tuple[ClaimCheck, ...]
     problems: tuple[str, ...]  # what failed, for the writer's revision or the human queue
     human_reasons: tuple[str, ...]  # why a person must approve even a passing story
+    # Every v2 check was set up: the claim judge, statement extraction and consistency.
+    fully_checked: bool = False
+    # The passing claims rest on two or more independent sources, or on the beat's own data
+    # (spec: nothing publishes on one source without a person).
+    backed: bool = False
 
     @property
     def needs_human(self) -> bool:
         return bool(self.human_reasons)
+
+    @property
+    def auto_publishable(self) -> bool:
+        """May this story publish without a person, if the beat allows it (ADR 0022)? Only a
+        pass from every check, every claim passing, and no reason beyond the standard one: any
+        doubt, flag or unjudged claim keeps it for a person."""
+        return (
+            self.fully_checked
+            and self.backed
+            and self.outcome == "pass"
+            and bool(self.claims)
+            and all(c.verdict == "pass" for c in self.claims)
+            and self.human_reasons == (JUDGED_NEEDS_HUMAN,)
+        )
 
 
 class Verifier:
@@ -162,7 +184,9 @@ class Verifier:
             reasons.append("a claim rests on one source that isn't high trust, or on web search")
         if judge_failed:
             reasons.append("the claim judge couldn't judge a claim: a person must check it")
-        return Verification(outcome, tuple(checks), tuple(problems), tuple(reasons))
+        full = None not in (self._judge, self._extractor, self._consistency)
+        backed = _backed(checks, evidence, rows)
+        return Verification(outcome, tuple(checks), tuple(problems), tuple(reasons), full, backed)
 
     def _read_rows(self, claims: tuple[DraftClaim, ...]) -> dict[str, Record | None]:
         return self._read_refs([ref for c in claims for ref in c.via])
@@ -197,7 +221,7 @@ def _judged(
     if not passages:
         return check, False  # only web search: already needs a person
     try:
-        problems, doubt = _assess(judge, claim.text, passages)
+        problems, doubt, supporters = _assess(judge, claim.text, passages)
     except ModelUnavailable:  # an outage or a spent budget: stop, judge nothing
         raise
     except ModelError:
@@ -208,7 +232,7 @@ def _judged(
         return ClaimCheck(check.text, check.via, "fail", (*check.problems, *problems)), False
     if doubt:
         return ClaimCheck(check.text, check.via, "needs_review", (*check.problems, doubt)), True
-    return check, False
+    return replace(check, supported_by=supporters), False
 
 
 def _consistency(judge: ClaimJudge, claim: str, past: list[Passage]) -> list[str]:
@@ -256,7 +280,7 @@ def _statements(
     problems, passed = [], []
     for statement in extraction.statements:
         try:
-            found, doubt = _assess(judge, statement.text, pool)
+            found, doubt, _ = _assess(judge, statement.text, pool)
         except ModelUnavailable:
             raise
         except ModelError:
@@ -292,7 +316,9 @@ def _passages(
     return passages
 
 
-def _assess(judge: ClaimJudge, text: str, passages: list[Passage]) -> tuple[list[str], str]:
+def _assess(
+    judge: ClaimJudge, text: str, passages: list[Passage]
+) -> tuple[list[str], str, tuple[str, ...]]:
     """The judge's proven problems with `text`, and a doubt a person must settle ("" if none).
     Raises ModelError when the answer is unusable."""
     judgement = judge.judge(text, passages)
@@ -319,7 +345,7 @@ def _assess(judge: ClaimJudge, text: str, passages: list[Passage]) -> tuple[list
     if judgement.unproven:
         doubt = (f"the claim judge said {', '.join(judgement.unproven)} contradicts it but "
                  "couldn't show where: a person must confirm it")  # fmt: skip
-    return problems, doubt
+    return problems, doubt, tuple(lab.id for lab in labels if lab.label == "supports")
 
 
 def _check_claim(
@@ -433,6 +459,34 @@ def _title_problems(text: str, people: Iterable[Record], titles: set[str]) -> li
 
 def _unaccented(text: str) -> str:
     return "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.combining(c))
+
+
+def _backed(
+    checks: list[ClaimCheck],
+    evidence: Mapping[str, StoredEvidence],
+    rows: Mapping[str, Record | None],
+) -> bool:
+    """Is the story backed (ADR 0022)? Counting only what the claim judge found supports each
+    passing claim, never a citation it found silent: the claims' supporting sources span two or
+    more independent owners, or every passing claim with a supporting source also has a
+    supporting row of the beat's data. Counted per story, not per claim. Web search results
+    never count (ADR 0015). Without a judge nothing is supported, so nothing is backed."""
+    passing = [c for c in checks if c.verdict == "pass"]
+
+    def sources(claim: ClaimCheck) -> list[StoredEvidence]:
+        return [evidence[ref] for ref in claim.supported_by
+                if ref in evidence and evidence[ref].item.kind != "search_result"]  # fmt: skip
+
+    if len({_owner(e) for c in passing for e in sources(c)}) >= 2:
+        return True
+    with_sources = [c for c in passing if sources(c)]
+    return bool(with_sources) and all(
+        any(rows.get(ref) is not None for ref in c.supported_by) for c in with_sources
+    )
+
+
+def _owner(e: StoredEvidence) -> str:
+    return (e.item.source or urlparse(e.item.url).netloc).casefold()
 
 
 def _well_sourced(cited: list[StoredEvidence]) -> bool:

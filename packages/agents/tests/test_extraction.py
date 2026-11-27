@@ -8,6 +8,7 @@ from newsroom_agents.extractor import ClaimExtractor, sentences
 from newsroom_agents.models import ModelTask, ScriptedModel
 from newsroom_agents.prompts import load_prompt
 from newsroom_agents.verifier import Verifier
+from newsroom_agents.writer import DraftClaim
 
 
 def _cases() -> Any:
@@ -197,3 +198,140 @@ def test_data_rows_the_writer_was_given_are_in_the_statement_pool() -> None:
     first = STATEMENTS["statements"][0]["statement"]
     statement_tasks = [t for t in model.tasks if t.data[0].text == first]
     assert any("Dev Patel" in d.text for d in statement_tasks[0].data)
+
+
+# --- the publish gate (ADR 0022): only a fully checked, clean story may publish on its own ---
+
+
+def _full(model: ScriptedModel) -> Verifier:
+    return Verifier(V.Facts(), judge=ClaimJudge(model, load_prompt("judge-claims")),
+                    extractor=ClaimExtractor(model, load_prompt("extract-claims")),
+                    consistency=ClaimJudge(model, load_prompt("judge-consistency"),
+                                           "judge.consistency"))  # fmt: skip
+
+
+def _two_sources() -> tuple[Any, dict[str, Any]]:
+    """A story two independent posts each support: the council's news, the mayor's words."""
+    news = "The full council vote on the transit budget moves to March 12"
+    hearing = "Residents will get a full hearing, Mayor Maria Alvarez wrote"
+    body = f"{news}, the council said.\n\n{hearing}."
+    headline = "Council vote moves to March 12"
+    claims = (DraftClaim(news, ("ev_council",)), DraftClaim(hearing, ("ev_mayor",)))
+    draft = V.Draft(headline, "", body, claims)
+    statements = {"statements": [
+        {"statement": "The council vote moves to March 12", "sentence": headline},
+        {"statement": news, "sentence": f"{news}, the council said."},
+        {"statement": hearing, "sentence": f"{hearing}."}], "no_facts": []}  # fmt: skip
+    return draft, statements
+
+
+def test_a_clean_fully_checked_story_may_publish_on_its_own() -> None:
+    draft, statements = _two_sources()
+    model = ScriptedModel({"extract.claims": [statements], "judge.claim": J.supports_all})
+    result = _full(model).verify(draft, {e.id: e for e in [V.COUNCIL, V.MAYOR]})
+    assert result.outcome == "pass" and result.backed and result.auto_publishable, result
+
+
+def test_any_doubt_keeps_a_story_for_a_person() -> None:
+    lazy = {"statements": STATEMENTS["statements"][:2], "no_facts": []}  # an extractor gap
+    model = ScriptedModel({"extract.claims": [lazy], "judge.claim": J.supports_all})
+    result = _full(model).verify(V.GOOD, {e.id: e for e in [V.COUNCIL, V.MAYOR]})
+    assert result.outcome == "pass" and not result.auto_publishable
+
+
+def test_a_partly_checked_story_never_publishes_on_its_own() -> None:
+    model = ScriptedModel({"judge.claim": J.supports_all})
+    judged_only = Verifier(V.Facts(), judge=ClaimJudge(model, load_prompt("judge-claims")))
+    result = judged_only.verify(V.GOOD, {e.id: e for e in [V.COUNCIL, V.MAYOR]})
+    assert result.outcome == "pass" and not result.auto_publishable
+    assert not Verifier(V.Facts()).verify(V.GOOD, {e.id: e for e in [V.COUNCIL, V.MAYOR]}
+                                          ).auto_publishable  # v1  # fmt: skip
+
+
+def test_a_claim_needing_review_keeps_a_story_for_a_person() -> None:
+    weak = V.ev("ev_weak", "The mayor will present a new plan in March.", trust="medium",
+                source="@CityHallNews")  # fmt: skip
+    claim = DraftClaim("The mayor will present a new plan", ("ev_weak",))
+    draft = V.Draft(V.GOOD.headline, V.GOOD.dek, V.GOOD.body, (*V.GOOD.claims, claim))
+    model = ScriptedModel({"extract.claims": [STATEMENTS], "judge.claim": J.supports_all})
+    result = _full(model).verify(draft, {e.id: e for e in [V.COUNCIL, V.MAYOR, weak]})
+    assert not result.auto_publishable
+
+
+def test_a_story_whose_claims_rest_on_one_source_is_not_backed() -> None:
+    one = (DraftClaim("The full council vote on the transit budget moves to March 12",
+                      ("ev_council",)),)  # fmt: skip
+    body = "The full council vote on the transit budget moves to March 12, the council said."
+    draft = V.Draft("Transit budget vote moves to March 12", "", body, one)
+    headline = "Transit budget vote moves to March 12"
+    statements = [
+        {"statement": "The vote moves to March 12", "sentence": headline},
+        {"statement": "The council vote moves to March 12, 2027", "sentence": body},
+    ]
+    model = ScriptedModel({"extract.claims": [{"statements": statements, "no_facts": []}],
+                           "judge.claim": J.supports_all})  # fmt: skip
+    result = _full(model).verify(draft, {e.id: e for e in [V.COUNCIL, V.MAYOR]})
+    assert result.claims[0].verdict == "pass"  # one high-trust post: the claim itself is fine
+    assert not result.backed and not result.auto_publishable
+
+
+def test_two_supporting_sources_back_a_story() -> None:
+    draft, statements = _two_sources()
+    model = ScriptedModel({"extract.claims": [statements], "judge.claim": J.supports_all})
+    assert _full(model).verify(draft, {e.id: e for e in [V.COUNCIL, V.MAYOR]}).backed
+
+
+def _one_claim(text: str, via: tuple[str, ...]) -> Any:
+    draft = V.Draft("Vote moves", "", f"{text}, the council said.", (DraftClaim(text, via),))
+    model = ScriptedModel({"extract.claims": [{"statements": [], "no_facts": []}],
+                           "judge.claim": J.supports_all})  # fmt: skip
+    return _full(model).verify(draft, {e.id: e for e in [V.COUNCIL]})
+
+
+def test_one_post_and_the_beats_data_both_supporting_the_news_back_it() -> None:
+    result = _one_claim(
+        "The full council vote moves to March 12", ("ev_council", "data:votes/5530")
+    )
+    assert set(result.claims[0].supported_by) == {"ev_council", "data:votes/5530"}
+    assert result.backed
+
+
+def test_a_row_beside_a_post_that_doesnt_support_the_claim_backs_nothing() -> None:
+    # The post lacks the claim's year, so only the row supports it: no source backs the news.
+    result = _one_claim("The full council vote moves to March 12, 2027",
+                        ("ev_council", "data:votes/5530"))  # fmt: skip
+    assert result.claims[0].supported_by == ("data:votes/5530",) and not result.backed
+
+
+def test_a_background_data_row_does_not_back_news_from_one_post() -> None:
+    news = DraftClaim("The full council vote on the transit budget moves to March 12",
+                      ("ev_council",))  # fmt: skip
+    background = DraftClaim("Maria Alvarez is the Mayor", ("data:people/1234",))
+    body = ("The full council vote on the transit budget moves to March 12, the council said. "
+            "Maria Alvarez is the Mayor.")  # fmt: skip
+    draft = V.Draft("Transit vote moves", "", body, (news, background))
+    model = ScriptedModel({"extract.claims": [{"statements": [], "no_facts": []}],
+                           "judge.claim": J.supports_all})  # fmt: skip
+    result = _full(model).verify(draft, {e.id: e for e in [V.COUNCIL, V.MAYOR]})
+    assert [c.verdict for c in result.claims] == ["pass", "pass"]
+    assert not result.backed and not result.auto_publishable
+
+
+def _one_supporting(task: Any) -> dict[str, Any]:
+    """The judge says only the first passage supports each claim."""
+    passages = J._passages(task)
+    labels = [J.label(d.id, "supports" if n == 0 else "silent", d.text if n == 0 else "")
+              for n, d in enumerate(passages)]  # fmt: skip
+    return {"labels": labels}
+
+
+def test_a_citation_the_judge_found_silent_does_not_back_a_story() -> None:
+    body = "The full council vote on the transit budget moves to March 12, the council said."
+    for via in [("ev_council", "data:people/1234"), ("ev_council", "ev_mayor")]:
+        news = DraftClaim("The full council vote on the transit budget moves to March 12", via)
+        draft = V.Draft("Transit vote moves", "", body, (news,))
+        model = ScriptedModel({"extract.claims": [{"statements": [], "no_facts": []}],
+                               "judge.claim": _one_supporting})  # fmt: skip
+        result = _full(model).verify(draft, {e.id: e for e in [V.COUNCIL, V.MAYOR]})
+        assert result.claims[0].verdict == "pass", via
+        assert not result.backed and not result.auto_publishable, via

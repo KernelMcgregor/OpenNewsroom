@@ -40,13 +40,15 @@ from newsroom_agents.web_search import SearchError, TavilySearch
 from newsroom_agents.x_api import XApiSource
 from newsroom_core.beatpack import BeatPack
 from newsroom_core.home import Home
-from newsroom_core.pipeline import Pipeline
+from newsroom_core.pipeline import Pipeline, Result
+from newsroom_core.queue import Queue, QueueError
 from newsroom_memory.evidence import EvidenceStore
 from newsroom_memory.inbox import Inbox
 from newsroom_memory.ledger import StoryLedger
 from newsroom_memory.sweeps import SweepLog
 from newsroom_memory.usage import UsageLedger
 
+AUTO_APPROVER = "newsroom (auto)"
 LOOKBACK = timedelta(days=1)
 OVERLAP = timedelta(minutes=1)  # X can index a post a little after it was made
 
@@ -57,6 +59,7 @@ class RunReport:
     queued: int = 0
     blocked: int = 0
     skipped: int = 0
+    published: int = 0  # by the publish gate, with no person (ADR 0022)
     capped: bool = False
     clean: bool = False  # live X was read in full from the cursor, which now moves here
     lines: list[str] = field(default_factory=list)
@@ -72,9 +75,13 @@ def run_once(
     offline: bool = False,
     x: XSource | None = None,
     lane: str = "full",
+    queue: Queue | None = None,
 ) -> RunReport:
     """One sweep. `since` overrides the X cursor (and the feeds' one-day window); `offline`
-    skips RSS and the live X API; `x` replaces the X source."""
+    skips RSS and the live X API; `x` replaces the X source. With `queue` and a beat whose
+    `approval` is `auto` or `auto_after_checks`, a story that passed every check with no doubt,
+    backed by more than one source, publishes on its own through the queue's approval (ADR 0022);
+    anything else waits for a person."""
     if now.tzinfo is None:
         raise ValueError("pass a time with a time zone (UTC), not a naive datetime")
     now = now.astimezone(UTC)
@@ -178,6 +185,8 @@ def run_once(
             made_today += 1
             label = "BLOCKED" if result.action == "blocked" else "queued"
             report.lines.append(f"{label} {result.story_id}: {result.path}")
+            if queue is not None and result.story_id and _may_publish_alone(pack, result, report):
+                _publish_alone(queue, pack, result.story_id, now, report)
     _record(log, pack, lane, now, report, clean)
     return report
 
@@ -187,8 +196,55 @@ def _record(
 ) -> None:
     report.clean = clean
     note = {"candidates": report.candidates, "queued": report.queued, "blocked": report.blocked,
+            "published": report.published,
             "skipped": report.skipped, "errors": report.errors}  # fmt: skip
     log.record(pack.beat.beat, lane, now, datetime.now(UTC), clean=clean, note=note)
+
+
+GATE_ON = ("auto", "auto_after_checks")
+
+
+def _may_publish_alone(pack: BeatPack, result: Result, report: RunReport) -> bool:
+    """The publish gate (ADR 0022): off unless the beat turns it on, and then only for a story
+    that passed every check, fully set up, with nothing a person should look at, and with more
+    than one source behind it (spec: nothing publishes on one source without a person)."""
+    if pack.beat.approval not in GATE_ON or result.action != "queued":
+        return False
+    if result.verification is None or not result.verification.auto_publishable:
+        return False
+    if result.thin:
+        report.lines.append(f"  {result.story_id} waits for a person: it rests on one source")
+        return False
+    return True
+
+
+def _publish_alone(
+    queue: Queue, pack: BeatPack, story_id: str, now: datetime, report: RunReport
+) -> None:
+    """Approve through the queue, which re-verifies and publishes like a person's approval.
+    A refusal leaves the story queued; any other failure is reported and the sweep goes on."""
+    try:
+        approval = queue.approve(story_id, pack, now, by=AUTO_APPROVER)
+    except QueueError as exc:
+        report.lines.append(f"  {story_id} stays queued: {exc}")
+        return
+    except Exception as exc:  # one story's trouble must not stop the sweep
+        report.errors.append(f"{story_id}: publishing on its own failed: {exc}; check its "
+                             "channels and retry with `newsroom queue approve`")  # fmt: skip
+        return
+    report.queued -= 1
+    if not approval.published:  # approved, but live nowhere: a person must retry it
+        why = "; ".join(f"{n}: {approval.errors.get(n, 'failed')}" for n in approval.failed)
+        retry = "retry with `newsroom queue approve`"
+        report.errors.append(f"{story_id} was approved on its own but reached no channel "
+                             f"({why or 'none set up'}); {retry}")  # fmt: skip
+        return
+    report.published += 1
+    report.lines.append(f"  {story_id} published on its own to {', '.join(approval.published)}")
+    for name in approval.failed:
+        why = approval.errors.get(name, "failed")
+        report.errors.append(f"{story_id} didn't reach {name} ({why}); retry with "
+                             "`newsroom queue approve`")  # fmt: skip
 
 
 def _quietly(action: Callable[..., None], *args: object) -> None:

@@ -58,7 +58,7 @@
       "minimum": 1
     },
     "approval": {
-      "description": "queue: every story waits for a human. auto: publish after the verifier passes. auto_after_checks: auto, but anything flagged goes to the queue.",
+      "description": "The publish gate (ADR 0022). queue (off): every story waits for a person. auto and auto_after_checks (on, the same): a story that passes every verifier v2 check with no doubt publishes on its own; anything flagged waits for a person.",
       "enum": [
         "queue",
         "auto",

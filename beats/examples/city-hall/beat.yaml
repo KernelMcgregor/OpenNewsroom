@@ -5,7 +5,7 @@ schedule: "0 */3 * * *"        # every 3 hours
 fast_lane: true                 # watchlist polled every 15 min
 max_stories_per_day: 6
 thread_kinds: [event]           # entities that anchor story threads (the transit budget vote)
-approval: queue                 # queue | auto | auto_after_checks
+approval: queue                 # the publish gate: queue (off) | auto_after_checks (on: clean stories publish alone, ADR 0022)
 sources: sources.yaml
 entities: entities.yaml
 data_connector:                 # built-in, read-only fact source (ADR 0005)

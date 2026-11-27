@@ -124,7 +124,8 @@ class Scheduler:
             self._log(f"{_stamp(now)} {lane} sweep failed: {exc}")
             return
         self._log(f"{_stamp(now)} {lane}: {report.candidates} candidate(s), {report.queued} "
-                  f"queued, {report.blocked} blocked, {report.skipped} skipped")  # fmt: skip
+                  f"queued, {report.published} published alone, {report.blocked} blocked, "
+                  f"{report.skipped} skipped")  # fmt: skip
         for line in [*report.lines, *(f"error: {e}" for e in report.errors)]:
             self._log(f"  {line}")
 
