@@ -9,6 +9,7 @@ dependencies = [
     "newsroom-connectors",
     "newsroom-core",
     "newsroom-memory",
+    "newsroom-publishers",
     "newsroom-schema",
 ]
 
@@ -25,3 +26,4 @@ newsroom-connectors = { workspace = true }
 newsroom-schema = { workspace = true }
 newsroom-memory = { workspace = true }
 newsroom-agents = { workspace = true }
+newsroom-publishers = { workspace = true }

@@ -16,6 +16,7 @@ from newsroom_core.run import RunReport, run_once
 from newsroom_core.scheduler import BeatLocked, Scheduler, beat_lock
 from newsroom_core.storyfile import StoryFileError, load_story
 from newsroom_memory.events import EventLog
+from newsroom_publishers.x_thread import XCredentials, XThread
 
 EXIT_CODES = "exit codes: 0 valid, 1 problems found, 2 usage error, 3 pack not found"
 
@@ -147,6 +148,13 @@ def _schedule(pack: BeatPack, home: Home, models: Models, offline: bool) -> int:
     return 0
 
 
+def _x_thread() -> XThread | None:
+    """The x_thread publisher, when the posting account's OAuth 1.0a keys are all set."""
+    names = ("X_API_KEY", "X_API_SECRET", "X_ACCESS_TOKEN", "X_ACCESS_SECRET")
+    values = [os.environ.get(n, "").strip() for n in names]
+    return XThread(XCredentials(*values)) if all(values) else None
+
+
 def _home_option(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--home",
@@ -168,7 +176,8 @@ def _beats_dir_option(parser: argparse.ArgumentParser) -> None:
 
 def run_queue(args: argparse.Namespace) -> int:
     home = open_home(args.home)
-    queue = Queue(home.engine, home.stories, home.site, os.environ.get("NEWSROOM_SITE_URL"))
+    queue = Queue(home.engine, home.stories, home.site, os.environ.get("NEWSROOM_SITE_URL"),
+                  x_thread=_x_thread())  # fmt: skip
     now = datetime.now(UTC)
     try:
         if args.queue_command == "list":
@@ -209,9 +218,11 @@ def run_queue(args: argparse.Namespace) -> int:
         for name in approval.published:
             print(f"  published to {name}")
         for name in approval.failed:
-            print(f"  FAILED to publish to {name} (see `newsroom queue show`)")
+            print(f"  FAILED to publish to {name}: {approval.errors.get(name, 'see the log')}")
         for name in approval.skipped:
-            print(f"  skipped {name}: this publisher isn't built yet")
+            why = ("set X_API_KEY, X_API_SECRET, X_ACCESS_TOKEN and X_ACCESS_SECRET"
+                   if name == "x_thread" else "this publisher isn't built yet")  # fmt: skip
+            print(f"  skipped {name}: {why}")
         return 1 if approval.failed else 0  # a failed channel can be retried with approve
     except (QueueError, BeatPackError, FactSourceError, StoryFileError, OSError) as exc:
         print(f"{getattr(args, 'story_id', 'queue')}: {exc}", file=sys.stderr)
