@@ -668,3 +668,36 @@ def test_a_pipeline_with_a_judge_sets_up_every_check(setup) -> None:  # type: ig
 
     result = pipeline.verifier.verify(Draft("h", "d", "b", ()), {})
     assert result.fully_checked
+
+
+def test_two_low_trust_strangers_are_still_a_lead(setup) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_agents.scout import Candidate
+
+    pack, engine, stories = setup
+    a = _store(engine, "https://x.com/a/1", "x_post", "low", "@StrangerA", "The vote moved.")
+    b = _store(engine, "https://x.com/b/2", "x_post", "low", "@StrangerB", "The vote moved!")
+    candidate = Candidate(("event/transit-budget-vote",), (a, b), NOW, NOW, "low")
+    model = ScriptedModel({"desk.decide": [{**PITCH, "evidence_ids": [a, b]}]})
+    result = Pipeline.open(pack, engine, stories, model, model).process(candidate, NOW)
+    assert result.action == "skipped" and "lead" in result.reason
+
+
+def test_a_supplied_decision_obeys_the_desks_rules(setup) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_agents.desk import DeskDecision
+    from newsroom_agents.models import ModelError
+    from newsroom_agents.scout import Candidate
+
+    _, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    pack, _, stories = setup
+    pipeline = Pipeline.open(pack, engine, stories, ScriptedModel({}), ScriptedModel({}))
+    candidate = Candidate(("event/transit-budget-vote",), (COUNCIL, MAYOR), NOW, NOW, "high")
+    with pytest.raises(ValueError, match="own evidence"):
+        pipeline.process(candidate, NOW, DeskDecision("pitch", "r", "breaking", "A.", None,
+                                                      (NEWS,)))  # fmt: skip
+    with pytest.raises(ModelError, match="pitch is a new story"):
+        pipeline.process(candidate, NOW, DeskDecision("pitch", "r", "follow_up", "A.", None,
+                                                      (COUNCIL,)))  # fmt: skip
+    # Everything it would use is already cited by our story: nothing new to write.
+    covered = pipeline.process(candidate, NOW, DeskDecision("pitch", "r", "breaking", "A.", None,
+                                                            (COUNCIL, MAYOR)))  # fmt: skip
+    assert covered.action == "skipped" and "cited" in covered.reason

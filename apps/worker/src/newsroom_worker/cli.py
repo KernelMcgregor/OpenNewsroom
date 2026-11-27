@@ -8,14 +8,20 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from newsroom_agents.models import ModelError, Models, open_models
+from newsroom_agents.scout import FixtureXSource
+from newsroom_agents.web_search import SearchError, TavilySearch, WebSearch
+from newsroom_agents.x_api import XApiError, XApiSource
 from newsroom_connectors import FactSourceError, open_fact_source
+from newsroom_core.assignments import AssignmentError, TopicSearch, research, write
 from newsroom_core.beatpack import BeatPack, BeatPackError, load_beat
 from newsroom_core.home import DEFAULT_HOME, Home, open_home
 from newsroom_core.queue import Queue, QueueError
 from newsroom_core.run import GATE_ON, RunReport, run_once
 from newsroom_core.scheduler import BeatLocked, Scheduler, beat_lock
 from newsroom_core.storyfile import StoryFileError, load_story
+from newsroom_memory.assignments import Assignment, AssignmentStore
 from newsroom_memory.events import EventLog
+from newsroom_memory.usage import UsageLedger
 from newsroom_publishers.site_markdown import PublishError
 from newsroom_publishers.webhook import Webhook
 from newsroom_publishers.x_thread import XCredentials, XThread
@@ -56,6 +62,23 @@ def main(argv: list[str] | None = None) -> int:
     _home_option(run)
     _beats_dir_option(run)
 
+    assign = commands.add_parser("assign", help="research a topic you assign, then pick an angle")
+    assign_commands = assign.add_subparsers(dest="assign_command", required=True)
+    new = assign_commands.add_parser("new", help="research a topic and come back with a pitch")
+    new.add_argument("pack", help="a beat name (e.g. city-hall), or a folder path")
+    new.add_argument("topic", help="what to research, in your words")
+    new.add_argument("--offline", action="store_true", help="the pack's recorded posts only")
+    listed = assign_commands.add_parser("list", help="assignments, newest first")
+    shown = assign_commands.add_parser("show", help="an assignment's pitch")
+    shown.add_argument("assignment_id")
+    pick = assign_commands.add_parser("pick", help="write a pitched angle through the pipeline")
+    pick.add_argument("assignment_id")
+    pick.add_argument("angle", type=int, help="the angle's number in the pitch")
+    for sub in (new, listed, shown, pick):
+        _home_option(sub)
+    for sub in (new, pick):
+        _beats_dir_option(sub)
+
     queue = commands.add_parser("queue", help="the stories waiting for a person")
     queue_commands = queue.add_subparsers(dest="queue_command", required=True)
     listing = queue_commands.add_parser("list", help="stories waiting for approval")
@@ -84,6 +107,8 @@ def main(argv: list[str] | None = None) -> int:
         return validate_beat(args.pack, args.beats_dir)
     if args.command == "run":
         return run_beat(args)
+    if args.command == "assign":
+        return run_assign(args)
     return run_queue(args)
 
 
@@ -183,6 +208,89 @@ def _webhook() -> Webhook | None:
     except PublishError as exc:
         print(f"webhook not set up: {exc}", file=sys.stderr)
         return None
+
+
+def run_assign(args: argparse.Namespace) -> int:
+    """`newsroom assign new|list|show|pick` (spec: Assignments; ADR 0023)."""
+    home = open_home(args.home)
+    store = AssignmentStore(home.engine)
+    try:
+        if args.assign_command == "list":
+            for a in store.list():
+                print(f"{a.id}  {a.status:8}  {a.beat}  {a.topic}")
+            return 0
+        if args.assign_command == "show":
+            found = store.get(args.assignment_id)
+            if found is None:
+                print(f"no assignment {args.assignment_id}", file=sys.stderr)
+                return 1
+            _print_pitch(found)
+            return 0
+        beat = args.pack if args.assign_command == "new" else _assignment_beat(store, args)
+        root = _find_pack(beat, (args.beats_dir, args.beats_dir / "examples"))
+        if root is None:
+            print(f"no beat pack {beat!r} in {args.beats_dir}", file=sys.stderr)
+            return 3
+        pack, models, now = load_beat(root), open_models(), datetime.now(UTC)
+        if args.assign_command == "new":
+            x, web = _topic_sources(pack, home, args.offline, now)
+            _print_pitch(research(pack, home, args.topic, now, models, x=x, web=web))
+            print("pick an angle with: newsroom assign pick <id> <number>")
+            return 0
+        with beat_lock(home, pack.beat.beat):  # never alongside a sweep of the same beat
+            result = write(pack, home, args.assignment_id, args.angle, now, models)
+        label = {"queued": "queued", "blocked": "BLOCKED", "skipped": "not written"}[result.action]
+        print(
+            f"{args.assignment_id}: {label} {result.story_id or ''} {result.path or result.reason}"
+        )
+        if result.action != "skipped":
+            print("review it with: newsroom queue list")
+        return 0
+    except (AssignmentError, BeatPackError, BeatLocked, FactSourceError, ModelError, XApiError,
+            SearchError) as exc:  # fmt: skip
+        print(f"assign: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        home.engine.dispose()
+
+
+def _assignment_beat(store: AssignmentStore, args: argparse.Namespace) -> str:
+    found = store.get(args.assignment_id)
+    if found is None:
+        raise AssignmentError(f"no assignment {args.assignment_id}")
+    return found.beat
+
+
+def _topic_sources(
+    pack: BeatPack, home: Home, offline: bool, now: datetime
+) -> tuple[TopicSearch | None, WebSearch | None]:
+    """X and web search for an assignment: live with their keys and budgets, else the pack's
+    recorded posts."""
+    usage, budget = UsageLedger(home.engine), pack.beat.budget
+    token, key = os.environ.get("X_BEARER_TOKEN"), os.environ.get("TAVILY_API_KEY")
+    x: TopicSearch | None = None
+    if not offline and token:
+        x = XApiSource(token, pack.beat.beat, budget.x_reads_per_day, usage, now=lambda: now)
+    elif pack.sources.x_fixture:
+        x = FixtureXSource(pack.root / pack.sources.x_fixture)
+    web = None
+    if not offline and key and budget.searches_per_day:
+        web = TavilySearch(key, pack.beat.beat, budget.searches_per_day, usage, now=lambda: now)
+    return x, web
+
+
+def _print_pitch(a: Assignment) -> None:
+    pitch = a.pitch
+    print(f"{a.id}: {a.topic} ({a.status}{', story ' + a.story_id if a.story_id else ''})")
+    print(f"  sourcing: {pitch['sourcing']}: {pitch['sourcing_reason']}")
+    for finding in pitch["findings"]:
+        print(f"  - {finding['text']}")
+    for n, angle in enumerate(pitch["angles"], 1):
+        print(f"  {n}. {angle['angle']} [{angle['story_type']}]")
+    if not pitch["angles"]:
+        print("  no angles: nothing found supports a story yet")
+    for problem in pitch.get("problems", []):
+        print(f"  note: {problem}")
 
 
 def _home_option(parser: argparse.ArgumentParser) -> None:

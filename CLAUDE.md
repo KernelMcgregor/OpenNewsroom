@@ -61,6 +61,8 @@ uv run newsroom run city-hall --once --offline   # one sweep: scout, desk, write
 X_BEARER_TOKEN=... uv run newsroom run city-hall --once   # live X, inside the beat's read budget
 uv run newsroom run city-hall    # keep sweeping on the beat's schedule + fast lane (Ctrl-C stops)
 uv run newsroom queue list       # stories waiting for a person (also: show, approve, reject)
+uv run newsroom assign new city-hall "the transit budget" --offline   # research a topic into a pitch
+uv run newsroom assign pick <id> 1   # write a pitched angle through the pipeline
 uv run python -m newsroom_agents.evals desk   # prompt evals, live; attach to prompt PRs
 uv run python packages/schema/scripts/generate.py   # regenerate models after a schema change
 (cd packages/memory && uv run alembic revision --autogenerate -m "...")  # new DB migration

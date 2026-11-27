@@ -328,6 +328,14 @@ class FixtureXSource:
         wanted = {h.casefold() for h in handles}  # X handles are case-insensitive
         return [p for p in self._posts if p.handle.casefold() in wanted and p.created_at >= since]
 
+    def search(self, topic: str, since: datetime) -> list[XPost]:
+        """Offline topic search (assignments): recorded posts naming any of the topic's words
+        of four or more letters. Dates aren't checked: recorded posts are always "recent"."""
+        words = {w.casefold().strip(".,!?\"'") for w in topic.split() if len(w) >= 4}
+        return [
+            p for p in self._posts if words & {w.casefold().strip(".,!?") for w in p.text.split()}
+        ]
+
 
 class HttpFeedFetcher:
     """Fetches a feed with a timeout and a size cap. Feeds come from the user's own beat

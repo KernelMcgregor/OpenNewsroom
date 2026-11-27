@@ -192,3 +192,39 @@ def test_x_thread_needs_all_four_keys(monkeypatch: pytest.MonkeyPatch) -> None:
     assert _x_thread() is not None
     monkeypatch.setenv("X_ACCESS_SECRET", " ")
     assert _x_thread() is None
+
+
+def test_assign_research_show_and_pick(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from newsroom_agents.models import Models, ModelTask
+
+    def pitch(task: ModelTask) -> dict[str, Any]:
+        ids = [d.id for d in task.data]
+        return {"findings": [{"text": "The council moved the vote.", "evidence_ids": ids[:1]}],
+                "angles": [{"angle": "The council vote moves to March 12.",
+                            "story_type": "breaking", "evidence_ids": ids[:2]}],
+                "sourcing": "strong", "sourcing_reason": "Official accounts."}  # fmt: skip
+
+    model = ScriptedModel({"pitch.assignment": pitch, "writer.write": [C.STORY]})
+    monkeypatch.setattr("newsroom_worker.cli.open_models", lambda: Models(model, model))
+    home = str(tmp_path / "h")
+    common = ["--home", home, "--beats-dir", str(REPO / "beats")]
+    code, out = cli(["assign", "new", "city-hall", "transit budget vote", "--offline", *common],
+                    capsys)  # fmt: skip
+    assert code == 0 and "1. The council vote moves to March 12." in out and "strong" in out
+    assignment_id = out.split()[0].rstrip(":")
+    assert assignment_id.startswith("as_")
+    code, out = cli(["assign", "list", "--home", home], capsys)
+    assert assignment_id in out and "pitched" in out
+    code, out = cli(["assign", "pick", assignment_id, "1", *common], capsys)
+    assert code == 0 and "queued" in out
+
+
+def test_assign_errors_exit_cleanly(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("newsroom_worker.cli.open_models", lambda: _scripted())
+    common = ["--home", str(tmp_path / "h"), "--beats-dir", str(REPO / "beats")]
+    code, out = cli(["assign", "pick", "as_nope", "1", *common], capsys)
+    assert code == 1 and "no assignment" in out

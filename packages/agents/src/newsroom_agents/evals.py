@@ -25,6 +25,7 @@ from newsroom_agents.desk import Coverage, Desk
 from newsroom_agents.extractor import ClaimExtractor
 from newsroom_agents.judge import WritingJudge
 from newsroom_agents.models import Model, ModelError, open_models
+from newsroom_agents.pitch import Pitcher
 from newsroom_agents.prompts import load_prompt
 from newsroom_agents.scout import TRUST_ORDER, Candidate
 from newsroom_agents.writer import Brief, Draft, DraftClaim, Writer
@@ -415,6 +416,51 @@ def run_extract(cases: list[ExtractCase], model: Model, folder: Path | None = No
     return Report("extract", prompt.version, _cases_version(folder), results)
 
 
+@dataclass(frozen=True)
+class PitchCase:
+    name: str
+    beat: str
+    topic: str
+    evidence: list[StoredEvidence]
+    expect: dict[str, Any]
+
+
+def load_pitch_cases(folder: Path) -> list[PitchCase]:
+    cases = []
+    for path in sorted(folder.rglob("*.yaml")):
+        raw = yaml.safe_load(path.read_text("utf-8"))
+        name = path.relative_to(folder).with_suffix("").as_posix()
+        cases.append(PitchCase(name, raw["beat"], raw["topic"], _evidence(raw["evidence"]),
+                               raw["expect"]))  # fmt: skip
+    return cases
+
+
+def run_pitch(cases: list[PitchCase], model: Model, folder: Path | None = None) -> Report:
+    prompt = load_prompt("pitch")
+    results = []
+    for case in cases:
+        try:
+            pitch = Pitcher(model, prompt).pitch(case.beat, case.topic, case.evidence)
+        except ModelError as exc:
+            results.append(CaseResult(case.name, False, [f"error: {exc}"]))
+            continue
+        expect, failures = case.expect, []
+        if pitch.sourcing not in expect.get("sourcing", [pitch.sourcing]):
+            failures.append(
+                f"sourcing {pitch.sourcing}, expected {' or '.join(expect['sourcing'])}"
+            )
+        low, high = expect.get("angles", [0, 4])
+        if not low <= len(pitch.angles) <= high:
+            failures.append(f"{len(pitch.angles)} angles, expected {low}-{high}")
+        angles = " ".join(a.angle for a in pitch.angles).casefold()
+        failures += [f"no angle mentions {w!r}" for w in expect.get("angle_mentions", [])
+                     if pitch.angles and w.casefold() not in angles]  # fmt: skip
+        failures += [f"an angle mentions {w!r}" for w in expect.get("angle_excludes", [])
+                     if w.casefold() in angles]  # fmt: skip
+        results.append(CaseResult(case.name, not failures, failures, pitch.to_json()))
+    return Report("pitch", prompt.version, _cases_version(folder or EVALS_ROOT / "pitch"), results)
+
+
 def _evidence(raw: list[dict[str, Any]]) -> list[StoredEvidence]:
     evidence = []
     for e in raw:
@@ -435,9 +481,9 @@ def _date(value: Any) -> date:
 
 def main(argv: list[str]) -> int:
     agents = (["desk"], ["writer"], ["writer", "--no-judge"], ["judge"], ["claims"], ["extract"],
-              ["consistency"])  # fmt: skip
+              ["consistency"], ["pitch"])  # fmt: skip
     if argv not in agents:
-        usage = "desk|writer [--no-judge]|judge|claims|extract|consistency"
+        usage = "desk|writer [--no-judge]|judge|claims|extract|consistency|pitch"
         print(f"usage: python -m newsroom_agents.evals {usage}", file=sys.stderr)
         return 2
     models = open_models()
@@ -446,6 +492,9 @@ def main(argv: list[str]) -> int:
     elif argv == ["extract"]:
         model, report = models.strong, run_extract(load_extract_cases(EVALS_ROOT / "extract"),
                                                    models.strong)  # fmt: skip
+    elif argv == ["pitch"]:
+        pitches = load_pitch_cases(EVALS_ROOT / "pitch")
+        model, report = models.strong, run_pitch(pitches, models.strong)
     elif argv == ["consistency"]:
         cases = load_claim_cases(EVALS_ROOT / "consistency")
         model, report = models.strong, run_claims(cases, models.strong, agent="consistency")
@@ -465,6 +514,9 @@ def main(argv: list[str]) -> int:
             print(f"      - {failure}")
         if report.agent == "desk" and r.output:
             print(f"      {r.output['action']}: {r.output['angle'] or r.output['reason']}")
+        if report.agent == "pitch" and r.output:
+            print(f"      sourcing {r.output['sourcing']}; "
+                  + "; ".join(a["angle"] for a in r.output["angles"]))  # fmt: skip
         for st in r.output.get("statements", []) if report.agent == "extract" else []:
             print(f"      {st['text'][:90]}")
         for lab in r.output.get("labels", []) if report.agent in ("claims", "consistency") else []:

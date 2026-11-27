@@ -160,3 +160,17 @@ inbox = Table(
     Column("considered_at", DateTime(timezone=True)),
     Column("attempts", Integer, nullable=False),
 )
+
+# "Research this topic" assignments (spec: Assignments; ADR 0023): a person's topic, the evidence
+# found for it, the pitch the agents came back with, and the story written from the chosen angle.
+assignments = Table(
+    "assignments",
+    metadata,
+    Column("id", String, primary_key=True),
+    Column("beat", String, nullable=False, index=True),
+    Column("topic", Text, nullable=False),
+    Column("created", DateTime(timezone=True), nullable=False),
+    Column("status", String, nullable=False),  # pitched | written | dropped
+    Column("pitch", JSON, nullable=False),
+    Column("story_id", String),
+)

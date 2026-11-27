@@ -12,6 +12,7 @@ uv run python -m newsroom_agents.evals judge    # the writing judge's own golden
 uv run python -m newsroom_agents.evals claims   # the claim judge (verifier v2)
 uv run python -m newsroom_agents.evals extract  # the claim extractor (verifier v2)
 uv run python -m newsroom_agents.evals consistency  # new claims against our coverage (verifier v2)
+uv run python -m newsroom_agents.evals pitch    # assignment pitches
 ```
 
 Attach the output to any PR that changes a prompt; a change that lowers the score doesn't merge. CI tests the harness with scripted answers, never with a real model.
@@ -23,6 +24,7 @@ Attach the output to any PR that changes a prompt; a change that lowers the scor
 | `claims/<beat>/` | Claim judge | each passage's label is one the case allows: support, contradiction (dates, counts, partial quotes, the wrong speaker), silence, and injection attempts |
 | `extract/<beat>/` | Claim extractor | every sentence accounted for, statements containing the expected facts, each quote with the right speaker, abbreviations, and injection attempts |
 | `consistency/<beat>/` | Consistency judge | a changed date, count or status contradicts our earlier claim; a restatement or an earlier stage of the storyline doesn't |
+| `pitch/<beat>/` | Assignment pitch | sourcing strength, how many angles, what an angle must mention, and never what injected text asks for |
 | `desk/<beat>/` | Desk editor | action, the story it follows, evidence kept or dropped, words the angle must never contain (injection) |
 
 The writing judge (`prompts/judge-writing/`, spec: Writing quality, item 6) is a separate call that grades and never rewrites. Writer results record its average scores in `scores`, so they can be tracked over time; a prompt change that lowers them doesn't merge. A change to the judge's prompt needs a `judge` run. Each writer run prints its scores against the last recorded run and says so when they're lower. For now the judge runs on the same strong model as the writer, so it grades its own model family's copy and may under-flag that family's habits; a different judge model is a configuration change away.

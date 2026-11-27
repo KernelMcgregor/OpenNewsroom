@@ -421,7 +421,7 @@ The newsroom runs on its own by default, and the user steers it like an editor-i
 
 **Morning story list.** Once a day the desk editors pitch the day's lineup: ranked candidates with the angle, sourcing strength and which package each belongs to. The user approves, cuts or reorders, and the scheduler works through the list, adding breaking stories as they arrive.
 
-**Assignments ("research this topic").** From the UI the user types a topic. Agents search X, news and the knowledge base, then come back with a pitch (findings, possible angles, sourcing strength) before writing. The user picks an angle and the normal pipeline takes over.
+**Assignments ("research this topic").** From the UI the user types a topic. Agents search X, news and the knowledge base, then come back with a pitch (findings, possible angles, sourcing strength) before writing. The user picks an angle and the normal pipeline takes over. Built for the CLI (`newsroom assign`, ADR 0023); the knowledge base comes with memory recall.
 
 **Sections (desks).** Each section (Sports, Politics, Local) is a desk with its own beat pack, sources, editor agent, daily quota, editorial line and approval mode. A package can be cross-listed in several sections.
 

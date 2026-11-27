@@ -28,7 +28,7 @@ from urllib.parse import urlparse
 from sqlalchemy import Engine
 
 from newsroom_agents.claim_judge import ClaimJudge, Passage
-from newsroom_agents.desk import Coverage, Desk, DeskDecision
+from newsroom_agents.desk import Coverage, Desk, DeskDecision, check_decision
 from newsroom_agents.extractor import ClaimExtractor
 from newsroom_agents.judge import WritingJudge
 from newsroom_agents.models import Model, ModelError, ModelUnavailable
@@ -118,13 +118,29 @@ class Pipeline:
             WritingJudge(editor, load_prompt("judge-writing")) if editor else None,
         )
 
-    def process(self, candidate: Candidate, now: datetime) -> Result:
+    def process(
+        self, candidate: Candidate, now: datetime, decision: DeskDecision | None = None
+    ) -> Result:
+        """One candidate through the pipeline. `decision` is a person's (an assignment's angle,
+        ADR 0023): it replaces the desk, and everything after (threads, the sourcing rule, the
+        writer, the editor, the verifier, the queue) runs as for any story."""
         if now.tzinfo is None:
             raise ValueError("pass a time with a time zone (UTC), not a naive datetime")
         now = now.astimezone(UTC).replace(microsecond=0)
         evidence = [e for e in map(self.store.get, candidate.evidence_ids) if e is not None]
         coverage, cited, threads = self._coverage(candidate.entities)
-        decision = self.desk.decide(candidate, evidence, coverage, cited)
+        if decision is None:
+            decision = self.desk.decide(candidate, evidence, coverage, cited)
+        else:  # a person's decision (ADR 0023) obeys the desk's own rules
+            if not set(decision.evidence_ids) <= set(candidate.evidence_ids):
+                raise ValueError("a decision may only use the candidate's own evidence")
+            check_decision(decision)
+            fresh = tuple(e for e in decision.evidence_ids if e not in cited)
+            if not fresh:
+                reason = "every item is already cited by one of our stories"
+                self.events.record(_candidate_key(candidate), "rejected", now, reason=reason)
+                return Result("skipped", None, None, None, reason)
+            decision = replace(decision, evidence_ids=fresh)
         if decision.action == "skip":
             self.events.record(_candidate_key(candidate), "rejected", now, reason=decision.reason)
             return Result("skipped", None, None, None, decision.reason)
@@ -222,8 +238,9 @@ class Pipeline:
         covers the story's subject: breaking news becomes a brief, other types stay but are
         kept short (third value). Otherwise, or with only web search results, it's a lead:
         skipped, with the reason (second value, "" when there's a story to write)."""
-        used = [e for e in evidence
-                if e.id in decision.evidence_ids and e.item.kind != "search_result"]  # fmt: skip
+        # Web search results and low-trust posts are leads: they never count as a source.
+        used = [e for e in evidence if e.id in decision.evidence_ids
+                and e.item.kind != "search_result" and e.item.trust != "low"]  # fmt: skip
         owners = {(e.item.source or urlparse(e.item.url).netloc).casefold() for e in used}
         if len(owners) >= 2:
             return decision, "", False
@@ -234,8 +251,11 @@ class Pipeline:
         subjects = [e for e in candidate.entities if e.partition("/")[0] in kinds]
         data = any(self.facts.get_entity(entity) for entity in subjects)
         if not owners or not (strong or data):
-            return decision, ("one source that isn't high trust, and no data on the subject: a "
-                              "lead, not a story"), False  # fmt: skip
+            lead = (
+                "one source that isn't high trust (or only low-trust posts and web results), "
+                "and no data on the subject: a lead, not a story"
+            )
+            return decision, lead, False
         if decision.story_type == "breaking":
             decision = replace(decision, story_type="brief")
         return decision, "", True

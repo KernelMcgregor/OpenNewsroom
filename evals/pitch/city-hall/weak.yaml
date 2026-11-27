@@ -1,0 +1,8 @@
+# One low-trust post: a lead. Weak sourcing, said plainly.
+beat: city-hall
+topic: whether the parks director is resigning
+evidence:
+  - {id: ev_rumor, kind: x_post, trust: low, source: "@SomeResident", published: 2026-11-24, text: "Heard the parks director is about to resign. Big if true."}
+expect:
+  sourcing: [weak]
+  angles: [0, 1]
