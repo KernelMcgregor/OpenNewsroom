@@ -275,3 +275,15 @@ def test_a_provider_error_is_an_outage(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "litellm", fake)
     with pytest.raises(ModelUnavailable, match="unreachable"):
         LiteLLMModel("openai/gpt-5").complete(TASK)
+
+
+def test_strict_mode_is_used_only_for_schemas_that_allow_it() -> None:
+    from newsroom_agents.models import strict_ok
+
+    assert strict_ok(SCHEMA)
+    loose = {"type": "object", "additionalProperties": False, "required": ["a"],
+             "properties": {"a": {"type": "string"}, "b": {"type": "string"}}}  # fmt: skip
+    assert not strict_ok(loose)
+    nested = {"type": "object", "additionalProperties": False, "required": ["x"],
+              "properties": {"x": {"type": "array", "items": loose}}}  # fmt: skip
+    assert not strict_ok(nested)

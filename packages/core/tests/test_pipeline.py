@@ -701,3 +701,9 @@ def test_a_supplied_decision_obeys_the_desks_rules(setup) -> None:  # type: igno
     covered = pipeline.process(candidate, NOW, DeskDecision("pitch", "r", "breaking", "A.", None,
                                                             (COUNCIL, MAYOR)))  # fmt: skip
     assert covered.action == "skipped" and "cited" in covered.reason
+
+
+def test_the_story_types_template_reaches_the_writer(setup) -> None:  # type: ignore[no-untyped-def]
+    _, _, model = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    write = next(t for t in model.tasks if t.name == "writer.write")
+    assert "Template for this story type" in write.system and "Inverted pyramid" in write.system

@@ -149,3 +149,24 @@ def test_the_brief_carries_a_target_length() -> None:
     w.write(replace(BRIEF, story_type="breaking", target_words=400))
     assert "Target length: about 120 words" in model.tasks[0].request
     assert "Target length: about 400 words" in model.tasks[1].request
+
+
+def test_the_story_types_template_reaches_the_writer_and_the_outline_comes_first() -> None:
+    from dataclasses import replace
+
+    outline = {"lede": "The vote moved.", "order": ["date", "count"]}
+    w, model = writer({"writer.write": [ANSWER | {"outline": outline}]})
+    draft = w.write(replace(BRIEF, template="Inverted pyramid: the news first."))
+    [task] = model.tasks
+    assert "Template for this story type" in task.system and "Inverted pyramid" in task.system
+    assert next(iter(task.schema["properties"])) == "outline"
+    assert not hasattr(draft, "outline")  # an outline guides the draft; it's never published
+
+
+def test_only_a_first_draft_carries_an_outline() -> None:
+    w, model = writer({"writer.write": [ANSWER], "writer.revise": [ANSWER]})
+    draft = w.write(BRIEF)
+    w.revise(BRIEF, draft, ["a problem"])
+    write, revise = model.tasks
+    assert "outline" in write.schema["properties"]
+    assert "outline" not in revise.schema["properties"]

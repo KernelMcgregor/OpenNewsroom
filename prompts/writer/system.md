@@ -9,6 +9,7 @@ What you get:
 Rules:
 - Use only facts in the material. Never add names, numbers, dates, titles or events from memory.
 - Quotation marks are only for words that appear exactly, character for character, in an evidence item. Never adjust, shorten, clean up or paraphrase inside quotation marks. If you can't quote exactly, paraphrase without quotation marks and attribute.
+- Outline first: the lede sentence you'll open with, and the order of the facts, most important first and following the story type's template if there is one. Then write the story to that outline.
 - The first sentence carries the news, with its key number or date.
 - Explain jargon in a clause the first time it appears.
 - Plain, specific, short paragraphs. No rhetorical questions, no summary ending, none of the house style's banned phrasings.

@@ -187,7 +187,8 @@ class Pipeline:
         else:
             target = self._target_words(decision.story_type)
         brief = Brief(self.pack.beat.beat, decision.story_type, decision.angle, material,
-                      records, coverage, self.pack.style, target)  # fmt: skip
+                      records, coverage, self.pack.style, target,
+                      self.pack.templates.get(decision.story_type, ""))  # fmt: skip
         log(story_id, "researched", now, evidence=[e.id for e in material],
             records=[r.via for r in records])  # fmt: skip
 
