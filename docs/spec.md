@@ -189,7 +189,7 @@ Sourcing uses two layers: a cheap curated watchlist catches most breaking news, 
 
 - X timelines of known reporters, official accounts, and the people and organizations the beat covers, from `sources.yaml`.
 
-- RSS feeds of established outlets and official sites.
+- RSS feeds of established outlets and official sites. For a new item that names the beat's entities, the scout reads the full article on the feed's own site, since the feed holds only a headline and a teaser (ADR 0025). A pack can turn this off per feed with `full_text: false`.
 
 - The user's own data connector: new events, results and ranking changes are story triggers too.
 

@@ -16,4 +16,6 @@ The verifier (`newsroom_agents.verifier`, ADR 0008) is plain code. It checks exa
 
 The writing judge (`newsroom_agents.judge.WritingJudge`) grades a draft for readability and editorial-line adherence (1-5) and quotes each problem sentence with a label. It never rewrites, and it sees the angle, style and draft only as untrusted data. For now only the evals use it; the editor pass will.
 
+The article reader (`newsroom_agents.articles`, ADR 0025) fetches the page behind a feed item for the scout: only on the feed's own site, only public addresses, with size and time limits. It is read-only: it returns untrusted text and never gets any write or publish ability.
+
 The live X source (`newsroom_agents.x_api.XApiSource`, ADR 0011) searches the watchlist within the beat's daily read budget, and `newsroom_agents.budget.BudgetedModel` enforces the daily model-spend limit.
