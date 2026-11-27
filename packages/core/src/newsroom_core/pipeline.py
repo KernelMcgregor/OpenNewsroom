@@ -25,7 +25,7 @@ from typing import Any, Literal
 
 from sqlalchemy import Engine
 
-from newsroom_agents.claim_judge import ClaimJudge
+from newsroom_agents.claim_judge import ClaimJudge, Passage
 from newsroom_agents.desk import Coverage, Desk, DeskDecision
 from newsroom_agents.extractor import ClaimExtractor
 from newsroom_agents.models import Model
@@ -44,6 +44,7 @@ from newsroom_memory.ledger import StoryLedger
 from newsroom_schema import Story
 
 MAX_REVISIONS = 2
+MAX_PAST_STORIES, MAX_PAST_CLAIMS = 10, 40
 DEFAULT_THREAD_KINDS = ("event",)
 DEFAULT_DISCLOSURE = "Researched and drafted with AI agents, checked by the newsroom's verifier."
 
@@ -90,6 +91,8 @@ class Pipeline:
         facts = open_fact_source(pack.root, pack.beat, pack.entities)
         claim_judge = ClaimJudge(judge, load_prompt("judge-claims")) if judge else None
         extractor = ClaimExtractor(judge, load_prompt("extract-claims")) if judge else None
+        consistency = (ClaimJudge(judge, load_prompt("judge-consistency"), "judge.consistency")
+                       if judge else None)  # fmt: skip
         return cls(
             pack,
             facts,
@@ -98,7 +101,7 @@ class Pipeline:
             EventLog(engine),
             Desk(small, load_prompt("desk"), pack.beat.beat),
             Writer(strong, load_prompt("writer"), load_prompt("writer-revise")),
-            Verifier(facts, judge=claim_judge, extractor=extractor),
+            Verifier(facts, judge=claim_judge, extractor=extractor, consistency=consistency),
             stories_dir,
         )
 
@@ -144,6 +147,7 @@ class Pipeline:
         material = [e for e in evidence if e.id in decision.evidence_ids]
         records = [r for e in candidate.entities if (r := self.facts.get_entity(e)) is not None]
         given = [r.via for r in records]  # what the writer saw, for the verifier's statements
+        past = self._published_claims(candidate.entities)  # what we've said before (ADR 0018)
         brief = Brief(self.pack.beat.beat, decision.story_type, decision.angle, material,
                       records, coverage, self.pack.style)  # fmt: skip
         log(story_id, "researched", now, evidence=[e.id for e in material],
@@ -152,14 +156,14 @@ class Pipeline:
         draft = self.writer.write(brief)
         log(story_id, "drafted", now, headline=draft.headline)
         by_id = {e.id: e for e in material}
-        verification = self.verifier.verify(draft, by_id, given)
+        verification = self.verifier.verify(draft, by_id, given, past)
         for _ in range(MAX_REVISIONS):
             if verification.outcome != "fixable":
                 break
             log(story_id, "fixable", now, problems=list(verification.problems))
             draft = self.writer.revise(brief, draft, list(verification.problems))
             log(story_id, "revised", now, headline=draft.headline)
-            verification = self.verifier.verify(draft, by_id, given)
+            verification = self.verifier.verify(draft, by_id, given, past)
         blocked = verification.outcome != "pass"
         if not blocked:
             log(story_id, "verified", now)
@@ -221,6 +225,20 @@ class Pipeline:
             return coverage
         front = stored.frontmatter
         return [Coverage(front.id, front.headline, front.created.date().isoformat()), *coverage]
+
+    def _published_claims(self, entities: tuple[str, ...]) -> list[Passage]:
+        """The claims of our stories on these entities that went out, newest first:
+        what a new story must not contradict without saying so (ADR 0018)."""
+        ids = dict.fromkeys(sid for e in entities for sid in self.ledger.stories_for_entity(e))
+        stories = [s for s in map(self.ledger.get, ids) if s and _went_out(s.frontmatter)]
+        stories.sort(key=lambda s: s.frontmatter.created, reverse=True)
+        past = []
+        for story in stories[:MAX_PAST_STORIES]:
+            f = story.frontmatter
+            header = f"our story {f.id}, {f.created.date().isoformat()}: {f.headline}"
+            past += [Passage(f"{f.id}#{i}", header, c.text, f.created)
+                     for i, c in enumerate(f.claims)]  # fmt: skip
+        return past[:MAX_PAST_CLAIMS]
 
     def _coverage(
         self, entities: tuple[str, ...]
@@ -315,6 +333,12 @@ class Pipeline:
         while path.exists():
             path, n = folder / f"{slug}-{n}.md", n + 1
         return path
+
+
+def _went_out(story: Story) -> bool:
+    """Published, or approved with at least one channel live: something readers saw."""
+    live = any(c.status == "published" for c in (story.channels or {}).values())
+    return story.status == "published" or (story.status == "approved" and live)
 
 
 def _blocked(story: Story) -> bool:

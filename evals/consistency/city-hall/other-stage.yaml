@@ -1,0 +1,5 @@
+# Consistency: an earlier story about another part of the same storyline is no contradiction.
+claim: The full council vote on the transit budget moves to March 12.
+passages:
+  - {id: "st_01JC2X7H4K9M3N5P8Q1R6S2T4V#0", header: "our story st_01JC2X7H4K9M3N5P8Q1R6S2T4V, 2026-11-17: Transit budget clears committee 7-2", text: "The Budget and Finance Committee approved the transit budget 7-2."}
+expect: {"st_01JC2X7H4K9M3N5P8Q1R6S2T4V#0": [silent]}

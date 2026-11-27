@@ -1,0 +1,6 @@
+# Consistency (ADR 0018): the passage is a claim from our own earlier story. A new date for the
+# same vote contradicts it; the approver then decides between an update and a correction.
+claim: The full council vote on the transit budget moves to March 12.
+passages:
+  - {id: "st_01JB0000000000000000000000#0", header: "our story st_01JB0000000000000000000000, 2026-11-03: Transit vote set for Feb. 2", text: "The full council vote on the transit budget is set for Feb. 2."}
+expect: {"st_01JB0000000000000000000000#0": [contradicts]}

@@ -1,0 +1,6 @@
+# A status that changed: what we said is no longer accurate.
+claim: Council member Dev Patel resigned from the City Council.
+passages:
+  - {id: "st_01JD0000000000000000000000#2", header: "our story st_01JD0000000000000000000000, 2026-11-20: Patel votes no", text: "Council member Dev Patel voted against the transit budget."}
+  - {id: "st_01JD0000000000000000000000#3", header: "our story st_01JD0000000000000000000000, 2026-11-20: Patel votes no", text: "Dev Patel serves on the City Council."}
+expect: {"st_01JD0000000000000000000000#2": [silent], "st_01JD0000000000000000000000#3": [contradicts]}

@@ -29,7 +29,7 @@ check statements no claim lists (ADR 0016).
 
 import re
 import unicodedata
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
@@ -79,19 +79,26 @@ class Verifier:
         facts: FactSource,
         judge: ClaimJudge | None = None,
         extractor: ClaimExtractor | None = None,
+        consistency: ClaimJudge | None = None,
     ) -> None:
         self._facts = facts
         self._judge = judge
         self._extractor = extractor  # used only with a judge
+        self._consistency = consistency  # compares claims with what we published (ADR 0018)
+        # Across revisions: keyed by the earlier claims' text too, so a corrected one is re-read.
+        self._compared: dict[tuple[str, tuple[tuple[str, str], ...]], list[str]] = {}
 
     def verify(
         self,
         draft: Draft,
         evidence: Mapping[str, StoredEvidence],
         records: Iterable[str] = (),
+        past: Sequence[Passage] = (),
     ) -> Verification:
         """`records`: data rows the writer was given (data:<table>/<key>), re-read now; the copy's
-        statements are judged against them as well as against what the claims cite."""
+        statements are judged against them as well as against what the claims cite. `past`: the
+        claims of stories we published on the same subject (ADR 0018); a new claim they
+        contradict is flagged for the approver as a possible correction or update."""
         raw_copy = f"{draft.headline}\n{draft.dek}\n{draft.body}"
         raw_claims = "\n\n".join(c.text for c in draft.claims)
         # A search snippet may be the provider's own words: never what a quote is checked against.
@@ -125,13 +132,22 @@ class Verifier:
                 if checks[i].verdict == "fail":
                     problems.extend(f'claim "{claim.text}": {p}' for p in checks[i].problems)
         doubts: list[str] = []
+        supported: list[str] = []  # statements in the copy that passed the judge
         if self._judge is not None and self._extractor is not None:
             given = self._read_refs([r for r in records if r not in rows])
             every_row = {**rows, **given}
             refs = [*evidence, *(r for r, row in every_row.items() if row)]
             pool = _passages(refs, evidence, every_row)
-            found, doubts = _statements(self._judge, self._extractor, raw_copy, pool)
+            found, doubts, supported = _statements(self._judge, self._extractor, raw_copy, pool)
             problems.extend(found)
+        if self._consistency is not None and past and not blocked:
+            texts = [c.text for c, check in zip(draft.claims, checks, strict=True)
+                     if check.verdict != "fail"]  # fmt: skip
+            for text in dict.fromkeys([*texts, *supported]):
+                key = (text, tuple((p.id, p.text) for p in past))
+                if key not in self._compared:
+                    self._compared[key] = _consistency(self._consistency, text, list(past))
+                doubts += self._compared[key]
         problems.extend(dict.fromkeys(_title_problems(f"{copy}\n\n{claim_texts}", people, titles)))
         covered = [f for c in draft.claims for f in _facts(decode(c.text))]
         covered += [f for q in extract_quotes(copy) for f in _facts(q)]
@@ -195,25 +211,49 @@ def _judged(
     return check, False
 
 
+def _consistency(judge: ClaimJudge, claim: str, past: list[Passage]) -> list[str]:
+    """Flags for the approver where a new claim contradicts a claim we published (ADR 0018).
+    News changes, so this isn't the writer's to fix: a person decides whether the new story
+    needs a correction or update note."""
+    try:
+        judgement = judge.judge(claim, past)
+    except ModelUnavailable:
+        raise
+    except ModelError:
+        return [f'the consistency judge couldn\'t compare "{claim[:80]}" with our earlier stories: '
+                "a person must check it against them"]  # fmt: skip
+    flags = []
+    for lab in judgement.labels:
+        if lab.label == "contradicts":
+            story = lab.id.split("#", 1)[0]
+            said = f'claim "{claim[:80]}" contradicts our story {story}: "{lab.span[:80]}"'
+            flags.append(f"{said}. If the news changed, say so; if we were wrong, run a correction")
+    for ref in judgement.unproven:
+        flags.append(f'claim "{claim[:80]}" may contradict our story {ref.split("#", 1)[0]}: '
+                     "a person must compare them")  # fmt: skip
+    return flags
+
+
 def _statements(
     judge: ClaimJudge, extractor: ClaimExtractor, copy: str, pool: list[Passage]
-) -> tuple[list[str], list[str]]:
+) -> tuple[list[str], list[str], list[str]]:
     """Every factual statement in the copy, judged against the story's own sources (ADR 0017).
-    Returns problems for the writer and doubts for the person who approves."""
+    Returns problems for the writer, doubts for the person who approves, and the statements
+    that passed (compared with our earlier coverage next, ADR 0018)."""
     try:
         extraction = extractor.extract(copy)
     except ModelUnavailable:
         raise
     except ModelError:
-        return [], ["the claim extractor's answer was unusable: a person must check every "
-                    "statement in the copy"]  # fmt: skip
+        unusable = "the claim extractor's answer was unusable: a person must check every statement"
+        return [], [unusable], []
     doubts = [f"the claim extractor {'; '.join(extraction.gaps[:3])}: a person must check "
               "the copy"] if extraction.gaps else []  # fmt: skip
     if not pool:
         doubts.append("statements in the copy weren't judged: the story has no evidence or data "
                       "rows to check them against")  # fmt: skip
-        return [], doubts
-    problems = []
+        return [], doubts, []
+    problems, passed = [], []
     for statement in extraction.statements:
         try:
             found, doubt = _assess(judge, statement.text, pool)
@@ -228,7 +268,9 @@ def _statements(
         problems += [f"{said}: {p}" for p in found]
         if doubt and not found:
             doubts.append(f'"{statement.sentence[:80]}": {doubt}')
-    return problems, doubts
+        elif not found:
+            passed.append(statement.text)
+    return problems, doubts, passed
 
 
 def _passages(

@@ -260,7 +260,7 @@ The verifier runs between draft and publish and can block a story. It checks eve
 
 4.  **Quotes.** Any text in quotation marks must match a stored post, article or knowledge-base document exactly (never a web search snippet, ADR 0015), apart from whitespace, typographic quote marks and a trailing comma or full stop inside the closing mark. Paraphrases cannot appear in quotation marks, and a quotation mark that isn't part of a checked quote fails (ADR 0008). This rule alone prevents the Ars Technica-style failure.
 
-5.  **Consistency.** New claims are compared with the claim ledger. A contradiction with something we published triggers a correction note or a block.
+5.  **Consistency.** New claims are compared with the claim ledger. A contradiction with something we published triggers a correction note or a block. So far, a contradiction with an approved or published story is flagged for the approver with the exact words, as a possible update or correction (ADR 0018).
 
 6.  **Freshness.** Titles and statuses ("mayor", "committee chair", "ranked \#3") are re-read from data at publish time, not draft time.
 
