@@ -125,6 +125,8 @@ def _cases_version(folder: Path) -> str:
         style = yaml.safe_load(path.read_text("utf-8")).get("style")
         if style:
             digest.update((EVALS_ROOT.parent / style).read_bytes())
+            for template in sorted((EVALS_ROOT.parent / style).parent.glob("story_types/*.md")):
+                digest.update(template.read_bytes())
     return digest.hexdigest()[:12]
 
 
@@ -181,6 +183,7 @@ def load_writer_cases(folder: Path) -> list[WriterCase]:
             records=records,
             coverage=_coverage(raw["coverage"]),
             style=(EVALS_ROOT.parent / raw["style"]).read_text("utf-8"),
+            template=_template(EVALS_ROOT.parent / raw["style"], raw["story_type"]),
         )
         draft = None
         if "draft" in raw:
@@ -459,6 +462,12 @@ def run_pitch(cases: list[PitchCase], model: Model, folder: Path | None = None) 
                      if w.casefold() in angles]  # fmt: skip
         results.append(CaseResult(case.name, not failures, failures, pitch.to_json()))
     return Report("pitch", prompt.version, _cases_version(folder or EVALS_ROOT / "pitch"), results)
+
+
+def _template(style: Path, story_type: str) -> str:
+    """The story type's template from the same beat pack as the case's style, if it has one."""
+    path = style.parent / "story_types" / f"{story_type}.md"
+    return path.read_text("utf-8").strip() if path.is_file() else ""
 
 
 def _evidence(raw: list[dict[str, Any]]) -> list[StoredEvidence]:

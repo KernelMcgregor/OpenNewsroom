@@ -29,6 +29,7 @@ class Brief:
     coverage: list[Coverage]
     style: str  # the beat pack's style.md
     target_words: int = 0  # 0: the story type's default (TARGET_WORDS)
+    template: str = ""  # the beat pack's story_types/<type>.md, if it has one
 
 
 @dataclass(frozen=True)
@@ -63,20 +64,20 @@ class Writer:
             raise ValueError("a brief with no evidence or records has nothing to report from")
         task = ModelTask(
             name="writer.write",
-            system=_with_style(self._write.system, brief.style),
+            system=_with_style(self._write.system, brief.style, brief.template),
             request=self._write.fill(
                 beat=brief.beat, story_type=brief.story_type, target_words=str(_target(brief))
             ),
             # The desk model wrote the angle after reading untrusted posts, so it's data too.
             data=(Untrusted("angle", brief.angle), *_material(brief)),
-            schema=_schema(brief),
+            schema=_schema(brief, outline=True),
         )
         return _draft(self._model.complete(task).output)
 
     def revise(self, brief: Brief, draft: Draft, problems: list[str]) -> Draft:
         task = ModelTask(
             name="writer.revise",
-            system=_with_style(self._revise.system, brief.style),
+            system=_with_style(self._revise.system, brief.style, brief.template),
             request=self._revise.fill(
                 beat=brief.beat, story_type=brief.story_type, target_words=str(_target(brief))
             ),
@@ -95,7 +96,7 @@ class Writer:
             raise ValueError("this writer has no edit prompt")
         task = ModelTask(
             name="writer.edit",
-            system=_with_style(self._edit.system, brief.style),
+            system=_with_style(self._edit.system, brief.style, brief.template),
             request=self._edit.fill(
                 beat=brief.beat, story_type=brief.story_type, target_words=str(_target(brief))
             ),
@@ -113,11 +114,12 @@ def _target(brief: Brief) -> int:
     return brief.target_words or TARGET_WORDS.get(brief.story_type, 200)
 
 
-def _with_style(system: str, style: str) -> str:
+def _with_style(system: str, style: str, template: str = "") -> str:
     # The house style is the beat pack's own configuration (ADR 0005), so it is instructions;
     # minus the disclosure line, which the newsroom adds to the story's frontmatter itself.
     house, _ = split_style(style)
-    return f"{system}\n\nHouse style for this beat:\n\n{house}"
+    out = f"{system}\n\nHouse style for this beat:\n\n{house}"
+    return f"{out}\n\nTemplate for this story type:\n\n{template}" if template else out
 
 
 _DISCLOSURE = re.compile(r"^##\s*Disclosure line\s*\n(.*?)(?=^##\s|\Z)", re.MULTILINE | re.DOTALL)
@@ -151,9 +153,25 @@ def _material(brief: Brief) -> tuple[Untrusted, ...]:
     return (*evidence, *records, *coverage)
 
 
-def _schema(brief: Brief) -> dict[str, Any]:
+def _schema(brief: Brief, outline: bool = False) -> dict[str, Any]:
+    """The answer's shape. A first draft starts with its outline (spec: Writing quality, the
+    outline step): the lede and the order of the facts. It guides the draft and is never kept."""
     citable = list(dict.fromkeys([e.id for e in brief.evidence] + [r.via for r in brief.records]))
-    return {
+    plan = {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["lede", "order"],
+        "properties": {
+            "lede": {"type": "string", "minLength": 1, "maxLength": 300},
+            "order": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 8,
+                "items": {"type": "string", "minLength": 1, "maxLength": 200},
+            },
+        },
+    }
+    shape: dict[str, Any] = {
         "type": "object",
         "additionalProperties": False,
         "required": ["headline", "dek", "body", "claims"],
@@ -181,6 +199,9 @@ def _schema(brief: Brief) -> dict[str, Any]:
             },
         },
     }
+    if outline:  # first in the answer, so it's written before the story (asked for, not forced)
+        shape["properties"] = {"outline": plan, **shape["properties"]}
+    return shape
 
 
 def _draft(out: dict[str, Any]) -> Draft:

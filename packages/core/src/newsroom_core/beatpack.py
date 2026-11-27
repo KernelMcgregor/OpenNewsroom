@@ -1,7 +1,7 @@
 """Load and validate a beat pack: the folder that teaches the newsroom one topic (spec: Beat
 packs). Every problem is collected and reported together, each with its file and field."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -9,6 +9,7 @@ import yaml
 from jsonschema import Draft202012Validator
 from pydantic import BaseModel, ValidationError
 
+from newsroom_agents.desk import STORY_TYPES as DESK_TYPES
 from newsroom_core.cron import Cron, CronError
 from newsroom_core.safeyaml import safe_load
 from newsroom_memory.entities import EntityIndex, collisions
@@ -32,6 +33,7 @@ class BeatPack:
     entities: list[Entity]
     style: str
     index: EntityIndex
+    templates: dict[str, str] = field(default_factory=dict)  # story_types/<type>.md
 
 
 def load_beat(root: Path) -> BeatPack:
@@ -101,9 +103,40 @@ def load_beat(root: Path) -> BeatPack:
             if not style.strip():
                 problems.append(f"{name}: is empty")
 
+    templates = _templates(root, problems)
     if problems or beat is None or sources is None or entities is None:
         raise BeatPackError(problems)
-    return BeatPack(root, beat, sources, entities, style, EntityIndex(entities))
+    return BeatPack(root, beat, sources, entities, style, EntityIndex(entities), templates)
+
+
+# The desk's types, and the brief the pipeline makes of single-source news (ADR 0021).
+STORY_TYPES = (*DESK_TYPES, "brief")
+
+
+def _templates(root: Path, problems: list[str]) -> dict[str, str]:
+    """story_types/<type>.md: how each story type is built (spec: Writing quality, item 2). Pack
+    configuration, so the writer takes it as instructions, like the house style."""
+    templates: dict[str, str] = {}
+    folder = root / "story_types"
+    if not folder.is_dir():
+        return templates
+    for path in sorted(folder.iterdir()):
+        name = f"story_types/{path.name}"
+        if path.name.startswith("."):
+            continue
+        if path.suffix != ".md" or path.stem not in STORY_TYPES or not path.is_file():
+            problems.append(f"{name}: not a story type ({', '.join(STORY_TYPES)})")
+            continue
+        try:
+            text = path.read_text("utf-8").strip()
+        except UnicodeDecodeError:
+            problems.append(f"{name}: not valid UTF-8")
+            continue
+        if not text:
+            problems.append(f"{name}: is empty")
+            continue
+        templates[path.stem] = text
+    return templates
 
 
 def _read_yaml(path: Path, name: str, problems: list[str]) -> Any:

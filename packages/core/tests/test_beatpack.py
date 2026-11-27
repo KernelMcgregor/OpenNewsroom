@@ -133,3 +133,29 @@ def test_data_folder_must_exist(pack: Path) -> None:
 def test_x_fixture_must_exist_inside_the_pack(pack: Path) -> None:
     (pack / "fixtures" / "x_posts.json").unlink()
     assert "sources.yaml: x_fixture: fixtures/x_posts.json does not exist" in _problems(pack)
+
+
+def test_story_type_templates_load_from_the_pack(tmp_path: Path) -> None:
+    import shutil
+
+    pack = load_beat(CITY_HALL)
+    assert {"breaking", "follow_up", "preview", "recap", "stat_feature", "brief"} <= set(
+        pack.templates
+    )
+    assert "first sentence" in pack.templates["breaking"]
+    copy = Path(shutil.copytree(CITY_HALL, tmp_path / "city-hall"))
+    (copy / "story_types" / "opinion.md").write_text("Say what you think.")
+    with pytest.raises(BeatPackError, match=r"story_types/opinion\.md"):
+        load_beat(copy)
+
+
+@pytest.mark.parametrize(("name", "content", "problem"), [
+    ("breaking.md", "", "is empty"),
+    ("breaking.txt", "Lede first.", "not a story type"),
+])  # fmt: skip
+def test_a_bad_template_file_is_a_problem(tmp_path: Path, name: str, content: str,
+                                          problem: str) -> None:  # fmt: skip
+    copy = Path(shutil.copytree(CITY_HALL, tmp_path / "city-hall"))
+    (copy / "story_types" / name).write_text(content)
+    with pytest.raises(BeatPackError, match=problem):
+        load_beat(copy)

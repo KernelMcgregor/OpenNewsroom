@@ -238,7 +238,11 @@ class LiteLLMModel:
                 ],
                 response_format={
                     "type": "json_schema",
-                    "json_schema": {"name": "answer", "schema": dict(task.schema), "strict": True},
+                    "json_schema": {
+                        "name": "answer",
+                        "schema": dict(task.schema),
+                        "strict": strict_ok(task.schema),
+                    },
                 },
             )
         except Exception as exc:  # provider errors come in many types
@@ -251,6 +255,19 @@ class LiteLLMModel:
             raise ModelError(str(exc), cost) from exc
         except Exception as exc:  # a reply that isn't the JSON we asked for
             raise ModelError(f"{task.name}: {self.model}: {exc}", cost) from exc
+
+
+def strict_ok(schema: Any) -> bool:
+    """Can this schema go in OpenAI-style strict mode, which needs every object property listed
+    in `required`? (A first draft's outline is asked for, not required, so it can't.)"""
+    if isinstance(schema, Mapping):
+        properties = schema.get("properties")
+        if isinstance(properties, Mapping) and set(schema.get("required", [])) != set(properties):
+            return False
+        return all(strict_ok(v) for v in schema.values())
+    if isinstance(schema, list):
+        return all(strict_ok(v) for v in schema)
+    return True
 
 
 def _litellm_cost(litellm: Any, response: Any) -> float | None:

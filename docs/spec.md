@@ -287,13 +287,13 @@ Good articles come from a writing system, not one clever prompt: structured inpu
 
 **1. Structured brief, not a topic.** The writer never gets just "write about X". It gets a brief: story type, chosen angle, the editorial line, the verified facts packet with source IDs, prior coverage from memory, target length and the audience.
 
-**2. Story-type templates.** Each type (breaking, follow-up, preview, recap, stat feature, opinion) has its own structure: for breaking news, an inverted pyramid with the key fact in the first sentence; for previews, matchup stakes and data. Templates live in the beat pack.
+**2. Story-type templates.** Each type (breaking, follow-up, preview, recap, stat feature, opinion) has its own structure: for breaking news, an inverted pyramid with the key fact in the first sentence; for previews, matchup stakes and data. Templates live in the beat pack (`story_types/<type>.md`, built, ADR 0024). Opinion isn't a story type yet.
 
 **3. Style guide with real examples.** `style.md` holds rules plus 3 to 5 example articles the user admires. Examples teach voice far better than adjectives. A banned list covers AI tells: "not just X but Y", "in a world where", "delve", stacked adjectives, rhetorical questions, summary endings.
 
 **4. Draft, then edit, as separate calls.**
 
-1.  Outline: the writer proposes a lede and structure from the brief.
+1.  Outline: the writer proposes a lede and structure from the brief. Built as the first field of the draft (ADR 0024).
 
 2.  Draft: full article in markdown, every fact tagged with its source ID.
 
