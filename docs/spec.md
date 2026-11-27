@@ -77,7 +77,7 @@ Every design decision below follows from these six rules.
 
 1.  **Trust over volume.** A missed story costs little. A wrong one costs the site its credibility. Default caps keep output to a handful of stories per beat per day.
 
-2.  **Tweets are leads, not facts.** A post on X triggers research. Nothing is published until a second independent source or the user's own data backs it up.
+2.  **Tweets are leads, not facts.** A post on X triggers research. Nothing is published until a second independent source or the user's own data backs it up. A story with one source is written short (breaking news as a brief), and only if that source is high trust or the beat's data covers the story's own subject; otherwise it stays a lead (ADR 0021).
 
 3.  **Your data is the source of truth.** Records, stats, rankings and titles come from the user's structured database, never from the model's memory or a scraped page.
 
@@ -297,7 +297,7 @@ Good articles come from a writing system, not one clever prompt: structured inpu
 
 2.  Draft: full article in markdown, every fact tagged with its source ID.
 
-3.  Editor pass: a separate model call reviews, never rewrites. It quotes each problem sentence and labels it (slop phrase, weak lede, buried news, repetition, unsupported claim, off-line with the editorial line).
+3.  Editor pass: a separate model call reviews, never rewrites. It quotes each problem sentence and labels it (slop phrase, weak lede, buried news, repetition, unsupported claim, off-line with the editorial line). Built (ADR 0021).
 
 4.  Revise: the writer fixes only the flagged sentences.
 

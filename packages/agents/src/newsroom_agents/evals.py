@@ -200,8 +200,12 @@ def run_writer(
 ) -> Report:
     """Each case through the writer (or revise), checked by code, then, with `judge`, graded by
     the writing judge: a case fails below its `min_scores` (default 3 for each)."""
-    write, revise = load_prompt("writer"), load_prompt("writer-revise")
-    writer = Writer(model, write, revise)
+    write, revise, edit = (
+        load_prompt("writer"),
+        load_prompt("writer-revise"),
+        load_prompt("writer-edit"),
+    )
+    writer = Writer(model, write, revise, edit)
     judge_prompt = load_prompt("judge-writing")
     results = []
     for case in cases:
@@ -223,6 +227,20 @@ def run_writer(
             except ModelError as exc:
                 failures.append(f"judge error: {exc}")
             else:
+                if (
+                    verdict.issues and case.draft is None
+                ):  # the editor pass, as the pipeline runs it
+                    notes = [f'{i.label}: "{i.sentence}"' for i in verdict.issues]
+                    try:
+                        draft = writer.edit(case.brief, draft, notes)
+                        output.update(asdict(draft))
+                        output["before_edit"] = {k: getattr(verdict, k) for k in JUDGED}
+                        failures = _writer_failures(draft, case)
+                        verdict = WritingJudge(judge, judge_prompt).score(
+                            draft, case.brief.style, case.brief.angle
+                        )
+                    except ModelError as exc:
+                        failures.append(f"edit error: {exc}")
                 output["judge"] = asdict(verdict)
                 mins = {**MIN_SCORES, **case.expect.get("min_scores", {})}
                 failures += [f"{k} {output['judge'][k]}, expected at least {mins[k]}"
@@ -230,7 +248,7 @@ def run_writer(
         results.append(CaseResult(case.name, not failures, failures, output))
     version = f"{write.version}+{revise.version}"
     if judge is not None:
-        version += f"+judge:{judge_prompt.version}"
+        version += f"+edit:{edit.version}+judge:{judge_prompt.version}"
     return Report("writer", version, _cases_version(folder or EVALS_ROOT / "writer"), results)
 
 

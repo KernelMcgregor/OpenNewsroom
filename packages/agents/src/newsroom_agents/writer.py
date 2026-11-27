@@ -15,6 +15,9 @@ from newsroom_agents.prompts import Prompt
 from newsroom_connectors.facts import Record
 from newsroom_memory.evidence import StoredEvidence
 
+TARGET_WORDS = {"breaking": 120, "follow_up": 200, "preview": 250, "recap": 300,
+                "stat_feature": 300, "brief": 60}  # fmt: skip
+
 
 @dataclass(frozen=True)
 class Brief:
@@ -25,6 +28,7 @@ class Brief:
     records: list[Record]  # rows from the beat's fact source for the story's entities
     coverage: list[Coverage]
     style: str  # the beat pack's style.md
+    target_words: int = 0  # 0: the story type's default (TARGET_WORDS)
 
 
 @dataclass(frozen=True)
@@ -42,10 +46,17 @@ class Draft:
 
 
 class Writer:
-    def __init__(self, model: Model, write_prompt: Prompt, revise_prompt: Prompt) -> None:
+    def __init__(
+        self,
+        model: Model,
+        write_prompt: Prompt,
+        revise_prompt: Prompt,
+        edit_prompt: Prompt | None = None,
+    ) -> None:
         self._model = model
         self._write = write_prompt
         self._revise = revise_prompt
+        self._edit = edit_prompt
 
     def write(self, brief: Brief) -> Draft:
         if not brief.evidence and not brief.records:
@@ -53,7 +64,9 @@ class Writer:
         task = ModelTask(
             name="writer.write",
             system=_with_style(self._write.system, brief.style),
-            request=self._write.fill(beat=brief.beat, story_type=brief.story_type),
+            request=self._write.fill(
+                beat=brief.beat, story_type=brief.story_type, target_words=str(_target(brief))
+            ),
             # The desk model wrote the angle after reading untrusted posts, so it's data too.
             data=(Untrusted("angle", brief.angle), *_material(brief)),
             schema=_schema(brief),
@@ -64,7 +77,9 @@ class Writer:
         task = ModelTask(
             name="writer.revise",
             system=_with_style(self._revise.system, brief.style),
-            request=self._revise.fill(beat=brief.beat, story_type=brief.story_type),
+            request=self._revise.fill(
+                beat=brief.beat, story_type=brief.story_type, target_words=str(_target(brief))
+            ),
             data=(
                 Untrusted("draft", _render(draft)),
                 Untrusted("problems", "\n".join(f"- {p}" for p in problems)),
@@ -73,6 +88,29 @@ class Writer:
             schema=_schema(brief),
         )
         return _draft(self._model.complete(task).output)
+
+    def edit(self, brief: Brief, draft: Draft, notes: list[str]) -> Draft:
+        """Fix only the sentences the editor flagged (spec: Writing quality, the editor pass)."""
+        if self._edit is None:
+            raise ValueError("this writer has no edit prompt")
+        task = ModelTask(
+            name="writer.edit",
+            system=_with_style(self._edit.system, brief.style),
+            request=self._edit.fill(
+                beat=brief.beat, story_type=brief.story_type, target_words=str(_target(brief))
+            ),
+            data=(
+                Untrusted("draft", _render(draft)),
+                Untrusted("notes", "\n".join(f"- {n}" for n in notes)),
+                *_material(brief),
+            ),
+            schema=_schema(brief),
+        )
+        return _draft(self._model.complete(task).output)
+
+
+def _target(brief: Brief) -> int:
+    return brief.target_words or TARGET_WORDS.get(brief.story_type, 200)
 
 
 def _with_style(system: str, style: str) -> str:

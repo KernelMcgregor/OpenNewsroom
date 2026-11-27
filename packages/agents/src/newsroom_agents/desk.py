@@ -17,7 +17,8 @@ from newsroom_agents.scout import Candidate
 from newsroom_memory.evidence import StoredEvidence
 
 Action = Literal["pitch", "follow_up", "skip"]
-StoryType = Literal["breaking", "follow_up", "preview", "recap", "stat_feature"]
+# "brief" is never the desk's choice: the pipeline makes a single-source story a brief.
+StoryType = Literal["breaking", "follow_up", "preview", "recap", "stat_feature", "brief"]
 STORY_TYPES = ["breaking", "follow_up", "preview", "recap", "stat_feature"]
 
 

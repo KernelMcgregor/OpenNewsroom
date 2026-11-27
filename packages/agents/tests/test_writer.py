@@ -139,3 +139,13 @@ def test_citable_ids_are_unique() -> None:
         "enum"
     ]
     assert enum == ["ev_a", "data:votes/5521"]
+
+
+def test_the_brief_carries_a_target_length() -> None:
+    from dataclasses import replace
+
+    w, model = writer({"writer.write": [ANSWER, ANSWER]})
+    w.write(replace(BRIEF, story_type="breaking"))
+    w.write(replace(BRIEF, story_type="breaking", target_words=400))
+    assert "Target length: about 120 words" in model.tasks[0].request
+    assert "Target length: about 400 words" in model.tasks[1].request

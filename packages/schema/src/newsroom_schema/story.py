@@ -98,7 +98,7 @@ class Story(BaseModel):
     """
     Beat pack name, e.g. city-hall.
     """
-    type: Literal["breaking", "follow_up", "preview", "recap", "stat_feature"]
+    type: Literal["breaking", "follow_up", "preview", "recap", "stat_feature", "brief"]
     """
     Story type; each has its own template in the beat pack.
     """
