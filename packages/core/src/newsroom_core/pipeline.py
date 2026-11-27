@@ -8,11 +8,16 @@ Every transition is logged with its reason, so a run can be replayed. A story al
 revisions is queued as blocked, with the verifier's report in the story file's `review` block
 (ADR 0009). If anything fails mid-run, the chain ends with a `rejected` event and no file is left.
 The log also records sub-steps the spec's status list doesn't name (`fixable`, `revised`).
+
+Threads (spec: Dedupe rule; ADR 0013) are assigned in code, not by the model. The beat's
+`thread_kinds` (default: event) say which entities anchor a storyline: a candidate naming one
+belongs to that entity's thread. Once a thread has a story, anything new on it is a follow-up
+to the thread's latest story, whatever the desk called it; the desk can still skip it.
 """
 
 import contextlib
 import hashlib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -36,6 +41,7 @@ from newsroom_memory.ledger import StoryLedger
 from newsroom_schema import Story
 
 MAX_REVISIONS = 2
+DEFAULT_THREAD_KINDS = ("event",)
 DEFAULT_DISCLOSURE = "Researched and drafted with AI agents, checked by the newsroom's verifier."
 
 
@@ -95,14 +101,16 @@ class Pipeline:
             return Result("skipped", None, None, None, decision.reason)
         if not (decision.story_type and decision.angle):
             raise ValueError("the desk pitched a story without a type or angle")
+        thread, decision = self._thread(candidate, decision, threads)
+        coverage = self._with_followed(coverage, decision.follows)
 
         story_id = new_story_id(now)
         self.events.record(story_id, "planned", now, action=decision.action,
                            angle=decision.angle, reason=decision.reason,
-                           follows=decision.follows)  # fmt: skip
+                           follows=decision.follows, thread=thread)  # fmt: skip
         try:
             return self._write_and_check(story_id, now, candidate, decision, evidence, coverage,
-                                         threads)  # fmt: skip
+                                         thread)  # fmt: skip
         except Exception as exc:
             with contextlib.suppress(Exception):  # never let logging hide the original error
                 self.events.record(story_id, "rejected", now, reason=f"error: {exc}")
@@ -116,7 +124,7 @@ class Pipeline:
         decision: DeskDecision,
         evidence: list[StoredEvidence],
         coverage: list[Coverage],
-        threads: dict[str, str | None],
+        thread: str | None,
     ) -> Result:
         assert decision.story_type and decision.angle  # checked by the caller; for mypy
         log = self.events.record
@@ -142,9 +150,8 @@ class Pipeline:
         if not blocked:
             log(story_id, "verified", now)
 
-        follows = decision.follows
         story = self._story(story_id, now, candidate, decision.story_type, draft, verification,
-                            by_id, follows, threads.get(follows) if follows else None)  # fmt: skip
+                            by_id, decision.follows, thread)  # fmt: skip
         path = self._path(now, draft.headline)
         save_story(story, path)
         saved = False
@@ -164,11 +171,44 @@ class Pipeline:
         reason = "blocked: " + "; ".join(verification.problems) if blocked else decision.reason
         return Result("blocked" if blocked else "queued", story_id, path, verification, reason)
 
+    def _thread(
+        self, candidate: Candidate, decision: DeskDecision, threads: dict[str, str | None]
+    ) -> tuple[str | None, DeskDecision]:
+        """The candidate's thread, and the desk's decision made a follow-up when the thread
+        already has a story. `threads` maps our stories to their threads, newest first."""
+        kinds = set(DEFAULT_THREAD_KINDS if self.pack.beat.thread_kinds is None
+                    else self.pack.beat.thread_kinds)  # fmt: skip
+        split = (e.partition("/") for e in candidate.entities)
+        anchors = list(dict.fromkeys(f"thread/{k}-{slug}" for k, _, slug in split if k in kinds))
+        if not anchors:  # no storyline of its own: a follow-up stays on the story it follows
+            return (threads.get(decision.follows) if decision.follows else None), decision
+        latest = next(((sid, t) for sid, t in threads.items() if t in anchors), None)
+        if latest is None:
+            return anchors[0], decision  # a new thread
+        story_id, thread = latest
+        if decision.action == "follow_up" and threads.get(decision.follows or "") == thread:
+            return thread, decision
+        why = f"On thread {thread}, so a follow-up to {story_id}. "
+        # A preview or recap on a running thread keeps its type; news on it is a follow-up.
+        story_type = "follow_up" if decision.story_type == "breaking" else decision.story_type
+        return thread, replace(decision, action="follow_up", story_type=story_type,
+                               follows=story_id, reason=why + decision.reason)  # fmt: skip
+
+    def _with_followed(self, coverage: list[Coverage], follows: str | None) -> list[Coverage]:
+        """The story a follow-up follows is always in the writer's coverage, first."""
+        if follows is None or any(c.story_id == follows for c in coverage):
+            return coverage
+        stored = self.ledger.get(follows)
+        if stored is None:
+            return coverage
+        front = stored.frontmatter
+        return [Coverage(front.id, front.headline, front.created.date().isoformat()), *coverage]
+
     def _coverage(
         self, entities: tuple[str, ...]
     ) -> tuple[list[Coverage], set[str], dict[str, str | None]]:
         """Our stories on these entities (newest first), the evidence they cite, their threads."""
-        # No time window yet (spec: "the past N days"): the ledger is small until slice 5.
+        # No time window yet (spec: "the past N days").
         ids = dict.fromkeys(sid for e in entities for sid in self.ledger.stories_for_entity(e))
         stories = [s for s in map(self.ledger.get, ids) if s is not None]
         # A story a person rejects (the queue's reject action) frees its evidence. A blocked
@@ -182,7 +222,9 @@ class Pipeline:
             for s in stories[:10]
         ]
         cited = {src.id for s in stories for src in s.frontmatter.sources}
-        threads = {s.frontmatter.id: s.frontmatter.thread for s in stories}
+        # A story the verifier blocked may never run, so it can't be what others follow.
+        runnable = [s for s in stories if not _blocked(s.frontmatter)]
+        threads = {s.frontmatter.id: s.frontmatter.thread for s in runnable}
         return coverage, cited, threads
 
     def _story(
@@ -248,6 +290,10 @@ class Pipeline:
         while path.exists():
             path, n = folder / f"{slug}-{n}.md", n + 1
         return path
+
+
+def _blocked(story: Story) -> bool:
+    return story.review is not None and story.review.outcome == "block"
 
 
 def _candidate_key(candidate: Candidate) -> str:

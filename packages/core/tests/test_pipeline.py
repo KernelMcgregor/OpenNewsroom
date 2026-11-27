@@ -280,3 +280,141 @@ def test_evidence_a_quote_comes_from_is_always_a_listed_source(setup) -> None:  
     no_mayor_claim = {**STORY, "claims": STORY["claims"][:2]}  # the mayor's quote, but no claim
     result, _, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [no_mayor_claim]})
     assert MAYOR in {s.id for s in load_story(result.path).frontmatter.sources}
+
+
+THREAD = "thread/event-transit-budget-vote"
+
+
+def _again(
+    setup: Any, engine: Any, desk_answer: dict[str, Any], pack: BeatPack | None = None
+) -> Any:
+    """The same candidate a second time, with a new desk answer and a follow-up story."""
+    _, _, stories = setup
+    pack = pack or load_beat(CITY_HALL)
+    assert pack.sources.x_fixture
+    x = FixtureXSource(pack.root / pack.sources.x_fixture)
+    [candidate] = (
+        Scout(pack.sources, pack.index, EvidenceStore(engine), x=x)
+        .sweep(datetime(2026, 11, 24, tzinfo=UTC), NOW)
+        .candidates
+    )
+    claims = [{"text": "Mayor Maria Alvarez says the delay gives residents time", "via": [NEWS]}]
+    body = "Mayor Maria Alvarez says the delay gives residents more time to weigh in."
+    model = ScriptedModel({"desk.decide": [desk_answer],
+                           "writer.write": [{**STORY, "headline": "Mayor: not done yet",
+                                             "dek": "Alvarez wrote on X.", "body": body,
+                                             "claims": claims}]})  # fmt: skip
+    return Pipeline.open(pack, engine, stories, model, model).process(candidate, NOW)
+
+
+def test_a_new_story_starts_the_thread_of_its_event(setup) -> None:  # type: ignore[no-untyped-def]
+    result, _, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    assert load_story(result.path).frontmatter.thread == THREAD
+
+
+def test_a_pitch_on_an_existing_thread_becomes_a_follow_up(setup) -> None:  # type: ignore[no-untyped-def]
+    first, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    earlier = load_story(first.path).frontmatter.id
+    result = _again(setup, engine, {**PITCH, "evidence_ids": [NEWS]})  # the desk says "new story"
+    frontmatter = load_story(result.path).frontmatter
+    assert (frontmatter.type, frontmatter.related, frontmatter.thread) == (
+        "follow_up", [earlier], THREAD)  # fmt: skip
+    planned = next(e for e in EventLog(engine).history(result.story_id) if e.status == "planned")
+    assert planned.note["action"] == "follow_up" and planned.note["thread"] == THREAD
+    assert "thread" in planned.note["reason"]
+
+
+def _decision(
+    action: str = "pitch", story_type: str = "breaking", follows: str | None = None
+) -> Any:
+    from newsroom_agents.desk import DeskDecision
+
+    return DeskDecision(action, "News.", story_type, "An angle.", follows, (NEWS,))  # type: ignore[arg-type]
+
+
+def _candidate(*entities: str) -> Any:
+    from newsroom_agents.scout import Candidate
+
+    return Candidate(tuple(sorted(entities)), (NEWS,), NOW, NOW, "high")
+
+
+@pytest.mark.parametrize(
+    ("entities", "decision", "threads", "expected"),
+    [
+        # A thread with no story yet: the decision stands, the story starts the thread.
+        (["event/a", "person/p"], _decision(), {}, ("thread/event-a", "pitch", None, "breaking")),
+        # Two anchors: the thread with our most recent story wins (threads are newest first).
+        (["event/a", "event/b"], _decision(), {"st_2": "thread/event-b", "st_1": "thread/event-a"},
+         ("thread/event-b", "follow_up", "st_2", "follow_up")),
+        # A follow-up of a story off the thread is pointed at the thread's latest.
+        (["event/a"], _decision("follow_up", "follow_up", "st_x"),
+         {"st_x": None, "st_1": "thread/event-a"},
+         ("thread/event-a", "follow_up", "st_1", "follow_up")),
+        # A follow-up of an older story on the same thread is the desk's call.
+        (["event/a"], _decision("follow_up", "follow_up", "st_1"),
+         {"st_2": "thread/event-a", "st_1": "thread/event-a"},
+         ("thread/event-a", "follow_up", "st_1", "follow_up")),
+        # A preview on a running thread stays a preview; only "breaking" becomes a follow-up.
+        (["event/a"], _decision("pitch", "preview"), {"st_1": "thread/event-a"},
+         ("thread/event-a", "follow_up", "st_1", "preview")),
+        # No anchor: a follow-up inherits the thread of the story it follows.
+        (["person/p"], _decision("follow_up", "follow_up", "st_1"), {"st_1": "thread/event-a"},
+         ("thread/event-a", "follow_up", "st_1", "follow_up")),
+        (["person/p"], _decision(), {"st_1": "thread/event-a"}, (None, "pitch", None, "breaking")),
+    ],
+)  # fmt: skip
+def test_the_thread_rule(setup, entities, decision, threads, expected) -> None:  # type: ignore[no-untyped-def]
+    pack, engine, stories = setup
+    pipeline = Pipeline.open(pack, engine, stories, ScriptedModel({}), ScriptedModel({}))
+    thread, out = pipeline._thread(_candidate(*entities), decision, threads)
+    assert (thread, out.action, out.follows, out.story_type) == expected
+
+
+def test_a_blocked_story_does_not_anchor_its_thread(setup) -> None:  # type: ignore[no-untyped-def]
+    answers = {"desk.decide": [PITCH], "writer.write": [FABRICATED],
+               "writer.revise": [FABRICATED, FABRICATED]}  # fmt: skip
+    first, engine, _ = run(setup, answers)
+    assert first.action == "blocked"
+    result = _again(setup, engine, {**PITCH, "evidence_ids": [NEWS]})
+    frontmatter = load_story(result.path).frontmatter
+    assert frontmatter.type == "breaking" and not frontmatter.related
+    assert frontmatter.thread == THREAD
+
+
+def test_the_writer_always_sees_the_story_it_follows(setup, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    first, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    earlier = load_story(first.path).frontmatter.id
+    original = Pipeline._coverage
+
+    def crowded(self: Pipeline, entities: Any) -> Any:  # ten newer stories pushed it off the list
+        _, cited, threads = original(self, entities)
+        return [], cited, threads
+
+    monkeypatch.setattr(Pipeline, "_coverage", crowded)
+    _, _, stories = setup
+    pack = load_beat(CITY_HALL)
+    assert pack.sources.x_fixture
+    x = FixtureXSource(pack.root / pack.sources.x_fixture)
+    [candidate] = Scout(pack.sources, pack.index, EvidenceStore(engine), x=x).sweep(
+        datetime(2026, 11, 24, tzinfo=UTC), NOW).candidates  # fmt: skip
+    model = ScriptedModel({"desk.decide": [{**PITCH, "evidence_ids": [NEWS]}]})
+    with pytest.raises(Exception, match="no scripted answer"):  # stop at the writer
+        Pipeline.open(pack, engine, stories, model, model).process(candidate, NOW)
+    write = next(t for t in model.tasks if t.name == "writer.write")
+    assert any(item.id == earlier for item in write.data)
+
+
+def test_a_skip_on_a_thread_stays_a_skip(setup) -> None:  # type: ignore[no-untyped-def]
+    run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    _, engine, _ = setup
+    skip = {**PITCH, "action": "skip", "story_type": None, "angle": None, "evidence_ids": [NEWS]}
+    assert _again(setup, engine, skip).action == "skipped"
+
+
+def test_a_beat_can_turn_threads_off(setup) -> None:  # type: ignore[no-untyped-def]
+    base, _, _ = setup
+    none = replace(base, beat=base.beat.model_copy(update={"thread_kinds": []}))
+    first, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]}, pack=none)
+    assert load_story(first.path).frontmatter.thread is None
+    result = _again(setup, engine, {**PITCH, "evidence_ids": [NEWS]}, pack=none)
+    assert load_story(result.path).frontmatter.type == "breaking"  # nothing to follow

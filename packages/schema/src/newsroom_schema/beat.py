@@ -64,6 +64,10 @@ class Beat(BaseModel):
     """
     Poll the watchlist every 15 minutes.
     """
+    thread_kinds: list[Annotated[str, StringConstraints(pattern=r"^[a-z]+$")]] | None = None
+    """
+    Entity kinds that anchor story threads (default [event]). A candidate naming one joins that entity's thread; once the thread has a story, new stories on it are follow-ups. [] turns threads off.
+    """
     max_stories_per_day: Annotated[int, Field(ge=1)]
     approval: Literal["queue", "auto", "auto_after_checks"]
     """

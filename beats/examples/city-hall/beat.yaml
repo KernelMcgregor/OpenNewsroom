@@ -4,6 +4,7 @@ beat: city-hall
 schedule: "0 */3 * * *"        # every 3 hours
 fast_lane: true                 # watchlist polled every 15 min
 max_stories_per_day: 6
+thread_kinds: [event]           # entities that anchor story threads (the transit budget vote)
 approval: queue                 # queue | auto | auto_after_checks
 sources: sources.yaml
 entities: entities.yaml

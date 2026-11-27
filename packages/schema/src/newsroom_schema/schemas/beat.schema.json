@@ -31,6 +31,15 @@
       "description": "Poll the watchlist every 15 minutes.",
       "type": "boolean"
     },
+    "thread_kinds": {
+      "description": "Entity kinds that anchor story threads (default [event]). A candidate naming one joins that entity's thread; once the thread has a story, new stories on it are follow-ups. [] turns threads off.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z]+$"
+      },
+      "uniqueItems": true
+    },
     "max_stories_per_day": {
       "type": "integer",
       "minimum": 1
