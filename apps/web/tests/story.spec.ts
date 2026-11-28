@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { BLOCKED, CLEAN } from "./fixtures/queue";
+import { BLOCKED, CLEAN, DETAILS } from "./fixtures/queue";
 import { API, mockApi, shoot } from "./mock-api";
 
 test("a story reads as a page, with claims marked by verdict", async ({ page }) => {
@@ -28,6 +28,25 @@ test("sources show their stored text as plain text", async ({ page }) => {
   await expect(
     page.getByText("Riders' groups had asked for the delay.", { exact: false }).last(),
   ).toBeVisible();
+});
+
+test("Open check lands on the checks, even on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockApi(page);
+  await page.goto(`/story?id=${BLOCKED.id}#checks`);
+  await expect(page.locator("#checks")).toBeInViewport();
+});
+
+test("a failed claim alone still asks before approving", async ({ page }) => {
+  await mockApi(page);
+  const detail = DETAILS[CLEAN.id];
+  const failing = { ...CLEAN, outcome: null, claims: { pass: 1, needs_review: 0, fail: 1 } };
+  // Routes added later answer first.
+  await page.route(`${API}/stories/${CLEAN.id}`, (route) =>
+    route.fulfill({ json: { ...detail, summary: failing } }),
+  );
+  await page.goto(`/story?id=${CLEAN.id}`);
+  await expect(page.getByRole("button", { name: "Approve anyway…" })).toBeVisible();
 });
 
 test("approving a blocked story asks first, then sends the override", async ({ page }) => {

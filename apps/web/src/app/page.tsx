@@ -39,6 +39,8 @@ function Today() {
     beats.state === "ready" && recent.state === "ready"
       ? dailyCount(recent.value, beats.value, now, beat)
       : null;
+  // By the day it was filed (the engine's own count does the same): the summary carries no
+  // approval or publish time yet.
   const done =
     recent.state === "ready"
       ? recent.value.filter(
@@ -63,7 +65,7 @@ function Today() {
       const failure = asApiError(error);
       if (failure.status === 409 && failure.message.includes("despite-problems")) {
         // Today's re-check fails it: the override is decided on the story page, not here.
-        toast.warning("Checked again, this story now fails. Review it before approving.");
+        toast.warning(`Checked again, this story now fails: ${failure.message}`);
         router.push(storyHref(story, "checks"));
       } else {
         toast.error(failure.message);
@@ -83,7 +85,7 @@ function Today() {
         <Masthead
           title="Today's lineup"
           scope={beat ? beatName(beat) : "All beats"}
-          count={failed ? null : count}
+          count={failed ? undefined : count}
         />
         {failed?.state === "error" ? (
           <div className="mt-8">

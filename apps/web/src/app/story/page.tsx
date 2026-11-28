@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { DeskShell } from "@/components/desk-shell";
 import { Quiet } from "@/components/editorial";
@@ -27,8 +27,9 @@ function Story() {
     setBusy(true);
     try {
       await run();
-      router.push("/");
+      router.push("/"); // busy stays on: the page is going away
     } catch (error) {
+      setBusy(false);
       const failure = asApiError(error);
       // A plain approval the re-check now fails: offer the same confirmed override.
       if (failure.status === 409 && failure.message.includes("despite-problems")) {
@@ -36,12 +37,17 @@ function Story() {
       } else {
         toast.error(failure.message);
       }
-    } finally {
-      setBusy(false);
     }
   }
 
   const story = detail.state === "ready" ? (detail.value?.summary ?? null) : null;
+
+  // "Open check" links to #checks, which exists only once the story has loaded.
+  useEffect(() => {
+    if (story === null) return;
+    const target = window.location.hash.slice(1);
+    if (target) document.getElementById(target)?.scrollIntoView();
+  }, [story]);
 
   return (
     <DeskShell>

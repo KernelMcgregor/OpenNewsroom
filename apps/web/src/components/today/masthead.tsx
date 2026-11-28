@@ -37,7 +37,7 @@ function CountBar({ count }: { count: DailyCount }) {
         role="progressbar"
         aria-label="Today's stories against the daily cap"
         aria-valuemin={0}
-        aria-valuemax={count.cap}
+        aria-valuemax={Math.max(count.cap, made)}
         aria-valuenow={made}
         className="flex h-1.5 gap-1"
       >
@@ -67,12 +67,15 @@ export function Masthead({
 }: {
   title: string;
   scope: string;
-  count: DailyCount | null;
+  /** null while loading; undefined when it can't be had */
+  count?: DailyCount | null;
 }) {
+  // The UTC day, the one the count is kept by.
   const date = new Date().toLocaleDateString(undefined, {
     weekday: "long",
     month: "long",
     day: "numeric",
+    timeZone: "UTC",
   });
   return (
     <header className="masthead-rule flex flex-wrap items-end gap-4 pb-4">
@@ -83,11 +86,10 @@ export function Masthead({
         <h1 className="mt-2 font-serif text-lead sm:text-masthead">{title}</h1>
       </div>
       <div className="ml-auto w-full sm:w-auto">
-        {count ? (
-          <CountBar count={count} />
-        ) : (
+        {count ? <CountBar count={count} /> : null}
+        {count === null ? (
           <Skeleton className="h-12 w-full sm:w-72" aria-label="Loading today's count" />
-        )}
+        ) : null}
       </div>
     </header>
   );

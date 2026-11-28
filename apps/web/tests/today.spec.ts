@@ -48,14 +48,16 @@ test("an inline approval the re-check now fails goes to the story, not an overri
   const posted = await mockApi(page, undefined, { refuseFirstApprove: true });
   await page.goto("/");
   await page.getByRole("button", { name: "Approve" }).click();
+  await expect(page.getByText(/now fails: .*a title changed/)).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`/story\\?id=${READY.id}#checks`));
+  await expect(page.locator("#checks")).toBeInViewport();
   expect(posted).toHaveLength(1);
 });
 
 test("a beat narrows the page to its own stories and cap", async ({ page }) => {
   await mockApi(page);
   await page.goto("/?beat=transit");
-  await expect(page.getByText(/Transit$/).first()).toBeVisible();
+  await expect(page.locator("header.masthead-rule")).toContainText("· Transit");
   await expect(page.getByText("of 4 today")).toBeVisible();
   const needs = page.getByRole("region", { name: /Needs you/ });
   await expect(needs.getByRole("heading", { level: 3 })).toHaveText(READY.headline);

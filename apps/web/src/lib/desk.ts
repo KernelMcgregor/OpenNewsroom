@@ -5,16 +5,21 @@
  */
 import type { Beat, StorySummary } from "@/lib/api-types";
 
-/** "city-hall" → "City Hall", "ufc" → "UFC": a beat's slug as a name. Words of three letters
- * or fewer are read as initials. */
+/** "city-hall" → "City Hall": a beat's slug as a name, until beats carry their own. */
 export function beatName(slug: string): string {
   return slug
     .split(/[-_\s]+/)
     .filter(Boolean)
-    .map((word) =>
-      word.length <= 3 ? word.toUpperCase() : word.charAt(0).toUpperCase() + word.slice(1),
-    )
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
     .join(" ");
+}
+
+/** Beat identity dots (§10), by the beat's position in the beats list, wrapping after five. */
+const BEAT_DOTS = ["bg-beat-1", "bg-beat-2", "bg-beat-3", "bg-beat-4", "bg-beat-5"] as const;
+
+export function beatDot(beats: string[], slug: string): string {
+  const at = Math.max(0, beats.indexOf(slug));
+  return BEAT_DOTS[at % BEAT_DOTS.length] ?? BEAT_DOTS[0];
 }
 
 /** The verifier blocked it, or a claim failed. */

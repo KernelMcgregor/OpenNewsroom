@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Beat, StorySummary } from "./api-types";
 import {
+  beatDot,
   beatName,
   canApproveHere,
   dailyCount,
@@ -35,10 +36,19 @@ function beat(name: string, cap: number): Beat {
 const NOW = new Date("2026-11-27T20:00:00Z");
 
 describe("beatName", () => {
-  it("title-cases the slug, with short words as initials", () => {
+  it("title-cases the slug", () => {
     expect(beatName("city-hall")).toBe("City Hall");
-    expect(beatName("ufc")).toBe("UFC");
-    expect(beatName("mma_news")).toBe("MMA News");
+    expect(beatName("city-and-county")).toBe("City And County");
+    expect(beatName("mma_news")).toBe("Mma News");
+  });
+});
+
+describe("beatDot", () => {
+  it("colours beats by position and wraps after five", () => {
+    const beats = ["a", "b", "c", "d", "e", "f"];
+    expect(beatDot(beats, "a")).toBe("bg-beat-1");
+    expect(beatDot(beats, "e")).toBe("bg-beat-5");
+    expect(beatDot(beats, "f")).toBe("bg-beat-1");
   });
 });
 

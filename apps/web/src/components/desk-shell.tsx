@@ -21,21 +21,10 @@ import {
 } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { listBeats, listStories } from "@/lib/api";
-import type { Beat, StorySummary } from "@/lib/api-types";
-import { beatName } from "@/lib/desk";
+import type { StorySummary } from "@/lib/api-types";
+import { beatDot, beatName } from "@/lib/desk";
 import { useLoad } from "@/lib/load";
 import { cn } from "@/lib/utils";
-
-/** Beat identity dots (§10), by the beat's position in the beats list, wrapping after five. */
-const BEAT_DOTS = ["bg-beat-1", "bg-beat-2", "bg-beat-3", "bg-beat-4", "bg-beat-5"] as const;
-
-export function beatDot(beats: Beat[], slug: string): string {
-  const at = Math.max(
-    0,
-    beats.findIndex((b) => b.beat === slug),
-  );
-  return BEAT_DOTS[at % BEAT_DOTS.length] ?? BEAT_DOTS[0];
-}
 
 function Count({ n }: { n: number }) {
   return n > 0 ? <SidebarMenuBadge>{n}</SidebarMenuBadge> : null;
@@ -56,6 +45,7 @@ export function DeskShell({ children, refresh = 0 }: { children: ReactNode; refr
       ? queued.value.filter((s: StorySummary) => !beat || s.beat === beat).length
       : 0;
   const beatList = beats.state === "ready" ? beats.value : [];
+  const slugs = beatList.map((b) => b.beat);
 
   return (
     <TooltipProvider>
@@ -98,7 +88,7 @@ export function DeskShell({ children, refresh = 0 }: { children: ReactNode; refr
                             aria-hidden
                             className={cn(
                               "mx-1 size-2 shrink-0 rounded-full",
-                              beatDot(beatList, beat.beat),
+                              beatDot(slugs, beat.beat),
                             )}
                           />
                           {beatName(beat.beat)}

@@ -50,7 +50,10 @@ export async function mockApi(
       });
     }
     const id = url.pathname.split("/").pop() ?? "";
-    const detail = DETAILS[id];
+    // A listed story without its own fixture reads as the clean story's body under its summary.
+    const listed = stories.find((s) => s.id === id);
+    const base = DETAILS[CLEAN.id];
+    const detail = DETAILS[id] ?? (listed && base ? { ...base, summary: listed } : undefined);
     return detail
       ? route.fulfill({ json: detail })
       : route.fulfill({ status: 404, json: { detail: "no story" } });
