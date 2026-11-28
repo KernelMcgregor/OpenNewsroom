@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "newsroom-agents",
+    "newsroom-api",
     "newsroom-connectors",
     "newsroom-core",
     "newsroom-memory",
@@ -22,6 +23,7 @@ build-backend = "uv_build"
 
 [tool.uv.sources]
 newsroom-core = { workspace = true }
+newsroom-api = { workspace = true }
 newsroom-connectors = { workspace = true }
 newsroom-schema = { workspace = true }
 newsroom-memory = { workspace = true }

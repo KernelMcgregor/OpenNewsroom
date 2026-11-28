@@ -183,15 +183,17 @@ def test_hours_needs_once(capsys: pytest.CaptureFixture[str]) -> None:
     assert code == 2 and "--once" in out
 
 
-def test_x_thread_needs_all_four_keys(monkeypatch: pytest.MonkeyPatch) -> None:
-    from newsroom_worker.cli import _x_thread
+def test_x_thread_needs_all_four_keys(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from newsroom_core.home import open_home
+    from newsroom_core.queue import open_queue
 
+    home = open_home(tmp_path / "home")
     names = ("X_API_KEY", "X_API_SECRET", "X_ACCESS_TOKEN", "X_ACCESS_SECRET")
     for name in names:
         monkeypatch.setenv(name, "v")
-    assert _x_thread() is not None
+    assert "x_thread" in open_queue(home)._publishers
     monkeypatch.setenv("X_ACCESS_SECRET", " ")
-    assert _x_thread() is None
+    assert "x_thread" not in open_queue(home)._publishers
 
 
 def test_assign_research_show_and_pick(

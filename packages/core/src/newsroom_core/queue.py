@@ -8,6 +8,8 @@ approved again, which re-checks it and retries only those channels. One person a
 simultaneous approvals aren't guarded against yet (the API and worker will need that).
 """
 
+import os
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -19,17 +21,37 @@ from newsroom_agents.verifier import Verification, Verifier
 from newsroom_agents.writer import Draft, DraftClaim
 from newsroom_connectors import open_fact_source
 from newsroom_core.beatpack import BeatPack
+from newsroom_core.home import Home
 from newsroom_core.storyfile import StoryFile, load_story, save_story
 from newsroom_memory.events import EventLog
 from newsroom_memory.evidence import EvidenceStore
 from newsroom_memory.ledger import StoryLedger
 from newsroom_publishers.site_markdown import PublishError, SiteMarkdown
 from newsroom_publishers.webhook import Webhook
-from newsroom_publishers.x_thread import XThread, XThreadPartial
+from newsroom_publishers.x_thread import XCredentials, XThread, XThreadPartial
 
 
 class QueueError(ValueError):
     pass
+
+
+def open_queue(home: Home, warn: Callable[[str], None] = lambda note: None) -> "Queue":
+    """The approval queue with the channels this machine is set up for: x_thread when the
+    posting account's OAuth 1.0a keys are all set (ADR 0019), the webhook when WEBHOOK_URL and
+    WEBHOOK_SECRET are (ADR 0020). A bad webhook setting is passed to `warn` and the channel
+    left off, so the queue's other actions still work."""
+    names = ("X_API_KEY", "X_API_SECRET", "X_ACCESS_TOKEN", "X_ACCESS_SECRET")
+    keys = [os.environ.get(n, "").strip() for n in names]
+    x_thread = XThread(XCredentials(*keys)) if all(keys) else None
+    webhook = None
+    url, secret = os.environ.get("WEBHOOK_URL", "").strip(), os.environ.get("WEBHOOK_SECRET", "")
+    if url:
+        try:
+            webhook = Webhook(url, secret)
+        except PublishError as exc:
+            warn(f"webhook not set up: {exc}")
+    return Queue(home.engine, home.stories, home.site, os.environ.get("NEWSROOM_SITE_URL"),
+                 x_thread=x_thread, webhook=webhook)  # fmt: skip
 
 
 @dataclass(frozen=True)

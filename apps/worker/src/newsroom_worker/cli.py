@@ -13,18 +13,15 @@ from newsroom_agents.web_search import SearchError, TavilySearch, WebSearch
 from newsroom_agents.x_api import XApiError, XApiSource
 from newsroom_connectors import FactSourceError, open_fact_source
 from newsroom_core.assignments import AssignmentError, TopicSearch, research, write
-from newsroom_core.beatpack import BeatPack, BeatPackError, load_beat
+from newsroom_core.beatpack import BeatPack, BeatPackError, find_pack, load_beat
 from newsroom_core.home import DEFAULT_HOME, Home, open_home
-from newsroom_core.queue import Queue, QueueError
+from newsroom_core.queue import Queue, QueueError, open_queue
 from newsroom_core.run import GATE_ON, RunReport, run_once
 from newsroom_core.scheduler import BeatLocked, Scheduler, beat_lock
 from newsroom_core.storyfile import StoryFileError, load_story
 from newsroom_memory.assignments import Assignment, AssignmentStore
 from newsroom_memory.events import EventLog
 from newsroom_memory.usage import UsageLedger
-from newsroom_publishers.site_markdown import PublishError
-from newsroom_publishers.webhook import Webhook
-from newsroom_publishers.x_thread import XCredentials, XThread
 
 EXIT_CODES = "exit codes: 0 valid, 1 problems found, 2 usage error, 3 pack not found"
 
@@ -102,7 +99,14 @@ def main(argv: list[str] | None = None) -> int:
     for sub in (approve, reject):
         sub.add_argument("--by", default=getpass.getuser(), help="who is deciding (default: you)")
 
+    serve = commands.add_parser("serve", help="the desk API for the web UI, on this machine only")
+    serve.add_argument("--port", type=int, default=8000, help="port on 127.0.0.1 (default 8000)")
+    _home_option(serve)
+    _beats_dir_option(serve)
+
     args = parser.parse_args(argv)
+    if args.command == "serve":
+        return run_serve(args)
     if args.command == "beat":
         return validate_beat(args.pack, args.beats_dir)
     if args.command == "run":
@@ -110,6 +114,20 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "assign":
         return run_assign(args)
     return run_queue(args)
+
+
+def run_serve(args: argparse.Namespace) -> int:
+    """`newsroom serve`: the desk API (ADR 0031) on 127.0.0.1 only, until stopped (Ctrl-C)."""
+    import uvicorn
+
+    from newsroom_api.app import create_app
+
+    home = open_home(args.home)
+    app = create_app(home, (args.beats_dir, args.beats_dir / "examples"),
+                     editor=f"{getpass.getuser()} (web)")  # fmt: skip
+    print(f"desk API on http://127.0.0.1:{args.port}/api (home: {home.root})")
+    uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
+    return 0
 
 
 def run_beat(args: argparse.Namespace) -> int:
@@ -121,7 +139,7 @@ def run_beat(args: argparse.Namespace) -> int:
     if args.hours is not None and args.hours <= 0:
         print("--hours must be more than 0", file=sys.stderr)
         return 2
-    root = _find_pack(args.pack, (args.beats_dir, args.beats_dir / "examples"))
+    root = find_pack(args.pack, (args.beats_dir, args.beats_dir / "examples"))
     if root is None:
         print(f"no beat pack {args.pack!r} in {args.beats_dir}", file=sys.stderr)
         return 3
@@ -179,13 +197,6 @@ def _schedule(pack: BeatPack, home: Home, models: Models, offline: bool) -> int:
     return 0
 
 
-def _x_thread() -> XThread | None:
-    """The x_thread publisher, when the posting account's OAuth 1.0a keys are all set."""
-    names = ("X_API_KEY", "X_API_SECRET", "X_ACCESS_TOKEN", "X_ACCESS_SECRET")
-    values = [os.environ.get(n, "").strip() for n in names]
-    return XThread(XCredentials(*values)) if all(values) else None
-
-
 def _gate_queue(pack: BeatPack, home: Home) -> Queue | None:
     """The publish gate's way out (ADR 0022): a queue only when the beat turns the gate on."""
     return _queue(home) if pack.beat.approval in GATE_ON else None
@@ -193,21 +204,7 @@ def _gate_queue(pack: BeatPack, home: Home) -> Queue | None:
 
 def _queue(home: Home) -> Queue:
     """The approval queue with the channels this machine is set up for."""
-    return Queue(home.engine, home.stories, home.site, os.environ.get("NEWSROOM_SITE_URL"),
-                 x_thread=_x_thread(), webhook=_webhook())  # fmt: skip
-
-
-def _webhook() -> Webhook | None:
-    """The webhook publisher, when WEBHOOK_URL and WEBHOOK_SECRET are set. A bad setting is
-    reported and the channel left off, so the other queue commands still work."""
-    url, secret = os.environ.get("WEBHOOK_URL", "").strip(), os.environ.get("WEBHOOK_SECRET", "")
-    if not url:
-        return None
-    try:
-        return Webhook(url, secret)
-    except PublishError as exc:
-        print(f"webhook not set up: {exc}", file=sys.stderr)
-        return None
+    return open_queue(home, warn=lambda note: print(note, file=sys.stderr))
 
 
 def run_assign(args: argparse.Namespace) -> int:
@@ -227,7 +224,7 @@ def run_assign(args: argparse.Namespace) -> int:
             _print_pitch(found)
             return 0
         beat = args.pack if args.assign_command == "new" else _assignment_beat(store, args)
-        root = _find_pack(beat, (args.beats_dir, args.beats_dir / "examples"))
+        root = find_pack(beat, (args.beats_dir, args.beats_dir / "examples"))
         if root is None:
             print(f"no beat pack {beat!r} in {args.beats_dir}", file=sys.stderr)
             return 3
@@ -342,7 +339,7 @@ def run_queue(args: argparse.Namespace) -> int:
             print(f"{args.story_id}: rejected ({args.reason})")
             return 0
         story = load_story(queue.path(args.story_id))
-        root = _find_pack(story.frontmatter.beat, (args.beats_dir, args.beats_dir / "examples"))
+        root = find_pack(story.frontmatter.beat, (args.beats_dir, args.beats_dir / "examples"))
         if root is None:
             print(f"no beat pack {story.frontmatter.beat!r} in {args.beats_dir}", file=sys.stderr)
             return 3
@@ -372,7 +369,7 @@ def run_queue(args: argparse.Namespace) -> int:
 def validate_beat(name: str, beats_dir: Path = Path("beats")) -> int:
     """0 if the pack and its data are valid, 1 with every problem listed, 3 if not found."""
     search = (beats_dir, beats_dir / "examples")
-    root = _find_pack(name, search)
+    root = find_pack(name, search)
     if root is None:
         looked = " and ".join(f"{d}/" for d in search)
         print(f"no beat pack {name!r} (looked for a folder, then in {looked})", file=sys.stderr)
@@ -399,14 +396,6 @@ def validate_beat(name: str, beats_dir: Path = Path("beats")) -> int:
         f" [{root}]"
     )
     return 0
-
-
-def _find_pack(name: str, search: tuple[Path, ...]) -> Path | None:
-    """A bare name is only looked up in the beats folders, so a stray local folder can't
-    shadow a real pack. Anything with a path separator is a path."""
-    is_path = os.sep in name or "/" in name or name in (".", "..")
-    candidates = [Path(name)] if is_path else [d / name for d in search]
-    return next((c for c in candidates if (c / "beat.yaml").is_file()), None)
 
 
 def _count(n: int, one: str, many: str | None = None) -> str:

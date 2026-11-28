@@ -159,3 +159,23 @@ def test_delete_removes_a_story_and_its_links(
     ledger.delete(story.id)
     assert ledger.get(story.id) is None and _count(engine, claims) == 0
     assert ledger.stories_for_entity("org/city-council") == []
+
+
+def test_recent_lists_newest_first_by_status_beat_and_limit(
+    ledger: StoryLedger, make_story: MakeStory
+) -> None:
+    rows = [
+        ("st_01JD8K3Q5Z7X9V2B4N6M8P0R10", "queued", "city-hall", "2026-11-20T10:00:00Z"),
+        ("st_01JD8K3Q5Z7X9V2B4N6M8P0R11", "published", "city-hall", "2026-11-22T10:00:00Z"),
+        ("st_01JD8K3Q5Z7X9V2B4N6M8P0R12", "queued", "parks", "2026-11-24T10:00:00Z"),
+    ]
+    for story_id, status, beat, created in rows:
+        thread = f"thread/{beat}-story"  # a thread belongs to one beat
+        story, body = make_story(id=story_id, status=status, beat=beat, created=created,
+                                 thread=thread)  # fmt: skip
+        ledger.save(story, body)
+    assert [s.frontmatter.id[-2:] for s in ledger.recent()] == ["12", "11", "10"]
+    assert [s.frontmatter.id[-2:] for s in ledger.recent(["queued"])] == ["12", "10"]
+    assert [s.frontmatter.id[-2:] for s in ledger.recent(beat="city-hall")] == ["11", "10"]
+    assert [s.frontmatter.id[-2:] for s in ledger.recent(limit=1)] == ["12"]
+    assert ledger.recent(["rejected"]) == []

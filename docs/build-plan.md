@@ -65,6 +65,13 @@ The MVP gate (from the spec's roadmap) is: **one beat runs end to end from the C
 
 To start the run, copy `beats/examples/city-hall/` to a real beat (the `add-beat-pack` skill), set `X_BEARER_TOKEN` and the channels' keys, keep `approval: queue` at first, and run `uv run newsroom run <beat>`. Log every error found.
 
+## The web UI, started early
+
+At the owner's request (2026-11-28), the web UI starts alongside the two-week run, so stories can be read and judged in a browser rather than the CLI. Order:
+1. The desk API: `newsroom serve`, local only (ADR 0031).
+2. `apps/web`: Next.js, React 19, Tailwind v4, shadcn and Pane, per `docs/ui-style-guide.md`. First the `/styleguide` page, with screenshots in light, dark and reduced-transparency modes, and **stop for the owner's approval**.
+3. Screens, approval queue first: a draft list, a reader with claims marked by verdict and their sources, and approve or reject. Then Today, then the agent activity trace.
+
 ## After the MVP
 
 Follow the roadmap phases in `docs/spec.md`: v0.2 (memory recall, packages, sections, web UI, more publishers), then v1.0 (live stories, corrections, auto-linking, MCP server, second example beat).
