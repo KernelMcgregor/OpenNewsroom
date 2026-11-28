@@ -14,7 +14,8 @@ Every story has been stored twice: as a markdown file under `stories/` (the sour
 - **Markdown is the portable copy, exported when a story goes live.** After a publish, the queue writes the story to `<home>/stories/YYYY/MM/DD/<slug>.md` in the same format as before (ADR 0003's schema, unchanged), for other people's tools. It overwrites only its own earlier export. Editing an export changes nothing; an export failure is logged (`export_failed`) and never undoes a publish.
 - **Publishers render from the row and never change it.** They already took the story object, not a path, so they don't change.
 - **`newsroom queue show`** prints the story rendered from its row. The `queued` event no longer carries a file path.
-- The CLAUDE.md hard rule now reads: the story's database row is the source of truth; publishers render from it and never change it.
+- **What editing the file used to do has commands.** `newsroom queue clear-channel <id> <channel>` forgets a failed channel so the next approval posts to it again (after a person finishes or deletes a partly posted thread, ADR 0019); it refuses a channel that published, and is logged with who did it. `newsroom queue export <id>` writes a live story's markdown again, after an `export_failed`. Hand-editing a story's copy before approval, which the spec's "approve, edit or reject" allowed through the file, waits for the story editor, which re-verifies what it changes.
+- The CLAUDE.md hard rule now reads: "The story's database row is the source of truth (ADR 0033); markdown with frontmatter is its export. Publishers render from the row; they never change it."
 
 ## Consequences
 - One record per story; the trust rules are unchanged (the verifier, the override, quotes matched to stored evidence).

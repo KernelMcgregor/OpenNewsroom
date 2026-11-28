@@ -93,10 +93,19 @@ def main(argv: list[str] | None = None) -> int:
     reject = queue_commands.add_parser("reject", help="reject a story (its evidence is freed)")
     reject.add_argument("story_id")
     reject.add_argument("--reason", required=True)
-    for sub in (listing, show, approve, reject):
+    clear = queue_commands.add_parser(
+        "clear-channel", help="forget a failed channel so the next approval posts to it again"
+    )
+    clear.add_argument("story_id")
+    clear.add_argument("channel")
+    export = queue_commands.add_parser(
+        "export", help="write a live story's markdown copy to the home's stories/ again"
+    )
+    export.add_argument("story_id")
+    for sub in (listing, show, approve, reject, clear, export):
         _home_option(sub)
         _beats_dir_option(sub)
-    for sub in (approve, reject):
+    for sub in (approve, reject, clear):
         sub.add_argument("--by", default=getpass.getuser(), help="who is deciding (default: you)")
 
     serve = commands.add_parser("serve", help="the desk API for the web UI, on this machine only")
@@ -351,6 +360,13 @@ def run_queue(args: argparse.Namespace) -> int:
             print("history:")
             for event in EventLog(home.engine).history(args.story_id):
                 print(f"  {event.at:%Y-%m-%d %H:%M}  {event.status}")
+            return 0
+        if args.queue_command == "clear-channel":
+            queue.clear_channel(args.story_id, args.channel, now, by=args.by)
+            print(f"{args.story_id}: {args.channel} cleared; approve again to post it")
+            return 0
+        if args.queue_command == "export":
+            print(queue.export(args.story_id))
             return 0
         if args.queue_command == "reject":
             queue.reject(args.story_id, now, by=args.by, reason=args.reason)

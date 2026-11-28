@@ -14,7 +14,7 @@ Building a researcher + writer agent takes an afternoon. What doesn't exist is a
 - **Newsroom memory.** It knows what it has published, writes follow-ups instead of duplicates, and links back to earlier coverage.
 - **Your data as ground truth.** Structured data (databases, APIs) and unstructured data (past articles, documents) both ground the reporting.
 - **Any topic.** A beat pack (a folder of config) adapts it to a sports league, a city council, an industry or anything else.
-- **Publish anywhere.** Markdown with frontmatter is the master copy. Publisher plug-ins handle static sites, webhooks, X, Ghost and WordPress.
+- **Publish anywhere.** Every story is kept in the newsroom's database and exported as markdown with frontmatter. Publisher plug-ins handle static sites, webhooks, X, Ghost and WordPress.
 
 ## Quick start
 

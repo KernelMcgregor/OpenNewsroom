@@ -177,7 +177,7 @@ def test_a_follow_up_links_the_story_it_follows(setup) -> None:  # type: ignore[
     assert frontmatter.claims[0].verdict == "needs_review"  # one medium-trust source
 
 
-def test_a_blocked_story_says_so_in_its_own_file(setup) -> None:  # type: ignore[no-untyped-def]
+def test_a_blocked_story_says_so_in_its_own_record(setup) -> None:  # type: ignore[no-untyped-def]
     answers = {"desk.decide": [PITCH], "writer.write": [FABRICATED],
                "writer.revise": [FABRICATED, FABRICATED]}  # fmt: skip
     result, engine, _ = run(setup, answers)
@@ -233,7 +233,7 @@ def test_a_vanished_data_row_blocks_on_the_first_pass(setup) -> None:  # type: i
     assert statuses == ["planned", "researched", "drafted", "queued"]
 
 
-def test_a_failure_mid_run_ends_the_chain_and_leaves_no_file(setup) -> None:  # type: ignore[no-untyped-def]
+def test_a_failure_mid_run_ends_the_chain_and_stores_nothing(setup) -> None:  # type: ignore[no-untyped-def]
     from newsroom_agents.models import ModelError
 
     _, engine, _ = setup
@@ -251,7 +251,7 @@ def test_naive_times_are_refused(setup) -> None:  # type: ignore[no-untyped-def]
         pipeline.process(None, datetime(2026, 11, 24))  # type: ignore[arg-type]
 
 
-def test_a_failure_after_the_ledger_save_undoes_file_and_row(setup, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_a_failure_after_the_ledger_save_undoes_the_row(setup, monkeypatch) -> None:  # type: ignore[no-untyped-def]
     original = EventLog.record
 
     def broken(self: EventLog, story_id: str, status: str, *args: Any, **kwargs: Any) -> None:

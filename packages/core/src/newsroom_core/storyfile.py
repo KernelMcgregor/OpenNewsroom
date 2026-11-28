@@ -18,6 +18,7 @@ import yaml
 from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
+from newsroom_core.ids import slugify
 from newsroom_core.safeyaml import safe_load
 from newsroom_schema import Story, load_schema
 
@@ -99,8 +100,6 @@ def validate_story(story: StoryFile) -> None:
 def export_story(story: StoryFile, folder: Path) -> Path:
     """Write the story as `folder/YYYY/MM/DD/<slug>.md` and return the path. The story's own
     earlier export is overwritten; another story's file with the same slug is never touched."""
-    from newsroom_core.ids import slugify
-
     day = folder / story.frontmatter.created.strftime("%Y/%m/%d")
     slug = slugify(story.frontmatter.headline)
     path, n = day / f"{slug}.md", 2

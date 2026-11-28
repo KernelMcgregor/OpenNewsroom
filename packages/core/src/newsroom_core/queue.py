@@ -159,7 +159,7 @@ class Queue:
         )
         published, failed, skipped = [], [], []
         errors: dict[str, str] = {}
-        went_out = self._went_out(story_id)  # what the log says was posted, file or no file
+        went_out = self._went_out(story_id)  # what the log says was posted, row or no row
         for name in pack.beat.publish:
             publisher = self._publishers.get(name)
             if publisher is None:
@@ -167,7 +167,7 @@ class Queue:
                 continue
             if channels.get(name, {}).get("status") == "published":
                 continue  # a retry publishes only what didn't go out
-            if name in went_out:  # posted, but the story never heard: record, don't repost
+            if name in went_out:  # posted, but the row never heard: record, don't repost
                 channels[name] = went_out[name]
                 published.append(name)
                 continue
@@ -176,7 +176,8 @@ class Queue:
                 failed.append(name)
                 errors[name] = (f"{name} partly went out earlier (first post "
                                 f"{earlier['remote_id']}): finish or delete it by hand; to post it "
-                                "again, remove the channel from the story")  # fmt: skip
+                                f"again, run: newsroom queue clear-channel {story_id} "
+                                f"{name}")  # fmt: skip
                 continue
             try:
                 # Rendered with the channels as they stand: x_thread links to the site's page.
@@ -197,7 +198,7 @@ class Queue:
             if result.url:
                 channels[name]["url"] = result.url
             published.append(name)
-            # Logged before the story file is updated, so a live page is never unrecorded.
+            # Logged before the row is saved, so a live page is never unrecorded.
             self._events.record(story_id, "published", now, channel=name,
                                 remote_id=result.remote_id, url=result.url,
                                 published_at=_stamp(now))  # fmt: skip
@@ -216,6 +217,29 @@ class Queue:
             except OSError as exc:
                 self._events.record(story_id, "export_failed", now, error=str(exc))
         return Approval(published, failed, skipped, errors, export)
+
+    def export(self, story_id: str) -> Path:
+        """Write a live story's markdown copy again (after an `export_failed`, say)."""
+        story = self.story(story_id)
+        if not any(c.status == "published" for c in (story.frontmatter.channels or {}).values()):
+            raise QueueError(f"{story_id} hasn't gone live: only live stories are exported")
+        return export_story(story, self._exports)
+
+    def clear_channel(self, story_id: str, channel: str, now: datetime, by: str) -> None:
+        """Forget a failed channel, so the next approval posts to it again. For a thread that
+        partly went out: a person finishes or deletes it by hand first (ADR 0019). A channel
+        that published can't be cleared: what readers saw stays on the record."""
+        story = self.story(story_id)
+        channels = dict(story.frontmatter.model_dump(mode="json").get("channels") or {})
+        state = channels.get(channel)
+        if state is None:
+            raise QueueError(f"{story_id} has no {channel} channel to clear")
+        if state.get("status") != "failed":
+            raise QueueError(f"{story_id}'s {channel} channel published: it stays on the record")
+        del channels[channel]
+        self._save(_with(story, channels=channels or None))
+        self._events.record(story_id, "channel_cleared", _utc(now), by=by, channel=channel,
+                            was=state)  # fmt: skip
 
     def reject(self, story_id: str, now: datetime, by: str, reason: str) -> None:
         story = self.story(story_id)

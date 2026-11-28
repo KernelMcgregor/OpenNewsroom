@@ -103,6 +103,31 @@ def test_a_published_story_is_exported_as_markdown_and_the_row_stays_the_story(h
     assert queue.story(story_id).frontmatter.status == "published"
 
 
+def test_a_failed_export_never_undoes_the_publish_and_can_be_redone(home, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import newsroom_core.queue as queue_module
+
+    story_id, queue = queued(home, {"desk.decide": [PITCH], "writer.write": [STORY]})
+
+    def broken(story: Any, folder: Path) -> Path:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(queue_module, "export_story", broken)
+    result = queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    assert result.published == ["site_markdown"] and result.export is None
+    assert queue.story(story_id).frontmatter.status == "published"
+    failed = [e for e in EventLog(home[0]).history(story_id) if e.status == "export_failed"]
+    assert failed and "disk full" in failed[0].note["error"]
+    monkeypatch.undo()
+    path = queue.export(story_id)
+    assert path.is_file() and path.is_relative_to(home[1] / "stories")
+
+
+def test_only_a_live_story_is_exported(home) -> None:  # type: ignore[no-untyped-def]
+    story_id, queue = queued(home, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    with pytest.raises(QueueError, match="hasn't gone live"):
+        queue.export(story_id)
+
+
 def test_a_rejected_story_is_never_exported(home) -> None:  # type: ignore[no-untyped-def]
     story_id, queue = queued(home, {"desk.decide": [PITCH], "writer.write": [STORY]})
     queue.reject(story_id, LATER, by="editor", reason="not news")
@@ -343,6 +368,16 @@ def test_a_partly_posted_thread_is_never_posted_again(home) -> None:  # type: ig
     retry = queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
     assert len(calls) == before and retry.failed == ["x_thread"]
     assert "by hand" in retry.errors["x_thread"]
+    assert f"queue clear-channel {story_id} x_thread" in retry.errors["x_thread"]
+    # A person finished the thread by hand, then clears the channel: the next approval posts.
+    queue.clear_channel(story_id, "x_thread", LATER, by="editor")
+    assert "x_thread" not in (queue.story(story_id).frontmatter.channels or {})
+    cleared = [e for e in EventLog(engine).history(story_id) if e.status == "channel_cleared"]
+    assert cleared[0].note["was"]["remote_id"] == "3001" and cleared[0].note["by"] == "editor"
+    with pytest.raises(QueueError, match="stays on the record"):
+        queue.clear_channel(story_id, "site_markdown", LATER, by="editor")
+    with pytest.raises(QueueError, match="no webhook channel"):
+        queue.clear_channel(story_id, "webhook", LATER, by="editor")
 
 
 def test_a_channel_the_log_shows_went_out_is_not_posted_twice(home, monkeypatch) -> None:  # type: ignore[no-untyped-def]
