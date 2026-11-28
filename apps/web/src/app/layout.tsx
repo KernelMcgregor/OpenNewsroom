@@ -3,6 +3,7 @@ import localFont from "next/font/local";
 import type { ReactNode } from "react";
 import { MotionProvider } from "@/components/motion-provider";
 import { ThemeProvider } from "@/components/theme-provider";
+import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
 
 /* Source Serif 4 (OFL, src/fonts/OFL.txt), self-hosted so builds never fetch fonts (style guide §10). */
@@ -30,6 +31,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           <MotionProvider>
             <div aria-hidden className="desk-backdrop" />
             {children}
+            <Toaster />
           </MotionProvider>
         </ThemeProvider>
       </body>

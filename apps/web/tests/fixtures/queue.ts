@@ -1,5 +1,5 @@
 /** A made-up city-hall queue for the screen tests: no real outlet's text. */
-import type { StoryDetail, StorySummary } from "../../src/lib/api-types";
+import type { Beat, StoryDetail, StorySummary } from "../../src/lib/api-types";
 
 export const CLEAN: StorySummary = {
   id: "st_01JD8K3Q5Z7X9V2B4N6M8P0R1A",
@@ -102,3 +102,43 @@ export const DETAILS: Record<string, StoryDetail> = {
     events: [{ at: "2026-11-27T16:40:00Z", status: "queued", note: { blocked: true } }],
   },
 };
+
+/** Every check passed and nothing needs a person: the one kind Today approves inline. */
+export const READY: StorySummary = {
+  ...CLEAN,
+  id: "st_01JD8K3Q5Z7X9V2B4N6M8P0R1C",
+  beat: "transit",
+  type: "follow_up",
+  headline: "Library weekend hours restored",
+  dek: null,
+  created: "2026-11-27T15:10:00Z",
+  claims: { pass: 3, needs_review: 0, fail: 0 },
+  needs_human: [],
+};
+
+export const APPROVED: StorySummary = {
+  ...READY,
+  id: "st_01JD8K3Q5Z7X9V2B4N6M8P0R1D",
+  beat: "city-hall",
+  status: "approved",
+  headline: "Riders' groups ask to speak at the hearing",
+  created: "2026-11-27T11:20:00Z",
+};
+
+export const PUBLISHED: StorySummary = {
+  ...READY,
+  id: "st_01JD8K3Q5Z7X9V2B4N6M8P0R1E",
+  beat: "city-hall",
+  type: "brief",
+  status: "published",
+  headline: "Snow routes announced for the season",
+  created: "2026-11-27T08:02:00Z",
+};
+
+export const BEATS: Beat[] = [
+  { beat: "city-hall", approval: "queue", max_stories_per_day: 6, single_source_briefs: false },
+  { beat: "transit", approval: "queue", max_stories_per_day: 4, single_source_briefs: true },
+];
+
+/** The fixtures' evening, so "today" (UTC) is the day they were filed. */
+export const NOW = new Date("2026-11-27T20:00:00Z");

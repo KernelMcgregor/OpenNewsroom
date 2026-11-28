@@ -13,6 +13,7 @@ import {
 import { Pane } from "@/components/ui/pane";
 import { Textarea } from "@/components/ui/textarea";
 import type { StorySummary } from "@/lib/api-types";
+import { isBlocked } from "@/lib/desk";
 
 /**
  * The approval bar (style guide §7): thick glass, floating over the page. Approve is the
@@ -43,7 +44,7 @@ export function ActionBar({
   };
   const [rejecting, setRejecting] = useState(false);
   const [reason, setReason] = useState("");
-  const blocked = story.outcome === "block";
+  const blocked = isBlocked(story);
 
   return (
     <>

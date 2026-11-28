@@ -79,7 +79,6 @@ import {
   SidebarProvider,
 } from "@/components/ui/sidebar";
 import { Slider } from "@/components/ui/slider";
-import { Toaster } from "@/components/ui/sonner";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Text } from "@/components/ui/text";
@@ -622,7 +621,6 @@ export default function StyleguidePage() {
           </main>
         </SidebarInset>
       </SidebarProvider>
-      <Toaster />
     </TooltipProvider>
   );
 }
