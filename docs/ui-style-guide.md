@@ -103,7 +103,7 @@ In dark mode, use near-black (`#0b0b0f`) with the same soft field.
 | Screen | Glass | Solid |
 | --- | --- | --- |
 | Shell | Pane `Sidebar` (regular), full height, flush left: Today, Packages, Published; a **Beats** group (colour dot + waiting count per beat, "Add a beat"); agent status block pinned at the bottom ("3 agents working · next sweep 2:00 PM"). Floating "Research a topic…" bar (regular, ⌘K; §10) | Main content area, a white page (§10) |
-| Today | The shell's glass only (§10) | The editorial front page in §10: masthead, then Needs you → Writing now → Up next, right rail Developing + Published today. No cards |
+| Today | The shell's glass only (§10) | The editorial front page in §10: masthead, then Needs you → Writing now → Up next, right rail Developing + Done today. No cards |
 | Approval queue | Bottom action bar (thick): Approve (prominent accent), Edit, Send back, Reject (destructive tinted) | Draft list (left) and article reader (right); claim underlines in status colours |
 | Story editor | Floating format toolbar (thin pill); inspector as Pane `Sheet` with `Tabs`: Sources, Claims, Media, Package, Publishing | Tiptap editing surface, article type scale |
 | Assign | Pane `Command` (Cmd+K, thick) for "research this topic"; pitch result card (thick); angles as `Toggle Group` pills | — |
@@ -139,7 +139,7 @@ The desk's home screen looks like a newspaper front page in an Apple app: newspa
 
 | Token | Light value | Use |
 | --- | --- | --- |
-| `--font-serif` | `ui-serif, "New York", var(--font-source-serif), Georgia, serif` | Every serif role below. Source Serif 4 loads through `next/font/google` (free, OFL) as `--font-source-serif` |
+| `--font-serif` | `ui-serif, "New York", var(--font-source-serif), Georgia, serif` | Every serif role below. Source Serif 4 (OFL) is self-hosted: its woff2 files and OFL licence are committed under `apps/web/src/fonts/` and loaded with `next/font/local` as `--font-source-serif`, so builds never fetch from Google. Without it the stack still falls back to `ui-serif` and Georgia |
 | `--rule-strong` | `var(--foreground)` | Masthead double rule, section rules |
 | `--rule-hairline` | `rgba(0, 0, 0, 0.12)` | Row dividers |
 | `--beat-1` … `--beat-5` | `#af52de`, `#5856d6`, `#30b0c7`, `#a2845e`, `#8e8e93` | Beat identity dots. Chosen to stay clear of the four status hues |
@@ -171,10 +171,10 @@ The serif is for headlines, titles and article text only. Controls, labels, kick
 | Section | Holds (spec statuses) | Label colour | Row shows | Actions |
 | --- | --- | --- | --- | --- |
 | Needs you | `queued` stories, blocked ones included | `--status-review` | The first as the lead (kicker, serif headline, dek); the rest as rows with a one-line reason | Review opens the story. Approve appears only on a story with no failing or doubtful check; otherwise the row offers Review only |
-| Writing now | `planned` (shown "Researching"), `researched` ("Drafting"), `drafted` ("Checking") | primary text | Kicker, serif title, the stage word on the right | None |
+| Writing now | `planned` (shown "Researching"), `researched` ("Drafting"), `drafted` and `verified` ("Checking"; `verified` is the brief step before `queued`) | primary text | Kicker, serif title, the stage word on the right | None |
 | Up next | Pitches | primary text | Kicker with where it came from, serif title, one line of angle or sourcing | Write it, Skip; rows can be reordered |
 | Rail: Developing | Open packages | primary text | Package title, then a vertical timeline of its stories with role and status | The whole item opens the package |
-| Rail: Published today | Today's `published` stories | `--status-verified` | Time · channels, serif title | The whole item opens the published story |
+| Rail: Done today | Today's `approved` stories (blue dot, "Approved · not yet published") and `published` stories (green dot, time · channels) | `--status-verified` | Status line, serif title | The whole item opens the story |
 
 **Data comes first.** Build a section only from what the desk API serves (ADR 0031). Today that is the queue (`queued`), published stories, approve/reject and the beats list. Until the API serves them, **hide** Writing now, Up next, Developing and "Add a beat", and never show invented progress numbers (searches, posts, claims checked). Adding the data is a schema and API change first (`packages/schema`), in its own PR.
 

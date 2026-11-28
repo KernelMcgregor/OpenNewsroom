@@ -8,7 +8,6 @@
 <body>
 <x-dc>
 <helmet>
-<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&display=swap" rel="stylesheet">
 <style>
 body{margin:0;background:#ffffff}
 a{color:#007aff;text-decoration:none}a:hover{color:#0062cc}
@@ -34,13 +33,13 @@ button{font:inherit;cursor:pointer}
 </div>
 <div style="display:flex;flex-direction:column;gap:2px">
 <div style="padding:0 8px 6px;font-size:11px;font-weight:600;color:#636366">Beats</div>
-<a href="#" class="nav"><span class="dot" style="background:#007aff;margin:0 2px"></span>City Hall<span style="margin-left:auto;font-size:12px;color:#636366">2</span></a>
-<a href="#" class="nav"><span class="dot" style="background:#af52de;margin:0 2px"></span>Transit<span style="margin-left:auto;font-size:12px;color:#636366">1</span></a>
-<a href="#" class="nav"><span class="dot" style="background:#ff9500;margin:0 2px"></span>Schools</a>
+<a href="#" class="nav"><span class="dot" style="background:#af52de;margin:0 2px"></span>City Hall<span style="margin-left:auto;font-size:12px;color:#636366">2</span></a>
+<a href="#" class="nav"><span class="dot" style="background:#5856d6;margin:0 2px"></span>Transit<span style="margin-left:auto;font-size:12px;color:#636366">1</span></a>
+<a href="#" class="nav"><span class="dot" style="background:#30b0c7;margin:0 2px"></span>Schools</a>
 <a href="#" class="nav" style="color:#636366"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add a beat</a>
 </div>
 <div style="margin-top:auto;display:flex;flex-direction:column;gap:10px">
-<div style="padding:12px;border-radius:12px;background:rgba(255,255,255,0.7);border:0.5px solid rgba(0,0,0,0.08);font-size:12px;line-height:17px;color:#636366"><div style="display:flex;align-items:center;color:#0062cc;font-weight:600;margin-bottom:4px"><span class="dot" style="background:#007aff;box-shadow:0 0 0 3px rgba(0,122,255,0.2)"></span>3 agents working</div>Next sweep 2:00 PM<br>2 of 10 published today</div>
+<div style="padding:12px;border-radius:12px;background:rgba(255,255,255,0.7);border:0.5px solid rgba(0,0,0,0.08);font-size:12px;line-height:17px;color:#636366"><div style="display:flex;align-items:center;color:#0062cc;font-weight:600;margin-bottom:4px"><span class="dot" style="background:#007aff;box-shadow:0 0 0 3px rgba(0,122,255,0.2)"></span>3 agents working</div>Next sweep 2:00 PM<br>4 of 10 stories today</div>
 <a href="#" class="nav"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>Settings</a>
 </div>
 </nav>
@@ -53,9 +52,9 @@ button{font:inherit;cursor:pointer}
 <h1 class="serif" style="margin:6px 0 0;font-size:52px;line-height:56px;font-weight:700;letter-spacing:-0.02em">Today's lineup</h1>
 </div>
 <div style="margin-left:auto;min-width:260px">
-<div style="display:flex;justify-content:space-between;font-size:12px;color:#636366;margin-bottom:6px"><span>Daily target</span><span><strong style="color:#1d1d1f">2</strong> of 10 published</span></div>
-<div role="progressbar" aria-label="Daily target" aria-valuenow="4" aria-valuemin="0" aria-valuemax="10" style="display:flex;gap:3px"><span style="flex:1;height:6px;border-radius:3px;background:#34c759"></span><span style="flex:1;height:6px;border-radius:3px;background:#34c759"></span><span style="flex:1;height:6px;border-radius:3px;background:#ff9500"></span><span style="flex:1;height:6px;border-radius:3px;background:#ff9500"></span><span style="flex:1;height:6px;border-radius:3px;background:#007aff"></span><span style="flex:1;height:6px;border-radius:3px;background:#007aff"></span><span style="flex:1;height:6px;border-radius:3px;background:#007aff"></span><span style="flex:3;height:6px;border-radius:3px;background:rgba(118,118,128,0.16)"></span></div>
-<div style="display:flex;gap:12px;margin-top:6px;font-size:11px;color:#636366"><span><span class="dot" style="background:#34c759"></span>Published</span><span><span class="dot" style="background:#ff9500"></span>Needs you</span><span><span class="dot" style="background:#007aff"></span>Writing</span></div>
+<div style="display:flex;justify-content:space-between;font-size:12px;color:#636366;margin-bottom:6px"><span>Today's stories</span><span><strong style="color:#1d1d1f">4</strong> of 10 today</span></div>
+<div role="progressbar" aria-label="Today's stories against the daily cap" aria-valuenow="4" aria-valuemin="0" aria-valuemax="10" style="display:flex;gap:3px"><span style="flex:1;height:6px;border-radius:3px;background:#34c759"></span><span style="flex:1;height:6px;border-radius:3px;background:#34c759"></span><span style="flex:1;height:6px;border-radius:3px;background:#ff9500"></span><span style="flex:1;height:6px;border-radius:3px;background:#ff3b30"></span><span style="flex:6;height:6px;border-radius:3px;background:rgba(118,118,128,0.16)"></span></div>
+<div style="display:flex;gap:12px;margin-top:6px;font-size:11px;color:#636366"><span><span class="dot" style="background:#34c759"></span>Published</span><span><span class="dot" style="background:#007aff"></span>Approved</span><span><span class="dot" style="background:#ff9500"></span>Waiting</span><span><span class="dot" style="background:#ff3b30"></span>Blocked</span></div>
 </div>
 </header>
 
@@ -67,14 +66,14 @@ button{font:inherit;cursor:pointer}
 <div class="kick"><span class="dot" style="background:#ff9500"></span>City Hall · Breaking · 1 claim needs a second source</div>
 <h3 class="serif" style="margin:8px 0 0;font-size:34px;line-height:40px;font-weight:700;letter-spacing:-0.015em">Council delays transit budget vote to March 12</h3>
 <p class="serif" style="margin:10px 0 0;font-size:18px;line-height:27px;color:#48484a">The plan cleared committee 7-2 last week. Riders' groups had asked for more time.</p>
-<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:16px"><button class="btn" style="background:#007aff;color:#fff;font-weight:600">Approve</button><button class="btn">Review</button><button class="btn" style="background:transparent;color:#636366">Send back</button></div>
+<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:16px"><button class="btn" style="background:#007aff;color:#fff;font-weight:600">Review</button></div>
 </article>
 <div class="row">
 <div><div class="kick"><span class="dot" style="background:#ff3b30"></span>City Hall · Brief · Blocked</div><div class="serif" style="font-size:19px;line-height:25px;font-weight:600;margin-top:4px">Mayor calls the delay a victory for riders</div><div style="font-size:13px;color:#636366;margin-top:2px">A quote doesn't match its source.</div></div>
-<button class="btn" style="background:rgba(255,59,48,0.12);color:#d70015">Fix quote</button>
+<button class="btn" style="background:rgba(255,59,48,0.12);color:#d70015">Open check</button>
 </div>
 
-<h2 class="sec" style="color:#0062cc">Writing now <span style="font-weight:500;letter-spacing:0;text-transform:none;color:#636366">3</span></h2>
+<h2 class="sec">Writing now <span style="font-weight:500;letter-spacing:0;text-transform:none;color:#636366">3</span></h2>
 <div class="row"><div><div class="kick">Transit · Analysis</div><div class="serif" style="font-size:19px;line-height:25px;font-weight:600;margin-top:4px">What a two-week delay costs</div></div><div style="font-size:12px;color:#0062cc;text-align:right"><span class="dot" style="background:#007aff"></span>Researching<br><span style="color:#636366">6 searches · 11 posts</span></div></div>
 <div class="row"><div><div class="kick">Transit · Context</div><div class="serif" style="font-size:19px;line-height:25px;font-weight:600;margin-top:4px">How the budget got here</div></div><div style="font-size:12px;color:#0062cc;text-align:right"><span class="dot" style="background:#007aff"></span>Drafting<br><span style="color:#636366">section 2 of 3</span></div></div>
 <div class="row"><div><div class="kick">City Hall · Follow-up</div><div class="serif" style="font-size:19px;line-height:25px;font-weight:600;margin-top:4px">Library weekend hours restored</div></div><div style="font-size:12px;color:#0062cc;text-align:right"><span class="dot" style="background:#007aff"></span>Checking<br><span style="color:#636366">3 of 5 claims</span></div></div>
@@ -85,7 +84,7 @@ button{font:inherit;cursor:pointer}
 </div>
 
 <aside style="grid-column:span 4">
-<h2 class="sec" style="margin-top:28px;color:#d70015">Developing</h2>
+<h2 class="sec" style="margin-top:28px">Developing</h2>
 <div class="serif" style="margin:14px 0 14px;font-size:22px;line-height:28px;font-weight:700">The transit budget</div>
 <ol style="list-style:none;margin:0;padding:0;border-left:1.5px solid rgba(0,0,0,0.15)">
 <li style="position:relative;padding:0 0 14px 16px"><span aria-hidden="true" style="position:absolute;left:-5px;top:5px;width:8px;height:8px;border-radius:50%;background:#ff9500"></span><div style="font-size:11px;color:#636366">Lead · needs you</div><div style="font-size:14px;font-weight:600;line-height:19px">Council delays vote to March 12</div></li>
@@ -94,7 +93,7 @@ button{font:inherit;cursor:pointer}
 <li style="position:relative;padding:0 0 0 16px"><span aria-hidden="true" style="position:absolute;left:-5px;top:5px;width:8px;height:8px;border-radius:50%;background:#007aff"></span><div style="font-size:11px;color:#636366">Analysis · researching</div><div style="font-size:14px;font-weight:600;line-height:19px">What a two-week delay costs</div></li>
 </ol>
 
-<h2 class="sec" style="color:#248a3d">Published today <span style="font-weight:500;letter-spacing:0;text-transform:none;color:#636366">2</span></h2>
+<h2 class="sec" style="color:#248a3d">Done today <span style="font-weight:500;letter-spacing:0;text-transform:none;color:#636366">2</span></h2>
 <a href="#" style="display:block;padding:12px 0;border-bottom:0.5px solid rgba(0,0,0,0.12);color:#1d1d1f"><div style="font-size:11px;color:#636366">8:02 AM · site, X thread</div><div class="serif" style="font-size:17px;line-height:23px;font-weight:600">Snow routes announced for the season</div></a>
 <a href="#" style="display:block;padding:12px 0;color:#1d1d1f"><div style="font-size:11px;color:#636366">11:20 AM · site</div><div class="serif" style="font-size:17px;line-height:23px;font-weight:600">Riders' groups ask to speak at the hearing</div></a>
 </aside>
