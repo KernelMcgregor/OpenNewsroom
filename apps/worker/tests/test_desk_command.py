@@ -49,6 +49,8 @@ class Machine:
         monkeypatch.setattr(desk, "start_process", self.start_process)
         monkeypatch.setattr(desk, "stop_process", lambda proc: proc.terminate())
         monkeypatch.setattr(desk, "wait_until_up", lambda url, timeout, proc: up)
+        monkeypatch.setattr(desk, "api_is_up", lambda url, timeout, proc: True)
+        monkeypatch.setattr(desk, "in_background", lambda task, proc: task(proc))
         monkeypatch.setattr(desk, "port_in_use", lambda port: False)
         monkeypatch.setattr(webbrowser, "open", self.opened.append)
 
@@ -273,3 +275,21 @@ def test_port_in_use_sees_a_listener() -> None:
         server.bind(("127.0.0.1", 0))
         server.listen()
         assert desk.port_in_use(server.getsockname()[1])
+
+
+def test_the_browser_opens_only_once_the_api_answers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    machine = Machine(monkeypatch)
+    asked: list[str] = []
+
+    def api(url: str, timeout: float, proc: Any) -> bool:
+        asked.append(url)
+        return False  # it never came up
+
+    monkeypatch.setattr(desk, "api_is_up", api)
+    web = web_app(tmp_path, built=True)
+    assert desk.run_desk(web, dev=False, open_browser=True, serve=lambda: None) == 0
+    assert asked == ["http://127.0.0.1:8210/api/health"]
+    assert machine.opened == []
+    assert "desk API didn't answer" in capsys.readouterr().err

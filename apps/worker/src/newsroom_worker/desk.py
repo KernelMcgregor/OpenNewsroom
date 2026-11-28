@@ -12,6 +12,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -25,6 +26,7 @@ API_PORT = 8210
 WEB_PORT = 3210
 # An origin the desk API trusts (ADR 0032); the app itself listens on 127.0.0.1 only.
 WEB_URL = f"http://localhost:{WEB_PORT}"
+API_HEALTH = f"http://127.0.0.1:{API_PORT}/api/health"
 STARTUP_SECONDS = 90.0
 # Files that change what `next build` produces, besides src/ and public/.
 BUILD_INPUTS = ("package.json", "next.config.ts", "tsconfig.json", "postcss.config.mjs")
@@ -94,6 +96,23 @@ def wait_until_up(url: str, timeout: float, proc: Process) -> bool:
         except OSError:
             time.sleep(0.5)
     return False
+
+
+def in_background(task: Callable[[Process], None], proc: Process) -> None:
+    threading.Thread(target=task, args=(proc,), daemon=True).start()
+
+
+def open_when_ready(proc: Process) -> None:
+    """Open the desk in the browser once the API answers; say so if it never does."""
+    if api_is_up(API_HEALTH, STARTUP_SECONDS, proc):
+        webbrowser.open(WEB_URL)
+    else:
+        print(f"the desk API didn't answer on {API_HEALTH}; see above.", file=sys.stderr)
+
+
+def api_is_up(url: str, timeout: float, proc: Process) -> bool:
+    """True once the API answers; False if the web app stops or time runs out first."""
+    return wait_until_up(url, timeout, proc)
 
 
 def _newest(path: Path) -> float:
@@ -190,9 +209,11 @@ def _run_desk(web: Path, *, dev: bool, open_browser: bool, serve: Callable[[], N
         if not wait_until_up(WEB_URL, STARTUP_SECONDS, proc) or proc.poll() is not None:
             print(f"the web app didn't start on {WEB_URL}; see above.", file=sys.stderr)
             return 1
-        print(f"the desk is open at {WEB_URL} (Ctrl-C stops it)")
+        print(f"the desk is at {WEB_URL} (Ctrl-C stops it)")
         if open_browser:
-            webbrowser.open(WEB_URL)
+            # The API starts below and can take a few seconds (a first run migrates the
+            # database and imports beats): open the page only once it answers too.
+            in_background(open_when_ready, proc)
         with contextlib.suppress(KeyboardInterrupt):  # Ctrl-C is how the desk stops
             serve()
         return 0
