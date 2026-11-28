@@ -33,7 +33,14 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from newsroom_agents.models import ModelError, Models, open_models
+from newsroom_agents.models import (
+    Model,
+    ModelError,
+    ModelResult,
+    Models,
+    ModelTask,
+    open_models,
+)
 from newsroom_agents.probe import Prober
 from newsroom_connectors import FactSourceError
 from newsroom_core.beatpack import BeatPackError
@@ -221,11 +228,19 @@ def create_app(
                 raise HTTPException(409, str(exc)) from exc
         return Rejection(status="rejected")
 
-    def prober() -> Prober:
-        """The probe's models, opened the first time a probe needs them."""
+    def opened_models() -> Models:
         if not opened:
             opened.append(open_models())
-        return Prober(opened[0])
+        return opened[0]
+
+    probers: list[Prober] = []
+
+    def prober() -> Prober:
+        """The probe's models open on its first model call: reading a probe needs none."""
+        if not probers:
+            small = _OnFirstCall(lambda: opened_models().small)
+            probers.append(Prober(Models(small, _OnFirstCall(lambda: opened_models().strong))))
+        return probers[0]
 
     @contextmanager
     def probe_step() -> Iterator[None]:
@@ -258,14 +273,15 @@ def create_app(
 
     @app.get("/api/probes/{probe_id}")
     def probe(probe_id: str) -> Probe:
-        """The probe as it stands. If a step's question failed, it is asked again here."""
+        """The probe as it stands; reading it never changes it."""
         with probe_step():
             session = load(probe_id)
-            session.next_question()
         return _probe(session)
 
     @app.post("/api/probes/{probe_id}/answers")
     def answer_probe(probe_id: str, request: ProbeAnswer) -> Probe:
+        """The owner's answer, then the next question. If asking the next one failed, send
+        the same answer again: it isn't applied twice, and the question is asked again."""
         with probe_step():
             session = load(probe_id)
             session.answer(request.question_id, request.answer)
@@ -297,6 +313,16 @@ def create_app(
         return _probe(session)
 
     return app
+
+
+class _OnFirstCall:
+    """A model opened on its first call, so the API starts, and serves probes, without one."""
+
+    def __init__(self, open_model: Callable[[], Model]) -> None:
+        self._open = open_model
+
+    def complete(self, task: ModelTask) -> ModelResult:
+        return self._open().complete(task)
 
 
 def _probe(session: ProbeSession) -> Probe:

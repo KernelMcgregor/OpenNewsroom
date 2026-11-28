@@ -137,6 +137,52 @@ def test_a_slot_is_asked_about_twice_at_most(start: Start) -> None:
     assert session.next_question(NOW) is None and session.status == "playback"
 
 
+def test_a_tapped_quick_reply_never_vouches_for_a_source(home: Home) -> None:
+    unsure = {k: v for k, v in FULL.items() if k != "sources"}
+    trusted = {
+        "sources": {
+            "value": {"x_watchlist": [{"handle": "@ufc", "trust": "high"}]},
+            "confidence": 0.9,
+        }
+    }
+    model = ScriptedModel(
+        {
+            "probe.draft": [_guesses(0.9, **unsure)] * 2,
+            "probe.ask": [{"text": "Whose posts do you trust?", "chips": ["@ufc", "Nobody yet"]}]
+            * 2,
+            "probe.update": [trusted, trusted],
+        }
+    )
+    for reply, expected in (("@UFC", ("medium", None)), ("@ufc, I trust them", ("high", "q1"))):
+        session = ProbeSession.start(
+            ProbeStore(home.engine),
+            BeatLibrary(home),
+            Prober(Models(model, model)),
+            "Cage Notes",
+            "",
+            NOW,
+        )
+        question = session.next_question(NOW)
+        assert question is not None and question.slot == "sources"
+        session.answer(question.id, reply, NOW)
+        sources = session.profile.sources.value
+        assert sources and sources.x_watchlist
+        [ufc] = sources.x_watchlist
+        assert (ufc.trust, ufc.confirmed_by) == expected, reply
+
+
+def test_answering_the_last_question_again_changes_nothing(start: Start) -> None:
+    sure = {k: v for k, v in FULL.items() if k != "scope_out"}
+    session, model = start(_guesses(0.9, **sure), [_guesses(0.9, scope_out=["Boxing"])])
+    question = session.next_question(NOW)
+    assert question is not None
+    session.answer(question.id, "Boxing", NOW)
+    session.answer(question.id, "Boxing", NOW)  # a retry: no second update
+    assert [t.name for t in model.tasks].count("probe.update") == 1
+    with pytest.raises(ProbeError):
+        session.answer(question.id, "Something else", NOW)
+
+
 def test_the_probe_stops_after_the_question_cap(start: Start) -> None:
     session, _ = start(_guesses(0.9, name_pitch=FULL["name_pitch"]), lambda task: {})
     for _ in range(MAX_QUESTIONS):

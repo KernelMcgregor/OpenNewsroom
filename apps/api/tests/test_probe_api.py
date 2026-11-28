@@ -126,16 +126,27 @@ def test_errors_are_plain(home: Home) -> None:
     assert _post(client, "/api/probes", {"name": "", "description": "x"}).status_code == 422
 
 
-def test_a_failed_question_is_asked_again_when_the_probe_is_read(home: Home) -> None:
-    client, _ = _client(home, {"probe.draft": [_guesses(NO_SCOPE_OUT)], "probe.ask": []})
-    failed = _post(client, "/api/probes", {"name": "Cage Notes", "description": "x"})
-    assert failed.status_code == 502
-    with home.engine.connect() as conn:
-        probe_id = conn.exec_driver_sql("select id from probe_sessions").scalar_one()
-    # The model answers again: reading the probe asks the question it owes.
-    client, _ = _client(home, {"probe.ask": [{"text": "Out?", "chips": ["a", "b"]}]})
-    probe = client.get(f"/api/probes/{probe_id}").json()
-    assert probe["question"]["text"] == "Out?" and probe["status"] == "asking"
+def test_the_same_answer_again_retries_a_failed_next_question(home: Home) -> None:
+    unsure = {k: v for k, v in NO_SCOPE_OUT.items() if k != "scope_in"}
+    answers = {
+        "probe.draft": [_guesses(unsure)],
+        "probe.ask": [{"text": "Out?", "chips": ["a", "b"]}],  # then nothing: the next one fails
+        "probe.update": [_guesses({"scope_out": ["Boxing"]})],
+    }
+    client, _ = _client(home, answers)
+    probe = _post(client, "/api/probes", {"name": "Cage Notes", "description": "x"}).json()
+    answer = {"question_id": probe["question"]["id"], "answer": "Boxing"}
+    failed = _post(client, f"/api/probes/{probe['id']}/answers", answer)
+    assert failed.status_code == 502 and "model" in failed.json()["detail"]
+    # Reading the probe never changes it: the answer is kept, no question is asked.
+    read = client.get(f"/api/probes/{probe['id']}").json()
+    assert (read["asked"], read["question"], read["status"]) == (1, None, "asking")
+    assert client.get(f"/api/probes/{probe['id']}").json() == read
+    # The model answers again: the same answer isn't applied twice, and the next question comes.
+    client, model = _client(home, {"probe.ask": [{"text": "In?", "chips": ["a", "b"]}]})
+    retried = _post(client, f"/api/probes/{probe['id']}/answers", answer).json()
+    assert retried["question"]["text"] == "In?" and retried["asked"] == 1
+    assert [t.name for t in model.tasks] == ["probe.ask"]
 
 
 def test_wrong_steps_are_conflicts(home: Home) -> None:

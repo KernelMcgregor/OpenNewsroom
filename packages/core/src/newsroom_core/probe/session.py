@@ -202,15 +202,29 @@ class ProbeSession:
         return question
 
     def answer(self, question_id: str, text: str, now: datetime | None = None) -> None:
-        """Update the profile from the owner's answer to the open question."""
+        """Update the profile from the owner's answer to the open question. The same answer to
+        the last question again changes nothing (a retry, after the next question failed)."""
+        text = _text(text, "an answer")
+        last = self.questions[-1] if self.questions else None
+        if (
+            last is not None
+            and self.question is None
+            and (last.id, last.answer)
+            == (
+                question_id,
+                text,
+            )
+        ):
+            return
         if self.status != "asking":
             raise ProbeError(f"this probe isn't asking questions now ({self.status})")
         question = self.question
         if question is None or question.id != question_id:
             raise ProbeError(f"{question_id} isn't the question waiting for an answer")
-        text = _text(text, "an answer")
+        # A tapped quick reply is the model's words: it never vouches for a source.
+        typed = text.casefold() not in {chip.casefold() for chip in question.chips}
         self.profile = self.prober.update(
-            self.profile, question.slot, question.text, text, question.id
+            self.profile, question.slot, question.text, text, question.id, typed=typed
         )
         question.answer = text
         self._save(now)

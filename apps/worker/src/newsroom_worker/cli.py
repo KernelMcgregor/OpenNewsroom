@@ -70,7 +70,7 @@ def main(argv: list[str] | None = None) -> int:
         "--from",
         dest="from_profile",
         type=Path,
-        help="save a beat from a profile file, no questions",
+        help="save a beat from a profile file you trust (its confirmations stand), no questions",
     )
     for sub in (listed_beats, imported, exported, removed, probe):
         _home_option(sub)

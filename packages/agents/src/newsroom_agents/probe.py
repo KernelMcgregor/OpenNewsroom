@@ -161,10 +161,18 @@ class Prober:
         raise ModelError(f"probe.ask: the question ran over {MAX_WORDS} words twice")
 
     def update(
-        self, profile: BeatProfile, slot: str, question: str, answer: str, ref: str
+        self,
+        profile: BeatProfile,
+        slot: str,
+        question: str,
+        answer: str,
+        ref: str,
+        typed: bool = True,
     ) -> BeatProfile:
         """The profile after the owner's answer to a question about `slot`. Every slot the
-        answer bears on is `asked`, with the answer as its evidence; confirmed slots stay."""
+        answer bears on is `asked`, with the answer as its evidence; confirmed slots stay.
+        `typed` is False when the answer is a quick reply the owner tapped: the model wrote
+        those words, so they never confirm a source."""
         _known(slot)
         situation = f"The owner answered a question about the slot {slot} ({LABELS[slot]})."
         guesses = self._update(profile, situation, question, answer, SLOTS, required=False)
@@ -173,7 +181,7 @@ class Prober:
         for name, guess in guesses.items():
             if getattr(after, name).state == "confirmed":
                 continue  # the owner confirmed it in the playback: only their edit changes it
-            value = _clean(name, guess["value"], after, answer=answer, ref=ref)
+            value = _clean(name, guess["value"], after, answer=answer if typed else "", ref=ref)
             _set(after, name, value, "asked", float(guess["confidence"]), evidence)
         return after
 
