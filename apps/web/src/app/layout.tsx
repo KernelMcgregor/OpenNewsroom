@@ -13,6 +13,8 @@ const sourceSerif = localFont({
   ],
   variable: "--font-source-serif",
   display: "swap",
+  // Apple devices set the serif in New York (ui-serif, first in --font-serif) and never need these.
+  preload: false,
 });
 
 export const metadata: Metadata = {

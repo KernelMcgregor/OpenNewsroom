@@ -82,8 +82,6 @@ Article text column: max width 680px.
 
 Liquid glass on a flat white page looks like nothing. The app shell has one backdrop layer: a very soft, low-contrast gradient field in neutral greys with a hint of the accent at 6 to 10% opacity, fixed behind the sidebar and toolbars. It must never sit behind article text. Content panels float on it as solid surfaces.
 
-In dark mode, use near-black (`#0b0b0f`) with the same soft field.
-
 ## 5. Rules for glass
 
 - No glass on glass. Pane flattens nested glass to a tint anyway, so design for one layer.
