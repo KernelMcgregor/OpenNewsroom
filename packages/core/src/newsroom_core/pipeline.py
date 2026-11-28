@@ -179,7 +179,10 @@ class Pipeline:
         assert decision.story_type and decision.angle  # checked by the caller; for mypy
         log = self.events.record
         material = [e for e in evidence if e.id in decision.evidence_ids]
-        records = [r for e in candidate.entities if (r := self.facts.get_entity(e)) is not None]
+        # Rows for everyone the material names, not just who it's about: the writer may need a
+        # present-day title for someone named in passing (ADR 0028).
+        named = candidate.named or candidate.entities
+        records = [r for e in named if (r := self.facts.get_entity(e)) is not None]
         given = [r.via for r in records]  # what the writer saw, for the verifier's statements
         past = self._published_claims(candidate.entities)  # what we've said before (ADR 0018)
         if thin:  # one source: short, whatever its type

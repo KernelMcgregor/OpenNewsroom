@@ -199,7 +199,7 @@ Sourcing uses two layers: a cheap curated watchlist catches most breaking news, 
 
 So far, full sweeps run the pack's `search_seeds` through web search as low-trust leads (ADR 0014); the steps below are the plan.
 
-1.  **Detect.** Group incoming items into candidate events by entity and keyword ("resigns" + a person's name). A spike in mentions, or one post from a high-trust account, opens a candidate.
+1.  **Detect.** Group incoming items into candidate events by entity and keyword ("resigns" + a person's name). Items group by who they are about, the entities in their headline and lede, and two items join when they share two of those, or one of them has only that one subject (ADR 0028). A spike in mentions, or one post from a high-trust account, opens a candidate.
 
 2.  **Plan.** Borrowing STORM's question-asking step, the planner writes the questions a reporter would ask: who is affected, is it confirmed, what changes, what's the history?
 
