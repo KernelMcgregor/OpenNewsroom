@@ -1,5 +1,6 @@
-"""The beat probe on the desk API (ADR 0035): a probe is a session resource the web UI drives,
-question by question, to the playback and a confirmed beat. Scripted models only."""
+"""The beat probe on the desk API (ADR 0035, ADR 0036): a probe is a session resource the web UI
+drives, question by question, through example stories, to the playback and a confirmed beat.
+Scripted models and a scripted sweep only: nothing here reaches the network."""
 
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,7 @@ from newsroom_api import app as api
 from newsroom_api.app import LOCAL_HOSTS, WEB_ORIGINS, create_app
 from newsroom_core.beats import BeatLibrary
 from newsroom_core.home import Home, open_home
+from newsroom_core.probe.examples import Found, Sighting
 from newsroom_schema.desk_api import Probe
 
 TEST_HOSTS = (*LOCAL_HOSTS, "testserver")
@@ -43,10 +45,31 @@ def home(tmp_path: Path) -> Home:
     return open_home(tmp_path / "home")
 
 
-def _client(home: Home, answers: dict[str, Any]) -> tuple[TestClient, ScriptedModel]:
+def _no_stories(profile: Any, now: Any) -> Found:
+    return Found([])
+
+
+def _client(
+    home: Home, answers: dict[str, Any], sweep: Any = _no_stories
+) -> tuple[TestClient, ScriptedModel]:
     model = ScriptedModel(answers)
-    app = create_app(home, (), hosts=TEST_HOSTS, models=Models(model, model))
+    app = create_app(home, (), hosts=TEST_HOSTS, models=Models(model, model), sweep=sweep)
     return TestClient(app), model
+
+
+def _imagine(task: ModelTask) -> dict[str, Any]:
+    count = int(task.request.split("Write ")[1].split(" ")[0])
+    return {
+        "examples": [
+            {
+                "headline": f"Imagined {i}",
+                "excerpt": "A scenario.",
+                "label": "unsure",
+                "slot": "news_judgment",
+            }
+            for i in range(count)
+        ]
+    }
 
 
 def _post(client: TestClient, path: str, body: dict[str, Any]) -> Any:
@@ -58,6 +81,8 @@ def test_a_probe_asks_takes_answers_and_confirms_a_beat(home: Home) -> None:
         "probe.draft": [_guesses(NO_SCOPE_OUT)],
         "probe.ask": _question,
         "probe.update": [_guesses({"scope_out": ["Boxing", "Betting"]})],
+        "probe.hypothetical": _imagine,
+        "probe.react": [{"changes": {}, "contradicts": None, "follow_up": None}],
     }
     client, model = _client(home, answers)
     started = _post(client, "/api/probes", {"name": "Cage Notes", "description": "UFC news"})
@@ -75,16 +100,28 @@ def test_a_probe_asks_takes_answers_and_confirms_a_beat(home: Home) -> None:
         {"question_id": probe.question.id, "answer": "Boxing and betting"},
     )
     after = Probe.model_validate(answered.json())
-    assert (after.status, after.asked, after.question) == ("playback", 1, None)
+    # The questions are done: example stories to react to (hypothetical: the sweep found none).
+    assert (after.status, after.asked, after.question) == ("reacting", 1, None)
+    assert len(after.examples) == 10 and {e.kind for e in after.examples} == {"hypothetical"}
+    first = after.examples[0]
+    assert (first.id, first.source, first.url, first.reaction) == ("e1", None, None, None)
     scope_out = next(s for s in after.slots if s.name == "scope_out")
     assert scope_out.sentences == ["It leaves out Boxing and Betting."]
     assert scope_out.state == "asked"
+
+    reaction = {"example_id": "e1", "reaction": "skip", "reasons": ["Not news"]}
+    reacted = Probe.model_validate(_post(client, f"/api/probes/{probe.id}/reactions",
+                                         reaction).json())  # fmt: skip
+    assert (reacted.examples[0].reaction, reacted.examples[0].reasons) == ("skip", ["Not news"])
+    played = Probe.model_validate(_post(client, f"/api/probes/{probe.id}/enough", {}).json())
+    assert (played.status, played.examples) == ("playback", [])
 
     confirmed = Probe.model_validate(_post(client, f"/api/probes/{probe.id}/confirm", {}).json())
     assert (confirmed.status, confirmed.beat, confirmed.problems) == ("confirmed", "cage-notes", [])
     assert BeatLibrary(home).slugs() == ["cage-notes"]
     assert client.get("/api/beats").json()[0]["beat"] == "cage-notes"
-    assert [t.name for t in model.tasks] == ["probe.draft", "probe.ask", "probe.update"]
+    tasks = ["probe.draft", "probe.ask", "probe.update", "probe.hypothetical", "probe.react"]
+    assert [t.name for t in model.tasks] == tasks
 
 
 def test_enough_then_edit_then_problems_on_confirm(home: Home) -> None:
@@ -98,7 +135,9 @@ def test_enough_then_edit_then_problems_on_confirm(home: Home) -> None:
     probe = _post(client, "/api/probes", {"name": "Cage Notes", "description": ""}).json()
     assert probe["question"] is not None
     played = _post(client, f"/api/probes/{probe['id']}/enough", {}).json()
+    # No examples at all (the model wrote none): on to the playback, with a note.
     assert (played["status"], played["question"], played["asked"]) == ("playback", None, 0)
+    assert any("No example stories" in p for p in played["problems"])
 
     edited = _post(
         client,
@@ -194,7 +233,48 @@ def test_models_open_only_when_a_probe_needs_them(
         return Models(model, model)
 
     monkeypatch.setattr(api, "open_models", fake_open)
-    client = TestClient(create_app(home, (), hosts=TEST_HOSTS))
+    client = TestClient(create_app(home, (), hosts=TEST_HOSTS, sweep=_no_stories))
     assert client.get("/api/beats").status_code == 200 and opened == []
     started = _post(client, "/api/probes", {"name": "Cage Notes", "description": "x"})
     assert started.status_code == 200 and opened == [1]
+
+
+def test_reactions_take_the_fixed_reason_chips_only(home: Home) -> None:
+    story = Sighting("UFC 310 is set", "@ufc", "https://x.com/ufc/status/1", None,
+                     "The main event is official.", "@ufc")  # fmt: skip
+    answers = {
+        "probe.draft": [
+            _guesses(FULL | {"sources": {"x_watchlist": [{"handle": "@ufc", "trust": "medium"}]}})
+        ],
+        "probe.classify": lambda task: {
+            "labels": [{"id": "c1", "label": "want", "slot": "scope_in"}]
+        },
+        "probe.hypothetical": _imagine,
+        "probe.react": lambda task: {"changes": {}, "contradicts": None, "follow_up": None},
+    }
+    client, _ = _client(home, answers, sweep=lambda profile, now: Found([story]))
+    probe = _post(client, "/api/probes", {"name": "Cage Notes", "description": "x"}).json()
+    assert probe["status"] == "reacting" and probe["question"] is None
+    real = probe["examples"][0]
+    assert real == {"id": "e1", "kind": "real", "headline": "UFC 310 is set", "source": "@ufc",
+                    "url": "https://x.com/ufc/status/1", "published_at": None,
+                    "excerpt": "The main event is official.", "reaction": None,
+                    "reasons": []}  # fmt: skip
+    path = f"/api/probes/{probe['id']}/reactions"
+    for wrong in (
+        {"example_id": "e1", "reaction": "cover", "reasons": ["Off topic"]},
+        {"example_id": "e1", "reaction": "love", "reasons": []},
+        {"example_id": "e1", "reaction": "skip", "reasons": ["Boring"]},
+    ):
+        assert _post(client, path, wrong).status_code == 422, wrong
+    assert _post(client, path, {"example_id": "e99", "reaction": "cover"}).status_code == 409
+    bad = _post(client, path, {"example_id": "e1", "reaction": "skip", "reasons": ["Bad source"]})
+    assert bad.status_code == 200
+    # "Bad source" lowered the example's source in the draft.
+    sources = next(s for s in bad.json()["slots"] if s["name"] == "sources")
+    assert sources["state"] == "inferred"
+    assert any(line.startswith("On X, low trust: @ufc") for line in sources["sentences"])
+    played = _post(client, f"/api/probes/{probe['id']}/enough", {}).json()
+    assert played["status"] == "playback"
+    late = _post(client, path, {"example_id": "e1", "reaction": "cover", "reasons": []})
+    assert late.status_code == 409

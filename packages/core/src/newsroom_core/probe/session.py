@@ -1,10 +1,14 @@
-"""A beat probe session (docs/beat-probe.md steps 1-4, playback and confirm; ADR 0035).
+"""A beat probe session (docs/beat-probe.md steps 1-4, example stories, playback and confirm;
+ADR 0035, ADR 0036).
 
 The loop: draft the profile from the owner's name and description, then ask one question at a
 time about the slot an answer would change most (`profile.next_slot`), in a mode chosen here in
 code, and update the profile from each answer. It stops when every required slot is settled,
-after MAX_QUESTIONS, or when the owner says "enough"; then it plays the profile back as plain
-sentences (`playback.describe`), takes the owner's edits, and on confirm saves the beat.
+after MAX_QUESTIONS, or when the owner says "enough". Then it shows example stories to react to
+(`examples.find_examples`): each reaction proposes slot changes, only ever `inferred`, and can
+only lower a source's trust; a reaction that contradicts an earlier answer brings one follow-up
+question (one per probe) instead of overriding it. "Enough" again, and it plays the profile back
+as plain sentences (`playback.describe`), takes the owner's edits, and on confirm saves the beat.
 
 The session lives in the database (`probe_sessions`) between steps, so the web desk and the CLI
 can drive the same loop. A step whose model call fails changes nothing.
@@ -14,10 +18,18 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from newsroom_agents.probe import Mode, Prober
+from newsroom_agents.probe import (
+    REASONS,
+    Mode,
+    Prober,
+    Reaction,
+    apply_reaction,
+    react_to_source,
+)
 from newsroom_core.beatpack import BeatPackError
 from newsroom_core.beats import BeatLibrary
 from newsroom_core.ids import new_story_id, slugify
+from newsroom_core.probe.examples import Example, Sweep, find_examples
 from newsroom_core.probe.generate import ProfileError, save_profile
 from newsroom_core.probe.profile import (
     FUNNEL,
@@ -30,7 +42,7 @@ from newsroom_core.probe.profile import (
 from newsroom_memory.probes import ProbeRow, ProbeStore
 from newsroom_schema import BeatProfile
 
-Status = Literal["asking", "playback", "confirmed"]
+Status = Literal["asking", "reacting", "playback", "confirmed"]
 OPEN_BELOW = 0.3  # under this confidence a guess isn't worth confirming: ask openly
 MAX_PER_SLOT = 2  # a slot is asked about twice at most; then the probe moves on
 MAX_NAME = 80
@@ -53,6 +65,7 @@ class Question:
     text: str
     chips: list[str]
     answer: str | None = None
+    follow_up: bool = False  # asked because a reaction contradicted an earlier answer
 
     def to_json(self) -> dict[str, Any]:
         data: dict[str, Any] = {
@@ -64,6 +77,8 @@ class Question:
         }
         if self.answer is not None:
             data["answer"] = self.answer
+        if self.follow_up:
+            data["follow_up"] = True
         return data
 
     @classmethod
@@ -75,6 +90,7 @@ class Question:
             data["text"],
             list(data["chips"]),
             data.get("answer"),
+            bool(data.get("follow_up", False)),
         )
 
 
@@ -103,7 +119,11 @@ class ProbeSession:
     store: ProbeStore = field(repr=False)
     library: BeatLibrary = field(repr=False)
     prober: Prober = field(repr=False)
-    problems: list[str] = field(default_factory=list)  # from the last confirm; not stored
+    examples: list[Example] = field(default_factory=list)
+    # Finds the example stories; None: no examples, the questions lead straight to the playback.
+    sweep: Sweep | None = field(default=None, repr=False)
+    # From the last step (a confirm that failed, examples that couldn't be found); not stored.
+    problems: list[str] = field(default_factory=list)
 
     @classmethod
     def start(
@@ -114,9 +134,12 @@ class ProbeSession:
         name: str,
         description: str,
         now: datetime | None = None,
+        sweep: Sweep | None = None,
     ) -> "ProbeSession":
         """Draft a profile from the owner's words and store the new session. The beat's slug
-        comes from its name and never clashes with a beat this newsroom has, or had."""
+        comes from its name and never clashes with a beat this newsroom has, or had. `sweep`
+        finds example stories once the questions end (examples.DryRun); without one the
+        questions lead straight to the playback."""
         now = now or datetime.now(UTC)
         name, description = " ".join(name.split()), description.strip()
         if not name:
@@ -142,13 +165,19 @@ class ProbeSession:
             store,
             library,
             prober,
+            sweep=sweep,
         )
         store.add(session._row())
         return session
 
     @classmethod
     def load(
-        cls, store: ProbeStore, library: BeatLibrary, prober: Prober, probe_id: str
+        cls,
+        store: ProbeStore,
+        library: BeatLibrary,
+        prober: Prober,
+        probe_id: str,
+        sweep: Sweep | None = None,
     ) -> "ProbeSession":
         row = store.get(probe_id)
         if row is None:
@@ -166,6 +195,8 @@ class ProbeSession:
             store,
             library,
             prober,
+            [Example.from_json(e) for e in row.examples],
+            sweep,
         )
 
     @property
@@ -177,20 +208,20 @@ class ProbeSession:
 
     @property
     def asked(self) -> int:
-        """Questions the owner has answered."""
-        return sum(q.answer is not None for q in self.questions)
+        """Questions the owner has answered, not counting a reaction's follow-up (it is
+        extra to MAX_QUESTIONS)."""
+        return sum(q.answer is not None and not q.follow_up for q in self.questions)
 
     def next_question(self, now: datetime | None = None) -> Question | None:
         """The open question, or a new one; None once there's nothing left to ask, which moves
-        the session to the playback."""
+        the session on to the example stories (or, with none, the playback)."""
         if self.status != "asking":
             return None
         if self.question is not None:
             return self.question
         name = self._next_slot()
         if name is None:
-            self.status = "playback"
-            self._save(now)
+            self._show_examples(now)
             return None
         mode = mode_for(self.profile, name)
         asked = self.prober.ask(self.profile, name, mode)
@@ -233,15 +264,84 @@ class ProbeSession:
             offered=tuple(question.chips),
         )
         question.answer = text
+        if question.follow_up:  # settled: back to the example stories
+            self.status = "reacting"
         self._save(now)
 
     def enough(self, now: datetime | None = None) -> None:
-        """The owner has answered enough ("show me stories"): straight to the playback."""
+        """The owner has had enough of this step. Asking ("show me stories"): on to the example
+        stories (back to them, from a follow-up). Reacting: on to the playback."""
         if self.status == "confirmed":
             raise ProbeError("this probe is already confirmed")
-        if self.question is not None:
-            self.questions.pop()  # never answered, so never asked
-        self.status = "playback"
+        if self.status == "asking":
+            if self.question is not None:
+                self.questions.pop()  # never answered, so never asked
+            if not self.examples:
+                self._show_examples(now)
+                return
+            self.status = "reacting"
+        elif self.status == "reacting":
+            self.status = "playback"
+        self._save(now)
+
+    def react(
+        self,
+        example_id: str,
+        reaction: str,
+        reasons: list[str],
+        now: datetime | None = None,
+    ) -> None:
+        """The owner's reaction to one example story, with reasons from its fixed chips. The
+        model proposes slot changes from it, applied as `inferred`; the trust rules are code's
+        (they only lower trust). A reaction that contradicts an earlier answer leaves that
+        answer's slot alone and, once per probe, asks a follow-up question. The same reaction
+        again changes nothing."""
+        if self.status != "reacting":
+            raise ProbeError(f"this probe isn't showing example stories now ({self.status})")
+        example = next((e for e in self.examples if e.id == example_id), None)
+        if example is None:
+            raise ProbeError(f"no example story {example_id}")
+        chosen = _REACTIONS.get(reaction)
+        if chosen is None:
+            raise ProbeError(f"a reaction is cover, maybe or skip, not {reaction!r}")
+        reasons = list(dict.fromkeys(reasons))
+        wrong = [r for r in reasons if r not in REASONS[chosen]]
+        if wrong:
+            raise ProbeError(f"not a reason to {reaction}: {', '.join(wrong)}")
+        if (example.reaction, example.reasons) == (chosen, reasons):
+            return
+        answers = [
+            {"id": q.id, "slot": q.slot, "question": q.text, "answer": q.answer}
+            for q in self.questions
+            if q.answer is not None
+        ]
+        reading = self.prober.react(self.profile, example.story(), chosen, reasons, answers)
+        note = chosen + (f": {', '.join(reasons)}" if reasons else "")
+        keep: set[str] = set()
+        follow_up = None
+        if reading.contradicts is not None:
+            contradicted = next(q for q in self.questions if q.id == reading.contradicts)
+            keep.add(contradicted.slot)  # never a silent override of the owner's answer
+            if reading.follow_up is not None and not any(e.follow_up for e in self.examples):
+                follow_up = Question(
+                    f"q{len(self.questions) + 1}",
+                    contradicted.slot,
+                    "edge_case",
+                    reading.follow_up.text,
+                    list(reading.follow_up.chips),
+                    follow_up=True,
+                )
+        profile, _ = apply_reaction(
+            self.profile, reading.changes, example.id, note, example.story(), frozenset(keep)
+        )
+        self.profile = react_to_source(
+            profile, example.source_ref, chosen, reasons, example.id, note
+        )
+        example.reaction, example.reasons = chosen, reasons
+        if follow_up is not None:
+            self.questions.append(follow_up)
+            example.follow_up = follow_up.id
+            self.status = "asking"
         self._save(now)
 
     def edit(self, name: str, text: str, now: datetime | None = None) -> None:
@@ -285,6 +385,20 @@ class ProbeSession:
         self._save(now)
         return []
 
+    def _show_examples(self, now: datetime | None) -> None:
+        """Find the example stories and move on to them; with none, on to the playback with
+        the reason noted. Never fails: a failed sweep or model falls back (examples.py)."""
+        moment = now or datetime.now(UTC)
+        if self.sweep is None:
+            self.status = "playback"
+            self._save(moment)
+            return
+        self.examples, self.problems = find_examples(self.prober, self.profile, self.sweep, moment)
+        self.status = "reacting" if self.examples else "playback"
+        if not self.examples:
+            self.problems.append("No example stories to react to this time: on to the playback.")
+        self._save(moment)
+
     def _next_slot(self) -> SlotName | None:
         """profile.next_slot, leaving out slots already asked about MAX_PER_SLOT times."""
         counts: dict[str, int] = {}
@@ -307,6 +421,7 @@ class ProbeSession:
             self.beat,
             self.created,
             self.updated,
+            [e.to_json() for e in self.examples],
         )
 
     def _save(self, now: datetime | None) -> None:
@@ -334,8 +449,9 @@ def _text(text: str, what: str) -> str:
     return text
 
 
-_STATUSES: dict[str, Status] = {"asking": "asking", "playback": "playback",
-                                 "confirmed": "confirmed"}  # fmt: skip
+_STATUSES: dict[str, Status] = {"asking": "asking", "reacting": "reacting",
+                                 "playback": "playback", "confirmed": "confirmed"}  # fmt: skip
+_REACTIONS: dict[str, Reaction] = {"cover": "cover", "maybe": "maybe", "skip": "skip"}
 
 
 def _status(value: str) -> Status:

@@ -1,8 +1,8 @@
 """Beat probe sessions (docs/beat-probe.md, ADR 0035): a profile being built, the questions
-asked about it, and the beat it became. This store only keeps them; `newsroom_core.probe.session`
-runs the loop and checks the profile."""
+asked about it, the example stories shown for reactions (ADR 0036), and the beat it became.
+This store only keeps them; `newsroom_core.probe.session` runs the loop and checks the profile."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
@@ -16,12 +16,13 @@ class ProbeRow:
     id: str
     name: str
     description: str
-    status: str  # asking | playback | confirmed
+    status: str  # asking | reacting | playback | confirmed
     profile: dict[str, Any]
     questions: list[dict[str, Any]]
     beat: str | None
     created: datetime
     updated: datetime
+    examples: list[dict[str, Any]] = field(default_factory=list)  # ADR 0036
 
 
 class ProbeStore:
@@ -57,6 +58,7 @@ def _values(row: ProbeRow) -> dict[str, Any]:
         "status": row.status,
         "profile": row.profile,
         "questions": row.questions,
+        "examples": row.examples,
         "beat": row.beat,
         "updated": row.updated.astimezone(UTC),
     }
@@ -77,4 +79,5 @@ def _row(row: Any) -> ProbeRow:
         row.beat,
         _aware(row.created),
         _aware(row.updated),
+        list(row.examples or []),
     )

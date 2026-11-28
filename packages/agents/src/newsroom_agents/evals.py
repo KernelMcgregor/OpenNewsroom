@@ -556,7 +556,17 @@ def main(argv: list[str]) -> int:
         if report.agent == "probe" and r.output:
             print(
                 f"      {r.output['asked']} questions, slot accuracy {r.output['accuracy']:.0%}"
+                + (
+                    f", agreement {r.output['agreement']:.0%}"
+                    if r.output.get("agreement") is not None
+                    else ""
+                )
                 + "".join(f"\n      {q['slot']}: {q['text']}" for q in r.output["questions"])
+                + "".join(
+                    f"\n      {e['id']} {e['kind']} {e['label']} -> {e['reaction']}: "
+                    f"{e['headline'][:60]}"
+                    for e in r.output.get("examples", [])
+                )
             )
         if report.agent == "pitch" and r.output:
             print(f"      sourcing {r.output['sourcing']}; "

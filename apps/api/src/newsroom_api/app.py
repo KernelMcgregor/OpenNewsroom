@@ -12,10 +12,12 @@ domain at 127.0.0.1), lets only the local web app's origin read its answers, and
 action only as JSON from that origin. Approvals and rejections run one at a time, so a double
 click can't publish a story twice. There are no accounts yet; anything hosted will need them.
 
-It also runs the beat probe (ADR 0035): a probe is a session resource, drafted from the owner's
-name and description, then asked, answered, played back, edited and confirmed into a beat, one
-step at a time under the same lock. The models open on the first probe step, so nothing else
-needs them; a model that fails answers 502 with a plain message, and the step changes nothing.
+It also runs the beat probe (ADR 0035, ADR 0036): a probe is a session resource, drafted from the
+owner's name and description, then asked, answered, shown example stories to react to, played
+back, edited and confirmed into a beat, one step at a time under the same lock. The example
+stories come from a dry-run sweep against its own in-memory database, with its own small
+budget. The models open on the first probe step, so nothing else needs them; a model that fails
+answers 502 with a plain message, and the step changes nothing.
 """
 
 import logging
@@ -31,7 +33,7 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from newsroom_agents.models import (
     Model,
@@ -41,11 +43,12 @@ from newsroom_agents.models import (
     ModelTask,
     open_models,
 )
-from newsroom_agents.probe import Prober
+from newsroom_agents.probe import REASONS, Prober
 from newsroom_connectors import FactSourceError
 from newsroom_core.beatpack import BeatPackError
 from newsroom_core.beats import BeatLibrary, import_new_beats
 from newsroom_core.home import Home
+from newsroom_core.probe.examples import DryRun, Example, Sweep
 from newsroom_core.probe.playback import describe
 from newsroom_core.probe.profile import MAX_QUESTIONS
 from newsroom_core.probe.session import ProbeError, ProbeSession, UnknownProbe
@@ -60,6 +63,7 @@ from newsroom_schema.desk_api import (
     Beat,
     Event,
     Probe,
+    ProbeExample,
     ProbeQuestion,
     ProbeSlot,
     Rejection,
@@ -105,6 +109,20 @@ class ProbeEdit(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
 
 
+class ProbeReaction(BaseModel):
+    example_id: str = Field(min_length=1, max_length=40)
+    reaction: Literal["cover", "maybe", "skip"]
+    reasons: list[str] = Field(default_factory=list, max_length=4)
+
+    @model_validator(mode="after")
+    def reasons_are_the_reactions_chips(self) -> "ProbeReaction":
+        wrong = [r for r in self.reasons if r not in REASONS[self.reaction]]
+        if wrong:
+            chips = ", ".join(REASONS[self.reaction])
+            raise ValueError(f"not a reason to {self.reaction}: {', '.join(wrong)} ({chips})")
+        return self
+
+
 class NoFields(BaseModel):
     """An action that takes nothing but its JSON body, `{}`."""
 
@@ -116,7 +134,11 @@ def create_app(
     hosts: tuple[str, ...] = LOCAL_HOSTS,
     docs: bool = False,
     models: Models | None = None,
+    sweep: Sweep | None = None,
 ) -> FastAPI:
+    """`sweep` finds a probe's example stories: by default a live dry run (DryRun), inside its
+    own budget; tests pass their own."""
+    examples_sweep: Sweep = sweep if sweep is not None else DryRun()
     app = FastAPI(title="newsroom desk", docs_url="/api/docs" if docs else None, redoc_url=None,
                   openapi_url="/api/openapi.json" if docs else None)  # fmt: skip
     app.add_middleware(CORSMiddleware, allow_origins=list(WEB_ORIGINS),
@@ -259,15 +281,16 @@ def create_app(
                 raise HTTPException(502, message) from exc
 
     def load(probe_id: str) -> ProbeSession:
-        return ProbeSession.load(probes, library, prober(), probe_id)
+        return ProbeSession.load(probes, library, prober(), probe_id, sweep=examples_sweep)
 
     @app.post("/api/probes")
     def start_probe(request: ProbeStart) -> Probe:
         """Draft a profile from the owner's name and description, with the first question."""
         with probe_step():
             session = ProbeSession.start(
-                probes, library, prober(), request.name, request.description
-            )
+                probes, library, prober(), request.name, request.description,
+                sweep=examples_sweep,
+            )  # fmt: skip
         try:
             with probe_step():
                 session.next_question()
@@ -305,10 +328,20 @@ def create_app(
 
     @app.post("/api/probes/{probe_id}/enough")
     def enough(probe_id: str, request: NoFields) -> Probe:
-        """The owner has answered enough: straight to the playback."""
+        """The owner has had enough of this step: from the questions on to the example stories,
+        from the example stories on to the playback."""
         with probe_step():
             session = load(probe_id)
             session.enough()
+        return _probe(session)
+
+    @app.post("/api/probes/{probe_id}/reactions")
+    def react(probe_id: str, request: ProbeReaction) -> Probe:
+        """The owner's reaction to one example story. One that contradicts an earlier answer
+        brings a follow-up question (status back to asking); answering it returns here."""
+        with probe_step():
+            session = load(probe_id)
+            session.react(request.example_id, request.reaction, request.reasons)
         return _probe(session)
 
     @app.post("/api/probes/{probe_id}/edits")
@@ -358,6 +391,7 @@ def _probe(session: ProbeSession, problems: list[str] | None = None) -> Probe:
             text=question.text,
             chips=list(question.chips),
         ),
+        examples=[_example(e) for e in session.examples] if session.status == "reacting" else [],
         slots=[
             ProbeSlot(
                 name=line.slot,
@@ -371,6 +405,21 @@ def _probe(session: ProbeSession, problems: list[str] | None = None) -> Probe:
         ],
         beat=session.beat,
         problems=[*session.problems, *(problems or [])],
+    )
+
+
+def _example(example: Example) -> ProbeExample:
+    """What the owner sees of an example: never what the profile made of it."""
+    return ProbeExample(
+        id=example.id,
+        kind=example.kind,
+        headline=example.headline,
+        source=example.source,
+        url=example.url,
+        published_at=example.published_at,
+        excerpt=example.excerpt,
+        reaction=example.reaction,
+        reasons=list(example.reasons),
     )
 
 

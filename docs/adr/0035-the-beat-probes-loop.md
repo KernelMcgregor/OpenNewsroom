@@ -3,7 +3,7 @@
 Date: 2026-11-28
 
 ## Status
-Accepted. Builds the question loop of `docs/beat-probe.md` (steps 1 to 4, the playback and confirm) on the profile and pack generator of the probe's deterministic core. Example-story reactions come later.
+Accepted. Builds the question loop of `docs/beat-probe.md` (steps 1 to 4, the playback and confirm) on the profile and pack generator of the probe's deterministic core. Example-story reactions are ADR 0036, which puts a `reacting` status between the questions and the playback.
 
 ## Context
 The beat probe turns "a newsroom about X" into a beat by drafting a profile from the owner's description, asking a few questions, and playing the result back. The web desk and the CLI both need to drive it one step at a time, a model is involved at every step, and the profile decides which sources count toward corroboration, so the model must never be the one that trusts a source.
