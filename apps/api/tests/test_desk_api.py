@@ -153,7 +153,7 @@ def test_an_action_from_another_site_is_refused(client: TestClient) -> None:
                           headers={"Origin": "https://evil.example"})  # fmt: skip
     assert refused.status_code == 403 and _only(client)["status"] == "queued"
     ok = client.post(f"/api/stories/{story_id}/approve", json={},
-                     headers={"Origin": "http://localhost:3000"})  # fmt: skip
+                     headers={"Origin": "http://localhost:3210"})  # fmt: skip
     assert ok.status_code == 200
 
 
@@ -172,9 +172,17 @@ def test_only_requests_addressed_to_this_machine_are_answered(home: Home) -> Non
     assert local.get("/api/health").status_code == 200
 
 
+def test_another_local_app_on_a_common_port_is_not_the_web_app(client: TestClient) -> None:
+    """Port 3000 is where most dev servers run; the desk's web app has its own."""
+    story_id = _only(client)["id"]
+    refused = client.post(f"/api/stories/{story_id}/approve", json={},
+                          headers={"Origin": "http://localhost:3000"})  # fmt: skip
+    assert refused.status_code == 403
+
+
 def test_only_the_local_web_app_may_read_answers(client: TestClient) -> None:
-    ok = client.get("/api/health", headers={"Origin": "http://localhost:3000"})
-    assert ok.headers.get("access-control-allow-origin") == "http://localhost:3000"
+    ok = client.get("/api/health", headers={"Origin": "http://localhost:3210"})
+    assert ok.headers.get("access-control-allow-origin") == "http://localhost:3210"
     other = client.get("/api/health", headers={"Origin": "https://evil.example"})
     assert "access-control-allow-origin" not in other.headers
 

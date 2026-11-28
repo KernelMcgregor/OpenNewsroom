@@ -47,7 +47,10 @@ from newsroom_schema.desk_api import (
 )
 
 LOCAL_HOSTS = ("localhost", "127.0.0.1")
-WEB_ORIGINS = ("http://localhost:3000", "http://127.0.0.1:3000")
+# The desk's web app has its own port, so another local app on a common one (3000) is never
+# trusted to approve.
+WEB_PORT = 3210
+WEB_ORIGINS = (f"http://localhost:{WEB_PORT}", f"http://127.0.0.1:{WEB_PORT}")
 STATUSES = ("queued", "approved", "published", "rejected")
 # What an approval or rejection can run into, as the CLI reports them: answered as 409, never 500.
 ACTION_ERRORS = (QueueError, BeatPackError, FactSourceError, StoryFileError, OSError)
