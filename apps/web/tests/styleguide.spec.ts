@@ -1,10 +1,11 @@
 import { expect, type Page, test } from "@playwright/test";
 
-/** The style guide in each mode docs/ui-style-guide.md §8 asks for, as full-page screenshots. */
+/** The style guide in each mode docs/ui-style-guide.md §8 asks for (light only), as full-page screenshots. */
 const MODES = [
   { name: "light", scheme: "light" as const, reducedTransparency: false },
-  { name: "dark", scheme: "dark" as const, reducedTransparency: false },
   { name: "reduced-transparency", scheme: "light" as const, reducedTransparency: true },
+  // A system set to dark: the desk stays light.
+  { name: "system-dark", scheme: "dark" as const, reducedTransparency: false },
 ];
 
 async function open(page: Page, scheme: "light" | "dark", reducedTransparency: boolean) {
@@ -30,8 +31,9 @@ async function open(page: Page, scheme: "light" | "dark", reducedTransparency: b
 for (const mode of MODES) {
   test(`styleguide renders in ${mode.name} mode`, async ({ page }) => {
     const errors = await open(page, mode.scheme, mode.reducedTransparency);
+    // Light only: a system in dark mode still gets the light desk.
     const dark = await page.evaluate(() => document.documentElement.classList.contains("dark"));
-    expect(dark).toBe(mode.scheme === "dark");
+    expect(dark).toBe(false);
     if (mode.reducedTransparency) {
       const reduced = await page.evaluate(
         () => window.matchMedia("(prefers-reduced-transparency: reduce)").matches,
@@ -39,7 +41,10 @@ for (const mode of MODES) {
       expect(reduced).toBe(true);
     }
     await page.waitForTimeout(500); // glass filters settle after first paint
-    await page.screenshot({ path: `screenshots/styleguide-${mode.name}.png`, fullPage: true });
+    if (mode.name !== "system-dark") {
+      // the system-dark run only proves the desk stays light; its image would repeat light's
+      await page.screenshot({ path: `screenshots/styleguide-${mode.name}.png`, fullPage: true });
+    }
     expect(errors).toEqual([]);
   });
 }

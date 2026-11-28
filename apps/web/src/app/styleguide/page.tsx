@@ -1,8 +1,7 @@
 "use client";
 
 import { CheckCircle2, FileText, Inbox, Newspaper, Search, Settings, Sparkles } from "lucide-react";
-import { useTheme } from "next-themes";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import {
   Accordion,
@@ -96,28 +95,24 @@ const STATUS = [
     token: "--status-verified",
     text: "--status-verified-text",
     light: "#34c759",
-    dark: "#30d158",
   },
   {
     name: "Needs review",
     token: "--status-review",
     text: "--status-review-text",
     light: "#ff9500",
-    dark: "#ff9f0a",
   },
   {
     name: "Blocked / error",
     token: "--status-blocked",
     text: "--status-blocked-text",
     light: "#ff3b30",
-    dark: "#ff453a",
   },
   {
     name: "Agent working",
     token: "--status-active",
     text: "--pane-accent-text",
     light: "var(--primary)",
-    dark: "var(--primary)",
   },
 ] as const;
 
@@ -147,23 +142,6 @@ function Section({ title, children }: { title: string; children: React.ReactNode
       <h2 className="text-title">{title}</h2>
       {children}
     </section>
-  );
-}
-
-function ThemeSwitch() {
-  const { theme, setTheme } = useTheme();
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => setMounted(true), []);
-  return (
-    <ToggleGroup
-      value={mounted ? (theme ?? "system") : "system"}
-      onValueChange={setTheme}
-      aria-label="Theme"
-    >
-      <ToggleGroupItem value="light">Light</ToggleGroupItem>
-      <ToggleGroupItem value="dark">Dark</ToggleGroupItem>
-      <ToggleGroupItem value="system">System</ToggleGroupItem>
-    </ToggleGroup>
   );
 }
 
@@ -229,7 +207,6 @@ export default function StyleguidePage() {
                   <span aria-hidden className="size-2 rounded-full bg-status-active" />3 agents
                   researching · next sweep 14:00
                 </Badge>
-                <ThemeSwitch />
               </div>
             </Pane>
           </div>
@@ -501,7 +478,7 @@ export default function StyleguidePage() {
                     style={{ background: "var(--primary)" }}
                   />
                   <span className="text-footnote">Accent · --primary</span>
-                  <span className="text-caption text-muted-foreground">#007aff / #0a84ff</span>
+                  <span className="text-caption text-muted-foreground">#007aff</span>
                 </div>
                 {STATUS.map((s) => (
                   <div key={s.token} className="desk-solid rounded-content flex flex-col gap-2 p-4">
@@ -514,7 +491,7 @@ export default function StyleguidePage() {
                       {s.name}
                     </span>
                     <span className="text-caption text-muted-foreground">
-                      {s.token} · {s.light} / {s.dark}
+                      {s.token} · {s.light}
                     </span>
                   </div>
                 ))}
