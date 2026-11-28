@@ -20,7 +20,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from newsroom_agents.models import ModelError, Models, ModelTask, Untrusted
+from newsroom_agents.models import Models, ModelTask, Untrusted
 from newsroom_agents.prompts import Prompt, load_prompt
 from newsroom_schema import BeatProfile, load_schema
 from newsroom_schema.beat_profile import (
@@ -77,6 +77,27 @@ _VALUE_DEFS = {
     "thin_sourcing": "ThinSourcing",
     "fact_source": "FactSource",
 }
+# A short question per slot, for when the model's runs long twice.
+FALLBACK: dict[str, str] = {
+    "name_pitch": "In one line, what is this beat about?",
+    "scope_in": "What should this beat cover?",
+    "scope_out": "What should this beat leave out?",
+    "entities": "Which people, groups or events matter most here?",
+    "news_judgment": "What makes something news on this beat?",
+    "story_types": "Which kinds of stories do you want most?",
+    "sources": "Whose word do you trust on this beat?",
+    "audience_voice": "Who reads this beat, and how should it sound?",
+    "editorial_line": "Does this beat take an editorial line, or stay neutral?",
+    "volume_cadence": "How many stories a day, and how often should it check?",
+    "thin_sourcing": "Can one trusted source be enough for a short brief?",
+    "fact_source": "Is there a data source to check facts against?",
+}
+
+
+def _neutral(value: Any) -> bool:
+    return isinstance(value, str) and (not value.strip() or "neutral" in value.casefold())
+
+
 MODE_GUIDANCE: dict[str, str] = {
     "open": "Ask an open question: you have no good guess for this slot yet.",
     "confirm": "Confirm a guess: state the profile's current guess for this slot plainly and ask "
@@ -134,6 +155,8 @@ class Prober:
         )
         evidence = Evidence(kind="description", ref=DESCRIPTION_REF)
         for slot, guess in guesses.items():
+            if slot == "editorial_line" and _neutral(guess["value"]):
+                continue  # neutral is the default, never a line the owner stated
             value = _clean(slot, guess["value"], profile, answer="", ref=None)
             if slot == "name_pitch":
                 value = {"slug": slug, "display_name": _one_line(name), **value}
@@ -153,12 +176,15 @@ class Prober:
             data=(Untrusted("profile", _profile_data(profile)),),
             schema=ASK_SCHEMA,
         )
+        chips: tuple[str, ...] = ()
         for _ in range(2):
             out = self._models.small.complete(task).output
             text = " ".join(out["text"].split())
+            chips = tuple(" ".join(c.split()) for c in out["chips"])
             if len(text.split()) <= MAX_WORDS:
-                return AskedQuestion(text, tuple(" ".join(c.split()) for c in out["chips"]))
-        raise ModelError(f"probe.ask: the question ran over {MAX_WORDS} words twice")
+                return AskedQuestion(text, chips)
+        # Long twice: a short question of our own, with the model's chips, never a dead end.
+        return AskedQuestion(FALLBACK[slot], chips)
 
     def update(
         self,

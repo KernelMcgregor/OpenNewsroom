@@ -81,14 +81,15 @@ def test_a_question_is_short_and_comes_with_chips() -> None:
     assert [d.id for d in task.data] == ["profile"]
 
 
-def test_a_long_question_is_asked_again_once_then_refused() -> None:
+def test_a_long_question_is_asked_again_once_then_replaced() -> None:
     long = {"text": " ".join(["word"] * 26) + "?", "chips": ["a", "b"]}
     short = {"text": "Who matters most?", "chips": ["a", "b"]}
     prober, _ = _prober({"probe.ask": [long, short]})
     assert prober.ask(_drafted(), "entities", "open").text == "Who matters most?"
     prober, _ = _prober({"probe.ask": [long, long]})
-    with pytest.raises(ModelError, match="25 words"):
-        prober.ask(_drafted(), "entities", "open")
+    fallback = prober.ask(_drafted(), "entities", "open")  # long twice: a short one of our own
+    assert fallback.text == "Which people, groups or events matter most here?"
+    assert fallback.chips == ("a", "b")
 
 
 def test_an_answer_updates_every_slot_it_bears_on() -> None:
@@ -258,3 +259,10 @@ def test_slot_names_and_labels_cover_the_profile() -> None:
 )
 def test_what_counts_as_naming_a_source(text: str, needle: str, found: bool) -> None:
     assert mentions(text, needle) is found
+
+
+def test_a_drafted_neutral_line_is_no_line() -> None:
+    neutral = {"editorial_line": {"value": "Neutral", "confidence": 0.5}}
+    assert _drafted(**neutral).editorial_line.state == "empty"
+    stated = {"editorial_line": {"value": "Pro-cyclist safety", "confidence": 0.9}}
+    assert _drafted(**stated).editorial_line.value == "Pro-cyclist safety"
