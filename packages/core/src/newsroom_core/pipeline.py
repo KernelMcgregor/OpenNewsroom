@@ -23,11 +23,11 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
-from urllib.parse import urlparse
 
 from sqlalchemy import Engine
 
 from newsroom_agents.claim_judge import ClaimJudge, Passage
+from newsroom_agents.corroborate import Corroborates
 from newsroom_agents.desk import Coverage, Desk, DeskDecision, check_decision
 from newsroom_agents.extractor import ClaimExtractor
 from newsroom_agents.judge import WritingJudge
@@ -35,7 +35,7 @@ from newsroom_agents.models import Model, ModelError, ModelUnavailable
 from newsroom_agents.prompts import load_prompt
 from newsroom_agents.quotes import extract_quotes, quote_in
 from newsroom_agents.scout import Candidate
-from newsroom_agents.verifier import Verification, Verifier
+from newsroom_agents.verifier import Verification, Verifier, count_owners
 from newsroom_agents.writer import TARGET_WORDS, Brief, Draft, Writer, split_style
 from newsroom_connectors import FactSource, open_fact_source
 from newsroom_core.beatpack import BeatPack
@@ -75,11 +75,15 @@ class Pipeline:
         verifier: Verifier,
         stories_dir: Path,
         editor: WritingJudge | None = None,
+        corroborator: Corroborates | None = None,
     ) -> None:
         self.pack, self.facts, self.store, self.ledger = pack, facts, store, ledger
         self.events, self.desk, self.writer, self.verifier = events, desk, writer, verifier
         self.stories_dir = stories_dir
         self.editor = editor  # the editor pass: flags sentences, never rewrites
+        # Looks for a second outlet before a one-outlet story is written (ADR 0030); set by
+        # the run when it has web search.
+        self.corroborator = corroborator
 
     @classmethod
     def open(
@@ -129,6 +133,7 @@ class Pipeline:
         if now.tzinfo is None:
             raise ValueError("pass a time with a time zone (UTC), not a naive datetime")
         now = now.astimezone(UTC).replace(microsecond=0)
+        key = _candidate_key(candidate)  # as the desk saw it, before any corroboration
         evidence = [e for e in map(self.store.get, candidate.evidence_ids) if e is not None]
         coverage, cited, threads = self._coverage(candidate.entities)
         if decision is None:
@@ -140,18 +145,21 @@ class Pipeline:
             fresh = tuple(e for e in decision.evidence_ids if e not in cited)
             if not fresh:
                 reason = "every item is already cited by one of our stories"
-                self.events.record(_candidate_key(candidate), "rejected", now, reason=reason)
+                self.events.record(key, "rejected", now, reason=reason)
                 return Result("skipped", None, None, None, reason)
             decision = replace(decision, evidence_ids=fresh)
         if decision.action == "skip":
-            self.events.record(_candidate_key(candidate), "rejected", now, reason=decision.reason)
+            self.events.record(key, "rejected", now, reason=decision.reason)
             return Result("skipped", None, None, None, decision.reason)
         if not (decision.story_type and decision.angle):
             raise ValueError("the desk pitched a story without a type or angle")
         thread, decision = self._thread(candidate, decision, threads)
-        decision, lead, thin = self._sourcing(candidate, decision, evidence)
+        candidate, decision, evidence, added = self._corroborated(
+            candidate, decision, evidence, cited, now
+        )
+        decision, lead, thin = self._sourcing(candidate, decision, evidence, added)
         if lead:
-            self.events.record(_candidate_key(candidate), "rejected", now, reason=lead)
+            self.events.record(key, "rejected", now, reason=lead)
             return Result("skipped", None, None, None, lead)
         coverage = self._with_followed(coverage, decision.follows)
 
@@ -236,8 +244,45 @@ class Pipeline:
         return Result("blocked" if blocked else "queued", story_id, path, verification, reason,
                       thin)  # fmt: skip
 
+    def _corroborated(
+        self,
+        candidate: Candidate,
+        decision: DeskDecision,
+        evidence: list[StoredEvidence],
+        cited: set[str],
+        now: datetime,
+    ) -> tuple[Candidate, DeskDecision, list[StoredEvidence], frozenset[str]]:
+        """A story with one outlet (none high trust) looks for the same news at the beat's
+        other outlets before it's written (ADR 0030). What's found joins its evidence, as
+        material for the writer and sources the verifier may find state its claims; the ids
+        added (fourth value) never count for the sourcing rule."""
+        used = [e for e in evidence if e.id in decision.evidence_ids
+                and e.item.kind != "search_result" and e.item.trust != "low"]  # fmt: skip
+        owners = count_owners(used)
+        nothing: frozenset[str] = frozenset()
+        if self.corroborator is None or not used or owners >= 2:
+            return candidate, decision, evidence, nothing
+        if any(e.item.trust == "high" for e in used):
+            return candidate, decision, evidence, nothing
+        assert decision.angle  # checked by the caller
+        found = self.corroborator.find(decision.angle, candidate.entities, used, now,
+                                       exclude=frozenset(cited))  # fmt: skip
+        self.events.record(_candidate_key(candidate), "corroborated", now,
+                           evidence=list(found.evidence_ids), notes=list(found.notes))  # fmt: skip
+        added = [e for e in map(self.store.get, found.evidence_ids) if e is not None]
+        if not added:
+            return candidate, decision, evidence, nothing
+        ids = tuple(e.id for e in added)
+        candidate = replace(candidate, evidence_ids=(*candidate.evidence_ids, *ids))
+        decision = replace(decision, evidence_ids=(*decision.evidence_ids, *ids))
+        return candidate, decision, [*evidence, *added], frozenset(ids)
+
     def _sourcing(
-        self, candidate: Candidate, decision: DeskDecision, evidence: list[StoredEvidence]
+        self,
+        candidate: Candidate,
+        decision: DeskDecision,
+        evidence: list[StoredEvidence],
+        corroborating: frozenset[str] = frozenset(),
     ) -> tuple[DeskDecision, str, bool]:
         """Thin material (spec: tweets are leads, not facts). Two or more independent sources
         make a story. One source makes a short story if it's high trust or the beat's data
@@ -246,10 +291,13 @@ class Pipeline:
         single_source_briefs (ADR 0026). Otherwise, or with only web search results, it's a
         lead: skipped, with the reason (second value, "" when there's a story to write)."""
         # Web search results and low-trust posts are leads: they never count as a source.
+        # What corroboration added never makes a story better sourced here: whether it states
+        # the story's claims is the verifier's to find (ADR 0030). This rule stays code only.
         used = [e for e in evidence if e.id in decision.evidence_ids
+                and e.id not in corroborating
                 and e.item.kind != "search_result" and e.item.trust != "low"]  # fmt: skip
-        owners = {(e.item.source or urlparse(e.item.url).netloc).casefold() for e in used}
-        if len(owners) >= 2:
+        owners = count_owners(used)
+        if owners >= 2:
             return decision, "", False
         strong = any(e.item.trust == "high" for e in used)
         # Data on the subject: a row for the storyline's own entity (the kinds that anchor
@@ -259,7 +307,8 @@ class Pipeline:
         data = any(self.facts.get_entity(entity) for entity in subjects)
         # The beat may accept one medium-trust outlet as a short story (ADR 0026): low-trust
         # posts and search results were already left out of `used`, so they never get here.
-        single = bool(self.pack.beat.single_source_briefs)
+        # A lead that found another outlet reporting it gets a short story a person checks.
+        single = bool(self.pack.beat.single_source_briefs) or bool(corroborating)
         if not owners or not (strong or data or single):
             lead = (
                 "one source that isn't high trust (or only low-trust posts and web results), "

@@ -35,6 +35,7 @@ from datetime import UTC, datetime, timedelta
 
 from newsroom_agents.articles import ArticleReader
 from newsroom_agents.budget import BudgetedModel, BudgetReached
+from newsroom_agents.corroborate import Corroborator
 from newsroom_agents.models import Models, ModelUnavailable
 from newsroom_agents.scout import FixtureXSource, HttpFeedFetcher, Scout, XSource
 from newsroom_agents.web_search import SearchError, TavilySearch
@@ -133,7 +134,7 @@ def run_once(
         feeds = None if offline else HttpFeedFetcher()
         search_key = os.environ.get("TAVILY_API_KEY")
         search = None
-        if lane == "full" and not offline and search_key and budget.searches_per_day:
+        if not offline and search_key and budget.searches_per_day:
             try:
                 search = TavilySearch(search_key, pack.beat.beat, budget.searches_per_day, usage,
                                       now=lambda: now)  # fmt: skip
@@ -146,9 +147,13 @@ def run_once(
             lines.append(f"{expired} item(s) waited more than a day undecided (daily cap, budget "
                          "or outage) and were dropped from the inbox")  # fmt: skip
         articles = None if offline else ArticleReader()
+        # Search seeds run on full sweeps only (ADR 0014); corroboration on any lane (ADR 0030),
+        # both inside the same daily search budget.
         scout = Scout(pack.sources, pack.index, store, x=x, feeds=feeds,
-                      inbox=(inbox, pack.beat.beat), search=search,
+                      inbox=(inbox, pack.beat.beat), search=search if lane == "full" else None,
                       articles=articles)  # fmt: skip
+        # Stored articles first (free, offline too); web search only with a key (ADR 0030).
+        pipeline.corroborator = Corroborator(search, articles, pack.sources, pack.index, store)
         sweep = scout.sweep(x_since, now, feeds_since=since or now - LOOKBACK,
                             inbox_since=now - LOOKBACK)  # fmt: skip
     except Exception as exc:  # a broken fixture, data file or database: report it, don't crash

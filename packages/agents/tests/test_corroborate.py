@@ -1,0 +1,233 @@
+"""Corroboration (ADR 0030): a story with one outlet looks for the same news at the beat's other
+known outlets before it's written."""
+
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from newsroom_agents.corroborate import Corroborator
+from newsroom_agents.web_search import SearchBudgetExceeded, SearchResult
+from newsroom_memory.db import create_engine, migrate
+from newsroom_memory.entities import EntityIndex
+from newsroom_memory.evidence import EvidenceItem, EvidenceStore, StoredEvidence
+from newsroom_schema.entities import Entity
+from newsroom_schema.sources import Sources
+
+NOW = datetime(2026, 11, 27, 12, tzinfo=UTC)
+INDEX = EntityIndex([Entity(id="person/ana-ruiz", name="Ana Ruiz", aliases=["Director Ruiz"]),
+                     Entity(id="org/parks-board", name="Parks Board")])  # fmt: skip
+SOURCES = Sources.model_validate({"rss": [
+    {"url": "https://www.ledger.example/rss", "trust": "medium"},
+    {"url": "https://feeds.herald.example/news.xml", "trust": "high"},
+    {"url": "https://gossip.example/feed", "trust": "low"},
+    {"url": "https://www.paywalled.example/rss", "trust": "medium", "full_text": False},
+]})  # fmt: skip
+STORY = "Ana Ruiz will resign as parks director at the end of the year."
+
+
+class FakeSearch:
+    def __init__(self, hits: list[str] | Exception) -> None:
+        self.hits, self.asked = hits, []  # type: ignore[var-annotated]
+
+    def search(self, query: str, days: int, domains: list[str] | None = None) -> list[Any]:
+        self.asked.append((query, days, domains))
+        if isinstance(self.hits, Exception):
+            raise self.hits
+        return [SearchResult(u, "Ruiz to resign", "snippet", NOW) for u in self.hits]
+
+
+class FakeArticles:
+    def __init__(self, pages: dict[str, str | Exception] | None = None) -> None:
+        self.pages, self.read_ = pages or {}, []  # type: ignore[var-annotated]
+
+    def read(self, url: str, feed_url: str) -> str:
+        self.read_.append(url)
+        page = self.pages.get(url, STORY)
+        if isinstance(page, Exception):
+            raise page
+        return page
+
+
+@pytest.fixture
+def store(tmp_path: Path) -> EvidenceStore:
+    engine = create_engine(f"sqlite:///{tmp_path / 'c.db'}")
+    migrate(engine)
+    return EvidenceStore(engine)
+
+
+def _have(store: EvidenceStore) -> list[StoredEvidence]:
+    ev = store.add(EvidenceItem("https://www.ledger.example/ruiz", "article", "medium", STORY,
+                                "City Ledger", "Ruiz to resign", NOW), NOW)  # fmt: skip
+    stored = store.get(ev)
+    assert stored is not None
+    return [stored]
+
+
+def _run(store: EvidenceStore, search: Any, articles: Any, exclude: Any = frozenset()) -> Any:
+    c = Corroborator(search, articles, SOURCES, INDEX, store)
+    have = _have(store)
+    return c.find("Parks Director Ana Ruiz is resigning", ("person/ana-ruiz",), have, NOW,
+                  exclude=exclude)  # fmt: skip
+
+
+def test_the_same_news_at_another_known_outlet_becomes_a_source(store: EvidenceStore) -> None:
+    search = FakeSearch(["https://www.herald.example/2026/ruiz-resigns"])
+    found = _run(store, search, FakeArticles())
+    [ev] = found.evidence_ids
+    item = store.get(ev).item  # type: ignore[union-attr]
+    assert (item.kind, item.trust, item.source) == ("article", "high", "herald.example")
+    assert item.text == STORY  # the page's own words, never the search provider's title
+    # One search, only at the beat's known outlets it doesn't already have (not low trust, not
+    # full_text off), over the last few days.
+    [(query, days, domains)] = search.asked
+    assert query == "Parks Director Ana Ruiz is resigning" and days == 3
+    assert domains == ["feeds.herald.example", "herald.example"]
+
+
+@pytest.mark.parametrize("url", [
+    "https://unknown.example/ruiz",  # not one of the beat's outlets: never fetched
+    "https://www.ledger.example/other-ruiz-story",  # the outlet the story already has
+    "https://gossip.example/ruiz",  # a low-trust outlet never counts as a source
+])  # fmt: skip
+def test_only_other_known_outlets_are_read(store: EvidenceStore, url: str) -> None:
+    articles = FakeArticles()
+    assert _run(store, FakeSearch([url]), articles).evidence_ids == ()
+    assert articles.read_ == []
+
+
+def test_a_page_that_doesnt_name_the_storys_subject_is_not_a_source(store: EvidenceStore) -> None:
+    url = "https://www.herald.example/parks"
+    articles = FakeArticles({url: "The Parks Board met on Tuesday about the pool."})
+    found = _run(store, FakeSearch([url]), articles)
+    assert found.evidence_ids == () and store.by_url(url) is None
+
+
+def test_failures_are_notes_and_the_story_goes_on(store: EvidenceStore) -> None:
+    url = "https://www.herald.example/ruiz"
+    found = _run(store, FakeSearch([url]), FakeArticles({url: RuntimeError("returned 403")}))
+    assert found.evidence_ids == () and "returned 403" in found.notes[0]
+    spent = _run(store, FakeSearch(SearchBudgetExceeded("daily search budget reached")),
+                 FakeArticles())  # fmt: skip
+    assert spent.evidence_ids == () and "budget" in spent.notes[0]
+
+
+def test_at_most_two_articles_are_added(store: EvidenceStore) -> None:
+    more = Sources.model_validate({"rss": [{"url": f"https://www.o{n}.example/rss",
+                                            "trust": "medium"} for n in range(5)]})  # fmt: skip
+    hits = [f"https://www.o{n}.example/ruiz" for n in range(5)]
+    c = Corroborator(FakeSearch(hits), FakeArticles(), more, INDEX, store)
+    found = c.find("Ana Ruiz is resigning", ("person/ana-ruiz",), _have(store), NOW)
+    assert len(found.evidence_ids) == 2
+
+
+def test_a_url_already_stored_as_a_search_lead_is_not_promoted(store: EvidenceStore) -> None:
+    """Kind and trust never change once stored (ADR 0015): a lead stays a lead."""
+    url = "https://www.herald.example/ruiz"
+    store.add(EvidenceItem(url, "search_result", "low", "Ruiz to resign", "herald.example",
+                           None, NOW), NOW)  # fmt: skip
+    articles = FakeArticles()
+    assert _run(store, FakeSearch([url]), articles).evidence_ids == ()
+    assert articles.read_ == []
+
+
+def test_nothing_to_search_when_the_beat_has_no_other_outlets(store: EvidenceStore) -> None:
+    only = Sources.model_validate({"rss": [{"url": "https://www.ledger.example/rss",
+                                            "trust": "medium"}]})  # fmt: skip
+    search = FakeSearch([])
+    c = Corroborator(search, FakeArticles(), only, INDEX, store)
+    assert (
+        c.find("Ana Ruiz is resigning", ("person/ana-ruiz",), _have(store), NOW).evidence_ids == ()
+    )
+    assert search.asked == []  # no search spent
+
+
+def test_an_article_the_outlets_feed_already_brought_in_is_reused(store: EvidenceStore) -> None:
+    url = "https://www.herald.example/ruiz"
+    ev = store.add(EvidenceItem(url, "article", "high", STORY, "Metro Herald", "Ruiz", NOW), NOW)
+    articles = FakeArticles()
+    assert _run(store, FakeSearch([url]), articles).evidence_ids == (ev,)
+    assert articles.read_ == []  # never refetched
+
+
+def test_an_outlet_the_feeds_already_brought_in_is_found_without_searching(
+    store: EvidenceStore,
+) -> None:
+    """The cheapest second source: another known outlet's recent article, already stored,
+    whose opening names who the story is about. No search is spent."""
+    other = store.add(EvidenceItem("https://www.herald.example/ruiz-leaving", "article", "high",
+                                   f"Ruiz leaving parks job\n\n{STORY}", "Metro Herald",
+                                   "Ruiz leaving parks job", NOW), NOW)  # fmt: skip
+    passing = store.add(EvidenceItem("https://www.herald.example/budget", "article", "high",
+                                     "Budget talks resume\n\n" + "Filler. " * 60 + "Ana Ruiz too.",
+                                     "Metro Herald", "Budget talks resume", NOW), NOW)  # fmt: skip
+    search = FakeSearch([])
+    c = Corroborator(search, FakeArticles(), SOURCES, INDEX, store)
+    found = c.find("Parks Director Ana Ruiz is resigning", ("person/ana-ruiz",), _have(store), NOW)
+    assert found.evidence_ids == (other,) and passing not in found.evidence_ids
+    assert search.asked == []
+
+
+def test_without_web_search_only_stored_articles_are_checked(store: EvidenceStore) -> None:
+    c = Corroborator(None, None, SOURCES, INDEX, store)
+    found = c.find("Ana Ruiz is resigning", ("person/ana-ruiz",), _have(store), NOW)
+    assert found.evidence_ids == ()
+
+
+@pytest.mark.parametrize("url", [
+    "https://stranger.substack.example/p/ruiz",  # shared hosting: not the outlet's own host
+    "https://www.herald.example:6379/ruiz",  # a port the reader refuses for a feed's site
+])  # fmt: skip
+def test_search_hits_must_be_on_the_outlets_own_hosts(store: EvidenceStore, url: str) -> None:
+    sources = Sources.model_validate({"rss": [
+        {"url": "https://www.ledger.example/rss", "trust": "medium"},
+        {"url": "https://feeds.herald.example/news.xml", "trust": "high"},
+        {"url": "https://expert.substack.example/feed", "trust": "medium"},
+    ]})  # fmt: skip
+    from newsroom_agents.articles import ArticleError, same_site
+
+    class Reader(FakeArticles):
+        def read(self, url: str, feed_url: str) -> str:
+            if not same_site(url, feed_url):
+                raise ArticleError("the link is not on the feed's own site")
+            return super().read(url, feed_url)
+
+    c = Corroborator(FakeSearch([url]), Reader(), sources, INDEX, store)
+    found = c.find("Ana Ruiz is resigning", ("person/ana-ruiz",), _have(store), NOW)
+    assert found.evidence_ids == () and store.by_url(url.split(":6379")[0]) is None
+
+
+def test_an_article_our_stories_already_cite_cant_corroborate(store: EvidenceStore) -> None:
+    cited = store.add(EvidenceItem("https://www.herald.example/ruiz", "article", "high",
+                                   f"Ruiz leaving\n\n{STORY}", "Herald", "Ruiz leaving", NOW),
+                      NOW)  # fmt: skip
+    assert (
+        _run(store, FakeSearch([]), FakeArticles(), exclude=frozenset({cited})).evidence_ids == ()
+    )
+
+
+def test_an_old_article_first_read_recently_isnt_recent(store: EvidenceStore) -> None:
+    from datetime import timedelta
+
+    store.add(EvidenceItem("https://www.herald.example/old", "article", "high",
+                           f"Ruiz leaving\n\n{STORY}", "Herald", "Ruiz leaving",
+                           NOW - timedelta(days=30)), NOW)  # fmt: skip
+    assert _run(store, FakeSearch([]), FakeArticles()).evidence_ids == ()
+
+
+def test_a_low_trust_tenant_on_the_same_shared_host_is_never_read(store: EvidenceStore) -> None:
+    """Adversarial: two feeds on one shared host, one medium and one low. Pages the low feed
+    brought in must not teach corroboration to read its host as the medium outlet's."""
+    sources = Sources.model_validate({"rss": [
+        {"url": "https://expert.substack.example/feed", "trust": "medium"},
+        {"url": "https://gossip.substack.example/feed", "trust": "low"},
+    ]})  # fmt: skip
+    store.add(EvidenceItem("https://gossip.substack.example/p/old", "article", "low", "Old",
+                           "Gossip", "Old", NOW), NOW)  # fmt: skip
+    url = "https://gossip.substack.example/p/ruiz"
+    search = FakeSearch([url])
+    c = Corroborator(search, FakeArticles(), sources, INDEX, store)
+    found = c.find("Ana Ruiz is resigning", ("person/ana-ruiz",), _have(store), NOW)
+    assert found.evidence_ids == () and store.by_url(url) is None
+    assert search.asked[0][2] == ["expert.substack.example"]

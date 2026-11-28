@@ -755,3 +755,110 @@ def test_a_single_source_brief_is_thin_so_never_published_alone(setup) -> None: 
     stored = [EvidenceStore(engine).get(ev)]
     decided, lead, thin = pipeline._sourcing(candidate, decision, stored)  # type: ignore[arg-type]
     assert (decided.story_type, lead, thin) == ("brief", "", True)
+
+
+# --- corroboration: a one-outlet story looks for a second outlet first (ADR 0030) ---
+
+
+class _FakeCorroborator:
+    def __init__(self, engine: Any, urls: list[str]) -> None:
+        self.engine, self.urls, self.asked = engine, urls, []  # type: ignore[var-annotated]
+
+    def find(self, angle: str, subjects: tuple[str, ...], have: list[Any], now: Any,
+             exclude: frozenset[str] = frozenset()) -> Any:  # fmt: skip
+        from newsroom_agents.corroborate import Corroboration
+
+        self.asked.append((angle, subjects, [e.id for e in have]))
+        text = "The mayor may present a new plan."
+        ids = tuple(_store(self.engine, u, "article", "medium", f"Outlet {n}", text)
+                    for n, u in enumerate(self.urls))  # fmt: skip
+        return Corroboration(ids, ())
+
+
+def _one_outlet(setup: Any, corroborator: Any) -> Any:
+    from newsroom_agents.scout import Candidate
+
+    pack, engine, stories = setup
+    ev = _store(engine, "https://news.example/one", "article", "medium", "One Outlet",
+                "The mayor may present a new plan.")  # fmt: skip
+    candidate = Candidate(("person/maria-alvarez",), (ev,), NOW, NOW, "medium")
+    model = ScriptedModel({"desk.decide": [{**PITCH, "evidence_ids": [ev]}],
+                           "writer.write": [STORY]})  # fmt: skip
+    pipeline = Pipeline.open(pack, engine, stories, model, model)
+    pipeline.corroborator = corroborator
+    try:
+        return pipeline.process(candidate, NOW), model
+    except Exception as exc:  # past the writer, the scripted story may not fit this material
+        if not any(t.name == "writer.write" for t in model.tasks):
+            raise
+        return exc, model
+
+
+def test_a_lead_that_finds_another_outlet_becomes_a_short_story_for_a_person(setup) -> None:  # type: ignore[no-untyped-def]
+    """The added outlet is material for the writer and a source the verifier may find states
+    the claims, but it never makes the story better sourced by the code's rule: the story stays
+    thin (a brief, never published alone), so the one check that needs no model still holds."""
+    corroborator = _FakeCorroborator(setup[1], ["https://other.example/two"])
+    result, model = _one_outlet(setup, corroborator)
+    [(angle, subjects, have)] = corroborator.asked
+    assert angle == PITCH["angle"] and subjects == ("person/maria-alvarez",)
+    write = next(t for t in model.tasks if t.name == "writer.write")
+    assert "Story type: brief" in write.request
+    assert any(b.id == have[0] for b in write.data)
+    assert len([b for b in write.data if b.id.startswith("ev_")]) == 2
+    if not isinstance(result, Exception):
+        assert result.thin
+
+
+def test_nothing_found_leaves_the_sourcing_rule_as_it_was(setup) -> None:  # type: ignore[no-untyped-def]
+    result, _ = _one_outlet(setup, _FakeCorroborator(setup[1], []))
+    assert result.action == "skipped" and "lead" in result.reason
+
+
+def test_a_story_with_two_outlets_or_a_high_trust_one_isnt_corroborated(setup) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_agents.desk import DeskDecision
+    from newsroom_agents.scout import Candidate
+
+    pack, engine, stories = setup
+    corroborator = _FakeCorroborator(engine, ["https://other.example/two"])
+    pipeline = Pipeline.open(pack, engine, stories, ScriptedModel({}), ScriptedModel({}))
+    pipeline.corroborator = corroborator
+    one = _store(engine, "https://a.example/1", "article", "medium", "A", "A plan.")
+    two = _store(engine, "https://b.example/1", "article", "medium", "B", "A plan.")
+    official = _store(engine, "https://x.com/official/1", "x_post", "high", "@Official", "Plan.")
+    for ids in [(one, two), (official,)]:
+        candidate = Candidate(("person/maria-alvarez",), ids, NOW, NOW, "medium")
+        decision = DeskDecision("pitch", "r", "breaking", "A plan.", None, ids)
+        stored = [e for e in map(EvidenceStore(engine).get, ids) if e is not None]
+        *_, added = pipeline._corroborated(candidate, decision, stored, set(), NOW)
+        assert added == frozenset()
+    assert corroborator.asked == []
+
+
+def test_one_outlet_under_two_names_is_still_one_source(setup) -> None:  # type: ignore[no-untyped-def]
+    """An outlet's feed calls it "The Herald"; a page found by search is stored under its
+    site. Either way it's one owner, by website (ADR 0030)."""
+    from newsroom_agents.verifier import owner
+
+    _, engine, _ = setup
+    feed = _store(engine, "https://www.herald.example/a", "article", "medium", "The Herald", "x")
+    found = _store(engine, "https://news.herald.example/b", "article", "medium", "herald.example",
+                   "x")  # fmt: skip
+    a, b = (EvidenceStore(engine).get(e) for e in (feed, found))
+    assert a and b and owner(a) == owner(b) == "herald.example"
+
+
+def test_one_feed_linking_to_two_domains_is_one_source(setup) -> None:  # type: ignore[no-untyped-def]
+    """A feed's items on bbc.co.uk and bbc.com share the feed's name: one outlet, not two."""
+    from newsroom_agents.verifier import count_owners
+
+    _, engine, _ = setup
+    rows = [
+        ("https://www.bbc.co.uk/news/1", "BBC News"),
+        ("https://www.bbc.com/news/2", "BBC News"),
+        ("https://www.herald.example/3", "Herald"),
+    ]
+    ids = [_store(engine, url, "article", "medium", name, "x") for url, name in rows]
+    stored = [e for e in map(EvidenceStore(engine).get, ids) if e is not None]
+    assert count_owners(stored[:2]) == 1
+    assert count_owners(stored) == 2

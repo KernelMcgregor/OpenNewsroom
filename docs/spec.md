@@ -203,7 +203,7 @@ So far, full sweeps run the pack's `search_seeds` through web search as low-trus
 
 2.  **Plan.** Borrowing STORM's question-asking step, the planner writes the questions a reporter would ask: who is affected, is it confirmed, what changes, what's the history?
 
-3.  **Search.** Questions become targeted queries: X recent search built from entity aliases, handles and opponents, plus web search (Tavily or similar) and the GPT Researcher deep-research tool for background.
+3.  **Search.** So far, corroboration (ADR 0030): a story with one outlet first looks for the same news among the last few days' articles from the beat's other outlets, then, with web search, in one search limited to those outlets' sites. Questions become targeted queries: X recent search built from entity aliases, handles and opponents, plus web search (Tavily or similar) and the GPT Researcher deep-research tool for background.
 
 4.  **Score.** Each source gets a trust score from account history, whether trusted accounts confirm it, and how fast it is spreading (from the rumor-detection literature).
 

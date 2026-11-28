@@ -45,7 +45,7 @@ class TopicX:
 
 
 class Web:
-    def search(self, query: str, days: int) -> list[SearchResult]:
+    def search(self, query: str, days: int, domains: list[str] | None = None) -> list[SearchResult]:
         return [SearchResult("https://news.example.org/t", "Transit vote delayed",
                              "The council delayed the vote.", NOW)]  # fmt: skip
 

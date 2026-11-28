@@ -29,5 +29,5 @@ This came up when the writer prompt was changed to cite every outlet that states
 ## Consequences
 - Padding can't make a claim look better sourced than it is. A citation counts only if the judge finds it states the fact, so the writer can be asked to cite every outlet that does.
 - Data rows and evidence still meet as in v1. A claim citing a data row and one medium-trust outlet that supports it is `needs_review`, as before. Padding a row-backed claim with silent outlets never lifts it above what the row alone gives.
-- **Known gap:** an owner is the evidence's `source`, or else its URL's host. One outlet stored once with a source name and once without can count as two. Normalising owners is a follow-up.
+- **Known gap:** an owner is the evidence's `source`, or else its URL's host. One outlet stored once with a source name and once without can count as two. Normalising owners is a follow-up (done in ADR 0030: owners are websites).
 - Without a claim judge, v1's citation-based rule is all there is. That's unchanged: without a judge nothing is `backed`, so the gate never publishes alone.
