@@ -102,8 +102,8 @@ In dark mode, use near-black (`#0b0b0f`) with the same soft field.
 
 | Screen | Glass | Solid |
 | --- | --- | --- |
-| Shell | Pane `Sidebar` (regular) with section desks; top toolbar (regular); floating live-status pill (`Badge` on thin): "3 agents researching · next sweep 14:00" | Main content area |
-| Today | Section filter as `Tabs` / `Toggle Group` pills | Story pitch cards (solid, 16px radius) with section badge, sourcing meter, Approve / Skip pill `Button`s |
+| Shell | Pane `Sidebar` (regular), full height, flush left: Today, Packages, Published; a **Beats** group (colour dot + waiting count per beat, "Add a beat"); agent status block pinned at the bottom ("3 agents working · next sweep 2:00 PM"). Floating "Research a topic…" bar (regular, ⌘K; §10) | Main content area, a white page (§10) |
+| Today | The shell's glass only (§10) | The editorial front page in §10: masthead, then Needs you → Writing now → Up next, right rail Developing + Published today. No cards |
 | Approval queue | Bottom action bar (thick): Approve (prominent accent), Edit, Send back, Reject (destructive tinted) | Draft list (left) and article reader (right); claim underlines in status colours |
 | Story editor | Floating format toolbar (thin pill); inspector as Pane `Sheet` with `Tabs`: Sources, Claims, Media, Package, Publishing | Tiptap editing surface, article type scale |
 | Assign | Pane `Command` (Cmd+K, thick) for "research this topic"; pitch result card (thick); angles as `Toggle Group` pills | — |
@@ -126,3 +126,67 @@ Take Playwright screenshots of `/styleguide` in all three modes and stop for the
 - Don't use status colours, gradients or glow for decoration.
 - Don't use spinners for loading. Use skeletons.
 - Don't ship a screen without empty, loading, error and populated states.
+
+## 10. Editorial theme: the Today screen and desk lists
+
+The desk's home screen looks like a newspaper front page in an Apple app: newspaper structure and serif headlines on a white page, glass only for the app chrome. Reference: `docs/design-refs/today.png` and `docs/design-refs/today-mockup.html` (all data fictional). Match it; where it and this section disagree, this section wins.
+
+**Scope.** This section governs the Today screen and the beat-filtered views of it (the same page for one beat). It extends §3; it does not replace it. Other screens keep their §7 recipes, with one change: the article reader and the story editor set the headline, dek and body in the serif family at the §3 sizes (Article body 18/29).
+
+**Glass on Today.** The sidebar and the floating research bar only. The main content is a white page with no cards and no drop shadows. The research bar uses `regular` glass with the thick tint (`--pane-tint-thick`) so list text passing under it reads as blur, the page keeps 140px bottom padding so the last row scrolls clear of it, and it is hidden on any screen that has its own bottom action bar (§5: one thick surface).
+
+**Tokens to add** to `globals.css`, after Pane's block, next to the §3 overrides:
+
+| Token | Light value | Use |
+| --- | --- | --- |
+| `--font-serif` | `ui-serif, "New York", var(--font-source-serif), Georgia, serif` | Every serif role below. Source Serif 4 loads through `next/font/google` (free, OFL) as `--font-source-serif` |
+| `--rule-strong` | `var(--foreground)` | Masthead double rule, section rules |
+| `--rule-hairline` | `rgba(0, 0, 0, 0.12)` | Row dividers |
+| `--beat-1` … `--beat-5` | `#af52de`, `#5856d6`, `#30b0c7`, `#a2845e`, `#8e8e93` | Beat identity dots. Chosen to stay clear of the four status hues |
+
+**Type.**
+
+| Role | Family | Size / line height | Weight | Notes |
+| --- | --- | --- | --- | --- |
+| Masthead ("Today's lineup") | serif | 52 / 56 | 700 | letter-spacing −0.02em |
+| Lead story headline | serif | 34 / 40 | 700 | letter-spacing −0.015em |
+| Story title in a main-column row | serif | 19 / 25 | 600 | |
+| Story title in the right rail | serif | 17 / 23 | 600 | |
+| Package title in the rail | serif | 22 / 28 | 700 | |
+| Dek (summary under the lead headline) | serif | 18 / 27 | 400 | secondary text colour |
+| Section label ("NEEDS YOU") | sans | 12 / 16 | 700 | uppercase, letter-spacing 0.1em |
+| Kicker ("CITY HALL · BREAKING") | sans | 11 / 14 | 600 | uppercase, letter-spacing 0.06em, secondary colour |
+| Meta, counts, stage text | sans | 12–13 | 400 | secondary colour |
+
+The serif is for headlines, titles and article text only. Controls, labels, kickers and meta stay in the §3 sans stack.
+
+**Structure.**
+- Masthead: kicker (date · beat or "All beats"), serif title, the daily-count bar on the right, closed by a 3px double rule in `--rule-strong`.
+- Each section opens with a 2px `--rule-strong` rule, then the section label and a count in secondary text.
+- Rows are separated by 0.5px `--rule-hairline` lines. No other borders.
+- Content max width 1080px with 40px side padding; a 12-column grid with a 40px gutter; main column spans 8, right rail spans 4.
+
+**Sections, in this order.** An empty section shows one quiet line ("Nothing needs you right now."); it never disappears, except where the note on data below says to hide it.
+
+| Section | Holds (spec statuses) | Label colour | Row shows | Actions |
+| --- | --- | --- | --- | --- |
+| Needs you | `queued` stories, blocked ones included | `--status-review` | The first as the lead (kicker, serif headline, dek); the rest as rows with a one-line reason | Review opens the story. Approve appears only on a story with no failing or doubtful check; otherwise the row offers Review only |
+| Writing now | `planned` (shown "Researching"), `researched` ("Drafting"), `drafted` ("Checking") | primary text | Kicker, serif title, the stage word on the right | None |
+| Up next | Pitches | primary text | Kicker with where it came from, serif title, one line of angle or sourcing | Write it, Skip; rows can be reordered |
+| Rail: Developing | Open packages | primary text | Package title, then a vertical timeline of its stories with role and status | The whole item opens the package |
+| Rail: Published today | Today's `published` stories | `--status-verified` | Time · channels, serif title | The whole item opens the published story |
+
+**Data comes first.** Build a section only from what the desk API serves (ADR 0031). Today that is the queue (`queued`), published stories, approve/reject and the beats list. Until the API serves them, **hide** Writing now, Up next, Developing and "Add a beat", and never show invented progress numbers (searches, posts, claims checked). Adding the data is a schema and API change first (`packages/schema`), in its own PR.
+
+**Trust rules on this screen.**
+- Approving from Today follows the queue's rules: a story with any failing or doubtful check can't be approved here; Review opens it, where the override confirmation (`despite_problems`) lives.
+- A blocked story's action opens it on the failed check so a person can choose the stored evidence or reject it. Nothing on this screen writes, rewrites or "fixes" a quote.
+
+**Status.** The dot in the kicker carries status (orange needs review, red blocked, green published). Stage and reason are short plain words in secondary or status-tinted text. No badges on top of a dot.
+
+**Daily count bar.** It shows the engine's own count from `max_stories_per_day` (spec): today's (UTC) queued, approved and published stories, blocked ones included, against the cap. Segments: green published, blue approved and not yet published, orange waiting, red blocked, grey remaining, with a key under it and "4 of 10 today" above. On "All beats", sum each beat's count and cap. It is not a writing-progress bar.
+
+**Sidebar beats.** "Beat" is the UI name for a section (desk) in the spec. Each beat shows a colour dot from `--beat-1` to `--beat-5`, assigned by the beat's position in the beats list (wrapping after five), its name, and a count of its `queued` stories. Selecting a beat shows this page filtered to it.
+
+**Copy.** Labels, not sentences: "Needs you", "Writing now", "Up next", "Review", "Write it". No explanatory legends beyond the count bar's key.
+
