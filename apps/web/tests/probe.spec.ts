@@ -1,0 +1,179 @@
+import { expect, type Page, test } from "@playwright/test";
+import type { Probe, ProbeSlot } from "../src/lib/probe-types";
+import { API, mockApi, shoot } from "./mock-api";
+
+/** A made-up beat: a local cycling club's racing calendar. */
+function slots(confirmed: string[] = []): ProbeSlot[] {
+  const slot = (name: string, label: string, sentences: string[], required = true) => ({
+    name,
+    label,
+    required,
+    state: confirmed.includes(name) ? "confirmed" : sentences.length ? "inferred" : "empty",
+    confidence: sentences.length ? 0.6 : 0,
+    sentences,
+  });
+  return [
+    slot("name_pitch", "Name and pitch", [
+      "Hill Club Racing: the club's races, results and riders.",
+    ]),
+    slot("scope_in", "Covers", ["Club races and time trials."]),
+    slot("scope_out", "Leaves out", []),
+    slot("sources", "Sources", ["The club's own account, at medium trust."]),
+    slot("editorial_line", "Editorial line", [], false),
+  ] as ProbeSlot[];
+}
+
+async function mockProbe(page: Page) {
+  await mockApi(page, []);
+  const sent: { path: string; body: unknown }[] = [];
+  let probe: Probe = {
+    id: "pr_1",
+    name: "Hill Club Racing",
+    description: "Our cycling club's racing.",
+    status: "asking",
+    asked: 0,
+    max_questions: 8,
+    question: {
+      id: "q1",
+      slot: "scope_out",
+      mode: "open",
+      text: "What should this beat never cover?",
+      chips: ["Pro racing", "Gear reviews"],
+    },
+    slots: slots(),
+    beat: null,
+    problems: [],
+  };
+  await page.route(`${API}/probes**`, async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (request.method() === "POST") {
+      sent.push({ path, body: request.postDataJSON() });
+      if (path === "/api/probes") {
+        // as posted
+      } else if (path.endsWith("/answers")) {
+        probe = {
+          ...probe,
+          asked: probe.asked + 1,
+          question: {
+            id: "q2",
+            slot: "sources",
+            mode: "confirm",
+            text: "Is the club's account the one to trust on results?",
+            chips: ["Yes", "Only the results page"],
+          },
+          slots: probe.slots.map((s) =>
+            s.name === "scope_out" ? { ...s, state: "asked", sentences: ["Pro racing."] } : s,
+          ),
+        };
+      } else if (path.endsWith("/enough")) {
+        probe = { ...probe, status: "playback", question: null };
+      } else if (path.endsWith("/edits")) {
+        probe = {
+          ...probe,
+          slots: probe.slots.map((s) =>
+            s.name === "scope_in"
+              ? {
+                  ...s,
+                  state: "confirmed",
+                  sentences: ["Club races, time trials and the hill climb."],
+                }
+              : s,
+          ),
+        };
+      } else if (path.endsWith("/confirm")) {
+        probe = { ...probe, status: "confirmed", beat: "hill-club-racing" };
+      }
+    }
+    return route.fulfill({ json: probe });
+  });
+  return sent;
+}
+
+test("adding a beat: name it, answer, play back, confirm", async ({ page }) => {
+  const sent = await mockProbe(page);
+  await page.goto("/");
+  await page.getByRole("link", { name: "Add a beat" }).click();
+  await expect(page.getByRole("heading", { name: "Add a beat", level: 1 })).toBeVisible();
+  const start = page.getByRole("button", { name: "Start" });
+  await expect(start).toBeDisabled();
+  await page.getByLabel("Name it").fill("Hill Club Racing");
+  await page.getByLabel("Describe your beat in your own words").fill("Our cycling club's racing.");
+  await shoot(page, "probe-name");
+  await start.click();
+  await expect(page).toHaveURL(/\/beats\/new\?probe=pr_1/);
+  await expect(page.getByText("What should this beat never cover?")).toBeVisible();
+  await expect(page.getByText("1 of about 8")).toBeVisible();
+  // The beat fills in on the right; a guess is marked as one.
+  const understood = page.getByRole("region", { name: "What I understand" });
+  await expect(understood).toContainText("Club races and time trials.");
+  await expect(understood.getByText("(a guess)").first()).toBeAttached();
+  await shoot(page, "probe-question");
+  await page.getByRole("button", { name: "Pro racing" }).click();
+  await expect(page.getByText("Is the club's account the one to trust on results?")).toBeVisible();
+  await page.getByLabel("Your answer").fill("Yes, and the results page");
+  await page.getByRole("button", { name: "Answer", exact: true }).click();
+  await page.getByRole("button", { name: /That's enough/ }).click();
+  await expect(page.getByRole("heading", { name: "Here's what I understood" })).toBeVisible();
+  await page.getByRole("button", { name: "Edit Covers" }).click();
+  await page.getByLabel("Correct Covers").fill("Club races, time trials and the hill climb.");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("Club races, time trials and the hill climb.")).toBeVisible();
+  await shoot(page, "probe-playback");
+  await page.getByRole("button", { name: "Confirm and create the beat" }).click();
+  await expect(page.getByRole("heading", { name: "Ready" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open Hill Club Racing" })).toHaveAttribute(
+    "href",
+    "/?beat=hill-club-racing",
+  );
+  expect(sent.map((s) => s.path)).toEqual([
+    "/api/probes",
+    "/api/probes/pr_1/answers",
+    "/api/probes/pr_1/answers",
+    "/api/probes/pr_1/enough",
+    "/api/probes/pr_1/edits",
+    "/api/probes/pr_1/confirm",
+  ]);
+  expect(sent[0]?.body).toEqual({
+    name: "Hill Club Racing",
+    description: "Our cycling club's racing.",
+  });
+  expect(sent[1]?.body).toEqual({ question_id: "q1", answer: "Pro racing" });
+  expect(sent[4]?.body).toEqual({
+    slot: "scope_in",
+    text: "Club races, time trials and the hill climb.",
+  });
+});
+
+test("a probe picks up where it was after a reload", async ({ page }) => {
+  await mockProbe(page);
+  await page.goto("/beats/new?probe=pr_1");
+  await expect(page.getByText("What should this beat never cover?")).toBeVisible();
+});
+
+test("when the model can't be reached, the page says so and keeps what was typed", async ({
+  page,
+}) => {
+  await mockApi(page, []);
+  await page.route(`${API}/probes`, (route) =>
+    route.fulfill({ status: 502, json: { detail: "The model didn't answer: try again." } }),
+  );
+  await page.goto("/beats/new");
+  await page.getByLabel("Name it").fill("Hill Club Racing");
+  await page.getByLabel("Describe your beat in your own words").fill("Our cycling club's racing.");
+  await page.getByRole("button", { name: "Start" }).click();
+  await expect(page.getByText("The model didn't answer: try again.")).toBeVisible();
+  await expect(page.getByLabel("Name it")).toHaveValue("Hill Club Racing");
+});
+
+test("Add a beat works at phone width", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockProbe(page);
+  await page.goto("/beats/new?probe=pr_1");
+  await expect(page.getByText("What should this beat never cover?")).toBeVisible();
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth,
+  );
+  expect(overflow).toBe(false);
+  await shoot(page, "probe-phone");
+});

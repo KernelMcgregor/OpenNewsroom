@@ -1,6 +1,6 @@
 "use client";
 
-import { Newspaper, Palette, Send } from "lucide-react";
+import { Newspaper, Palette, Plus, Send } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
@@ -78,7 +78,7 @@ export function DeskShell({ children, refresh = 0 }: { children: ReactNode; refr
                   </SidebarMenuItem>
                 </SidebarMenu>
               </SidebarGroup>
-              {beatList.length > 0 ? (
+              {beats.state === "ready" ? (
                 <SidebarGroup>
                   <SidebarGroupLabel>Beats</SidebarGroupLabel>
                   <SidebarMenu>
@@ -99,6 +99,13 @@ export function DeskShell({ children, refresh = 0 }: { children: ReactNode; refr
                         <Count n={waiting(beat.beat)} />
                       </SidebarMenuItem>
                     ))}
+                    <SidebarMenuItem>
+                      <SidebarMenuButton asChild isActive={path.startsWith("/beats/new")}>
+                        <Link href="/beats/new" className="text-muted-foreground">
+                          <Plus /> Add a beat
+                        </Link>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
                   </SidebarMenu>
                 </SidebarGroup>
               ) : null}
