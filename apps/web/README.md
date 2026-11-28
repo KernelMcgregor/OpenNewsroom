@@ -26,7 +26,6 @@ The desk is a newspaper front page on Apple-style glass (style guide §10): seri
   - A thick-glass bar with Approve and Reject. A blocked story asks you to confirm the override; a rejection needs a reason. Either goes back to Today.
 - `/published`: what's been published, newest first. `/queue` redirects to `/`.
 - Every screen has loading, empty and API-unreachable states.
-- `/styleguide`: every Pane component, the glass weights, the tokens and the type scale (style guide §8, approved).
 
 Layout:
 
