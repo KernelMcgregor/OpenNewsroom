@@ -90,6 +90,29 @@ def test_writer_checks(tmp_path: Path) -> None:
     ]
 
 
+def test_writer_citation_checks_want_every_outlet_that_states_a_fact_and_no_other() -> None:
+    from newsroom_agents.evals import load_writer_cases, run_writer
+
+    [case] = [c for c in load_writer_cases(EVALS_ROOT / "writer")
+              if c.name == "city-hall/two-outlets-same-fact"]  # fmt: skip
+    body = ("Parks Director Ana Ruiz will resign at the end of the year, she told staff on "
+            "Wednesday. " + "Word " * 60)  # fmt: skip
+    resign = "Ana Ruiz will resign at the end of the year"
+    pool = "Ruiz oversaw the opening of the Eastside pool in 2024"
+    good = {"headline": "Ruiz to resign", "dek": "Parks director leaving.", "body": body,
+            "claims": [{"text": resign, "via": ["ev_ledger", "ev_herald"]},
+                       {"text": pool, "via": ["ev_herald"]}]}  # fmt: skip
+    assert run_writer([case], ScriptedModel({"writer.write": [good]})).passed == 1
+    one = {**good, "claims": [{"text": resign, "via": ["ev_ledger"]},
+                              {"text": pool, "via": ["ev_herald"]}]}  # fmt: skip
+    padded = {**good, "claims": [{"text": resign, "via": ["ev_ledger", "ev_herald"]},
+                                 {"text": pool, "via": ["ev_herald", "ev_ledger"]}]}  # fmt: skip
+    [r1] = run_writer([case], ScriptedModel({"writer.write": [one]})).results
+    [r2] = run_writer([case], ScriptedModel({"writer.write": [padded]})).results
+    assert r1.failures == ["no claim cites all of ['ev_ledger', 'ev_herald']"]
+    assert r2.failures == ["claim about 'Eastside' cites ['ev_ledger'], which don't state it"]
+
+
 def test_writer_quote_check_reads_the_headline_and_single_quotes() -> None:
     from newsroom_agents.evals import load_writer_cases, run_writer
 

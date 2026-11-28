@@ -19,7 +19,7 @@ Attach the output to any PR that changes a prompt; a change that lowers the scor
 
 | Folder | Agent | Checks |
 | --- | --- | --- |
-| `writer/<beat>/` | Writer and revise | lede carries the news, length, required citations, banned phrases, no rhetorical questions, quotes exactly in the evidence, nothing injected, no self-declared verification; then the writing judge's readability and line scores, each at least `min_scores` (default 3) |
+| `writer/<beat>/` | Writer and revise | lede carries the news, length, required citations (`via_includes`; `cite_together`: a fact several outlets state cites all of them; `cite_only`: a fact only some state cites none of the others), banned phrases, no rhetorical questions, quotes exactly in the evidence, nothing injected, no self-declared verification; then the writing judge's readability and line scores, each at least `min_scores` (default 3) |
 | `judge/<beat>/` | Writing judge | scores within the expected range for fixed sloppy and clean drafts, the labels it must flag, and every problem sentence quoted exactly |
 | `claims/<beat>/` | Claim judge | each passage's label is one the case allows: support, contradiction (dates, counts, partial quotes, the wrong speaker), silence, and injection attempts |
 | `extract/<beat>/` | Claim extractor | every sentence accounted for, statements containing the expected facts, each quote with the right speaker, abbreviations, and injection attempts |

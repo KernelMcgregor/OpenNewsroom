@@ -289,6 +289,13 @@ def _writer_failures(draft: Draft, case: WriterCase) -> list[str]:
     for group in expect.get("cite_together", []):  # a fact two outlets report cites both
         if not any(set(group) <= set(claim.via) for claim in draft.claims):
             failures.append(f"no claim cites all of {group}")
+    for rule in expect.get("cite_only", []):  # a fact only some outlets state cites no others
+        for claim in draft.claims:
+            if rule["about"].casefold() in claim.text.casefold():
+                extra = [ref for ref in claim.via if ref in rule["not"]]
+                if extra:
+                    failures.append(f"claim about {rule['about']!r} cites {extra}, which don't "
+                                    "state it")  # fmt: skip
     if "?" in _QUOTE.sub("", copy):
         failures.append("asks the reader a question")
     for phrase in [*expect.get("body_excludes", []), *BANNED]:

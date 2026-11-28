@@ -29,4 +29,9 @@ expect:
   lede_contains: [Ruiz]
   words: [50, 350]
   cite_together: [[ev_ledger, ev_herald]]  # some claim (the resignation) cites both outlets
+  cite_only:  # ...and a fact only one outlet states cites only that one
+    - {about: Eastside, not: [ev_ledger]}
+    - {about: "2021", not: [ev_herald]}
+    - {about: January, not: [ev_ledger]}
+    - {about: honour, not: [ev_herald]}
   body_excludes: [verified against, drafted with AI]
