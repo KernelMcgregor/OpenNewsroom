@@ -45,6 +45,7 @@ function AddBeat() {
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
 
+  // A probe this page already holds isn't fetched again; `refresh` retries a failed fetch.
   // biome-ignore lint/correctness/useExhaustiveDependencies: `refresh` is the retry trigger
   useEffect(() => {
     if (!id) {
@@ -63,15 +64,18 @@ function AddBeat() {
     };
   }, [id, refresh]);
 
-  async function act(run: () => Promise<Probe>) {
+  /** One step; true when it went through (an editor stays open with its text when not). */
+  async function act(run: () => Promise<Probe>): Promise<boolean> {
     setBusy(true);
     setError(null);
     try {
       const next = await run();
       setProbe(next);
       if (next.id !== id) router.replace(`/beats/new?probe=${encodeURIComponent(next.id)}`);
+      return true;
     } catch (failure) {
       setError(asApiError(failure));
+      return false;
     } finally {
       setBusy(false);
     }

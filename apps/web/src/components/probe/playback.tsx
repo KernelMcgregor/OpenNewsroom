@@ -17,7 +17,8 @@ function PlaybackSlot({
 }: {
   slot: ProbeSlot;
   busy: boolean;
-  onEdit: (slot: string, text: string) => void;
+  /** true once saved: the editor stays open, with the owner's text, until it is */
+  onEdit: (slot: string, text: string) => Promise<boolean>;
 }) {
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState("");
@@ -32,12 +33,9 @@ function PlaybackSlot({
         {editing ? (
           <form
             className="flex flex-col gap-3"
-            onSubmit={(event) => {
+            onSubmit={async (event) => {
               event.preventDefault();
-              if (text.trim()) {
-                onEdit(slot.name, text.trim());
-                setEditing(false);
-              }
+              if (text.trim() && (await onEdit(slot.name, text.trim()))) setEditing(false);
             }}
           >
             <Textarea
@@ -89,7 +87,7 @@ export function Playback({
 }: {
   probe: Probe;
   busy: boolean;
-  onEdit: (slot: string, text: string) => void;
+  onEdit: (slot: string, text: string) => Promise<boolean>;
   onConfirm: () => void;
 }) {
   return (
@@ -102,7 +100,7 @@ export function Playback({
       ))}
       {probe.problems.length > 0 ? (
         <Alert className="mt-8 rounded-group">
-          <AlertTitle>Not ready yet</AlertTitle>
+          <AlertTitle>Not ready yet: fix these, then confirm again</AlertTitle>
           <AlertDescription>
             <ul className="flex flex-col gap-1">
               {probe.problems.map((problem) => (

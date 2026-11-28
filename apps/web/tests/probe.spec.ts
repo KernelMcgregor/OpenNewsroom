@@ -269,3 +269,41 @@ test("a probe whose first question failed can ask again", async ({ page }) => {
   await page.getByRole("button", { name: "Ask again" }).click();
   await expect(page.getByText("What's out?")).toBeVisible();
 });
+
+test("a failed edit keeps the owner's text, and problems say to confirm again", async ({
+  page,
+}) => {
+  await mockProbe(page);
+  await page.goto("/beats/new?probe=pr_1");
+  await page.getByRole("button", { name: /That's enough/ }).click();
+  await page.getByRole("button", { name: "That's enough" }).click();
+  await page.route(`${API}/probes/pr_1/edits`, (route) =>
+    route.fulfill({ status: 502, json: { detail: "The model couldn't answer." } }),
+  );
+  await page.getByRole("button", { name: "Edit Covers" }).click();
+  await page.getByLabel("Correct Covers").fill("Club races and the hill climb.");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText("The model couldn't answer.")).toBeVisible();
+  await expect(page.getByLabel("Correct Covers")).toHaveValue("Club races and the hill climb.");
+  await page.route(`${API}/probes/pr_1/confirm`, (route) =>
+    route.fulfill({
+      json: {
+        id: "pr_1",
+        name: "Hill Club Racing",
+        description: "Our cycling club's racing.",
+        status: "playback",
+        asked: 1,
+        max_questions: 8,
+        question: null,
+        examples: [],
+        slots: slots(),
+        beat: null,
+        problems: ["audience_voice: required slot is empty"],
+      },
+    }),
+  );
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Confirm and create the beat" }).click();
+  await expect(page.getByText("Not ready yet: fix these, then confirm again")).toBeVisible();
+  await expect(page.getByText("audience_voice: required slot is empty")).toBeVisible();
+});
