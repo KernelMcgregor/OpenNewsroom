@@ -38,3 +38,6 @@ output/
 beats/*
 !beats/examples/
 !beats/README.md
+
+# Claude Code's per-machine runtime state (its scheduler lock), never part of the repo.
+.claude/scheduled_tasks.lock
