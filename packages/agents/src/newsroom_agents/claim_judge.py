@@ -11,7 +11,10 @@ Code then reads the answer strictly:
 - a support counts as silent (it proves nothing) unless its span is in the passage and shares a
   number, or three real words (all, for a shorter claim), with the claim, and the passage
   holds every number the claim gives
-  (a passage that supports all of a claim has all of its figures);
+  (a passage that supports all of a claim has all of its figures). With the beat's entities,
+  who the span is about may come from a name or alias in the span or just before it (a quote
+  after "Du Plessis said:", a nickname): those names' words count toward the three, but at
+  least one shared word must be something other than a name (ADR 0029);
 - a contradiction whose span isn't in the passage is unproven: kept apart, so the verifier sends
   the claim to a person (it never just disappears) while proven failures still fail it;
 - a passage labelled twice or left out makes the answer unusable (ModelError).
@@ -25,9 +28,14 @@ from typing import Any, Literal
 
 from newsroom_agents.models import Model, ModelError, ModelTask, Untrusted
 from newsroom_agents.prompts import Prompt
+from newsroom_memory.entities import EntityIndex
 
 Label = Literal["supports", "contradicts", "silent"]
 MAX_ABOUT_CHARS = 120
+# How far before a span a name still says who the span is about: the attribution that comes
+# before a quote, or the sentence before a "he" (ADR 0029).
+NAME_CONTEXT_CHARS = 300
+MAX_NAMED = 30  # entities listed for the judge per claim
 _WORD = re.compile(r"\d+|[^\W\d_]{4,}")
 # Words too common to show a span is about the claim.
 _COMMON = frozenset(
@@ -108,8 +116,15 @@ class PassageLabel:
 
 
 class ClaimJudge:
-    def __init__(self, model: Model, prompt: Prompt, name: str = "judge.claim") -> None:
+    def __init__(
+        self,
+        model: Model,
+        prompt: Prompt,
+        name: str = "judge.claim",
+        names: EntityIndex | None = None,
+    ) -> None:
         self._model, self._prompt, self._name = model, prompt, name
+        self._names = names  # the beat's entities, to tell who a span is about (ADR 0029)
 
     def judge(self, claim: str, passages: list[Passage]) -> Judgement:
         """A label for every passage, in order. Raises ModelError if the answer is unusable."""
@@ -119,7 +134,7 @@ class ClaimJudge:
             blocks += [Untrusted(f"{key}.about", _flat(p.header)), Untrusted(key, p.text)]
         task = ModelTask(
             name=self._name,
-            system=self._prompt.system,
+            system=self._with_names(claim, passages),
             request=self._prompt.fill(),
             data=tuple(blocks),
             schema=_schema(keys),
@@ -142,7 +157,10 @@ class ClaimJudge:
                 label = "silent"
             if label == "supports":
                 if in_text:
-                    backed = _about(span, claim_words) and _numbers_backed(claim, p, text)
+                    relevant = _about(span, claim_words) or self._about_named(
+                        span, claim_words, p.text
+                    )
+                    backed = relevant and _numbers_backed(claim, p, text)
                 else:  # an about line proves who posted and when, and nothing else
                     backed = in_about and _who_when_only(claim, p)
                 if not backed:
@@ -150,14 +168,62 @@ class ClaimJudge:
             labels.append(PassageLabel(p.id, label, span if label != "silent" else ""))
         return Judgement(labels, tuple(unproven))
 
+    def _with_names(self, claim: str, passages: list[Passage]) -> str:
+        """The prompt, plus the names the beat's entities go by, for those the claim and its
+        passages name (ADR 0029). Pack configuration, so instructions; never passage text."""
+        if self._names is None:
+            return self._prompt.system
+        found = [m.entity_id for t in [claim, *(p.text for p in passages)]
+                 for m in self._names.find_mentions(t)]  # fmt: skip
+        lines = []
+        for entity_id in list(dict.fromkeys(found))[:MAX_NAMED]:
+            # One line each, whatever the pack's names hold.
+            name, *others = (" ".join(f.split()) for f in self._names.forms(entity_id))
+            lines.append(f"- {name}: also {', '.join(others)}" if others else f"- {name}")
+        if not lines:
+            return self._prompt.system
+        return (f"{self._prompt.system}\n\nNames on this beat, from its editors (one person, "
+                "organization or event per line):\n" + "\n".join(lines))  # fmt: skip
+
+    def _about_named(self, span: str, claim_words: set[str], text: str) -> bool:
+        """The span is about the claim once the people it refers to are known: the beat's
+        entities named in the span or just before it lend their names' words. The span itself
+        must still carry what the claim says: two of the claim's other words (its one, if it
+        has only one). A name and a title lent from nearby are who, never what."""
+        if self._names is None:
+            return False
+        flat = " ".join(_quotes(text).split())
+        # Found case-insensitively in the text itself, so the window's offsets are the text's.
+        found = re.search(re.escape(" ".join(_quotes(span).split())), flat, re.IGNORECASE)
+        if found is None:
+            return False
+        context = flat[max(0, found.start() - NAME_CONTEXT_CHARS) : found.end()]
+        named: set[str] = set()
+        for mention in self._names.find_mentions(context):
+            named |= self._name_words(mention.entity_id)
+        direct = _words(span) & claim_words
+        content = {w for w in claim_words - named if not w.isdigit()}
+        if len(direct & content) < min(2, len(content)) or not direct & content:
+            return False  # who without enough of what
+        words = {w for w in claim_words if not w.isdigit()}
+        return len(direct | (named & claim_words)) >= max(1, min(3, len(words)))
+
+    def _name_words(self, entity_id: str) -> set[str]:
+        assert self._names is not None
+        return set().union(set(), *(_words(form) for form in self._names.forms(entity_id)))
+
 
 def _flat(text: str) -> str:
     """One line, no brackets, capped: source metadata can't pose as another block or line."""
     return " ".join(text.replace("[", " ").replace("]", " ").split())[:MAX_ABOUT_CHARS]
 
 
+def _quotes(text: str) -> str:
+    return text.replace(chr(0x2019), "'").replace(chr(0x2018), "'")
+
+
 def _normal(text: str) -> str:
-    return " ".join(text.replace(chr(0x2019), "'").replace(chr(0x2018), "'").split()).casefold()
+    return " ".join(_quotes(text).split()).casefold()
 
 
 def _about(span: str, claim_words: set[str]) -> bool:
