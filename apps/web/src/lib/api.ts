@@ -3,6 +3,7 @@
  * runs on this machine (`uv run newsroom serve`), on NEXT_PUBLIC_DESK_API or 127.0.0.1:8210 (its own port: 8000 is often taken).
  */
 import type { Approval, Beat, StoryDetail, StorySummary } from "@/lib/api-types";
+import type { Probe, Reaction } from "@/lib/probe-types";
 
 export const API_BASE = process.env.NEXT_PUBLIC_DESK_API ?? "http://127.0.0.1:8210";
 
@@ -77,4 +78,55 @@ export function rejectStory(id: string, reason: string): Promise<{ status: "reje
     method: "POST",
     body: JSON.stringify({ reason }),
   });
+}
+
+/** The beat probe ("Add a beat", docs/beat-probe.md): a session the desk API keeps. */
+export function startProbe(name: string, description: string): Promise<Probe> {
+  return call("/api/probes", { method: "POST", body: JSON.stringify({ name, description }) });
+}
+
+export function getProbe(id: string): Promise<Probe> {
+  return call(`/api/probes/${encodeURIComponent(id)}`);
+}
+
+export function answerProbe(id: string, questionId: string, answer: string): Promise<Probe> {
+  return call(`/api/probes/${encodeURIComponent(id)}/answers`, {
+    method: "POST",
+    body: JSON.stringify({ question_id: questionId, answer }),
+  });
+}
+
+/** "That's enough": stop asking and play back what the probe understood. */
+export function enoughProbe(id: string): Promise<Probe> {
+  return call(`/api/probes/${encodeURIComponent(id)}/enough`, { method: "POST", body: "{}" });
+}
+
+/** The owner's correction to one line of the playback, in their own words. */
+export function editProbe(id: string, slot: string, text: string): Promise<Probe> {
+  return call(`/api/probes/${encodeURIComponent(id)}/edits`, {
+    method: "POST",
+    body: JSON.stringify({ slot, text }),
+  });
+}
+
+/** Ask the next question again, after asking it failed (the draft is kept). */
+export function nextProbe(id: string): Promise<Probe> {
+  return call(`/api/probes/${encodeURIComponent(id)}/next`, { method: "POST", body: "{}" });
+}
+
+/** The owner's reaction to an example story, with any reason chips. */
+export function reactProbe(
+  id: string,
+  exampleId: string,
+  reaction: Reaction,
+  reasons: string[],
+): Promise<Probe> {
+  return call(`/api/probes/${encodeURIComponent(id)}/reactions`, {
+    method: "POST",
+    body: JSON.stringify({ example_id: exampleId, reaction, reasons }),
+  });
+}
+
+export function confirmProbe(id: string): Promise<Probe> {
+  return call(`/api/probes/${encodeURIComponent(id)}/confirm`, { method: "POST", body: "{}" });
 }
