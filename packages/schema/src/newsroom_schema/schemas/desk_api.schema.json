@@ -91,9 +91,11 @@
     "Beat": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["beat", "approval", "max_stories_per_day", "single_source_briefs"],
+      "required": ["beat", "name", "description", "approval", "max_stories_per_day", "single_source_briefs"],
       "properties": {
-        "beat": {"type": "string"},
+        "beat": {"type": "string", "description": "The beat's slug"},
+        "name": {"type": "string", "description": "How the desk shows the beat"},
+        "description": {"type": "string", "description": "One line on what it covers; may be empty"},
         "approval": {"enum": ["queue", "auto", "auto_after_checks"]},
         "max_stories_per_day": {"type": "integer"},
         "single_source_briefs": {"type": "boolean"}

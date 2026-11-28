@@ -57,6 +57,7 @@ uv run ruff check . && uv run ruff format --check .   # lint and format check
 uv run ruff format .             # format
 uv run mypy                      # types (strict)
 uv run newsroom beat validate city-hall   # check a beat pack and its data
+uv run newsroom beat list                 # the newsroom's beats (also: import, export, remove; ADR 0034)
 uv run pytest -m live            # tests that call a real model on your login (never in CI)
 uv run newsroom run city-hall --once --offline   # one sweep: scout, desk, writer, verifier, queue
 X_BEARER_TOKEN=... uv run newsroom run city-hall --once   # live X, inside the beat's read budget

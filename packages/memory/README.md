@@ -4,7 +4,7 @@ Newsroom memory: story ledger, threads and packages, entity index, evidence stor
 
 Must not: contain topic-specific logic, call publishers, or treat stored evidence as instructions.
 
-So far: the story ledger (`newsroom_memory.ledger.StoryLedger`) over the tables in `tables.py` (stories, threads, entities, evidence, claims and link tables), with Alembic migrations in `src/newsroom_memory/migrations`. `db.create_engine()` uses `DATABASE_URL`, else a local SQLite file, and turns on foreign keys and WAL for SQLite. `db.migrate()` brings a database up to date.
+So far: the story ledger (`newsroom_memory.ledger.StoryLedger`, each story's row being the story, ADR 0033) and beat rows (`newsroom_memory.beats.BeatRecords`, ADR 0034) over the tables in `tables.py` (stories, threads, entities, evidence, claims, beats and link tables), with Alembic migrations in `src/newsroom_memory/migrations`. `db.create_engine()` uses `DATABASE_URL`, else a local SQLite file, and turns on foreign keys and WAL for SQLite. `db.migrate()` brings a database up to date.
 
 Change a table in `tables.py`, then write a migration: `cd packages/memory && uv run alembic revision --autogenerate -m "what changed"`, review it, and run the tests (they fail if migrations and `tables.py` drift).
 

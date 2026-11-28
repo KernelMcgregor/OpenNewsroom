@@ -14,6 +14,7 @@ from newsroom_agents.x_api import XApiError, XApiSource
 from newsroom_connectors import FactSourceError, open_fact_source
 from newsroom_core.assignments import AssignmentError, TopicSearch, research, write
 from newsroom_core.beatpack import BeatPack, BeatPackError, find_pack, load_beat
+from newsroom_core.beats import BeatLibrary, import_new_beats
 from newsroom_core.home import DEFAULT_HOME, Home, open_home
 from newsroom_core.queue import Queue, QueueError, open_queue
 from newsroom_core.run import GATE_ON, RunReport, run_once
@@ -30,7 +31,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="newsroom", description="A self-hosted AI newsroom.")
     commands = parser.add_subparsers(dest="command", required=True)
 
-    beat = commands.add_parser("beat", help="work with beat packs")
+    beat = commands.add_parser("beat", help="the newsroom's beats, and beat pack folders")
     beat_commands = beat.add_subparsers(dest="beat_command", required=True)
     validate = beat_commands.add_parser(
         "validate", help="check a beat pack and its data", epilog=EXIT_CODES
@@ -39,6 +40,23 @@ def main(argv: list[str] | None = None) -> int:
         "pack", help="a beat name (e.g. city-hall), or a folder path (e.g. ./my-pack)"
     )
     _beats_dir_option(validate)
+    _home_option(validate)
+    listed_beats = beat_commands.add_parser("list", help="the newsroom's beats")
+    imported = beat_commands.add_parser(
+        "import", help="add a beat pack folder to the newsroom (its files are copied in)"
+    )
+    imported.add_argument("folder", type=Path)
+    imported.add_argument("--replace", action="store_true", help="replace a beat of that name")
+    exported = beat_commands.add_parser("export", help="write a beat as a pack folder, to share")
+    exported.add_argument("slug")
+    exported.add_argument("folder", type=Path, help="the folder to write <slug>/ into")
+    removed = beat_commands.add_parser(
+        "remove", help="remove a beat (its stories and data files are kept)"
+    )
+    removed.add_argument("slug")
+    for sub in (listed_beats, imported, exported, removed):
+        _home_option(sub)
+    _beats_dir_option(listed_beats)
 
     run = commands.add_parser("run", help="sweep a beat: find, write and verify stories")
     run.add_argument("pack", help="a beat name (e.g. city-hall), or a folder path")
@@ -127,7 +145,9 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "desk":
         return run_desk_command(args)
     if args.command == "beat":
-        return validate_beat(args.pack, args.beats_dir)
+        if args.beat_command == "validate":
+            return validate_beat(args.pack, args.beats_dir, args.home)
+        return run_beat_command(args)
     if args.command == "run":
         return run_beat(args)
     if args.command == "assign":
@@ -170,17 +190,16 @@ def run_beat(args: argparse.Namespace) -> int:
     if args.hours is not None and args.hours <= 0:
         print("--hours must be more than 0", file=sys.stderr)
         return 2
-    root = find_pack(args.pack, (args.beats_dir, args.beats_dir / "examples"))
-    if root is None:
-        print(f"no beat pack {args.pack!r} in {args.beats_dir}", file=sys.stderr)
-        return 3
+    home = open_home(args.home)
     try:
-        pack = load_beat(root)
+        found = _open_beat(args.pack, home, args.beats_dir)
+        if found is None:
+            return 3
+        pack = found
         models = open_models()
     except (BeatPackError, ModelError) as exc:
         print(f"{args.pack}: {exc}", file=sys.stderr)
         return 1
-    home = open_home(args.home)
     if not args.once:
         return _schedule(pack, home, models, args.offline)
     now = datetime.now(UTC)
@@ -255,11 +274,10 @@ def run_assign(args: argparse.Namespace) -> int:
             _print_pitch(found)
             return 0
         beat = args.pack if args.assign_command == "new" else _assignment_beat(store, args)
-        root = find_pack(beat, (args.beats_dir, args.beats_dir / "examples"))
-        if root is None:
-            print(f"no beat pack {beat!r} in {args.beats_dir}", file=sys.stderr)
+        opened = _open_beat(beat, home, args.beats_dir)
+        if opened is None:
             return 3
-        pack, models, now = load_beat(root), open_models(), datetime.now(UTC)
+        pack, models, now = opened, open_models(), datetime.now(UTC)
         if args.assign_command == "new":
             x, web = _topic_sources(pack, home, args.offline, now)
             _print_pitch(research(pack, home, args.topic, now, models, x=x, web=web))
@@ -373,14 +391,13 @@ def run_queue(args: argparse.Namespace) -> int:
             print(f"{args.story_id}: rejected ({args.reason})")
             return 0
         story = queue.story(args.story_id)
-        root = find_pack(story.frontmatter.beat, (args.beats_dir, args.beats_dir / "examples"))
-        if root is None:
-            print(f"no beat pack {story.frontmatter.beat!r} in {args.beats_dir}", file=sys.stderr)
+        pack = _open_beat(story.frontmatter.beat, home, args.beats_dir)
+        if pack is None:
             return 3
         review = story.frontmatter.review
         for reason in review.needs_human if review else []:
             print(f"  signing off on: {reason}")
-        approval = queue.approve(args.story_id, load_beat(root), now, by=args.by,
+        approval = queue.approve(args.story_id, pack, now, by=args.by,
                                  despite_problems=args.despite_problems)  # fmt: skip
         print(f"{args.story_id}: approved")
         for name in approval.published:
@@ -402,16 +419,25 @@ def run_queue(args: argparse.Namespace) -> int:
         home.engine.dispose()
 
 
-def validate_beat(name: str, beats_dir: Path = Path("beats")) -> int:
-    """0 if the pack and its data are valid, 1 with every problem listed, 3 if not found."""
+def validate_beat(name: str, beats_dir: Path = Path("beats"), home_dir: Path | None = None) -> int:
+    """0 if the beat and its data are valid, 1 with every problem listed, 3 if not found. A path
+    is checked as a pack folder, before it's imported. A name is the newsroom's own beat, the
+    one that runs; a pack folder of that name in the beats folders is checked only when the
+    newsroom doesn't have the beat yet."""
     search = (beats_dir, beats_dir / "examples")
-    root = find_pack(name, search)
-    if root is None:
-        looked = " and ".join(f"{d}/" for d in search)
-        print(f"no beat pack {name!r} (looked for a folder, then in {looked})", file=sys.stderr)
-        return 3
+    is_path = os.sep in name or "/" in name or name in (".", "..")
     try:
-        pack = load_beat(root)
+        library = None if is_path else BeatLibrary(open_home(home_dir))
+        if library is not None and name in library.slugs():
+            pack, where = library.get(name), "this newsroom"
+        else:
+            root = find_pack(name, search)
+            if root is None:
+                looked = " and ".join(f"{d}/" for d in search)
+                print(f"no beat {name!r} in this newsroom, and no pack folder for it in "
+                      f"{looked}", file=sys.stderr)  # fmt: skip
+                return 3
+            pack, where = load_beat(root), str(root)
     except BeatPackError as exc:
         return _report(name, exc.problems)
     problems: list[str] = []
@@ -429,9 +455,65 @@ def validate_beat(name: str, beats_dir: Path = Path("beats")) -> int:
         f"{pack.beat.beat}: OK ({_count(len(pack.entities), 'entity', 'entities')}, "
         f"{_count(len(sources.x_watchlist or []), 'X account')}, "
         f"{_count(len(sources.rss or []), 'RSS feed')}, approval: {pack.beat.approval})"
-        f" [{root}]"
+        f" [{where}]"
     )
     return 0
+
+
+def run_beat_command(args: argparse.Namespace) -> int:
+    """`newsroom beat list|import|export|remove`: the newsroom's beats (ADR 0034)."""
+    home = open_home(args.home)
+    library = BeatLibrary(home)
+    try:
+        if args.beat_command == "list":
+            _import_folder_beats(library, args.beats_dir)
+            for entry in library.entries():
+                state = "ok" if entry.pack else "PROBLEMS: " + "; ".join(entry.problems)
+                print(f"{entry.slug}  {entry.name}  ({state})")
+            return 0
+        if args.beat_command == "import":
+            pack = library.import_folder(args.folder, datetime.now(UTC), replace=args.replace)
+            print(f"{pack.beat.beat}: imported; its data files are in {pack.root}")
+            print("the folder isn't read again: change the beat in the desk, or import again")
+            return 0
+        if args.beat_command == "export":
+            print(library.export(args.slug, args.folder))
+            return 0
+        if not library.remove(args.slug):
+            print(f"no beat {args.slug!r}", file=sys.stderr)
+            return 3
+        print(f"{args.slug}: removed (its stories and data files are kept)")
+        return 0
+    except (BeatPackError, OSError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    finally:
+        home.engine.dispose()
+
+
+def _import_folder_beats(library: BeatLibrary, beats_dir: Path) -> None:
+    """The first time a newsroom sees a pack folder in the beats folders, it becomes a beat."""
+    warn = lambda note: print(f"note: {note}", file=sys.stderr)  # noqa: E731
+    for slug in import_new_beats(library, (beats_dir, beats_dir / "examples"), warn=warn):
+        print(f"note: imported beat {slug} from its folder; the newsroom keeps it from now on",
+              file=sys.stderr)  # fmt: skip
+
+
+def _open_beat(name: str, home: Home, beats_dir: Path) -> BeatPack | None:
+    """A beat to work on. A folder path is read as is (to try a pack before importing it);
+    a name is the newsroom's beat. None, with a message, when there's no such beat."""
+    if os.sep in name or "/" in name or name in (".", ".."):
+        root = find_pack(name, ())
+        if root is None:
+            print(f"no beat pack folder at {name}", file=sys.stderr)
+            return None
+        return load_beat(root)
+    library = BeatLibrary(home)
+    _import_folder_beats(library, beats_dir)
+    if name not in library.slugs():
+        print(f"no beat {name!r} in this newsroom (newsroom beat list)", file=sys.stderr)
+        return None
+    return library.get(name)
 
 
 def _count(n: int, one: str, many: str | None = None) -> str:

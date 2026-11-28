@@ -101,7 +101,7 @@ Agents run top to bottom, one story at a time. Memory and your own data sit besi
 
 ## Beat packs
 
-A beat pack is a folder that teaches the newsroom one topic. The core stays topic-agnostic, so a contributor can add F1, crypto or local politics without touching the engine. This is also the main way the project grows on GitHub: people share packs.
+A beat teaches the newsroom one topic. The core stays topic-agnostic, so a contributor can add F1, crypto or local politics without touching the engine. Each beat is a row in the newsroom's database (ADR 0034), made with "Add a beat" (the beat probe, `docs/beat-probe.md`) or imported from a beat pack: a folder in the shape below. Packs are how beats are shared, and the main way the project grows on GitHub: people share packs, exported from one newsroom and imported into another.
 
 A pack contains:
 

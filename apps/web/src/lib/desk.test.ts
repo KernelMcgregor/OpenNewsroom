@@ -30,7 +30,14 @@ function story(over: Partial<StorySummary>): StorySummary {
 }
 
 function beat(name: string, cap: number): Beat {
-  return { beat: name, approval: "queue", max_stories_per_day: cap, single_source_briefs: false };
+  return {
+    beat: name,
+    name,
+    description: "",
+    approval: "queue",
+    max_stories_per_day: cap,
+    single_source_briefs: false,
+  };
 }
 
 const NOW = new Date("2026-11-27T20:00:00Z");

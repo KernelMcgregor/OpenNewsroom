@@ -18,7 +18,7 @@ from newsroom_core.run import run_once
 from newsroom_memory.events import EventLog
 
 REPO = Path(__file__).parents[3]
-BEATS = (REPO / "beats", REPO / "beats" / "examples")
+BEATS = (REPO / "beats" / "examples",)  # the shipped examples only, never local beats
 NOW = datetime(2026, 11, 24, 18, 0, tzinfo=UTC)
 TEST_HOSTS = (*LOCAL_HOSTS, "testserver")  # the test client's own host name
 
@@ -38,7 +38,7 @@ C = _pipeline_cases()
 def _home(tmp_path: Path, answers: dict[str, Any]) -> Home:
     home = open_home(tmp_path / "home")
     model = ScriptedModel(answers)
-    run_once(load_beat(BEATS[1] / "city-hall"), home, Models(model, model), NOW, offline=True)
+    run_once(load_beat(BEATS[0] / "city-hall"), home, Models(model, model), NOW, offline=True)
     return home
 
 
@@ -128,12 +128,13 @@ def test_two_approvals_at_once_publish_only_once(client: TestClient, home: Home)
     assert len(published) == 1
 
 
-def test_a_story_whose_beat_pack_is_gone_cant_be_approved(home: Home, tmp_path: Path) -> None:
-    beats = tmp_path / "beats"
-    beats.mkdir()
-    client = TestClient(create_app(home, (beats,), hosts=TEST_HOSTS))
+def test_a_story_whose_beat_is_gone_cant_be_approved(home: Home, tmp_path: Path) -> None:
+    from newsroom_core.beats import BeatLibrary
+
+    client = TestClient(create_app(home, BEATS, hosts=TEST_HOSTS))
+    assert BeatLibrary(home).remove("city-hall")  # imported when the desk opened, then removed
     refused = client.post(f"/api/stories/{_only(client)['id']}/approve", json={})
-    assert refused.status_code == 409 and "no beat pack" in refused.json()["detail"]
+    assert refused.status_code == 409 and "no beat 'city-hall'" in refused.json()["detail"]
 
 
 @pytest.mark.parametrize("headers", [
@@ -160,6 +161,7 @@ def test_an_action_from_another_site_is_refused(client: TestClient) -> None:
 def test_beats_on_this_machine_are_listed(client: TestClient) -> None:
     beats = {b["beat"]: b for b in client.get("/api/beats").json()}
     assert beats["city-hall"]["approval"] == "queue"
+    assert beats["city-hall"]["name"] == "City Hall"  # no name in its beat.yaml: the slug
 
 
 def test_only_requests_addressed_to_this_machine_are_answered(home: Home) -> None:

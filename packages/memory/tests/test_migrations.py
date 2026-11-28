@@ -19,6 +19,7 @@ LEDGER_TABLES = {
     "story_sources",
     "claims",
     "story_related",
+    "beats",
 }
 
 

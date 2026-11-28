@@ -4,7 +4,7 @@ Scheduler and agent runner: cron sweeps, the fast lane, daily story targets. Als
 
 Must not: contain pipeline logic; it calls `packages/core`.
 
-So far: `newsroom beat validate <name or path>` checks a beat pack, its YAML and its fact-source data, listing every problem with its file and field. Beat names are looked up in `./beats` (and `./beats/examples`) unless `--beats-dir` or `NEWSROOM_BEATS` says otherwise. Exit codes: 0 valid, 1 problems, 2 usage error, 3 pack not found.
+So far: beats live in the newsroom's database (ADR 0034). `newsroom beat list | import <folder> [--replace] | export <slug> <folder> | remove <slug>` manage them. The first time a newsroom sees a pack folder in `./beats` or `./beats/examples` (or `--beats-dir`, `NEWSROOM_BEATS`), it imports it; after that the folder isn't read again. `newsroom beat validate <name or path>` checks a beat and its fact-source data, listing every problem with its file and field: a name is the newsroom's beat (or, before it's imported, the pack folder of that name); a path is a pack folder. Exit codes: 0 valid, 1 problems, 2 usage error, 3 not found.
 
 `newsroom queue list | show ID | approve ID [--despite-problems] | reject ID --reason R` works on a newsroom home folder (`--home`, `$NEWSROOM_HOME`, default `./newsroom-data`). Approve re-verifies against today's data before publishing, to `site_markdown` and, when set up, `x_thread` (the posting account's X keys, ADR 0019) and `webhook` (`WEBHOOK_URL`, `WEBHOOK_SECRET`, ADR 0020).
 

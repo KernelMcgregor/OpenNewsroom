@@ -18,9 +18,20 @@
   ],
   "properties": {
     "beat": {
-      "description": "Beat name; must match the pack's folder name.",
+      "description": "Beat name (its slug); a pack folder must have this name.",
       "type": "string",
       "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "name": {
+      "description": "How the desk shows the beat (e.g. \"UFC\"); defaults to the beat name in title case.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "description": {
+      "description": "One line on what the beat covers, in the owner's words.",
+      "type": "string",
+      "maxLength": 500
     },
     "schedule": {
       "description": "Cron expression for full sweeps (five fields).",

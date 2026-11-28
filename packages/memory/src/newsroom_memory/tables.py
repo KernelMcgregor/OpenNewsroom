@@ -174,3 +174,23 @@ assignments = Table(
     Column("pitch", JSON, nullable=False),
     Column("story_id", String),
 )
+
+# A beat's configuration (ADR 0034): the row is the beat; a pack folder is its export. Each
+# part keeps its pack file's shape, checked against the same schemas when the beat is loaded.
+beats = Table(
+    "beats",
+    metadata,
+    Column("slug", String, primary_key=True),
+    Column("beat", JSON, nullable=False),  # beat.yaml
+    Column("sources", JSON, nullable=False),  # sources.yaml
+    Column("entities", JSON, nullable=False),  # entities.yaml
+    Column("style", Text, nullable=False),  # style.md
+    Column("news", Text, nullable=False),  # news.md, "" when the beat has none
+    Column("templates", JSON, nullable=False),  # story_types/<type>.md, by type
+    Column("profile", JSON),  # the beat probe's confirmed profile, when a probe made it
+    Column("imported_from", Text),  # the folder it was imported from, if any
+    # Removed by a person: kept as a row so its folder isn't imported again on its own.
+    Column("removed", Boolean, nullable=False, default=False),
+    Column("created", DateTime(timezone=True), nullable=False),
+    Column("updated", DateTime(timezone=True), nullable=False),
+)
