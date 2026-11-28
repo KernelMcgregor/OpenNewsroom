@@ -9,6 +9,7 @@ import { Question } from "@/components/probe/question";
 import { React as ReactToStories } from "@/components/probe/react";
 import { Understanding } from "@/components/probe/understanding";
 import { Problem } from "@/components/problem";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   type ApiError,
@@ -17,6 +18,7 @@ import {
   editProbe,
   enoughProbe,
   getProbe,
+  nextProbe,
   reactProbe,
   startProbe,
 } from "@/lib/api";
@@ -121,6 +123,24 @@ function AddBeat() {
             <aside className="lg:col-span-5">
               <Understanding slots={probe.slots} />
             </aside>
+          </div>
+        ) : null}
+        {probe?.status === "asking" && !probe.question ? (
+          <div className="mt-8 flex max-w-article flex-col gap-4">
+            {probe.problems.map((problem) => (
+              <p key={problem} className="text-footnote text-muted-foreground">
+                {problem}
+              </p>
+            ))}
+            <div className="flex">
+              <Button
+                variant="prominent"
+                disabled={busy}
+                onClick={() => act(() => nextProbe(probe.id))}
+              >
+                {busy ? "Thinking…" : "Ask again"}
+              </Button>
+            </div>
           </div>
         ) : null}
         {probe?.status === "reacting" ? (

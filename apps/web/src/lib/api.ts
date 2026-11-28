@@ -109,6 +109,11 @@ export function editProbe(id: string, slot: string, text: string): Promise<Probe
   });
 }
 
+/** Ask the next question again, after asking it failed (the draft is kept). */
+export function nextProbe(id: string): Promise<Probe> {
+  return call(`/api/probes/${encodeURIComponent(id)}/next`, { method: "POST", body: "{}" });
+}
+
 /** The owner's reaction to an example story, with any reason chips. */
 export function reactProbe(
   id: string,

@@ -237,3 +237,35 @@ test("Add a beat works at phone width", async ({ page }) => {
   expect(overflow).toBe(false);
   await shoot(page, "probe-phone");
 });
+
+test("a probe whose first question failed can ask again", async ({ page }) => {
+  await mockApi(page, []);
+  const failed = {
+    id: "pr_2",
+    name: "Hill Club Racing",
+    description: "Our cycling club's racing.",
+    status: "asking",
+    asked: 0,
+    max_questions: 8,
+    question: null,
+    examples: [],
+    slots: slots(),
+    beat: null,
+    problems: ["The model couldn't write the first question; try again."],
+  };
+  await page.route(`${API}/probes/pr_2**`, (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({
+          json: {
+            ...failed,
+            problems: [],
+            question: { id: "q1", slot: "scope_out", mode: "open", text: "What's out?", chips: [] },
+          },
+        })
+      : route.fulfill({ json: failed }),
+  );
+  await page.goto("/beats/new?probe=pr_2");
+  await expect(page.getByText("couldn't write the first question")).toBeVisible();
+  await page.getByRole("button", { name: "Ask again" }).click();
+  await expect(page.getByText("What's out?")).toBeVisible();
+});
