@@ -266,3 +266,33 @@ def test_a_drafted_neutral_line_is_no_line() -> None:
     assert _drafted(**neutral).editorial_line.state == "empty"
     stated = {"editorial_line": {"value": "Pro-cyclist safety", "confidence": 0.9}}
     assert _drafted(**stated).editorial_line.value == "Pro-cyclist safety"
+
+
+def test_an_edited_chip_never_vouches_for_the_source_it_offered() -> None:
+    named = {
+        "sources": {
+            "value": {"x_watchlist": [{"handle": "@modelpick", "trust": "high"}]},
+            "confidence": 0.9,
+        }
+    }
+    prober, _ = _prober({"probe.update": [named]})
+    # The owner took the chip "@modelpick is good" and added a word: still the model's handle.
+    profile = prober.update(_drafted(), "sources", "Who do you trust?", "@modelpick is good, yes",
+                            "q1", offered=("@modelpick is good", "Nobody"))  # fmt: skip
+    assert profile.sources.value and profile.sources.value.x_watchlist
+    [pick] = profile.sources.value.x_watchlist
+    assert (pick.trust, pick.confirmed_by) == ("medium", None)
+
+
+def test_a_confirmed_source_stays_unless_the_owner_names_it() -> None:
+    first = {"sources": {"value": {"x_watchlist": [{"handle": "@ufc", "trust": "high"}]},
+                         "confidence": 0.9}}  # fmt: skip
+    dropped = {"sources": {"value": {"x_watchlist": []}, "confidence": 0.9}}
+    prober, _ = _prober({"probe.update": [first, dropped, dropped]})
+    profile = prober.update(_drafted(), "sources", "Trust?", "@ufc is solid", "q1")
+    kept = prober.update(profile, "sources", "Anyone else?", "no", "q2")
+    assert kept.sources.value and [w.handle for w in kept.sources.value.x_watchlist or []] == [
+        "@ufc"
+    ]
+    removed = prober.update(profile, "sources", "Anyone else?", "actually drop @ufc", "q3")
+    assert removed.sources.value and not removed.sources.value.x_watchlist

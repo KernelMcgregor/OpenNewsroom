@@ -194,11 +194,14 @@ class Prober:
         answer: str,
         ref: str,
         typed: bool = True,
+        offered: tuple[str, ...] = (),
     ) -> BeatProfile:
         """The profile after the owner's answer to a question about `slot`. Every slot the
         answer bears on is `asked`, with the answer as its evidence; confirmed slots stay.
         `typed` is False when the answer is a quick reply the owner tapped: the model wrote
-        those words, so they never confirm a source."""
+        those words, so they never confirm a source. `offered` is the other text the model wrote
+        for this question (its chips and the question itself): a source named there doesn't
+        count as the owner's, even in an answer that edits a chip."""
         _known(slot)
         situation = f"The owner answered a question about the slot {slot} ({LABELS[slot]})."
         guesses = self._update(profile, situation, question, answer, SLOTS, required=False)
@@ -207,7 +210,8 @@ class Prober:
         for name, guess in guesses.items():
             if getattr(after, name).state == "confirmed":
                 continue  # the owner confirmed it in the playback: only their edit changes it
-            value = _clean(name, guess["value"], after, answer=answer if typed else "", ref=ref)
+            value = _clean(name, guess["value"], after, answer=answer if typed else "", ref=ref,
+                           offered=(question, *offered))  # fmt: skip
             _set(after, name, value, "asked", float(guess["confidence"]), evidence)
         return after
 
@@ -335,9 +339,17 @@ def mentions(text: str, source: str) -> bool:
     return bool(bare) and re.search(pattern, text.casefold()) is not None
 
 
-def _clean(slot: str, value: Any, profile: BeatProfile, answer: str, ref: str | None) -> Any:
+def _clean(
+    slot: str,
+    value: Any,
+    profile: BeatProfile,
+    answer: str,
+    ref: str | None,
+    offered: tuple[str, ...] = (),
+) -> Any:
     """The model's value under the probe's rules (see the module docstring). `answer` is the
-    owner's own text for this update ("" for a draft), `ref` the id evidence will carry."""
+    owner's own text for this update ("" for a draft), `ref` the id evidence will carry, and
+    `offered` the model's own words the owner saw (a source named there isn't the owner's)."""
     if value is None:
         return None
     if slot == "name_pitch":
@@ -346,15 +358,28 @@ def _clean(slot: str, value: Any, profile: BeatProfile, answer: str, ref: str | 
             value = {"display_name": current.display_name, **value, "slug": current.slug}
         return value
     if slot == "sources":
-        return _clean_sources(value, profile.sources.value, answer, ref)
+        return _clean_sources(value, profile.sources.value, answer, ref, offered)
     if slot == "entities":
         return _clean_entities(value, profile.entities.value, answer)
     return value
 
 
 def _clean_sources(
-    value: dict[str, Any], before: ProfileSources | None, answer: str, ref: str | None
+    value: dict[str, Any],
+    before: ProfileSources | None,
+    answer: str,
+    ref: str | None,
+    offered: tuple[str, ...] = (),
 ) -> dict[str, Any]:
+
+    def owner_named(source: str) -> bool:
+        """In the owner's answer, and not something the model offered them to pick."""
+        return (
+            bool(answer)
+            and mentions(answer, source)
+            and not any(mentions(text, source) for text in offered)
+        )
+
     out = dict(value)
     previous: dict[str, XWatchlistItem | RssItem] = {}
     for watched in (before.x_watchlist or []) if before else []:
@@ -368,7 +393,7 @@ def _clean_sources(
         for raw in value[kind]:
             item: dict[str, Any] = {key: raw[key], "trust": raw["trust"]}
             old = previous.get(raw[key].casefold())
-            if ref is not None and answer and mentions(answer, raw[key]):
+            if ref is not None and owner_named(raw[key]):
                 item["confirmed_by"], item["unverified"] = ref, False  # the owner said so
             elif old is not None and old.confirmed_by and old.trust == raw["trust"]:
                 item["confirmed_by"], item["unverified"] = old.confirmed_by, old.unverified
@@ -379,6 +404,17 @@ def _clean_sources(
             if item.get("unverified") is None:
                 item.pop("unverified")
             cleaned.append(item)
+        # A source the owner confirmed stays, unless they named it in this answer (to drop it):
+        # the model alone never removes one.
+        kept = {str(i[key]).casefold() for i in cleaned}
+        for name, old in previous.items():
+            if (
+                isinstance(old, XWatchlistItem if kind == "x_watchlist" else RssItem)
+                and old.confirmed_by
+                and name not in kept
+                and not mentions(answer, getattr(old, key))
+            ):
+                cleaned.append(old.model_dump(exclude_none=True))
         out[kind] = cleaned
     return out
 

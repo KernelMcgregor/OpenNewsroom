@@ -137,7 +137,7 @@ def test_a_slot_is_asked_about_twice_at_most(start: Start) -> None:
     assert session.next_question(NOW) is None and session.status == "playback"
 
 
-def test_a_tapped_quick_reply_never_vouches_for_a_source(home: Home) -> None:
+def test_a_tapped_or_edited_quick_reply_never_vouches_for_a_source(home: Home) -> None:
     unsure = {k: v for k, v in FULL.items() if k != "sources"}
     trusted = {
         "sources": {
@@ -153,7 +153,9 @@ def test_a_tapped_quick_reply_never_vouches_for_a_source(home: Home) -> None:
             "probe.update": [trusted, trusted],
         }
     )
-    for reply, expected in (("@UFC", ("medium", None)), ("@ufc, I trust them", ("high", "q1"))):
+    # A tapped chip, or a chip the owner edited, is still the model's handle: it never
+    # vouches. (The owner confirms it by typing it in the playback edit.)
+    for reply, expected in (("@UFC", ("medium", None)), ("@ufc, I trust them", ("medium", None))):
         session = ProbeSession.start(
             ProbeStore(home.engine),
             BeatLibrary(home),

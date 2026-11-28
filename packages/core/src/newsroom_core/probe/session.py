@@ -224,7 +224,13 @@ class ProbeSession:
         # A tapped quick reply is the model's words: it never vouches for a source.
         typed = text.casefold() not in {chip.casefold() for chip in question.chips}
         self.profile = self.prober.update(
-            self.profile, question.slot, question.text, text, question.id, typed=typed
+            self.profile,
+            question.slot,
+            question.text,
+            text,
+            question.id,
+            typed=typed,
+            offered=tuple(question.chips),
         )
         question.answer = text
         self._save(now)
