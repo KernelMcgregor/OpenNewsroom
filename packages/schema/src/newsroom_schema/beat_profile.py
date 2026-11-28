@@ -1,0 +1,347 @@
+# Generated from schemas/ by scripts/generate.py. Do not edit.
+# ruff: noqa
+
+from __future__ import annotations
+
+from typing import Annotated, Literal
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+
+class Evidence(BaseModel):
+    """
+    What a slot's value rests on.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["description", "answer", "reaction", "decision"]
+    ref: Annotated[str, Field(min_length=1)]
+    """
+    Which description, answer, reaction or queue decision.
+    """
+    text: str | None = None
+
+
+class ProfileEntity(BaseModel):
+    """
+    An entity as the probe knows it. unverified: its X handles were proposed, not yet seen to exist.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Annotated[str, Field(pattern="^[a-z]+/[a-z0-9][a-z0-9-]*$")]
+    """
+    kind/slug, as in entities.yaml.
+    """
+    kind: Annotated[str, Field(pattern="^[a-z]+$")]
+    name: Annotated[str, Field(min_length=1)]
+    aliases: list[Annotated[str, StringConstraints(min_length=1)]] | None = None
+    x_handles: list[Annotated[str, StringConstraints(pattern=r"^@[A-Za-z0-9_]{1,15}$")]] | None = (
+        None
+    )
+    unverified: bool | None = False
+
+
+class StoryTypeWeight(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    type: Literal["breaking", "follow_up", "preview", "recap", "stat_feature", "brief"]
+    weight: Annotated[float, Field(ge=0.0, le=1.0)]
+
+
+class NamePitch(BaseModel):
+    """
+    Slot 1: the beat's name and one-line pitch. Written to beat.yaml.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    slug: Annotated[str, Field(pattern="^[a-z0-9][a-z0-9-]*$")]
+    """
+    The pack's folder name and beat.yaml beat.
+    """
+    display_name: Annotated[str, Field(min_length=1)]
+    pitch: Annotated[str, Field(min_length=1)]
+
+
+class NewsJudgment(BaseModel):
+    """
+    Slot 5: what counts as news. Written to news.md.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    rules: list[Annotated[str, StringConstraints(min_length=1)]]
+    counted: list[Annotated[str, StringConstraints(min_length=1)]] | None = None
+    """
+    Examples that count as news.
+    """
+    not_counted: list[Annotated[str, StringConstraints(min_length=1)]] | None = None
+    """
+    Examples that do not.
+    """
+
+
+class XWatchlistItem(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    handle: Annotated[str, Field(pattern="^@[A-Za-z0-9_]{1,15}$")]
+    trust: Literal["high", "medium", "low"]
+
+
+class RssItem(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    url: Annotated[str, Field(pattern="^https?://\\S+$")]
+    trust: Literal["high", "medium", "low"]
+
+
+class ProfileSources(BaseModel):
+    """
+    Slot 7: sources and trust. Written to sources.yaml.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    x_watchlist: list[XWatchlistItem] | None = None
+    rss: list[RssItem] | None = None
+    search_seeds: list[Annotated[str, StringConstraints(min_length=1)]] | None = None
+
+
+class AudienceVoice(BaseModel):
+    """
+    Slot 8: who reads the beat and how it sounds. Written to style.md.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    audience: Annotated[str, Field(min_length=1)]
+    voice: list[Annotated[str, StringConstraints(min_length=1)]]
+    """
+    Voice notes, one each.
+    """
+
+
+class VolumeCadence(BaseModel):
+    """
+    Slot 10: volume and cadence. Written to beat.yaml.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    max_stories_per_day: Annotated[int, Field(ge=1)]
+    schedule: Annotated[str, Field(pattern="^\\S+( \\S+){4}$")]
+    """
+    Cron expression for full sweeps (five fields).
+    """
+    fast_lane: bool
+
+
+class ThinSourcing(BaseModel):
+    """
+    Slot 11: thin-sourcing tolerance. Written to beat.yaml.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    single_source_briefs: bool
+
+
+class FactSource(BaseModel):
+    """
+    Slot 12: a suggested fact source. Suggested only; the probe never connects one.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    suggestion: Annotated[str, Field(min_length=1)]
+
+
+class NamePitchSlot(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    value: NamePitch | None = None
+    state: Literal["empty", "inferred", "asked", "confirmed"]
+    """
+    empty: nothing known. inferred: drafted from the description or a reaction. asked: answered in a question. confirmed: the user confirmed it.
+    """
+    confidence: Annotated[float, Field(ge=0.0, le=1.0)]
+    evidence: Annotated[list[Evidence] | None, Field(validate_default=True)] = []
+
+
+class ScopeInSlot(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    value: list[Annotated[str, StringConstraints(min_length=1)]] | None = None
+    state: Literal["empty", "inferred", "asked", "confirmed"]
+    """
+    empty: nothing known. inferred: drafted from the description or a reaction. asked: answered in a question. confirmed: the user confirmed it.
+    """
+    confidence: Annotated[float, Field(ge=0.0, le=1.0)]
+    evidence: Annotated[list[Evidence] | None, Field(validate_default=True)] = []
+
+
+class ScopeOutSlot(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    value: list[Annotated[str, StringConstraints(min_length=1)]] | None = None
+    state: Literal["empty", "inferred", "asked", "confirmed"]
+    """
+    empty: nothing known. inferred: drafted from the description or a reaction. asked: answered in a question. confirmed: the user confirmed it.
+    """
+    confidence: Annotated[float, Field(ge=0.0, le=1.0)]
+    evidence: Annotated[list[Evidence] | None, Field(validate_default=True)] = []
+
+
+class EntitiesSlot(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    value: list[ProfileEntity] | None = None
+    state: Literal["empty", "inferred", "asked", "confirmed"]
+    """
+    empty: nothing known. inferred: drafted from the description or a reaction. asked: answered in a question. confirmed: the user confirmed it.
+    """
+    confidence: Annotated[float, Field(ge=0.0, le=1.0)]
+    evidence: Annotated[list[Evidence] | None, Field(validate_default=True)] = []
+
+
+class NewsJudgmentSlot(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    value: NewsJudgment | None = None
+    state: Literal["empty", "inferred", "asked", "confirmed"]
+    """
+    empty: nothing known. inferred: drafted from the description or a reaction. asked: answered in a question. confirmed: the user confirmed it.
+    """
+    confidence: Annotated[float, Field(ge=0.0, le=1.0)]
+    evidence: Annotated[list[Evidence] | None, Field(validate_default=True)] = []
+
+
+class StoryTypesSlot(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    value: list[StoryTypeWeight] | None = None
+    state: Literal["empty", "inferred", "asked", "confirmed"]
+    """
+    empty: nothing known. inferred: drafted from the description or a reaction. asked: answered in a question. confirmed: the user confirmed it.
+    """
+    confidence: Annotated[float, Field(ge=0.0, le=1.0)]
+    evidence: Annotated[list[Evidence] | None, Field(validate_default=True)] = []
+
+
+class SourcesSlot(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    value: ProfileSources | None = None
+    state: Literal["empty", "inferred", "asked", "confirmed"]
+    """
+    empty: nothing known. inferred: drafted from the description or a reaction. asked: answered in a question. confirmed: the user confirmed it.
+    """
+    confidence: Annotated[float, Field(ge=0.0, le=1.0)]
+    evidence: Annotated[list[Evidence] | None, Field(validate_default=True)] = []
+
+
+class AudienceVoiceSlot(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    value: AudienceVoice | None = None
+    state: Literal["empty", "inferred", "asked", "confirmed"]
+    """
+    empty: nothing known. inferred: drafted from the description or a reaction. asked: answered in a question. confirmed: the user confirmed it.
+    """
+    confidence: Annotated[float, Field(ge=0.0, le=1.0)]
+    evidence: Annotated[list[Evidence] | None, Field(validate_default=True)] = []
+
+
+class EditorialLineSlot(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    value: Annotated[str, StringConstraints(min_length=1)] | None = None
+    state: Literal["empty", "inferred", "asked", "confirmed"]
+    """
+    empty: nothing known. inferred: drafted from the description or a reaction. asked: answered in a question. confirmed: the user confirmed it.
+    """
+    confidence: Annotated[float, Field(ge=0.0, le=1.0)]
+    evidence: Annotated[list[Evidence] | None, Field(validate_default=True)] = []
+
+
+class VolumeCadenceSlot(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    value: VolumeCadence | None = None
+    state: Literal["empty", "inferred", "asked", "confirmed"]
+    """
+    empty: nothing known. inferred: drafted from the description or a reaction. asked: answered in a question. confirmed: the user confirmed it.
+    """
+    confidence: Annotated[float, Field(ge=0.0, le=1.0)]
+    evidence: Annotated[list[Evidence] | None, Field(validate_default=True)] = []
+
+
+class ThinSourcingSlot(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    value: ThinSourcing | None = None
+    state: Literal["empty", "inferred", "asked", "confirmed"]
+    """
+    empty: nothing known. inferred: drafted from the description or a reaction. asked: answered in a question. confirmed: the user confirmed it.
+    """
+    confidence: Annotated[float, Field(ge=0.0, le=1.0)]
+    evidence: Annotated[list[Evidence] | None, Field(validate_default=True)] = []
+
+
+class FactSourceSlot(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    value: FactSource | None = None
+    state: Literal["empty", "inferred", "asked", "confirmed"]
+    """
+    empty: nothing known. inferred: drafted from the description or a reaction. asked: answered in a question. confirmed: the user confirmed it.
+    """
+    confidence: Annotated[float, Field(ge=0.0, le=1.0)]
+    evidence: Annotated[list[Evidence] | None, Field(validate_default=True)] = []
+
+
+class BeatProfile(BaseModel):
+    """
+    The beat probe's target (docs/beat-probe.md): twelve slots, each with its value, state, confidence and the evidence behind it. Stored as a pack's profile.yaml; the engine never reads it.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name_pitch: NamePitchSlot
+    scope_in: ScopeInSlot
+    scope_out: ScopeOutSlot
+    entities: EntitiesSlot
+    news_judgment: NewsJudgmentSlot
+    story_types: StoryTypesSlot
+    sources: SourcesSlot
+    audience_voice: AudienceVoiceSlot
+    editorial_line: EditorialLineSlot
+    volume_cadence: VolumeCadenceSlot
+    thin_sourcing: ThinSourcingSlot
+    fact_source: FactSourceSlot

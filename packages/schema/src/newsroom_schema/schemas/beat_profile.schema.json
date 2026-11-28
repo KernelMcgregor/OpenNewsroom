@@ -1,0 +1,808 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KernelMcgregor/OpenNewsroom/schemas/beat_profile.schema.json",
+  "title": "BeatProfile",
+  "description": "The beat probe's target (docs/beat-probe.md): twelve slots, each with its value, state, confidence and the evidence behind it. Stored as a pack's profile.yaml; the engine never reads it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name_pitch",
+    "scope_in",
+    "scope_out",
+    "entities",
+    "news_judgment",
+    "story_types",
+    "sources",
+    "audience_voice",
+    "editorial_line",
+    "volume_cadence",
+    "thin_sourcing",
+    "fact_source"
+  ],
+  "properties": {
+    "name_pitch": {
+      "$ref": "#/$defs/NamePitchSlot"
+    },
+    "scope_in": {
+      "$ref": "#/$defs/ScopeInSlot"
+    },
+    "scope_out": {
+      "$ref": "#/$defs/ScopeOutSlot"
+    },
+    "entities": {
+      "$ref": "#/$defs/EntitiesSlot"
+    },
+    "news_judgment": {
+      "$ref": "#/$defs/NewsJudgmentSlot"
+    },
+    "story_types": {
+      "$ref": "#/$defs/StoryTypesSlot"
+    },
+    "sources": {
+      "$ref": "#/$defs/SourcesSlot"
+    },
+    "audience_voice": {
+      "$ref": "#/$defs/AudienceVoiceSlot"
+    },
+    "editorial_line": {
+      "$ref": "#/$defs/EditorialLineSlot"
+    },
+    "volume_cadence": {
+      "$ref": "#/$defs/VolumeCadenceSlot"
+    },
+    "thin_sourcing": {
+      "$ref": "#/$defs/ThinSourcingSlot"
+    },
+    "fact_source": {
+      "$ref": "#/$defs/FactSourceSlot"
+    }
+  },
+  "$defs": {
+    "State": {
+      "description": "empty: nothing known. inferred: drafted from the description or a reaction. asked: answered in a question. confirmed: the user confirmed it.",
+      "enum": [
+        "empty",
+        "inferred",
+        "asked",
+        "confirmed"
+      ]
+    },
+    "Confidence": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1
+    },
+    "Evidence": {
+      "description": "What a slot's value rests on.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "ref"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "description",
+            "answer",
+            "reaction",
+            "decision"
+          ]
+        },
+        "ref": {
+          "description": "Which description, answer, reaction or queue decision.",
+          "type": "string",
+          "minLength": 1
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    "ProfileEntity": {
+      "description": "An entity as the probe knows it. unverified: its X handles were proposed, not yet seen to exist.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "name"
+      ],
+      "properties": {
+        "id": {
+          "description": "kind/slug, as in entities.yaml.",
+          "type": "string",
+          "pattern": "^[a-z]+/[a-z0-9][a-z0-9-]*$"
+        },
+        "kind": {
+          "type": "string",
+          "pattern": "^[a-z]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "x_handles": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^@[A-Za-z0-9_]{1,15}$"
+          }
+        },
+        "unverified": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "StoryTypeWeight": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "weight"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "breaking",
+            "follow_up",
+            "preview",
+            "recap",
+            "stat_feature",
+            "brief"
+          ]
+        },
+        "weight": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      }
+    },
+    "NamePitch": {
+      "description": "Slot 1: the beat's name and one-line pitch. Written to beat.yaml.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "slug",
+        "display_name",
+        "pitch"
+      ],
+      "properties": {
+        "slug": {
+          "description": "The pack's folder name and beat.yaml beat.",
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*$"
+        },
+        "display_name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pitch": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "ScopeIn": {
+      "description": "Slot 2: what the beat covers. Written to news.md.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "ScopeOut": {
+      "description": "Slot 3: what the beat leaves out. Written to news.md.",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "Entities": {
+      "description": "Slot 4: key people, organizations and events. Written to entities.yaml.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ProfileEntity"
+      }
+    },
+    "NewsJudgment": {
+      "description": "Slot 5: what counts as news. Written to news.md.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "rules"
+      ],
+      "properties": {
+        "rules": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "counted": {
+          "description": "Examples that count as news.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "not_counted": {
+          "description": "Examples that do not.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "StoryTypes": {
+      "description": "Slot 6: story types and their weight. Written to news.md.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/StoryTypeWeight"
+      }
+    },
+    "ProfileSources": {
+      "description": "Slot 7: sources and trust. Written to sources.yaml.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "x_watchlist": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "handle",
+              "trust"
+            ],
+            "properties": {
+              "handle": {
+                "type": "string",
+                "pattern": "^@[A-Za-z0-9_]{1,15}$"
+              },
+              "trust": {
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ]
+              }
+            }
+          }
+        },
+        "rss": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "url",
+              "trust"
+            ],
+            "properties": {
+              "url": {
+                "type": "string",
+                "pattern": "^https?://\\S+$"
+              },
+              "trust": {
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ]
+              }
+            }
+          }
+        },
+        "search_seeds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "AudienceVoice": {
+      "description": "Slot 8: who reads the beat and how it sounds. Written to style.md.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "audience",
+        "voice"
+      ],
+      "properties": {
+        "audience": {
+          "type": "string",
+          "minLength": 1
+        },
+        "voice": {
+          "description": "Voice notes, one each.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "EditorialLine": {
+      "description": "Slot 9: the line the user states; the probe never suggests one. No value means neutral. Written to style.md; the verifier ignores it.",
+      "type": "string",
+      "minLength": 1
+    },
+    "VolumeCadence": {
+      "description": "Slot 10: volume and cadence. Written to beat.yaml.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "max_stories_per_day",
+        "schedule",
+        "fast_lane"
+      ],
+      "properties": {
+        "max_stories_per_day": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "schedule": {
+          "description": "Cron expression for full sweeps (five fields).",
+          "type": "string",
+          "pattern": "^\\S+( \\S+){4}$"
+        },
+        "fast_lane": {
+          "type": "boolean"
+        }
+      }
+    },
+    "ThinSourcing": {
+      "description": "Slot 11: thin-sourcing tolerance. Written to beat.yaml.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "single_source_briefs"
+      ],
+      "properties": {
+        "single_source_briefs": {
+          "type": "boolean"
+        }
+      }
+    },
+    "FactSource": {
+      "description": "Slot 12: a suggested fact source. Suggested only; the probe never connects one.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "suggestion"
+      ],
+      "properties": {
+        "suggestion": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "NamePitchSlot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "confidence"
+      ],
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NamePitch"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "state": {
+          "$ref": "#/$defs/State"
+        },
+        "confidence": {
+          "$ref": "#/$defs/Confidence"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Evidence"
+          },
+          "default": []
+        }
+      }
+    },
+    "ScopeInSlot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "confidence"
+      ],
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScopeIn"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "state": {
+          "$ref": "#/$defs/State"
+        },
+        "confidence": {
+          "$ref": "#/$defs/Confidence"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Evidence"
+          },
+          "default": []
+        }
+      }
+    },
+    "ScopeOutSlot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "confidence"
+      ],
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScopeOut"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "state": {
+          "$ref": "#/$defs/State"
+        },
+        "confidence": {
+          "$ref": "#/$defs/Confidence"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Evidence"
+          },
+          "default": []
+        }
+      }
+    },
+    "EntitiesSlot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "confidence"
+      ],
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Entities"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "state": {
+          "$ref": "#/$defs/State"
+        },
+        "confidence": {
+          "$ref": "#/$defs/Confidence"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Evidence"
+          },
+          "default": []
+        }
+      }
+    },
+    "NewsJudgmentSlot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "confidence"
+      ],
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NewsJudgment"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "state": {
+          "$ref": "#/$defs/State"
+        },
+        "confidence": {
+          "$ref": "#/$defs/Confidence"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Evidence"
+          },
+          "default": []
+        }
+      }
+    },
+    "StoryTypesSlot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "confidence"
+      ],
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StoryTypes"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "state": {
+          "$ref": "#/$defs/State"
+        },
+        "confidence": {
+          "$ref": "#/$defs/Confidence"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Evidence"
+          },
+          "default": []
+        }
+      }
+    },
+    "SourcesSlot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "confidence"
+      ],
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProfileSources"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "state": {
+          "$ref": "#/$defs/State"
+        },
+        "confidence": {
+          "$ref": "#/$defs/Confidence"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Evidence"
+          },
+          "default": []
+        }
+      }
+    },
+    "AudienceVoiceSlot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "confidence"
+      ],
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AudienceVoice"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "state": {
+          "$ref": "#/$defs/State"
+        },
+        "confidence": {
+          "$ref": "#/$defs/Confidence"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Evidence"
+          },
+          "default": []
+        }
+      }
+    },
+    "EditorialLineSlot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "confidence"
+      ],
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EditorialLine"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "state": {
+          "$ref": "#/$defs/State"
+        },
+        "confidence": {
+          "$ref": "#/$defs/Confidence"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Evidence"
+          },
+          "default": []
+        }
+      }
+    },
+    "VolumeCadenceSlot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "confidence"
+      ],
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VolumeCadence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "state": {
+          "$ref": "#/$defs/State"
+        },
+        "confidence": {
+          "$ref": "#/$defs/Confidence"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Evidence"
+          },
+          "default": []
+        }
+      }
+    },
+    "ThinSourcingSlot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "confidence"
+      ],
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ThinSourcing"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "state": {
+          "$ref": "#/$defs/State"
+        },
+        "confidence": {
+          "$ref": "#/$defs/Confidence"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Evidence"
+          },
+          "default": []
+        }
+      }
+    },
+    "FactSourceSlot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "state",
+        "confidence"
+      ],
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FactSource"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "state": {
+          "$ref": "#/$defs/State"
+        },
+        "confidence": {
+          "$ref": "#/$defs/Confidence"
+        },
+        "evidence": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Evidence"
+          },
+          "default": []
+        }
+      }
+    }
+  }
+}

@@ -17,6 +17,7 @@ SCHEMAS = {
     "entities.schema.json": "entities.py",
     "x_posts.schema.json": "x_posts.py",
     "desk_api.schema.json": "desk_api.py",
+    "beat_profile.schema.json": "beat_profile.py",
 }
 
 
