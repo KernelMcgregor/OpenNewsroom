@@ -1,0 +1,97 @@
+import { expect, test } from "@playwright/test";
+import { BLOCKED, CLEAN, READY } from "./fixtures/queue";
+import { API, mockApi, shoot } from "./mock-api";
+
+test("Today is a front page: what needs you, what's done, and the day's count", async ({
+  page,
+}) => {
+  await mockApi(page);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Today's lineup", level: 1 })).toBeVisible();
+  // The lead is the newest story a person can act on; the blocked one comes last.
+  const needs = page.getByRole("region", { name: /Needs you/ });
+  await expect(needs.getByRole("heading", { level: 3 })).toHaveText(CLEAN.headline);
+  await expect(needs).toContainText("City Hall · Breaking · Needs review");
+  await expect(needs.getByRole("link", { name: "Open check" })).toHaveAttribute(
+    "href",
+    `/story?id=${BLOCKED.id}#checks`,
+  );
+  // 1 published + 1 approved + 2 waiting + 1 blocked of 6 + 4.
+  await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "5");
+  await expect(page.getByText("of 10 today")).toBeVisible();
+  const done = page.getByRole("complementary", { name: /Done today/ });
+  await expect(done).toContainText("Snow routes announced for the season");
+  await expect(done).toContainText("Approved · not yet published");
+  // The sidebar lists the beats with what waits on each.
+  const nav = page.getByRole("navigation").or(page.locator("[data-slot=sidebar]")).first();
+  await expect(nav).toContainText("City Hall");
+  await expect(nav).toContainText("Transit");
+  await shoot(page, "today-populated");
+});
+
+test("Approve shows only on a story with nothing failing or doubtful", async ({ page }) => {
+  const posted = await mockApi(page);
+  await page.goto("/");
+  const needs = page.getByRole("region", { name: /Needs you/ });
+  await expect(needs.getByRole("button", { name: "Approve" })).toHaveCount(1);
+  const ready = needs.locator("div.hairline", { hasText: READY.headline });
+  await ready.getByRole("button", { name: "Approve" }).click();
+  await expect(page.getByText(/Approved\. Published to site_markdown/)).toBeVisible();
+  expect(posted).toEqual([
+    { url: `/api/stories/${READY.id}/approve`, body: { despite_problems: false } },
+  ]);
+});
+
+test("an inline approval the re-check now fails goes to the story, not an override", async ({
+  page,
+}) => {
+  const posted = await mockApi(page, undefined, { refuseFirstApprove: true });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Approve" }).click();
+  await expect(page).toHaveURL(new RegExp(`/story\\?id=${READY.id}#checks`));
+  expect(posted).toHaveLength(1);
+});
+
+test("a beat narrows the page to its own stories and cap", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/?beat=transit");
+  await expect(page.getByText(/Transit$/).first()).toBeVisible();
+  await expect(page.getByText("of 4 today")).toBeVisible();
+  const needs = page.getByRole("region", { name: /Needs you/ });
+  await expect(needs.getByRole("heading", { level: 3 })).toHaveText(READY.headline);
+  await expect(needs).not.toContainText(CLEAN.headline);
+});
+
+test("nothing waiting says so", async ({ page }) => {
+  await mockApi(page, []);
+  await page.goto("/");
+  await expect(page.getByText("Nothing needs you right now.")).toBeVisible();
+  await expect(page.getByText("Nothing approved or published yet today.")).toBeVisible();
+  await shoot(page, "today-empty");
+});
+
+test("when the API isn't running, the page says how to start it", async ({ page }) => {
+  await page.route(`${API}/**`, (route) => route.abort("connectionrefused"));
+  await page.goto("/");
+  await expect(page.getByText("Can't reach the desk API", { exact: true })).toBeVisible();
+  await expect(page.getByText("uv run newsroom serve")).toBeVisible();
+  await shoot(page, "today-api-down");
+});
+
+test("the old queue address lands on Today", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/queue");
+  await expect(page).toHaveURL(/\/$/);
+});
+
+test("Today works at phone width", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockApi(page);
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: CLEAN.headline })).toBeVisible();
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth,
+  );
+  expect(overflow).toBe(false);
+  await shoot(page, "today-phone");
+});
