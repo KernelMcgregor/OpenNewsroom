@@ -11,12 +11,18 @@ answers only requests addressed to localhost (so a web page can't reach it by po
 domain at 127.0.0.1), lets only the local web app's origin read its answers, and takes an
 action only as JSON from that origin. Approvals and rejections run one at a time, so a double
 click can't publish a story twice. There are no accounts yet; anything hosted will need them.
+
+It also runs the beat probe (ADR 0035): a probe is a session resource, drafted from the owner's
+name and description, then asked, answered, played back, edited and confirmed into a beat, one
+step at a time under the same lock. The models open on the first probe step, so nothing else
+needs them; a model that fails answers 502 with a plain message, and the step changes nothing.
 """
 
 import logging
 import threading
 from collections import Counter
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
@@ -27,19 +33,35 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from newsroom_agents.models import (
+    Model,
+    ModelError,
+    ModelResult,
+    Models,
+    ModelTask,
+    open_models,
+)
+from newsroom_agents.probe import Prober
 from newsroom_connectors import FactSourceError
 from newsroom_core.beatpack import BeatPackError
 from newsroom_core.beats import BeatLibrary, import_new_beats
 from newsroom_core.home import Home
+from newsroom_core.probe.playback import describe
+from newsroom_core.probe.profile import MAX_QUESTIONS
+from newsroom_core.probe.session import ProbeError, ProbeSession, UnknownProbe
 from newsroom_core.queue import Queue, QueueError, open_queue
 from newsroom_core.storyfile import StoryFileError
 from newsroom_memory.events import EventLog
 from newsroom_memory.evidence import EvidenceStore
 from newsroom_memory.ledger import StoredStory, StoryLedger
+from newsroom_memory.probes import ProbeStore
 from newsroom_schema.desk_api import (
     Approval,
     Beat,
     Event,
+    Probe,
+    ProbeQuestion,
+    ProbeSlot,
     Rejection,
     Source,
     StoryDetail,
@@ -68,12 +90,32 @@ class RejectRequest(BaseModel):
     reason: str = Field(min_length=1, max_length=500)
 
 
+class ProbeStart(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    description: str = Field(default="", max_length=4000)
+
+
+class ProbeAnswer(BaseModel):
+    question_id: str = Field(min_length=1, max_length=40)
+    answer: str = Field(min_length=1, max_length=4000)
+
+
+class ProbeEdit(BaseModel):
+    slot: str = Field(min_length=1, max_length=40)
+    text: str = Field(min_length=1, max_length=4000)
+
+
+class NoFields(BaseModel):
+    """An action that takes nothing but its JSON body, `{}`."""
+
+
 def create_app(
     home: Home,
     beats_dirs: tuple[Path, ...],
     editor: str = "editor (web)",
     hosts: tuple[str, ...] = LOCAL_HOSTS,
     docs: bool = False,
+    models: Models | None = None,
 ) -> FastAPI:
     app = FastAPI(title="newsroom desk", docs_url="/api/docs" if docs else None, redoc_url=None,
                   openapi_url="/api/openapi.json" if docs else None)  # fmt: skip
@@ -86,7 +128,9 @@ def create_app(
     # The first time this newsroom sees a pack folder, it becomes a beat (ADR 0034).
     import_new_beats(library, beats_dirs, warn=log.warning)
     store = EvidenceStore(home.engine)
-    one_at_a_time = threading.Lock()  # approvals and rejections: never two at once
+    one_at_a_time = threading.Lock()  # approvals, rejections and probe steps: one at a time
+    probes = ProbeStore(home.engine)
+    opened: list[Models] = [models] if models is not None else []
 
     @app.middleware("http")
     async def actions_only_from_the_web_app(
@@ -184,7 +228,150 @@ def create_app(
                 raise HTTPException(409, str(exc)) from exc
         return Rejection(status="rejected")
 
+    def opened_models() -> Models:
+        if not opened:
+            opened.append(open_models())
+        return opened[0]
+
+    probers: list[Prober] = []
+
+    def prober() -> Prober:
+        """The probe's models open on its first model call: reading a probe needs none."""
+        if not probers:
+            small = _OnFirstCall(lambda: opened_models().small)
+            probers.append(Prober(Models(small, _OnFirstCall(lambda: opened_models().strong))))
+        return probers[0]
+
+    @contextmanager
+    def probe_step() -> Iterator[None]:
+        """One probe step at a time, with its errors as plain answers. A step whose model call
+        fails has changed nothing."""
+        with one_at_a_time:
+            try:
+                yield
+            except UnknownProbe as exc:
+                raise HTTPException(404, str(exc)) from exc
+            except ProbeError as exc:
+                raise HTTPException(409, str(exc)) from exc
+            except ModelError as exc:
+                log.warning("probe: %s", exc)
+                message = f"The model couldn't answer, so nothing changed; try again. ({exc})"
+                raise HTTPException(502, message) from exc
+
+    def load(probe_id: str) -> ProbeSession:
+        return ProbeSession.load(probes, library, prober(), probe_id)
+
+    @app.post("/api/probes")
+    def start_probe(request: ProbeStart) -> Probe:
+        """Draft a profile from the owner's name and description, with the first question."""
+        with probe_step():
+            session = ProbeSession.start(
+                probes, library, prober(), request.name, request.description
+            )
+        try:
+            with probe_step():
+                session.next_question()
+        except HTTPException:
+            # The draft is saved: answer with it, no question yet, so the page keeps the probe
+            # and can ask again (POST /api/probes/{id}/next).
+            return _probe(session, ["The model couldn't write the first question; try again."])
+        return _probe(session)
+
+    @app.post("/api/probes/{probe_id}/next")
+    def next_question(probe_id: str, request: NoFields) -> Probe:
+        """Ask the next question again, after asking it failed."""
+        with probe_step():
+            session = load(probe_id)
+            if session.status == "asking" and session.question is None:
+                session.next_question()
+        return _probe(session)
+
+    @app.get("/api/probes/{probe_id}")
+    def probe(probe_id: str) -> Probe:
+        """The probe as it stands; reading it never changes it."""
+        with probe_step():
+            session = load(probe_id)
+        return _probe(session)
+
+    @app.post("/api/probes/{probe_id}/answers")
+    def answer_probe(probe_id: str, request: ProbeAnswer) -> Probe:
+        """The owner's answer, then the next question. If asking the next one failed, send
+        the same answer again: it isn't applied twice, and the question is asked again."""
+        with probe_step():
+            session = load(probe_id)
+            session.answer(request.question_id, request.answer)
+            session.next_question()
+        return _probe(session)
+
+    @app.post("/api/probes/{probe_id}/enough")
+    def enough(probe_id: str, request: NoFields) -> Probe:
+        """The owner has answered enough: straight to the playback."""
+        with probe_step():
+            session = load(probe_id)
+            session.enough()
+        return _probe(session)
+
+    @app.post("/api/probes/{probe_id}/edits")
+    def edit_probe(probe_id: str, request: ProbeEdit) -> Probe:
+        """The owner corrected one line of the playback."""
+        with probe_step():
+            session = load(probe_id)
+            session.edit(request.slot, request.text)
+        return _probe(session)
+
+    @app.post("/api/probes/{probe_id}/confirm")
+    def confirm_probe(probe_id: str, request: NoFields) -> Probe:
+        """Save the beat, or say what stops it (`problems`, still in the playback)."""
+        with probe_step():
+            session = load(probe_id)
+            session.confirm()
+        return _probe(session)
+
     return app
+
+
+class _OnFirstCall:
+    """A model opened on its first call, so the API starts, and serves probes, without one."""
+
+    def __init__(self, open_model: Callable[[], Model]) -> None:
+        self._open = open_model
+
+    def complete(self, task: ModelTask) -> ModelResult:
+        return self._open().complete(task)
+
+
+def _probe(session: ProbeSession, problems: list[str] | None = None) -> Probe:
+    question = session.question
+    return Probe(
+        id=session.id,
+        name=session.name,
+        description=session.description,
+        status=session.status,
+        asked=session.asked,
+        max_questions=MAX_QUESTIONS,
+        question=None
+        if question is None
+        else ProbeQuestion(
+            id=question.id,
+            slot=question.slot,
+            mode=question.mode,
+            text=question.text,
+            chips=list(question.chips),
+        ),
+        slots=[
+            ProbeSlot(
+                name=line.slot,
+                label=line.label,
+                required=line.required,
+                state=line.state,
+                confidence=line.confidence,
+                sentences=list(line.sentences),
+            )
+            for line in describe(session.profile)
+        ],
+        beat=session.beat,
+        problems=[*session.problems, *(problems or [])],
+    )
 
 
 def _summary(row: StoredStory) -> StorySummary:

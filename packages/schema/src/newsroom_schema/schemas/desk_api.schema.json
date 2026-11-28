@@ -100,6 +100,51 @@
         "max_stories_per_day": {"type": "integer"},
         "single_source_briefs": {"type": "boolean"}
       }
+    },
+    "ProbeQuestion": {
+      "description": "One question the beat probe asks (docs/beat-probe.md), with quick replies. Model-written: show as plain text.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "slot", "mode", "text", "chips"],
+      "properties": {
+        "id": {"type": "string"},
+        "slot": {"type": "string", "description": "The profile slot it asks about"},
+        "mode": {"enum": ["open", "confirm", "edge_case"]},
+        "text": {"type": "string"},
+        "chips": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "ProbeSlot": {
+      "description": "One slot of the playback, Here's what I understood: plain sentences written by code from the slot's value. Show as plain text.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "label", "required", "state", "confidence", "sentences"],
+      "properties": {
+        "name": {"type": "string"},
+        "label": {"type": "string"},
+        "required": {"type": "boolean"},
+        "state": {"enum": ["empty", "inferred", "asked", "confirmed"], "description": "inferred lines are shown dotted"},
+        "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+        "sentences": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "Probe": {
+      "description": "A beat probe session (ADR 0035): asking questions, then the playback, then confirmed into a beat.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "description", "status", "asked", "max_questions", "question", "slots", "beat", "problems"],
+      "properties": {
+        "id": {"type": "string"},
+        "name": {"type": "string"},
+        "description": {"type": "string"},
+        "status": {"enum": ["asking", "playback", "confirmed"]},
+        "asked": {"type": "integer", "minimum": 0, "description": "Questions answered so far"},
+        "max_questions": {"type": "integer", "minimum": 0},
+        "question": {"anyOf": [{"$ref": "#/$defs/ProbeQuestion"}, {"type": "null"}], "description": "The question waiting for an answer; null outside asking"},
+        "slots": {"type": "array", "items": {"$ref": "#/$defs/ProbeSlot"}},
+        "beat": {"type": ["string", "null"], "description": "The beat's slug, once confirmed"},
+        "problems": {"type": "array", "items": {"type": "string"}, "description": "Why the last confirm didn't save the beat"}
+      }
     }
   }
 }

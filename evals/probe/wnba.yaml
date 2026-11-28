@@ -1,0 +1,53 @@
+# A sports league beat. The simulated owner answers every question from `gold` only.
+name: Court Report
+descriptions:
+  short:
+    text: WNBA news.
+    given: []
+  rich:
+    text: >-
+      WNBA news for fans who watch every game. Trades, signings, injuries and results,
+      fast. No college basketball and no betting picks. I trust @WNBA and @Rachel__Nichols
+      completely. Up to 8 stories a day.
+    # Slots this description states plainly: the probe must never ask about them.
+    given: [scope_in, scope_out]
+gold:
+  name_pitch:
+    display_name: Court Report
+    pitch: WNBA news for fans who watch every game
+  scope_in: [WNBA games and results, Trades and signings, Injuries]
+  scope_out: [College basketball, Betting picks]
+  entities:
+    - {id: org/wnba, kind: org, name: WNBA, x_handles: ["@WNBA"]}
+    - {id: team/las-vegas-aces, kind: team, name: Las Vegas Aces, aliases: [Aces]}
+    - {id: team/new-york-liberty, kind: team, name: New York Liberty, aliases: [Liberty]}
+  news_judgment:
+    rules:
+      - A trade, signing, waiver or injury to a rotation player is news
+      - A final score with a standout performance is news
+    not_counted: [Fan trade rumours, Highlight reels with no news]
+  story_types:
+    - {type: breaking, weight: 0.5}
+    - {type: recap, weight: 0.3}
+    - {type: preview, weight: 0.2}
+  sources:
+    x_watchlist:
+      - {handle: "@WNBA", trust: high}
+      - {handle: "@Rachel__Nichols", trust: high}
+    search_seeds: [WNBA trade, WNBA injury report]
+  audience_voice:
+    audience: Fans who watch every game
+    voice: [Fast and direct, No explaining the basics]
+  volume_cadence: {max_stories_per_day: 8, schedule: "0 */2 * * *", fast_lane: true}
+  thin_sourcing: {single_source_briefs: true}
+# How a finished slot counts as right: words its value must mention (any case), or fields it
+# must equal (a [low, high] pair is a range).
+expect:
+  scope_in: [wnba]
+  scope_out: [college, betting]
+  entities: [wnba]
+  news_judgment: [trade]
+  story_types: [breaking]
+  sources: ["@wnba"]
+  audience_voice: [fans]
+  volume_cadence: {max_stories_per_day: [6, 10]}

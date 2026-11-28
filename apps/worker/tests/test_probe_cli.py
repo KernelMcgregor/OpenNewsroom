@@ -1,0 +1,142 @@
+"""`newsroom beat probe`: the beat probe's loop in the terminal (ADR 0035), and a beat from a
+saved profile with no questions. Scripted models only."""
+
+import json
+from collections.abc import Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from newsroom_agents.models import Models, ModelTask, ScriptedModel
+from newsroom_agents.probe import Prober
+from newsroom_core.beats import BeatLibrary
+from newsroom_core.home import open_home
+from newsroom_worker import cli
+
+FULL: dict[str, Any] = {
+    "name_pitch": {"pitch": "UFC news for hardcore fans"},
+    "scope_in": ["UFC", "PFL"],
+    "entities": [{"id": "org/ufc", "kind": "org", "name": "UFC"}],
+    "news_judgment": {"rules": ["Results and signings are news"]},
+    "story_types": [{"type": "breaking", "weight": 1}],
+    "sources": {"search_seeds": ["UFC results"]},
+    "audience_voice": {"audience": "Hardcore fans", "voice": ["Direct"]},
+    "volume_cadence": {"max_stories_per_day": 6, "schedule": "0 */3 * * *", "fast_lane": True},
+}
+
+
+def _guesses(values: dict[str, Any], confidence: float = 0.9) -> dict[str, Any]:
+    return {k: {"value": v, "confidence": confidence} for k, v in values.items()}
+
+
+def _question(task: ModelTask) -> dict[str, Any]:
+    return {"text": "What's out of scope?", "chips": ["Boxing", "Nothing"]}
+
+
+def _models(monkeypatch: pytest.MonkeyPatch, answers: dict[str, Any]) -> ScriptedModel:
+    model = ScriptedModel(answers)
+    monkeypatch.setattr(cli, "open_models", lambda: Models(model, model))
+    return model
+
+
+def _typing(monkeypatch: pytest.MonkeyPatch, lines: list[str]) -> None:
+    replies: Iterator[str] = iter(lines)
+
+    def fake_input(prompt: str = "") -> str:
+        try:
+            return next(replies)
+        except StopIteration:
+            raise EOFError from None
+
+    monkeypatch.setattr("builtins.input", fake_input)
+
+
+def test_a_probe_in_the_terminal_ends_in_a_beat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    model = _models(
+        monkeypatch,
+        {
+            "probe.draft": [_guesses(FULL)],
+            "probe.ask": _question,
+            "probe.update": [_guesses({"scope_out": ["Boxing"]})],
+        },
+    )
+    _typing(monkeypatch, ["1", "y"])  # chip 1, then confirm
+    home = tmp_path / "home"
+    code = cli.main(
+        ["beat", "probe", "Cage Notes", "--description", "UFC news", "--home", str(home)]
+    )
+    out = capsys.readouterr().out
+    assert code == 0, out
+    assert "What's out of scope?" in out and "1. Boxing" in out
+    assert "It leaves out Boxing." in out  # the playback
+    assert "cage-notes: saved" in out
+    update = next(t for t in model.tasks if t.name == "probe.update")
+    assert next(d.text for d in update.data if d.id == "answer") == "Boxing"
+    assert BeatLibrary(open_home(home)).slugs() == ["cage-notes"]
+
+
+def test_enough_stops_the_questions_and_edits_fix_the_playback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _models(
+        monkeypatch,
+        {
+            "probe.draft": [_guesses(FULL)],
+            "probe.ask": _question,
+            "probe.update": [_guesses({"scope_out": ["Boxing", "Betting"]})],
+        },
+    )
+    # enough, then edit slot 3 (scope_out), then confirm.
+    _typing(monkeypatch, ["enough", "e 3", "No boxing or betting", "y"])
+    home = tmp_path / "home"
+    code = cli.main(["beat", "probe", "Cage Notes", "--description", "UFC", "--home", str(home)])
+    out = capsys.readouterr().out
+    assert code == 0, out
+    assert "It leaves out Boxing and Betting." in out
+
+
+def test_problems_on_confirm_are_shown_and_quitting_keeps_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    thin = {k: v for k, v in FULL.items() if k != "audience_voice"}
+    _models(monkeypatch, {"probe.draft": [_guesses(thin)], "probe.ask": _question})
+    _typing(monkeypatch, ["enough", "y", "q"])
+    home = tmp_path / "home"
+    code = cli.main(["beat", "probe", "Cage Notes", "--home", str(home)])
+    out = capsys.readouterr().out
+    assert code == 1
+    assert "audience_voice: required slot is empty" in out
+    assert BeatLibrary(open_home(home)).slugs() == []
+
+
+def test_a_beat_from_a_saved_profile(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    model = _models(
+        monkeypatch,
+        {
+            "probe.draft": [_guesses({**FULL, "scope_out": ["Boxing"]})],
+        },
+    )
+    profile = Prober(Models(model, model)).draft("Cage Notes", "UFC", "cage-notes")
+    saved = tmp_path / "profile.json"
+    # As a beat's row stores it (save_profile), with the handles nobody has seen yet.
+    stored = profile.model_dump(mode="json", exclude_none=True) | {"unverified": ["@ufc"]}
+    saved.write_text(json.dumps(stored))
+    home = tmp_path / "home"
+    code = cli.main(["beat", "probe", "--from", str(saved), "--home", str(home)])
+    assert code == 0, capsys.readouterr()
+    assert BeatLibrary(open_home(home)).slugs() == ["cage-notes"]
+    # Again: the beat exists, so it isn't replaced.
+    assert cli.main(["beat", "probe", "--from", str(saved), "--home", str(home)]) == 1
+    assert "already a beat" in capsys.readouterr().err
+
+
+def test_a_probe_needs_a_name_or_a_profile(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["beat", "probe", "--home", str(tmp_path / "home")]) == 2
+    assert "name" in capsys.readouterr().err

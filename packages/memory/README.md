@@ -14,6 +14,8 @@ Also the entity index (`newsroom_memory.entities.EntityIndex`): `resolve("the ma
 
 The evidence store (`newsroom_memory.evidence.EvidenceStore`) keeps every fetched post and page once per URL (`ev_` + a URL hash), cleaned of control characters and capped at 100k characters. The first version fetched is the record. Migrations turn SQLite foreign keys off while they run and check them before committing.
 
+`newsroom_memory.probes.ProbeStore` keeps beat probe sessions (ADR 0035) until they're confirmed into a beat.
+
 `newsroom_memory.usage.UsageLedger` records metered spend (X reads, model dollars) per beat per UTC day, for the budgets.
 
 `newsroom_memory.inbox.Inbox` is each beat's inbox: evidence its desk hasn't decided on yet, which the scout builds candidates from. `newsroom_memory.sweeps.SweepLog` logs every sweep; the start of the last full X read is the X cursor (ADR 0012).

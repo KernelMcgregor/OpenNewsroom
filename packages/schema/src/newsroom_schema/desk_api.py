@@ -126,3 +126,72 @@ class Beat(BaseModel):
     approval: Literal["queue", "auto", "auto_after_checks"]
     max_stories_per_day: int
     single_source_briefs: bool
+
+
+class ProbeQuestion(BaseModel):
+    """
+    One question the beat probe asks (docs/beat-probe.md), with quick replies. Model-written: show as plain text.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: str
+    slot: str
+    """
+    The profile slot it asks about
+    """
+    mode: Literal["open", "confirm", "edge_case"]
+    text: str
+    chips: list[str]
+
+
+class ProbeSlot(BaseModel):
+    """
+    One slot of the playback, Here's what I understood: plain sentences written by code from the slot's value. Show as plain text.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: str
+    label: str
+    required: bool
+    state: Literal["empty", "inferred", "asked", "confirmed"]
+    """
+    inferred lines are shown dotted
+    """
+    confidence: Annotated[float, Field(ge=0.0, le=1.0)]
+    sentences: list[str]
+
+
+class Probe(BaseModel):
+    """
+    A beat probe session (ADR 0035): asking questions, then the playback, then confirmed into a beat.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: str
+    name: str
+    description: str
+    status: Literal["asking", "playback", "confirmed"]
+    asked: Annotated[int, Field(ge=0)]
+    """
+    Questions answered so far
+    """
+    max_questions: Annotated[int, Field(ge=0)]
+    question: ProbeQuestion | None
+    """
+    The question waiting for an answer; null outside asking
+    """
+    slots: list[ProbeSlot]
+    beat: str | None
+    """
+    The beat's slug, once confirmed
+    """
+    problems: list[str]
+    """
+    Why the last confirm didn't save the beat
+    """
