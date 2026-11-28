@@ -1,0 +1,104 @@
+/** A made-up city-hall queue for the screen tests: no real outlet's text. */
+import type { StoryDetail, StorySummary } from "../../src/lib/api-types";
+
+export const CLEAN: StorySummary = {
+  id: "st_01JD8K3Q5Z7X9V2B4N6M8P0R1A",
+  beat: "city-hall",
+  type: "breaking",
+  status: "queued",
+  headline: "Council delays transit budget vote to March 12",
+  dek: "The plan cleared the Budget and Finance Committee 7-2 last week.",
+  created: "2026-11-27T18:05:00Z",
+  outcome: "pass",
+  claims: { pass: 2, needs_review: 1, fail: 0 },
+  sources: 2,
+  problems: [],
+  needs_human: ["a claim rests on one source that isn't high trust, or on web search"],
+};
+
+export const BLOCKED: StorySummary = {
+  id: "st_01JD8K3Q5Z7X9V2B4N6M8P0R1B",
+  beat: "city-hall",
+  type: "brief",
+  status: "queued",
+  headline: "Mayor calls the delay a victory for riders",
+  dek: null,
+  created: "2026-11-27T16:40:00Z",
+  outcome: "block",
+  claims: { pass: 1, needs_review: 0, fail: 1 },
+  sources: 1,
+  problems: ['claim "Alvarez called the delay a victory": nothing it cites supports it'],
+  needs_human: [],
+};
+
+export const DETAILS: Record<string, StoryDetail> = {
+  [CLEAN.id]: {
+    summary: CLEAN,
+    story: {
+      claims: [
+        {
+          text: "The full council vote on the transit budget moves to March 12",
+          verdict: "pass",
+          via: ["ev_council"],
+        },
+        {
+          text: "The plan cleared the Budget and Finance Committee 7-2",
+          verdict: "pass",
+          via: ["ev_council", "ev_ledger"],
+        },
+        { text: "Riders' groups asked for the delay", verdict: "needs_review", via: ["ev_ledger"] },
+      ],
+    },
+    body: "The full council vote on the transit budget moves to March 12, the council said on Monday. The plan cleared the Budget and Finance Committee 7-2 last week.\n\nRiders' groups had asked for the delay, the City Ledger reported. Residents packed the hall.\n",
+    sources: [
+      {
+        id: "ev_council",
+        url: "https://x.com/CityCouncil/status/1",
+        kind: "x_post",
+        trust: "high",
+        outlet: "@CityCouncil",
+        title: null,
+        published_at: "2026-11-24T14:00:00Z",
+        text: "The full council vote on the transit budget moves to March 12. The plan cleared the committee 7-2 last week.",
+      },
+      {
+        id: "ev_ledger",
+        url: "https://ledger.example/transit-delay",
+        kind: "article",
+        trust: "medium",
+        outlet: "City Ledger",
+        title: "Transit vote pushed to March",
+        published_at: "2026-11-24T16:00:00Z",
+        text: "Riders' groups had asked for the delay.\n\nThe Budget and Finance Committee approved the plan 7-2.",
+      },
+    ],
+    events: [{ at: "2026-11-27T18:05:00Z", status: "queued", note: {} }],
+  },
+  [BLOCKED.id]: {
+    summary: BLOCKED,
+    story: {
+      claims: [
+        {
+          text: "Mayor Maria Alvarez wrote that riders deserve better",
+          verdict: "pass",
+          via: ["ev_mayor"],
+        },
+        { text: "Alvarez called the delay a victory", verdict: "fail", via: ["ev_mayor"] },
+      ],
+    },
+    body: "Mayor Maria Alvarez wrote that riders deserve better than another delay. Alvarez called the delay a victory.\n",
+    sources: [
+      {
+        id: "ev_mayor",
+        url: "https://x.com/MayorAlvarez/status/2",
+        kind: "x_post",
+        trust: "high",
+        outlet: "@MayorAlvarez",
+        title: null,
+        published_at: "2026-11-26T09:00:00Z",
+        text: "Riders deserve better than another delay.",
+      },
+    ],
+    events: [{ at: "2026-11-27T16:40:00Z", status: "queued", note: { blocked: true } }],
+  },
+};

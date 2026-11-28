@@ -1,0 +1,264 @@
+"use client";
+
+import { ExternalLink } from "lucide-react";
+import type { ReactNode } from "react";
+import ReactMarkdown from "react-markdown";
+import {
+  Accordion,
+  AccordionContent,
+  AccordionItem,
+  AccordionTrigger,
+} from "@/components/ui/accordion";
+import { Badge } from "@/components/ui/badge";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import type { Source, StoryDetail } from "@/lib/api-types";
+import { annotate, type Claim, claimsOf } from "@/lib/claims";
+import { safeHref } from "@/lib/links";
+import { cn } from "@/lib/utils";
+import { when } from "./story-list";
+import { VERDICT_STYLE, VerdictDot } from "./verdict";
+
+function outletOf(source: Source | undefined, id: string): string {
+  return source?.outlet ?? source?.title ?? id;
+}
+
+/** A paragraph's sentences, each underlined in its claims' worst verdict, with the verdict and
+ * sources on hover. Text only: what the model wrote is never rendered as HTML. */
+function Annotated({
+  text,
+  claims,
+  sources,
+}: {
+  text: string;
+  claims: Claim[];
+  sources: Map<string, Source>;
+}) {
+  return (
+    <>
+      {annotate(text, claims).map((part, n) => {
+        // A sentence can repeat within a paragraph; its position is its identity.
+        const key = `${n}:${part.text}`;
+        if (part.verdict === null) return <span key={key}>{part.text}</span>;
+        const style = VERDICT_STYLE[part.verdict];
+        const via = [...new Set(part.claims.flatMap((c) => c.via))];
+        return (
+          <Tooltip key={key}>
+            <TooltipTrigger asChild>
+              <span
+                // biome-ignore lint/a11y/noNoninteractiveTabindex: a sentence you can focus to read its check
+                tabIndex={0}
+                className={cn(
+                  "cursor-help rounded-sm underline decoration-2 underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  style.underline,
+                )}
+              >
+                {part.text}
+              </span>
+            </TooltipTrigger>
+            <TooltipContent className="max-w-xs">
+              <span className="flex items-center gap-1.5 font-medium">
+                <VerdictDot verdict={part.verdict} /> {style.label}
+              </span>
+              {part.claims.map((claim) => (
+                <span key={claim.text} className="mt-1 block text-caption">
+                  “{claim.text}”
+                </span>
+              ))}
+              <span className="mt-1 block text-caption">
+                From {via.map((id) => outletOf(sources.get(id), id)).join(", ")}
+              </span>
+            </TooltipContent>
+          </Tooltip>
+        );
+      })}
+    </>
+  );
+}
+
+/** Markdown children: strings get sentence marks, anything else passes through. A sentence with
+ * bold text or a link inside is matched piece by piece, so it may go unmarked. */
+function marked(children: ReactNode, claims: Claim[], sources: Map<string, Source>): ReactNode {
+  if (typeof children === "string")
+    return <Annotated text={children} claims={claims} sources={sources} />;
+  if (Array.isArray(children)) {
+    return children.map((child, n) =>
+      typeof child === "string" ? (
+        // biome-ignore lint/suspicious/noArrayIndexKey: markdown children have no ids
+        <Annotated key={n} text={child} claims={claims} sources={sources} />
+      ) : (
+        child
+      ),
+    );
+  }
+  return children;
+}
+
+function SourceCard({ source }: { source: Source }) {
+  return (
+    <AccordionItem value={source.id}>
+      <AccordionTrigger>
+        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-left">
+          <span className="text-headline">{source.outlet ?? source.id}</span>
+          <Badge>{source.trust} trust</Badge>
+          <span className="text-footnote text-muted-foreground">
+            {source.kind.replace("_", " ")}
+            {source.published_at ? ` · ${when(source.published_at)}` : ""}
+          </span>
+        </span>
+      </AccordionTrigger>
+      <AccordionContent className="flex flex-col gap-3">
+        {source.title ? <p className="text-headline">{source.title}</p> : null}
+        {safeHref(source.url) ? (
+          <a
+            href={safeHref(source.url)}
+            target="_blank"
+            rel="noopener noreferrer nofollow"
+            className="inline-flex w-fit items-center gap-1 text-footnote text-pane-accent-text underline-offset-4 hover:underline"
+          >
+            {source.url} <ExternalLink className="size-3" />
+          </a>
+        ) : (
+          <span className="text-footnote text-muted-foreground">{source.url}</span>
+        )}
+        {/* Scraped text: plain text only, never HTML. */}
+        <p className="whitespace-pre-wrap text-footnote text-muted-foreground">
+          {source.text ?? "Not stored."}
+        </p>
+      </AccordionContent>
+    </AccordionItem>
+  );
+}
+
+/** The story on a solid panel: the article, then its checks and sources. */
+export function StoryReader({ detail }: { detail: StoryDetail }) {
+  const { summary } = detail;
+  const claims = claimsOf(detail.story);
+  const sources = new Map(detail.sources.map((s) => [s.id, s]));
+  const body = (children: ReactNode) => marked(children, claims, sources);
+  return (
+    <div className="flex flex-col gap-6">
+      <article className="desk-solid mx-auto w-full max-w-article rounded-panel px-8 py-10">
+        <p className="text-footnote text-muted-foreground">
+          {summary.type.replace("_", " ")} · {summary.beat} · {summary.sources}{" "}
+          {summary.sources === 1 ? "source" : "sources"} · {when(summary.created)}
+        </p>
+        <h2 className="mt-2 text-large-title">{summary.headline}</h2>
+        {summary.dek ? (
+          <p className="mt-2 text-title font-normal text-muted-foreground">{summary.dek}</p>
+        ) : null}
+        <div className="mt-6 flex flex-col gap-4 text-article">
+          <ReactMarkdown
+            skipHtml
+            components={{
+              p: ({ children }) => <p>{body(children)}</p>,
+              li: ({ children }) => <li className="ml-6 list-disc">{body(children)}</li>,
+              // The page has its own h1 and h2: the body's headings sit below them.
+              h1: ({ children }) => <h3 className="mt-2 text-title">{children}</h3>,
+              h2: ({ children }) => <h3 className="mt-2 text-title">{children}</h3>,
+              h4: ({ children }) => <h4 className="mt-2 text-headline">{children}</h4>,
+              h5: ({ children }) => <h4 className="mt-2 text-headline">{children}</h4>,
+              h6: ({ children }) => <h4 className="mt-2 text-headline">{children}</h4>,
+              h3: ({ children }) => <h4 className="mt-2 text-headline">{children}</h4>,
+              a: ({ children, href }) => (
+                <a
+                  href={safeHref(href)}
+                  target="_blank"
+                  rel="noopener noreferrer nofollow"
+                  className="text-pane-accent-text underline"
+                >
+                  {children}
+                </a>
+              ),
+              img: () => null,
+            }}
+          >
+            {detail.body}
+          </ReactMarkdown>
+        </div>
+        <p className="mt-6 text-caption text-muted-foreground">
+          Underlines mark sentences that state a checked claim, matched by their words: green
+          verified, amber needs review, red failed.
+        </p>
+      </article>
+
+      <section
+        aria-label="Checks"
+        className="desk-solid mx-auto flex w-full max-w-article flex-col gap-4 rounded-panel px-8 py-6"
+      >
+        <h3 className="text-title">Checks</h3>
+        {summary.problems.length > 0 ? (
+          <div className="flex flex-col gap-2">
+            <p className="text-headline text-status-blocked-text">Problems the verifier found</p>
+            <ul className="flex flex-col gap-1.5 text-footnote">
+              {summary.problems.map((problem) => (
+                <li key={problem} className="flex gap-2">
+                  <VerdictDot verdict="fail" className="mt-1.5" /> {problem}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        {summary.needs_human.length > 0 ? (
+          <div className="flex flex-col gap-2">
+            <p className="text-headline">Why it needs you</p>
+            <ul className="flex flex-col gap-1.5 text-footnote text-muted-foreground">
+              {summary.needs_human.map((reason) => (
+                <li key={reason}>{reason}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        <div className="flex flex-col gap-2">
+          <p className="text-headline">Claims</p>
+          <ul className="flex flex-col divide-y divide-border">
+            {claims.map((claim) => (
+              <li key={`${claim.text}-${claim.via.join()}`} className="flex flex-col gap-1 py-2.5">
+                <span className="flex items-start gap-2 text-body">
+                  <VerdictDot verdict={claim.verdict} className="mt-1.5" />
+                  {claim.text}
+                </span>
+                <span className={cn("pl-4 text-footnote", VERDICT_STYLE[claim.verdict].text)}>
+                  {VERDICT_STYLE[claim.verdict].label} ·{" "}
+                  <span className="text-muted-foreground">
+                    {claim.via.map((id) => outletOf(sources.get(id), id)).join(", ")}
+                  </span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      <section
+        aria-label="Sources"
+        className="desk-solid mx-auto flex w-full max-w-article flex-col gap-2 rounded-panel px-8 py-6"
+      >
+        <h3 className="text-title">Sources</h3>
+        <Accordion type="multiple">
+          {detail.sources.map((source) => (
+            <SourceCard key={source.id} source={source} />
+          ))}
+        </Accordion>
+      </section>
+    </div>
+  );
+}
+
+export function StoryReaderSkeleton() {
+  return (
+    <div
+      className="desk-solid mx-auto flex w-full max-w-article flex-col gap-4 rounded-panel px-8 py-10"
+      role="status"
+      aria-busy="true"
+      aria-label="Loading story"
+    >
+      <Skeleton className="h-3 w-48" />
+      <Skeleton className="h-9 w-full" />
+      <Skeleton className="h-6 w-3/4" />
+      {[0, 1, 2].map((n) => (
+        <Skeleton key={n} className="h-20 w-full" />
+      ))}
+    </div>
+  );
+}

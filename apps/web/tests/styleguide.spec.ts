@@ -4,7 +4,7 @@ import { expect, type Page, test } from "@playwright/test";
 const MODES = [
   { name: "light", scheme: "light" as const, reducedTransparency: false },
   { name: "reduced-transparency", scheme: "light" as const, reducedTransparency: true },
-  // A system set to dark: the desk stays light.
+  // Light only: a computer set to dark mode still gets the light desk (not a dark theme).
   { name: "system-dark", scheme: "dark" as const, reducedTransparency: false },
 ];
 

@@ -318,3 +318,19 @@
   background-color: var(--desk-surface);
   box-shadow: var(--desk-surface-shadow);
 }
+
+/* Reduced motion (style guide §6): dialogs, tooltips, accordions and skeletons change at once. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: must beat every component's own motion */
+    animation-duration: 0.01ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: must beat every component's own motion */
+    animation-iteration-count: 1 !important;
+    /* biome-ignore lint/complexity/noImportantStyles: must beat every component's own motion */
+    transition-duration: 0.01ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: must beat every component's own motion */
+    scroll-behavior: auto !important;
+  }
+}

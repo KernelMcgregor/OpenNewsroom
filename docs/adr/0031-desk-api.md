@@ -9,7 +9,7 @@ Accepted
 The owner wants to read and judge stories in a browser while the beat runs, instead of in the CLI. The spec's approval UI was "FastAPI + simple HTMX page". Since then the owner set the UI's look with `docs/ui-style-guide.md` (Pane, on React 19, Tailwind v4 and shadcn), and `CLAUDE.md` puts the web app in Next.js. Either way, the web app needs an API over the engine. The CLI already has everything the API needs, and that logic must live in one place.
 
 ## Decision
-- **`apps/api` is a FastAPI app** (`newsroom_api.app.create_app(home, beats_dirs)`), served by `uv run newsroom serve [--port 8000] [--home] [--beats-dir]`. It's a thin layer over `packages/*`:
+- **`apps/api` is a FastAPI app** (`newsroom_api.app.create_app(home, beats_dirs)`), served by `uv run newsroom serve [--port 8210] [--home] [--beats-dir]`. It's a thin layer over `packages/*`:
   - `GET /api/stories?status=queued|approved|published|rejected|all&beat=&limit=`: summaries, newest first, with the review outcome, claim verdict counts, source count, problems and reasons for a person.
   - `GET /api/stories/{id}`: the summary plus the frontmatter, body, each source with its stored evidence text, and the story's event trace.
   - `POST /api/stories/{id}/approve` `{despite_problems}` and `POST /api/stories/{id}/reject` `{reason}`. These go through the same `Queue` as the CLI, with the same rules: approval re-verifies against today's data, and a failing story needs the override. The approver is the machine's user, marked "(web)".
@@ -22,6 +22,7 @@ The owner wants to read and judge stories in a browser while the beat runs, inst
   - CORS lets only the local web app read its answers. The app has its own port, 3210 (`localhost` or `127.0.0.1`), not the common 3000, where other dev servers run. Any page served on 3210 is trusted to approve;
   - an action must be JSON (415 otherwise), and is refused if the browser says it comes from any other origin (403). A cross-site form, or a fetch that skips the CORS preflight, can't approve or reject anything.
 - **Approvals and rejections run one at a time** within `newsroom serve` (a lock), so a double click or a retried request can't publish a story twice. A CLI approval at the same moment as a web one is still unguarded; a lock shared across processes is a follow-up. The queue had no guard against this ("the API and worker will need that"). Errors the CLI reports, such as a queue rule, a missing pack, a fact-source failure or a story-file error, come back as 409 with the reason, never 500.
+- **The API's default port is 8210.** The owner's machine already had another server on 8000.
 - **The web app runs on port 3210** (`pnpm --filter @newsroom/web dev`). The owner's machine already had another app on 3000, which the first version of this API would have trusted to approve.
 - **The web app must treat what it's sent as untrusted.**
   - Every source's `text` is scraped content: show it as plain text only.

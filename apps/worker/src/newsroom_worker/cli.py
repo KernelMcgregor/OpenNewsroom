@@ -100,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
         sub.add_argument("--by", default=getpass.getuser(), help="who is deciding (default: you)")
 
     serve = commands.add_parser("serve", help="the desk API for the web UI, on this machine only")
-    serve.add_argument("--port", type=int, default=8000, help="port on 127.0.0.1 (default 8000)")
+    serve.add_argument("--port", type=int, default=8210, help="port on 127.0.0.1 (default 8210)")
     _home_option(serve)
     _beats_dir_option(serve)
 

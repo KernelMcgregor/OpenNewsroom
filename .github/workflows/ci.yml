@@ -73,3 +73,25 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
+
+  web-ui:
+    # The web app's screens in a real browser, against a mocked desk API (apps/web/tests):
+    # the approval flows (confirm an override, a reason to reject, no double submit) and the
+    # style guide's modes. Screenshots are uploaded for review, never committed by CI.
+    name: Web UI (Playwright)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @newsroom/web exec playwright install --with-deps chromium
+      - run: pnpm --filter @newsroom/web screenshots
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-screenshots
+          path: apps/web/screenshots/
