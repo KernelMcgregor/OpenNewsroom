@@ -60,8 +60,12 @@ known-first-party = ["newsroom_*"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-# newsroom_* globs skip the TypeScript packages (packages/ui, apps/web).
-files = ["packages/*/src/newsroom_*", "packages/*/tests", "apps/*/src/newsroom_*", "apps/*/tests", "tests"]
+# newsroom_* globs and the listed test folders skip the TypeScript packages (packages/ui, apps/web).
+files = [
+    "packages/*/src/newsroom_*", "packages/core/tests", "packages/agents/tests", "packages/memory/tests",
+    "packages/connectors/tests", "packages/publishers/tests", "packages/media/tests", "packages/schema/tests",
+    "apps/*/src/newsroom_*", "apps/api/tests", "apps/worker/tests", "tests",
+]
 
 [[tool.mypy.overrides]]
 module = ["sqlite_vec", "feedparser", "litellm"]

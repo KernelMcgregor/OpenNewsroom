@@ -15,7 +15,16 @@
       "tsconfig.base.json",
       "biome.json",
       "!**/node_modules",
-      "!**/.turbo"
+      "!**/.turbo",
+      "!apps/web/src/components/ui",
+      "!apps/web/src/lib/glass",
+      "!apps/web/src/hooks",
+      "!apps/web/src/lib/utils.ts",
+      "!apps/web/src/lib/api-types.ts",
+      "!apps/web/.next",
+      "!apps/web/next-env.d.ts",
+      "!apps/web/test-results",
+      "!apps/web/playwright-report"
     ]
   },
   "formatter": {
@@ -41,6 +50,11 @@
       "source": {
         "organizeImports": "on"
       }
+    }
+  },
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
     }
   }
 }

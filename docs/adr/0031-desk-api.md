@@ -19,9 +19,10 @@ The owner wants to read and judge stories in a browser while the beat runs, inst
 - **Local only, for one person:**
   - it's served on 127.0.0.1 only;
   - it answers only requests whose Host is localhost or 127.0.0.1, so a web page can't reach it by pointing its own domain at 127.0.0.1 (DNS rebinding);
-  - CORS lets only the local web app (`localhost:3000` or `127.0.0.1:3000`) read its answers. Any page served on that port is trusted to approve, so don't run another dev server there;
+  - CORS lets only the local web app read its answers. The app has its own port, 3210 (`localhost` or `127.0.0.1`), not the common 3000, where other dev servers run. Any page served on 3210 is trusted to approve;
   - an action must be JSON (415 otherwise), and is refused if the browser says it comes from any other origin (403). A cross-site form, or a fetch that skips the CORS preflight, can't approve or reject anything.
 - **Approvals and rejections run one at a time** within `newsroom serve` (a lock), so a double click or a retried request can't publish a story twice. A CLI approval at the same moment as a web one is still unguarded; a lock shared across processes is a follow-up. The queue had no guard against this ("the API and worker will need that"). Errors the CLI reports, such as a queue rule, a missing pack, a fact-source failure or a story-file error, come back as 409 with the reason, never 500.
+- **The web app runs on port 3210** (`pnpm --filter @newsroom/web dev`). The owner's machine already had another app on 3000, which the first version of this API would have trusted to approve.
 - **The web app must treat what it's sent as untrusted.**
   - Every source's `text` is scraped content: show it as plain text only.
   - The story body is model-written markdown: render it with raw HTML off.

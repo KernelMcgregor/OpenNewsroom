@@ -1,0 +1,341 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-heading: var(--font-sans);
+  --font-sans: var(--font-sans);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+  --color-pane-shadow: var(--pane-shadow);
+  --color-pane-highlight: var(--pane-highlight);
+  --color-pane-knob: var(--pane-knob);
+  --pane-tinted-opacity: var(--pane-tinted-opacity);
+  --color-pane-destructive-text: var(--pane-destructive-text);
+  --color-pane-destructive: var(--pane-destructive);
+  --color-pane-border-accent: var(--pane-border-accent);
+  --color-pane-accent-text: var(--pane-accent-text);
+  --pane-accent-opacity: var(--pane-accent-opacity);
+  --color-pane-accent-foreground: var(--pane-accent-foreground);
+  --color-pane-accent: var(--pane-accent);
+  --color-pane-border-thin: var(--pane-border-thin);
+  --color-pane-border-regular: var(--pane-border-regular);
+  --color-pane-border-thick: var(--pane-border-thick);
+  --pane-border-width: var(--pane-border-width);
+  --pane-rim: var(--pane-rim);
+  --pane-radius-scale: var(--pane-radius-scale);
+  --color-pane-nested-thin: var(--pane-nested-thin);
+  --color-pane-nested-regular: var(--pane-nested-regular);
+  --color-pane-nested-thick: var(--pane-nested-thick);
+  --color-pane-tint-overlay: var(--pane-tint-overlay);
+  --pane-blur-overlay: var(--pane-blur-overlay);
+  --color-pane-tint-thin: var(--pane-tint-thin);
+  --color-pane-tint-regular: var(--pane-tint-regular);
+  --color-pane-tint-thick: var(--pane-tint-thick);
+  --pane-saturation: var(--pane-saturation);
+  --pane-blur-thin: var(--pane-blur-thin);
+  --pane-blur-regular: var(--pane-blur-regular);
+  --pane-blur-thick: var(--pane-blur-thick);
+  --pane-fg: var(--pane-fg);
+}
+
+:root {
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+  --radius: 0.625rem;
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
+  --pane-fg: var(--foreground);
+  --pane-blur-thick: 12px;
+  --pane-blur-regular: 5px;
+  --pane-blur-thin: 0px;
+  --pane-saturation: 1.7;
+  --pane-tint-thick: rgba(255, 255, 255, 0.26);
+  --pane-tint-regular: rgba(255, 255, 255, 0.08);
+  --pane-tint-thin: rgba(255, 255, 255, 0);
+  --pane-blur-overlay: 24px;
+  --pane-tint-overlay: rgba(255, 255, 255, 0.76);
+  --pane-nested-thick: rgba(255, 255, 255, 0.4);
+  --pane-nested-regular: rgba(255, 255, 255, 0.2);
+  --pane-nested-thin: rgba(255, 255, 255, 0);
+  --pane-radius-scale: 1;
+  --pane-rim: 1;
+  --pane-border-width: 0.5px;
+  --pane-border-thick: rgba(255, 255, 255, 0.85);
+  --pane-border-regular: rgba(255, 255, 255, 0.6);
+  --pane-border-thin: rgba(255, 255, 255, 0.6);
+  --pane-accent: #34c759;
+  --pane-accent-foreground: #ffffff;
+  --pane-accent-opacity: 82%;
+  --pane-accent-text: #248a3d;
+  --pane-border-accent: rgba(255, 255, 255, 0.7);
+  --pane-destructive: #ff3b30;
+  --pane-destructive-text: #d70015;
+  --pane-tinted-opacity: 16%;
+  --pane-knob: rgba(255, 255, 255, 0.92);
+  --pane-highlight: rgba(255, 255, 255, 0.85);
+  --pane-shadow: rgba(0, 0, 0, 0.1);
+}
+
+.dark {
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.205 0 0);
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.556 0 0);
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+  --sidebar: oklch(0.205 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.556 0 0);
+  --pane-fg: var(--foreground);
+  --pane-tint-thick: rgba(28, 28, 32, 0.3);
+  --pane-tint-regular: rgba(18, 18, 22, 0.12);
+  --pane-tint-thin: rgba(18, 18, 22, 0);
+  --pane-tint-overlay: rgba(28, 28, 32, 0.76);
+  --pane-nested-thick: rgba(255, 255, 255, 0.12);
+  --pane-nested-regular: rgba(255, 255, 255, 0.07);
+  --pane-nested-thin: rgba(255, 255, 255, 0);
+  --pane-border-thick: rgba(255, 255, 255, 0.14);
+  --pane-border-regular: rgba(255, 255, 255, 0.1);
+  --pane-border-thin: rgba(255, 255, 255, 0.1);
+  --pane-accent: #30d158;
+  --pane-accent-foreground: #ffffff;
+  --pane-accent-opacity: 75%;
+  --pane-accent-text: #30db5b;
+  --pane-border-accent: rgba(255, 255, 255, 0.24);
+  --pane-destructive: #ff453a;
+  --pane-destructive-text: #ff6961;
+  --pane-tinted-opacity: 22%;
+  --pane-knob: rgba(255, 255, 255, 0.95);
+  --pane-highlight: rgba(255, 255, 255, 0.22);
+  --pane-shadow: rgba(0, 0, 0, 0.5);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+  html {
+    @apply font-sans;
+  }
+  body {
+    @apply desk-type-body;
+  }
+  /* The canvas colour under the backdrop field, so a long page never shows a plain sheet. */
+  html,
+  body {
+    background-color: var(--desk-canvas);
+  }
+}
+
+/*
+ * Newsroom overrides, after Pane's block (docs/ui-style-guide.md §3).
+ * Every colour, radius and type size the app uses comes from here or from Pane's --pane-*.
+ */
+:root {
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", Inter, system-ui, sans-serif;
+
+  /* The publication's accent (a user setting later): Apple system blue by default. */
+  --primary: #007aff;
+  --primary-foreground: #ffffff;
+  --ring: #007aff;
+  --pane-accent: var(--primary);
+  --pane-accent-foreground: var(--primary-foreground);
+  /* Accent as text must pass WCAG AA (4.5:1): #007aff on white is 4.0:1, so text uses a deeper blue. */
+  --pane-accent-text: #0066cc;
+
+  /* Status: meaning only, never decoration. */
+  --status-verified: #34c759;
+  --status-review: #ff9500;
+  --status-blocked: #ff3b30;
+  --status-active: var(--primary);
+  --pane-destructive: var(--status-blocked);
+  /* Status as text (on solid surfaces) at AA contrast. */
+  --status-verified-text: #248a3d;
+  --status-review-text: #b25000;
+  --status-blocked-text: #d70015;
+
+  /* The app's one backdrop field (§4): neutral greys with a hint of the accent. */
+  --desk-canvas: #f2f2f7;
+  --desk-field-a: color-mix(in srgb, var(--primary) 8%, transparent);
+  --desk-field-b: rgba(120, 120, 128, 0.12);
+  --desk-surface: #ffffff;
+  --desk-surface-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.06);
+}
+
+.dark {
+  --primary: #0a84ff;
+  --primary-foreground: #ffffff;
+  --ring: #0a84ff;
+  --pane-accent-text: #409cff;
+  --background: #0b0b0f;
+
+  --status-verified: #30d158;
+  --status-review: #ff9f0a;
+  --status-blocked: #ff453a;
+  --status-verified-text: #30d158;
+  --status-review-text: #ffb340;
+  --status-blocked-text: #ff6961;
+
+  --desk-canvas: #0b0b0f;
+  --desk-field-a: color-mix(in srgb, var(--primary) 7%, transparent);
+  --desk-field-b: rgba(120, 120, 128, 0.1);
+  --desk-surface: #1c1c1e;
+  --desk-surface-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+@theme inline {
+  --color-status-verified: var(--status-verified);
+  --color-status-review: var(--status-review);
+  --color-status-blocked: var(--status-blocked);
+  --color-status-active: var(--status-active);
+  --color-status-verified-text: var(--status-verified-text);
+  --color-status-review-text: var(--status-review-text);
+  --color-status-blocked-text: var(--status-blocked-text);
+  --color-desk-canvas: var(--desk-canvas);
+  --color-desk-surface: var(--desk-surface);
+  --shadow-desk-surface: var(--desk-surface-shadow);
+}
+
+@theme {
+  /* Shape (§3): solid content cards 16px, page panels 20px, grouped lists 12px. */
+  --radius-content: 16px;
+  --radius-panel: 20px;
+  --radius-group: 12px;
+  /* The article column. */
+  --container-article: 680px;
+
+  /* Type scale (§3). */
+  --text-large-title: 34px;
+  --text-large-title--line-height: 41px;
+  --text-large-title--font-weight: 700;
+  --text-title: 22px;
+  --text-title--line-height: 28px;
+  --text-title--font-weight: 700;
+  --text-headline: 17px;
+  --text-headline--line-height: 22px;
+  --text-headline--font-weight: 600;
+  --text-body: 15px;
+  --text-body--line-height: 20px;
+  --text-article: 18px;
+  --text-article--line-height: 29px;
+  --text-footnote: 13px;
+  --text-footnote--line-height: 18px;
+  --text-caption: 12px;
+  --text-caption--line-height: 16px;
+  --text-caption--font-weight: 500;
+}
+
+@utility desk-type-body {
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+}
+
+/* The one backdrop layer (§4): fixed behind the shell's glass, never behind article text. */
+@utility desk-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background-color: var(--desk-canvas);
+  background-image:
+    radial-gradient(60% 50% at 15% 10%, var(--desk-field-a), transparent 70%),
+    radial-gradient(50% 60% at 90% 80%, var(--desk-field-b), transparent 70%),
+    radial-gradient(40% 40% at 70% 20%, var(--desk-field-b), transparent 70%);
+}
+
+/* A solid surface for anything read at length (§1). */
+@utility desk-solid {
+  background-color: var(--desk-surface);
+  box-shadow: var(--desk-surface-shadow);
+}
