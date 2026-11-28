@@ -122,6 +122,25 @@ def test_a_failed_export_never_undoes_the_publish_and_can_be_redone(home, monkey
     assert path.is_file() and path.is_relative_to(home[1] / "stories")
 
 
+def test_any_export_failure_leaves_the_publish_standing(home, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import newsroom_core.queue as queue_module
+    from newsroom_core.storyfile import StoryFileError
+
+    def invalid(story: Any, folder: Path) -> Path:
+        raise StoryFileError("an export that doesn't validate")
+
+    story_id, queue = queued(home, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    monkeypatch.setattr(queue_module, "export_story", invalid)
+    result = queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    assert result.published == ["site_markdown"] and result.export is None
+
+
+def test_a_queued_story_has_no_channel_to_clear(home) -> None:  # type: ignore[no-untyped-def]
+    story_id, queue = queued(home, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    with pytest.raises(QueueError, match="only an approved story"):
+        queue.clear_channel(story_id, "x_thread", LATER, by="editor")
+
+
 def test_only_a_live_story_is_exported(home) -> None:  # type: ignore[no-untyped-def]
     story_id, queue = queued(home, {"desk.decide": [PITCH], "writer.write": [STORY]})
     with pytest.raises(QueueError, match="hasn't gone live"):

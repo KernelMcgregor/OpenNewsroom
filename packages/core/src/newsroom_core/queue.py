@@ -26,7 +26,7 @@ from newsroom_agents.writer import Draft, DraftClaim
 from newsroom_connectors import open_fact_source
 from newsroom_core.beatpack import BeatPack
 from newsroom_core.home import Home
-from newsroom_core.storyfile import StoryFile, export_story, validate_story
+from newsroom_core.storyfile import StoryFile, StoryFileError, export_story, validate_story
 from newsroom_memory.events import EventLog
 from newsroom_memory.evidence import EvidenceStore
 from newsroom_memory.ledger import StoryLedger
@@ -214,7 +214,7 @@ class Queue:
             # The portable copy; a failure here never undoes a publish that happened.
             try:
                 export = export_story(story, self._exports)
-            except OSError as exc:
+            except (OSError, StoryFileError) as exc:
                 self._events.record(story_id, "export_failed", now, error=str(exc))
         return Approval(published, failed, skipped, errors, export)
 
@@ -230,6 +230,9 @@ class Queue:
         partly went out: a person finishes or deletes it by hand first (ADR 0019). A channel
         that published can't be cleared: what readers saw stays on the record."""
         story = self.story(story_id)
+        if story.frontmatter.status not in ("approved", "published"):
+            raise QueueError(f"{story_id} is {story.frontmatter.status}: only an approved story's "
+                             "channels can be cleared")  # fmt: skip
         channels = dict(story.frontmatter.model_dump(mode="json").get("channels") or {})
         state = channels.get(channel)
         if state is None:
