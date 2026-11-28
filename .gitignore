@@ -41,3 +41,4 @@ beats/*
 
 # Claude Code's per-machine runtime state (its scheduler lock), never part of the repo.
 .claude/scheduled_tasks.lock
+.claude/worktrees/

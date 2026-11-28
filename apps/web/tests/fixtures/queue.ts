@@ -136,8 +136,22 @@ export const PUBLISHED: StorySummary = {
 };
 
 export const BEATS: Beat[] = [
-  { beat: "city-hall", approval: "queue", max_stories_per_day: 6, single_source_briefs: false },
-  { beat: "transit", approval: "queue", max_stories_per_day: 4, single_source_briefs: true },
+  {
+    beat: "city-hall",
+    name: "City Hall",
+    description: "The council, the mayor and the budget.",
+    approval: "queue",
+    max_stories_per_day: 6,
+    single_source_briefs: false,
+  },
+  {
+    beat: "transit",
+    name: "Transit",
+    description: "",
+    approval: "queue",
+    max_stories_per_day: 4,
+    single_source_briefs: true,
+  },
 ];
 
 /** The fixtures' evening, so "today" (UTC) is the day they were filed. */

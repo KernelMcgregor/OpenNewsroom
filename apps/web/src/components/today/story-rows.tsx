@@ -2,18 +2,28 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { useBeatName } from "@/components/beat-names";
 import { classes, Kicker } from "@/components/editorial";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { StorySummary } from "@/lib/api-types";
-import { beatName, canApproveHere, isBlocked, reasonOf, statusOf, typeName } from "@/lib/desk";
+import { canApproveHere, isBlocked, reasonOf, statusOf, typeName } from "@/lib/desk";
 
 export function storyHref(story: StorySummary, at?: "checks"): string {
   return `/story?id=${encodeURIComponent(story.id)}${at ? `#${at}` : ""}`;
 }
 
-function kicker(story: StorySummary, extra?: string, rail = false) {
+function Kicked({
+  story,
+  extra,
+  rail = false,
+}: {
+  story: StorySummary;
+  extra?: string;
+  rail?: boolean;
+}) {
   const status = statusOf(story);
+  const beatName = useBeatName();
   return (
     <Kicker
       tone={status.tone}
@@ -71,7 +81,7 @@ export function LeadStory({
   const reason = reasonOf(story);
   return (
     <article className="hairline pt-4 pb-6">
-      {kicker(story)}
+      <Kicked story={story} />
       <h3 className="mt-2 text-balance font-serif text-lead">
         <Link href={storyHref(story)} className="hover:underline">
           {story.headline}
@@ -105,7 +115,7 @@ export function StoryRow({
   return (
     <div className="hairline grid grid-cols-1 items-center gap-4 py-4 sm:grid-cols-[minmax(0,1fr)_auto]">
       <div className="min-w-0">
-        {kicker(story, extra, rail)}
+        <Kicked story={story} extra={extra} rail={rail} />
         <p
           className={classes(
             "mt-1 text-pretty font-serif",

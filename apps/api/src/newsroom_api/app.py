@@ -28,7 +28,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from newsroom_connectors import FactSourceError
-from newsroom_core.beatpack import BeatPackError, find_pack, load_beat
+from newsroom_core.beatpack import BeatPackError
+from newsroom_core.beats import BeatLibrary, import_new_beats
 from newsroom_core.home import Home
 from newsroom_core.queue import Queue, QueueError, open_queue
 from newsroom_core.storyfile import StoryFileError
@@ -81,6 +82,9 @@ def create_app(
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(hosts))
     ledger = StoryLedger(home.engine)
     events = EventLog(home.engine)
+    library = BeatLibrary(home)
+    # The first time this newsroom sees a pack folder, it becomes a beat (ADR 0034).
+    import_new_beats(library, beats_dirs, warn=log.warning)
     store = EvidenceStore(home.engine)
     one_at_a_time = threading.Lock()  # approvals and rejections: never two at once
 
@@ -109,19 +113,20 @@ def create_app(
 
     @app.get("/api/beats")
     def beats() -> list[Beat]:
-        found: dict[str, Beat] = {}
-        for folder in beats_dirs:
-            for pack in sorted(folder.glob("*/beat.yaml")) if folder.is_dir() else []:
-                try:
-                    beat = load_beat(pack.parent).beat
-                except BeatPackError:
-                    continue  # a broken pack is `newsroom beat validate`'s to report
-                found.setdefault(beat.beat, Beat(
-                    beat=beat.beat, approval=beat.approval,
-                    max_stories_per_day=beat.max_stories_per_day,
-                    single_source_briefs=bool(beat.single_source_briefs),
-                ))  # fmt: skip
-        return list(found.values())
+        """The newsroom's beats, oldest first. A beat whose configuration doesn't check out is
+        left out: `newsroom beat list` reports it."""
+        return [
+            Beat(
+                beat=e.slug,
+                name=e.name,
+                description=e.description,
+                approval=e.pack.beat.approval,
+                max_stories_per_day=e.pack.beat.max_stories_per_day,
+                single_source_briefs=bool(e.pack.beat.single_source_briefs),
+            )
+            for e in library.entries()
+            if e.pack is not None
+        ]
 
     @app.get("/api/stories")
     def stories(
@@ -163,10 +168,7 @@ def create_app(
             try:
                 # The beat comes from the story's row, the source of truth (ADR 0033).
                 beat = desk.story(story_id).frontmatter.beat
-                root = find_pack(beat, beats_dirs)
-                if root is None:
-                    raise QueueError(f"no beat pack {beat!r} on this machine")
-                done = desk.approve(story_id, load_beat(root), datetime.now(UTC), by=editor,
+                done = desk.approve(story_id, library.get(beat), datetime.now(UTC), by=editor,
                                     despite_problems=request.despite_problems)  # fmt: skip
             except ACTION_ERRORS as exc:
                 raise HTTPException(409, str(exc)) from exc

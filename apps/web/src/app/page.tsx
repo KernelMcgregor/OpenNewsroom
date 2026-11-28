@@ -84,7 +84,12 @@ function Today() {
       <main className="mx-auto w-full max-w-front-page px-4 pt-8 pb-36 sm:px-10 sm:pt-10">
         <Masthead
           title="Today's lineup"
-          scope={beat ? beatName(beat) : "All beats"}
+          scope={
+            beat
+              ? (beats.state === "ready" && beats.value.find((b) => b.beat === beat)?.name) ||
+                beatName(beat)
+              : "All beats"
+          }
           count={failed ? undefined : count}
         />
         {failed?.state === "error" ? (

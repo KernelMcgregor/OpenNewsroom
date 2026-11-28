@@ -112,6 +112,17 @@ class Beat(BaseModel):
         extra="forbid",
     )
     beat: str
+    """
+    The beat's slug
+    """
+    name: str
+    """
+    How the desk shows the beat
+    """
+    description: str
+    """
+    One line on what it covers; may be empty
+    """
     approval: Literal["queue", "auto", "auto_after_checks"]
     max_stories_per_day: int
     single_source_briefs: bool
