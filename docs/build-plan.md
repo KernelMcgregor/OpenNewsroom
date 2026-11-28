@@ -74,6 +74,7 @@ At the owner's request (2026-11-28), the web UI starts alongside the two-week ru
 4. Screens, approval queue first: a draft list, a reader with claims marked by verdict and their sources, and approve or reject (done). Then Today in the editorial theme (style guide §10), which takes over the queue as its Needs you section, with the story as its own page (done). Then the agent activity trace.
 5. The database is the source of truth (owner's decision, 2026-11-28): stories (ADR 0033), then beats (ADR 0034).
 6. The beat probe (`docs/beat-probe.md`): "Add a beat" turns a name and a description into a beat through a few questions, example stories to react to and a playback the owner confirms. Profile schema and pack generation first, then the question loop, then example reactions, then the web flow.
+7. Settings (owner's decision, 2026-11-28; ADR 0037): a Settings page, linked at the bottom of the sidebar, for API keys and the Claude Code connection, saved in the home's private `settings.env` (the environment wins), with a model connection test and `newsroom settings` on the command line.
 
 ## After the MVP
 

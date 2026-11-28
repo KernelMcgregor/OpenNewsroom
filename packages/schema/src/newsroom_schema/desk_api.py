@@ -236,3 +236,100 @@ class Probe(BaseModel):
     """
     Why the last step fell short: a confirm that didn't save the beat, or no example stories to show
     """
+
+
+class SettingOption(BaseModel):
+    """
+    One choice for a setting of kind choice.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    value: str
+    label: str
+
+
+class SettingField(BaseModel):
+    """
+    One setting on the Settings page (ADR 0037). A secret's value is never sent: at most a hint of its last four characters, and where it comes from.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    key: str
+    """
+    The environment variable, e.g. TAVILY_API_KEY
+    """
+    label: str
+    help: str
+    """
+    One plain line on what it's for
+    """
+    secret: bool
+    kind: Literal["text", "secret", "choice", "url"]
+    options: list[SettingOption] | None
+    """
+    The choices, for kind choice; null otherwise
+    """
+    value: str | None
+    """
+    The effective value; always null for a secret
+    """
+    hint: str | None
+    """
+    For a secret that's set: four dots and its last four characters, or null when it's too short to show any
+    """
+    source: Literal["saved", "environment"] | None
+    """
+    Where the effective value comes from: the home's settings.env, or the environment, which wins; null when unset
+    """
+
+
+class SettingGroup(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Literal["model", "sources", "publishing"]
+    label: str
+    fields: list[SettingField]
+
+
+class ClaudeCodeStatus(BaseModel):
+    """
+    Whether the Claude Code CLI (the claude_code backend runs `claude -p`) is on this machine's PATH.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    installed: bool
+    path: str | None
+
+
+class Settings(BaseModel):
+    """
+    GET and POST /api/settings: every known setting, grouped, and the Claude Code status.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    groups: list[SettingGroup]
+    claude_code: ClaudeCodeStatus
+
+
+class ConnectionCheck(BaseModel):
+    """
+    POST /api/settings/test-model: one tiny task on the configured small model.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    ok: bool
+    message: str
+    """
+    Plain words for the page
+    """

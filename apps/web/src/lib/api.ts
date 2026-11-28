@@ -2,7 +2,14 @@
  * The desk API's client (ADR 0031). Every answer is typed from desk_api.schema.json; the API
  * runs on this machine (`uv run newsroom serve`), on NEXT_PUBLIC_DESK_API or 127.0.0.1:8210 (its own port: 8000 is often taken).
  */
-import type { Approval, Beat, StoryDetail, StorySummary } from "@/lib/api-types";
+import type {
+  Approval,
+  Beat,
+  ConnectionCheck,
+  Settings,
+  StoryDetail,
+  StorySummary,
+} from "@/lib/api-types";
 import type { Probe, Reaction } from "@/lib/probe-types";
 
 export const API_BASE = process.env.NEXT_PUBLIC_DESK_API ?? "http://127.0.0.1:8210";
@@ -125,6 +132,22 @@ export function reactProbe(
     method: "POST",
     body: JSON.stringify({ example_id: exampleId, reaction, reasons }),
   });
+}
+
+/** Settings (ADR 0037): saved in the home's private settings.env. A secret never comes back,
+ * only a hint of its last four characters. */
+export function getSettings(): Promise<Settings> {
+  return call("/api/settings");
+}
+
+/** Save only what changed; an empty string clears a setting. */
+export function saveSettings(values: Record<string, string>): Promise<Settings> {
+  return call("/api/settings", { method: "POST", body: JSON.stringify({ values }) });
+}
+
+/** One tiny task on the configured small model, as saved. */
+export function testModel(): Promise<ConnectionCheck> {
+  return call("/api/settings/test-model", { method: "POST", body: "{}" });
 }
 
 export function confirmProbe(id: string): Promise<Probe> {

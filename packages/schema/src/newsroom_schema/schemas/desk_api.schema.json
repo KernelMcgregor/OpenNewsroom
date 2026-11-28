@@ -163,6 +163,73 @@
         "beat": {"type": ["string", "null"], "description": "The beat's slug, once confirmed"},
         "problems": {"type": "array", "items": {"type": "string"}, "description": "Why the last step fell short: a confirm that didn't save the beat, or no example stories to show"}
       }
+    },
+    "SettingOption": {
+      "description": "One choice for a setting of kind choice.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "label"],
+      "properties": {
+        "value": {"type": "string"},
+        "label": {"type": "string"}
+      }
+    },
+    "SettingField": {
+      "description": "One setting on the Settings page (ADR 0037). A secret's value is never sent: at most a hint of its last four characters, and where it comes from.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "label", "help", "secret", "kind", "options", "value", "hint", "source"],
+      "properties": {
+        "key": {"type": "string", "description": "The environment variable, e.g. TAVILY_API_KEY"},
+        "label": {"type": "string"},
+        "help": {"type": "string", "description": "One plain line on what it's for"},
+        "secret": {"type": "boolean"},
+        "kind": {"enum": ["text", "secret", "choice", "url"]},
+        "options": {"anyOf": [{"type": "array", "items": {"$ref": "#/$defs/SettingOption"}}, {"type": "null"}], "description": "The choices, for kind choice; null otherwise"},
+        "value": {"type": ["string", "null"], "description": "The effective value; always null for a secret"},
+        "hint": {"type": ["string", "null"], "description": "For a secret that's set: four dots and its last four characters, or null when it's too short to show any"},
+        "source": {"enum": ["saved", "environment", null], "description": "Where the effective value comes from: the home's settings.env, or the environment, which wins; null when unset"}
+      }
+    },
+    "SettingGroup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "fields"],
+      "properties": {
+        "id": {"enum": ["model", "sources", "publishing"]},
+        "label": {"type": "string"},
+        "fields": {"type": "array", "items": {"$ref": "#/$defs/SettingField"}}
+      }
+    },
+    "ClaudeCodeStatus": {
+      "description": "Whether the Claude Code CLI (the claude_code backend runs `claude -p`) is on this machine's PATH.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["installed", "path"],
+      "properties": {
+        "installed": {"type": "boolean"},
+        "path": {"type": ["string", "null"]}
+      }
+    },
+    "Settings": {
+      "description": "GET and POST /api/settings: every known setting, grouped, and the Claude Code status.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["groups", "claude_code"],
+      "properties": {
+        "groups": {"type": "array", "items": {"$ref": "#/$defs/SettingGroup"}},
+        "claude_code": {"$ref": "#/$defs/ClaudeCodeStatus"}
+      }
+    },
+    "ConnectionCheck": {
+      "description": "POST /api/settings/test-model: one tiny task on the configured small model.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ok", "message"],
+      "properties": {
+        "ok": {"type": "boolean"},
+        "message": {"type": "string", "description": "Plain words for the page"}
+      }
     }
   }
 }
