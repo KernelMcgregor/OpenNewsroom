@@ -136,3 +136,72 @@ def test_removing_a_beat_keeps_its_files(home: Home) -> None:
     assert (library.files("city-hall") / "data").is_dir()
     with pytest.raises(BeatPackError, match="no beat"):
         library.get("city-hall")
+
+
+def test_a_row_cannot_name_files_outside_its_beat(home: Home, tmp_path: Path) -> None:
+    problems: list[str] = []
+    source = read_pack(CITY_HALL, problems)
+    library = BeatLibrary(home)
+    library.import_folder(CITY_HALL, NOW)
+    escaping = type(source)({**source.beat, "sources": "../../ESCAPED.yaml"}, source.sources,
+                            source.entities, source.style)  # fmt: skip
+    library.save(escaping, NOW)  # stored under the standard names: the row's parts are columns
+    out = tmp_path / "out" / "deep"
+    folder = library.export("city-hall", out)
+    assert not list(tmp_path.rglob("ESCAPED.yaml"))
+    assert (folder / "sources.yaml").is_file()
+    # build_pack refuses the escape on its own too, for anything that builds from a source.
+    from newsroom_core.beatpack import build_pack
+
+    with pytest.raises(BeatPackError, match="outside the pack"):
+        build_pack(library.files("city-hall"), escaping)
+
+
+def test_a_bad_slug_is_refused_before_anything_is_written(home: Home, tmp_path: Path) -> None:
+    problems: list[str] = []
+    source = read_pack(CITY_HALL, problems)
+    library = BeatLibrary(home)
+    evil = type(source)({**source.beat, "beat": "../../EVILDIR"}, source.sources,
+                        source.entities, source.style)  # fmt: skip
+    with pytest.raises(BeatPackError, match="not a beat name"):
+        library.save(evil, NOW)
+    assert not list(tmp_path.rglob("EVILDIR"))
+    missing = type(source)(source.beat, None, source.entities, source.style)
+    with pytest.raises(BeatPackError, match=r"sources.yaml: missing"):
+        library.save(missing, NOW)
+
+
+def test_a_removed_beat_stays_removed_until_imported_again(home: Home, tmp_path: Path) -> None:
+    beats = tmp_path / "beats"
+    shutil.copytree(CITY_HALL, beats / "city-hall")
+    library = BeatLibrary(home)
+    assert import_new_beats(library, (beats,), NOW) == ["city-hall"]
+    library.remove("city-hall")
+    assert import_new_beats(library, (beats,), NOW) == []
+    assert library.slugs() == []
+    library.import_folder(beats / "city-hall", NOW)  # a person asks: it's back
+    assert library.slugs() == ["city-hall"]
+
+
+def test_imports_leave_out_links_and_replacing_clears_old_files(home: Home, tmp_path: Path) -> None:
+    copy = Path(shutil.copytree(CITY_HALL, tmp_path / "city-hall"))
+    secret = tmp_path / "secret.txt"
+    secret.write_text("not for sharing")
+    (copy / "data" / "linked.csv").symlink_to(secret)
+    library = BeatLibrary(home)
+    pack = library.import_folder(copy, NOW)
+    assert not (pack.root / "data" / "linked.csv").exists()
+    (pack.root / "data" / "stale.csv").write_text("id\n")
+    (copy / "data" / "linked.csv").unlink()
+    pack = library.import_folder(copy, NOW, replace=True)
+    assert not (pack.root / "data" / "stale.csv").exists()
+    assert (pack.root / "data" / "votes.csv").is_file()
+
+
+def test_export_copies_only_the_data_files(home: Home, tmp_path: Path) -> None:
+    library = BeatLibrary(home)
+    library.import_folder(CITY_HALL, NOW)
+    (library.files("city-hall") / "notes.txt").write_text("private scratch")
+    folder = library.export("city-hall", tmp_path / "out")
+    assert not (folder / "notes.txt").exists()
+    assert (folder / "data" / "votes.csv").is_file()

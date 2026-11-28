@@ -51,3 +51,7 @@ def test_beats_list_oldest_first_and_can_be_removed(engine: Engine) -> None:
     assert records.slugs() == ["city-hall", "transit"]
     assert records.remove("transit") and not records.remove("transit")
     assert records.slugs() == ["city-hall"]
+    assert records.slugs(removed=True) == ["city-hall", "transit"]  # remembered as removed
+    assert records.get("transit") is None
+    records.save(row("transit"), LATER)  # saving it again brings it back
+    assert records.slugs() == ["city-hall", "transit"]

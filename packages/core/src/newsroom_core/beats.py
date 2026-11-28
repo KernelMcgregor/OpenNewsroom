@@ -4,6 +4,8 @@ data files (the fact source's CSVs, recorded posts, documents) live in the home,
 `beats/<slug>/`, which is the pack's root for everything that reads files.
 """
 
+import os
+import re
 import shutil
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -24,6 +26,10 @@ from newsroom_core.beatpack import (
 )
 from newsroom_core.home import Home
 from newsroom_memory.beats import BeatRecords, BeatRow
+
+SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")  # the beat schema's pattern
+# In a row, the parts are columns: their pack file names are always these (ADR 0034).
+FILE_NAMES = {"sources": "sources.yaml", "entities": "entities.yaml", "style": "style.md"}
 
 
 @dataclass(frozen=True)
@@ -49,6 +55,10 @@ class BeatLibrary:
 
     def slugs(self) -> list[str]:
         return self._records.slugs()
+
+    def known(self) -> list[str]:
+        """Every beat this newsroom has had, removed ones too: none is imported again unasked."""
+        return self._records.slugs(removed=True)
 
     def get(self, slug: str) -> BeatPack:
         row = self._records.get(slug)
@@ -82,10 +92,12 @@ class BeatLibrary:
         """Check a beat's configuration, then store it as the beat's row. Nothing is stored if
         any check fails."""
         slug = source.beat.get("beat") if isinstance(source.beat, dict) else None
-        if not isinstance(slug, str):
-            raise BeatPackError(["beat.yaml: beat: the beat needs a name (its slug)"])
+        if not isinstance(slug, str) or not SLUG.match(slug):
+            raise BeatPackError([f"beat.yaml: beat: {slug!r} is not a beat name (a-z, 0-9, -)"])
+        source = PackSource({**source.beat, **FILE_NAMES}, source.sources, source.entities,
+                            source.style, source.news, source.templates)  # fmt: skip
+        pack = build_pack(self.files(slug), source)  # every check, before anything is written
         self.files(slug).mkdir(parents=True, exist_ok=True)
-        pack = build_pack(self.files(slug), source)
         self._records.save(_row(slug, source, profile, imported_from), now)
         return pack
 
@@ -93,19 +105,15 @@ class BeatLibrary:
         """Check a pack folder, copy its data files into the home, and store it as a beat."""
         pack = load_beat(folder)  # every check a folder gets, before anything is copied
         slug = pack.beat.beat
-        if not replace and self._records.get(slug) is not None:
+        if not replace and slug in self.slugs():
             raise BeatPackError([f"there is already a beat {slug!r}; import with replace"])
         problems: list[str] = []
         source = read_pack(pack.root, problems)
         target = self.files(slug)
+        if target.exists():  # a replaced beat keeps none of its old files
+            shutil.rmtree(target)
         for relative in _data_files(pack):
-            origin = pack.root / relative
-            destination = target / relative
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            if origin.is_dir():
-                shutil.copytree(origin, destination, dirs_exist_ok=True)
-            elif origin.is_file():
-                shutil.copy2(origin, destination)
+            _copy_inside(pack.root, pack.root / relative, target / relative)
         return self.save(source, now, imported_from=str(pack.root))
 
     def export(self, slug: str, folder: Path) -> Path:
@@ -129,12 +137,14 @@ class BeatLibrary:
         for kind, text in sorted(row.templates.items()):
             (target / "story_types").mkdir(exist_ok=True)
             (target / "story_types" / f"{kind}.md").write_text(text.strip() + "\n", "utf-8")
-        if self.files(slug).is_dir():
-            shutil.copytree(self.files(slug), target, dirs_exist_ok=True)
+        pack = self.get(slug)
+        for relative in _data_files(pack):  # only the data files, never anything else there
+            _copy_inside(pack.root, pack.root / relative, target / relative)
         return target
 
     def remove(self, slug: str) -> bool:
-        """Remove a beat's row. Its stories and its data files in the home are kept."""
+        """Remove a beat. Its stories and its data files in the home are kept, and its folder,
+        if it came from one, isn't imported again on its own (`import` brings it back)."""
         return self._records.remove(slug)
 
 
@@ -148,7 +158,7 @@ def import_new_beats(
     newsroom opens, its folder beats and the shipped examples become rows. A beat already in the
     newsroom is never touched by its folder again. A broken folder is passed to `warn`."""
     now = now or datetime.now(UTC)
-    known = set(library.slugs())
+    known = set(library.known())
     imported = []
     for parent in folders:
         if not parent.is_dir():
@@ -175,6 +185,25 @@ def _data_files(pack: BeatPack) -> list[str]:
         paths.append(pack.sources.x_fixture)
     paths.extend(doc.path for doc in pack.sources.document_sources or [])
     return paths
+
+
+def _copy_inside(root: Path, origin: Path, destination: Path) -> None:
+    """Copy a data file or folder, leaving out symbolic links: a pack's files are its own, and a
+    link could pull in anything on the machine (then into an export meant for sharing)."""
+    if origin.is_symlink() or not origin.resolve().is_relative_to(root.resolve()):
+        return
+    if origin.is_file():
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(origin, destination)
+        return
+    for folder, dirs, files in os.walk(origin):
+        here = Path(folder)
+        dirs[:] = [d for d in dirs if not (here / d).is_symlink()]
+        for name in files:
+            if not (here / name).is_symlink():
+                out = destination / (here / name).relative_to(origin)
+                out.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(here / name, out)
 
 
 def _source(row: BeatRow) -> PackSource:

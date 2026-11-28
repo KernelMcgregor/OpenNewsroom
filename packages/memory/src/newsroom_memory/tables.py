@@ -189,6 +189,8 @@ beats = Table(
     Column("templates", JSON, nullable=False),  # story_types/<type>.md, by type
     Column("profile", JSON),  # the beat probe's confirmed profile, when a probe made it
     Column("imported_from", Text),  # the folder it was imported from, if any
+    # Removed by a person: kept as a row so its folder isn't imported again on its own.
+    Column("removed", Boolean, nullable=False, default=False),
     Column("created", DateTime(timezone=True), nullable=False),
     Column("updated", DateTime(timezone=True), nullable=False),
 )

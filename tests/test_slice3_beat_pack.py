@@ -13,12 +13,13 @@ from newsroom_core.beatpack import load_beat
 REPO = Path(__file__).parents[1]
 
 
-def test_newsroom_beat_validate_city_hall_passes() -> None:
+def test_newsroom_beat_validate_city_hall_passes(tmp_path: Path) -> None:
     # The console script installed next to this interpreter (newsroom.exe on Windows).
     newsroom = shutil.which("newsroom", path=str(Path(sys.executable).parent))
     assert newsroom, "the newsroom script is not installed: run uv sync"
     result = subprocess.run(
-        [newsroom, "beat", "validate", "city-hall"],
+        # A home of its own: never the developer's newsroom-data in the repo.
+        [newsroom, "beat", "validate", "city-hall", "--home", str(tmp_path / "home")],
         cwd=REPO,
         capture_output=True,
         text=True,

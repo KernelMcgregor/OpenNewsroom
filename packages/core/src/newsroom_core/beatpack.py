@@ -127,6 +127,12 @@ def build_pack(root: Path, source: PackSource, problems: list[str] | None = None
     sources_name = str(names.get("sources", "sources.yaml"))
     entities_name = str(names.get("entities", "entities.yaml"))
     style_name = str(names.get("style", "style.md"))
+    for label, value in (("sources", sources_name), ("entities", entities_name),
+                         ("style", style_name)):  # fmt: skip
+        _pack_path(root, value, f"beat.yaml: {label}", problems)  # names, kept inside the pack
+    for name, part in ((sources_name, source.sources), (entities_name, source.entities)):
+        if part is None and not any(p.startswith(f"{name}:") for p in problems):
+            problems.append(f"{name}: missing")
 
     sources = _validate(sources_name, "sources", Sources, source.sources, problems)
     for i, doc in enumerate(sources.document_sources or [] if sources else []):

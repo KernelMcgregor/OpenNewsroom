@@ -63,7 +63,7 @@ The MVP gate (from the spec's roadmap) is: **one beat runs end to end from the C
 - the publish gate, off by default (ADR 0022);
 - "research this topic" assignments from the CLI (ADR 0023).
 
-To start the run, copy `beats/examples/city-hall/` to a real beat (the `add-beat-pack` skill), set `X_BEARER_TOKEN` and the channels' keys, keep `approval: queue` at first, and run `uv run newsroom run <beat>`. Log every error found.
+To start the run, make a real beat ("Add a beat" in the desk once the probe ships; until then copy `beats/examples/city-hall/` with the `add-beat-pack` skill, and the newsroom imports the folder the first time it sees it, ADR 0034), set `X_BEARER_TOKEN` and the channels' keys, keep `approval: queue` at first, and run `uv run newsroom run <beat>`. Log every error found.
 
 ## The web UI, started early
 

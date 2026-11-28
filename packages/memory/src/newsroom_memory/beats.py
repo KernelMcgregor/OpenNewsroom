@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Engine, delete, select
+from sqlalchemy import Engine, select, update
 
 from newsroom_memory.ledger import _dialect
 from newsroom_memory.tables import beats
@@ -39,6 +39,7 @@ class BeatRecords:
             "templates": row.templates,
             "profile": row.profile,
             "imported_from": row.imported_from,
+            "removed": False,
             "updated": now.astimezone(UTC),
         }
         with self._engine.begin() as conn:
@@ -51,17 +52,29 @@ class BeatRecords:
 
     def get(self, slug: str) -> BeatRow | None:
         with self._engine.connect() as conn:
-            row = conn.execute(select(beats).where(beats.c.slug == slug)).first()
+            row = conn.execute(
+                select(beats).where(beats.c.slug == slug, beats.c.removed.is_(False))
+            ).first()
         return None if row is None else _row(row)
 
-    def slugs(self) -> list[str]:
-        """Every beat, oldest first: the order the desk lists them (and colours them) in."""
+    def slugs(self, removed: bool = False) -> list[str]:
+        """Every beat, oldest first: the order the desk lists them (and colours them) in. With
+        `removed`, beats a person removed too."""
+        query = select(beats.c.slug).order_by(beats.c.created, beats.c.slug)
+        if not removed:
+            query = query.where(beats.c.removed.is_(False))
         with self._engine.connect() as conn:
-            return list(conn.scalars(select(beats.c.slug).order_by(beats.c.created, beats.c.slug)))
+            return list(conn.scalars(query))
 
     def remove(self, slug: str) -> bool:
+        """Mark a beat removed. Saving it again brings it back."""
         with self._engine.begin() as conn:
-            return conn.execute(delete(beats).where(beats.c.slug == slug)).rowcount > 0
+            result = conn.execute(
+                update(beats)
+                .where(beats.c.slug == slug, beats.c.removed.is_(False))
+                .values(removed=True)
+            )
+            return result.rowcount > 0
 
 
 def _row(row: Any) -> BeatRow:

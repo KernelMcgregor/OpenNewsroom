@@ -18,10 +18,10 @@ def run(args: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[int, str]:
 
 
 def test_city_hall_is_valid_by_name(
-    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.chdir(REPO)
-    code, out = run(["beat", "validate", "city-hall"], capsys)
+    code, out = run(["beat", "validate", "city-hall", "--home", str(tmp_path / "home")], capsys)
     assert code == 0, out
     assert "city-hall: OK" in out
     assert "4 entities" in out
@@ -66,7 +66,7 @@ def test_unknown_pack(
     monkeypatch.chdir(REPO)
     code, out = run(["beat", "validate", "no-such-beat", "--home", str(tmp_path / "home")], capsys)
     assert code == 3
-    assert "no beat 'no-such-beat'" in out
+    assert "no beat 'no-such-beat' in this newsroom" in out
 
 
 def test_no_command_prints_help(capsys: pytest.CaptureFixture[str]) -> None:

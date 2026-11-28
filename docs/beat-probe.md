@@ -2,6 +2,8 @@
 
 Draft, 2026-11-28. Source doc: [Beat Probe: Spec](https://claude.ai/artifact/JNDefBDmzxata1guoEQaT3).
 
+> **Storage (ADR 0034).** Beats live in the newsroom's database. Where this spec says the probe "writes the pack files" or stores `profile.yaml` in the pack, read: it saves the beat's row, with each part (`beat`, `sources`, `entities`, `news`, `style`) in the shape of that file and the confirmed profile in the row's `profile` column. A pack folder is what `newsroom beat export` writes to share a beat.
+
 ## Summary
 
 The beat probe turns "I want a newsroom about X" into a working beat pack in about five minutes. The user names the beat and describes it in their own words. The probe drafts a profile, asks a few targeted questions, shows real stories from a dry-run sweep for thumbs up or down, and plays the result back for confirmation. Then it writes the pack files the engine already reads: `beat.yaml`, `sources.yaml`, `entities.yaml`, `news.md` and `style.md`.

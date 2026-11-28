@@ -28,6 +28,7 @@ def upgrade() -> None:
         sa.Column("templates", sa.JSON(), nullable=False),
         sa.Column("profile", sa.JSON(), nullable=True),
         sa.Column("imported_from", sa.Text(), nullable=True),
+        sa.Column("removed", sa.Boolean(), nullable=False),
         sa.Column("created", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated", sa.DateTime(timezone=True), nullable=False),
         sa.PrimaryKeyConstraint("slug", name=op.f("pk_beats")),

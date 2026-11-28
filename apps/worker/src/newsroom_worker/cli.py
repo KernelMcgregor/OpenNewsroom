@@ -420,24 +420,24 @@ def run_queue(args: argparse.Namespace) -> int:
 
 
 def validate_beat(name: str, beats_dir: Path = Path("beats"), home_dir: Path | None = None) -> int:
-    """0 if the beat and its data are valid, 1 with every problem listed, 3 if not found. A pack
-    folder (a path, or a name in the beats folders) is checked as a folder, before it's imported;
-    otherwise the newsroom's own beat of that name is checked."""
+    """0 if the beat and its data are valid, 1 with every problem listed, 3 if not found. A path
+    is checked as a pack folder, before it's imported. A name is the newsroom's own beat, the
+    one that runs; a pack folder of that name in the beats folders is checked only when the
+    newsroom doesn't have the beat yet."""
     search = (beats_dir, beats_dir / "examples")
-    root = find_pack(name, search)
-    where: Path | str = root if root is not None else "this newsroom"
+    is_path = os.sep in name or "/" in name or name in (".", "..")
     try:
-        if root is not None:
-            pack = load_beat(root)
+        library = None if is_path else BeatLibrary(open_home(home_dir))
+        if library is not None and name in library.slugs():
+            pack, where = library.get(name), "this newsroom"
         else:
-            home = open_home(home_dir)
-            library = BeatLibrary(home)
-            if name not in library.slugs():
+            root = find_pack(name, search)
+            if root is None:
                 looked = " and ".join(f"{d}/" for d in search)
-                print(f"no beat {name!r} (looked for a folder in {looked}, then in "
-                      f"the newsroom at {home.root})", file=sys.stderr)  # fmt: skip
+                print(f"no beat {name!r} in this newsroom, and no pack folder for it in "
+                      f"{looked}", file=sys.stderr)  # fmt: skip
                 return 3
-            pack = library.get(name)
+            pack, where = load_beat(root), str(root)
     except BeatPackError as exc:
         return _report(name, exc.problems)
     problems: list[str] = []
