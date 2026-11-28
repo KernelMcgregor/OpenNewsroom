@@ -63,7 +63,11 @@ def port_in_use(port: int) -> bool:
 def stop_process(proc: Process) -> None:
     if proc.poll() is not None:
         return
-    if os.name != "nt" and isinstance(proc, subprocess.Popen):
+    if isinstance(proc, subprocess.Popen) and os.name == "nt":
+        # pnpm is a wrapper on Windows too: end the whole tree, the Next server with it.
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], check=False,
+                       capture_output=True)  # fmt: skip
+    elif isinstance(proc, subprocess.Popen):
         try:
             os.killpg(proc.pid, signal.SIGTERM)
         except ProcessLookupError:
