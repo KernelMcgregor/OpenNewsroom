@@ -60,11 +60,13 @@ def test_bad_data_file_fails(tmp_path: Path, capsys: pytest.CaptureFixture[str])
     assert "data/orgs.csv: no id column" in out
 
 
-def test_unknown_pack(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
+def test_unknown_pack(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     monkeypatch.chdir(REPO)
-    code, out = run(["beat", "validate", "no-such-beat"], capsys)
+    code, out = run(["beat", "validate", "no-such-beat", "--home", str(tmp_path / "home")], capsys)
     assert code == 3
-    assert "no beat pack 'no-such-beat'" in out
+    assert "no beat 'no-such-beat'" in out
 
 
 def test_no_command_prints_help(capsys: pytest.CaptureFixture[str]) -> None:
@@ -103,3 +105,35 @@ def test_a_bad_schedule_fails(tmp_path: Path, capsys: pytest.CaptureFixture[str]
     code, out = run(["beat", "validate", str(pack)], capsys)
     assert code == 1
     assert "beat.yaml: schedule:" in out and "outside 0-7" in out
+
+
+def test_beats_live_in_the_newsroom(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """ADR 0034: import a pack folder, list, export, remove; a beat name resolves in the home."""
+    home = ["--home", str(tmp_path / "home")]
+    code, out = run(["beat", "import", str(CITY_HALL), *home], capsys)
+    assert code == 0 and "city-hall: imported" in out
+    code, out = run(["beat", "import", str(CITY_HALL), *home], capsys)
+    assert code == 1 and "already a beat" in out
+    code, out = run(["beat", "list", *home, "--beats-dir", str(tmp_path / "none")], capsys)
+    assert code == 0 and "city-hall  City Hall  (ok)" in out
+    code, out = run(["beat", "validate", "city-hall", *home,
+                     "--beats-dir", str(tmp_path / "none")], capsys)  # fmt: skip
+    assert code == 0 and "[this newsroom]" in out
+    code, out = run(["beat", "export", "city-hall", str(tmp_path / "out"), *home], capsys)
+    assert code == 0 and (tmp_path / "out" / "city-hall" / "beat.yaml").is_file()
+    code, out = run(["beat", "remove", "city-hall", *home], capsys)
+    assert code == 0 and "removed" in out
+    code, out = run(["beat", "remove", "city-hall", *home], capsys)
+    assert code == 3
+
+
+def test_folder_beats_are_imported_the_first_time(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    beats = tmp_path / "beats"
+    shutil.copytree(CITY_HALL, beats / "examples" / "city-hall")
+    common = ["--home", str(tmp_path / "home"), "--beats-dir", str(beats)]
+    code, out = run(["beat", "list", *common], capsys)
+    assert code == 0 and "imported beat city-hall" in out and "city-hall  City Hall" in out
+    code, out = run(["beat", "list", *common], capsys)
+    assert "imported beat" not in out  # once

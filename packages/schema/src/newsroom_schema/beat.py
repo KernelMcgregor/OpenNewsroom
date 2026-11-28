@@ -74,7 +74,15 @@ class Beat(BaseModel):
     )
     beat: Annotated[str, Field(pattern="^[a-z0-9][a-z0-9-]*$")]
     """
-    Beat name; must match the pack's folder name.
+    Beat name (its slug); a pack folder must have this name.
+    """
+    name: Annotated[str | None, Field(max_length=80, min_length=1)] = None
+    """
+    How the desk shows the beat (e.g. "UFC"); defaults to the beat name in title case.
+    """
+    description: Annotated[str | None, Field(max_length=500)] = None
+    """
+    One line on what the beat covers, in the owner's words.
     """
     schedule: Annotated[str, Field(pattern="^\\S+( \\S+){4}$")]
     """

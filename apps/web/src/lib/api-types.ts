@@ -88,7 +88,18 @@ export interface Rejection {
 status: "rejected"
 }
 export interface Beat {
+/**
+ * The beat's slug
+ */
 beat: string
+/**
+ * How the desk shows the beat
+ */
+name: string
+/**
+ * One line on what it covers; may be empty
+ */
+description: string
 approval: ("queue" | "auto" | "auto_after_checks")
 max_stories_per_day: number
 single_source_briefs: boolean

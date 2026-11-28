@@ -128,12 +128,13 @@ def test_two_approvals_at_once_publish_only_once(client: TestClient, home: Home)
     assert len(published) == 1
 
 
-def test_a_story_whose_beat_pack_is_gone_cant_be_approved(home: Home, tmp_path: Path) -> None:
-    beats = tmp_path / "beats"
-    beats.mkdir()
-    client = TestClient(create_app(home, (beats,), hosts=TEST_HOSTS))
+def test_a_story_whose_beat_is_gone_cant_be_approved(home: Home, tmp_path: Path) -> None:
+    from newsroom_core.beats import BeatLibrary
+
+    client = TestClient(create_app(home, (tmp_path / "beats",), hosts=TEST_HOSTS))
+    BeatLibrary(home).remove("city-hall")
     refused = client.post(f"/api/stories/{_only(client)['id']}/approve", json={})
-    assert refused.status_code == 409 and "no beat pack" in refused.json()["detail"]
+    assert refused.status_code == 409 and "no beat 'city-hall'" in refused.json()["detail"]
 
 
 @pytest.mark.parametrize("headers", [

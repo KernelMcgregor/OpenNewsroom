@@ -5,6 +5,9 @@ Date: 2026-11-25
 ## Status
 Accepted. A beat without a `data_connector` gets an empty fact source (2026-11-27): no claim can cite data, so every claim rests on its sources.
 
+## Note
+Since ADR 0034 a beat is a database row; its data files are copied into `<home>/beats/<slug>/` on import, and the paths below are kept inside that folder.
+
 ## Context
 The spec had each beat pack ship a `connector.py`, with `beat.yaml` naming a class in it (`data_connector: connector.CouncilRecordsConnector`). The engine would import and run that code. Sharing beat packs is how the project is meant to grow, so installing someone's pack would mean running their Python with the newsroom's credentials and data.
 

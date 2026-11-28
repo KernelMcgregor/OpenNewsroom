@@ -1,5 +1,7 @@
-"""Load and validate a beat pack: the folder that teaches the newsroom one topic (spec: Beat
-packs). Every problem is collected and reported together, each with its file and field."""
+"""Check a beat's configuration and build the pack the agents read (spec: Beat packs). A beat's
+row is the source of truth (ADR 0034); a pack folder is how a beat is shared, imported and
+exported. Both go through `build_pack`, so they're held to the same rules. Every problem is
+collected and reported together, each with its file and field."""
 
 import os
 from dataclasses import dataclass, field
@@ -46,25 +48,42 @@ def find_pack(name: str, search: tuple[Path, ...]) -> Path | None:
     return next((c for c in candidates if (c / "beat.yaml").is_file()), None)
 
 
+@dataclass(frozen=True)
+class PackSource:
+    """A beat's configuration before it's checked, in its pack files' shapes: what a folder holds
+    and what a beat's row stores (ADR 0034). `build_pack` checks it the same way for both."""
+
+    beat: Any  # beat.yaml
+    sources: Any  # sources.yaml
+    entities: Any  # entities.yaml
+    style: str  # style.md
+    news: str = ""  # news.md
+    templates: dict[str, str] = field(default_factory=dict)  # story_types/<type>.md
+
+
 def load_beat(root: Path) -> BeatPack:
+    """A pack folder, read and checked: every problem is reported together."""
     if not (root / "beat.yaml").is_file():
         raise BeatPackError([f"{root}: no beat.yaml"])
     root = root.resolve()  # so Path(".") has a name, and containment checks are exact
     problems: list[str] = []
+    source = read_pack(root, problems)
+    beat = source.beat
+    if isinstance(beat, dict) and isinstance(beat.get("beat"), str) and beat["beat"] != root.name:
+        problems.append(
+            f"beat.yaml: beat: {beat['beat']!r} must match the folder name {root.name!r}"
+        )
+    return build_pack(root, source, problems)
+
+
+def read_pack(root: Path, problems: list[str]) -> PackSource:
+    """A pack folder's files, unchecked. Problems reading them are added to `problems`."""
     raw = _read_yaml(root / "beat.yaml", "beat.yaml", problems)
-    beat = _validate("beat.yaml", "beat", Beat, raw, problems)
-    if beat is not None and beat.beat != root.name:
-        problems.append(f"beat.yaml: beat: {beat.beat!r} must match the folder name {root.name!r}")
-    if beat is not None:
-        try:
-            Cron.parse(beat.schedule)
-        except CronError as exc:
-            problems.append(f"beat.yaml: schedule: {exc}")
 
     def ref(field: str, default: str) -> Path | None:
         value = raw.get(field, default) if isinstance(raw, dict) else default
         if not isinstance(value, str):
-            return None  # the schema check has already reported it
+            return None  # the schema check reports it
         return _pack_path(root, value, f"beat.yaml: {field}", problems, must_exist=True)
 
     sources_path, entities_path, style_path = (
@@ -72,52 +91,78 @@ def load_beat(root: Path) -> BeatPack:
         ref("entities", "entities.yaml"),
         ref("style", "style.md"),
     )
+    sources = entities = None
+    if sources_path is not None:
+        sources = _read_yaml(sources_path, sources_path.relative_to(root).as_posix(), problems)
+    if entities_path is not None:
+        entities = _read_yaml(entities_path, entities_path.relative_to(root).as_posix(), problems)
+    style = ""
+    if style_path is not None:
+        try:
+            style = style_path.read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            problems.append(f"{style_path.relative_to(root).as_posix()}: not valid UTF-8")
+    return PackSource(raw, sources, entities, style, _news(root, problems),
+                      _templates(root, problems))  # fmt: skip
+
+
+def build_pack(root: Path, source: PackSource, problems: list[str] | None = None) -> BeatPack:
+    """Check a beat's configuration and build its pack. `root` is where its data files live (a
+    pack folder, or the beat's folder in the home): the fact source's folder, recorded posts and
+    documents must be inside it. Raises BeatPackError with every problem found."""
+    problems = [] if problems is None else problems
+    raw = source.beat
+    beat = _validate("beat.yaml", "beat", Beat, raw, problems)
+    if beat is not None:
+        try:
+            Cron.parse(beat.schedule)
+        except CronError as exc:
+            problems.append(f"beat.yaml: schedule: {exc}")
     if beat is not None and beat.data_connector is not None:
         label = "beat.yaml: data_connector.dir"
         folder = _pack_path(root, beat.data_connector.dir, label, problems)
         if folder is not None and not folder.is_dir():
             problems.append(f"{label}: {beat.data_connector.dir} is not a folder")
+    names = raw if isinstance(raw, dict) else {}
+    sources_name = str(names.get("sources", "sources.yaml"))
+    entities_name = str(names.get("entities", "entities.yaml"))
+    style_name = str(names.get("style", "style.md"))
 
-    sources = None
-    if sources_path is not None:
-        name = sources_path.relative_to(root).as_posix()
-        data = _read_yaml(sources_path, name, problems)
-        sources = _validate(name, "sources", Sources, data, problems)
-        for i, doc in enumerate(sources.document_sources or [] if sources else []):
-            _pack_path(root, doc.path, f"{name}: document_sources.{i}.path", problems)
-        if sources and sources.x_fixture:
-            _pack_path(root, sources.x_fixture, f"{name}: x_fixture", problems, must_exist=True)
+    sources = _validate(sources_name, "sources", Sources, source.sources, problems)
+    for i, doc in enumerate(sources.document_sources or [] if sources else []):
+        _pack_path(root, doc.path, f"{sources_name}: document_sources.{i}.path", problems)
+    if sources and sources.x_fixture:
+        _pack_path(root, sources.x_fixture, f"{sources_name}: x_fixture", problems,
+                   must_exist=True)  # fmt: skip
 
     entities: list[Entity] | None = None
-    if entities_path is not None:
-        name = entities_path.relative_to(root).as_posix()
-        data = _read_yaml(entities_path, name, problems)
-        model = _validate(name, "entities", Entities, data, problems)
-        if model is not None:
-            entities = model.root
-            seen: set[str] = set()
-            for entity in entities:
-                if entity.id in seen:
-                    problems.append(f"{name}: duplicate id {entity.id}")
-                seen.add(entity.id)
-            problems.extend(f"{name}: {p}" for p in collisions(entities))
+    model = _validate(entities_name, "entities", Entities, source.entities, problems)
+    if model is not None:
+        entities = model.root
+        seen: set[str] = set()
+        for entity in entities:
+            if entity.id in seen:
+                problems.append(f"{entities_name}: duplicate id {entity.id}")
+            seen.add(entity.id)
+        problems.extend(f"{entities_name}: {p}" for p in collisions(entities))
 
-    style = ""
-    if style_path is not None:
-        name = style_path.relative_to(root).as_posix()
-        try:
-            style = style_path.read_text(encoding="utf-8")
-        except UnicodeDecodeError:
-            problems.append(f"{name}: not valid UTF-8")
-        else:
-            if not style.strip():
-                problems.append(f"{name}: is empty")
-
-    templates = _templates(root, problems)
-    news = _news(root, problems)
+    if not source.style.strip():
+        problems.append(f"{style_name}: is empty")
+    for kind, text in source.templates.items():
+        if kind not in STORY_TYPES:
+            problems.append(f"story_types/{kind}.md: not a story type ({', '.join(STORY_TYPES)})")
+        elif not text.strip():
+            problems.append(f"story_types/{kind}.md: is empty")
     if problems or beat is None or sources is None or entities is None:
         raise BeatPackError(problems)
-    return BeatPack(root, beat, sources, entities, style, EntityIndex(entities), templates, news)
+    templates = {k: v.strip() for k, v in source.templates.items()}
+    return BeatPack(root, beat, sources, entities, source.style, EntityIndex(entities), templates,
+                    source.news.strip())  # fmt: skip
+
+
+def display_name(beat: Beat) -> str:
+    """How the desk shows a beat: its name, or its slug in title case."""
+    return beat.name or " ".join(w.capitalize() for w in beat.beat.split("-") if w)
 
 
 # The desk's types, and the brief the pipeline makes of single-source news (ADR 0021).

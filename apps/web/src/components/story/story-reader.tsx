@@ -3,12 +3,13 @@
 import { ChevronDown, ExternalLink } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import ReactMarkdown from "react-markdown";
+import { useBeatName } from "@/components/beat-names";
 import { classes, Kicker, SectionHead } from "@/components/editorial";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { Source, StoryDetail } from "@/lib/api-types";
 import { annotate, type Claim, claimsOf } from "@/lib/claims";
-import { beatName, statusOf, typeName, when } from "@/lib/desk";
+import { statusOf, typeName, when } from "@/lib/desk";
 import { safeHref } from "@/lib/links";
 import { cn } from "@/lib/utils";
 import { VERDICT_STYLE, VerdictDot } from "./verdict";
@@ -150,6 +151,7 @@ export function StoryReader({ detail }: { detail: StoryDetail }) {
   const sources = new Map(detail.sources.map((s) => [s.id, s]));
   const body = (children: ReactNode) => marked(children, claims, sources);
   const status = statusOf(summary);
+  const beatName = useBeatName();
   return (
     <div className="grid grid-cols-1 gap-x-10 lg:grid-cols-12">
       <article className="lg:col-span-8">
