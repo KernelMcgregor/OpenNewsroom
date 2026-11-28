@@ -1,6 +1,6 @@
 "use client";
 
-import { Newspaper, Palette, Plus, Send } from "lucide-react";
+import { Newspaper, Plus, Send } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
@@ -8,7 +8,6 @@ import { BeatNames } from "@/components/beat-names";
 import {
   Sidebar,
   SidebarContent,
-  SidebarFooter,
   SidebarGroup,
   SidebarGroupLabel,
   SidebarHeader,
@@ -110,17 +109,6 @@ export function DeskShell({ children, refresh = 0 }: { children: ReactNode; refr
                 </SidebarGroup>
               ) : null}
             </SidebarContent>
-            <SidebarFooter>
-              <SidebarMenu>
-                <SidebarMenuItem>
-                  <SidebarMenuButton asChild isActive={path.startsWith("/styleguide")}>
-                    <Link href="/styleguide" className="text-muted-foreground">
-                      <Palette /> Style guide
-                    </Link>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              </SidebarMenu>
-            </SidebarFooter>
           </Sidebar>
           <SidebarInset className="min-h-svh min-w-0 bg-desk-surface">
             <div className="flex items-center gap-2 px-4 pt-3 md:hidden">

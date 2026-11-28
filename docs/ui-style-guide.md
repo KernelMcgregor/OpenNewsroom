@@ -118,6 +118,8 @@ Before any product screen, build `/styleguide` in `apps/web`: a kitchen-sink pag
 
 Take Playwright screenshots of `/styleguide` in all three modes and stop for the owner's approval. Screens are built only after the style guide page is approved, and each screen PR includes light screenshots compared against this file.
 
+Done and approved (2026-11-28). The page was then removed at the owner's request (2026-11-28): it showed demo data in the real app. This file and the screen screenshots are the reference now.
+
 ## 9. Don'ts
 
 - Don't install a second component library or copy components from other glass kits.
