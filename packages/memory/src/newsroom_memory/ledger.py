@@ -10,6 +10,7 @@ story never going back to draft, say) is the pipeline's state machine, not the l
 """
 
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC
 from typing import Any
@@ -90,6 +91,19 @@ class StoryLedger:
         if row is None:
             return None
         return StoredStory(frontmatter=Story.model_validate(row.frontmatter), body=row.body)
+
+    def recent(
+        self, statuses: Iterable[str] | None = None, beat: str | None = None, limit: int = 100
+    ) -> list[StoredStory]:
+        """The newest stories first, optionally only those with these statuses or this beat."""
+        query = select(stories.c.frontmatter, stories.c.body).order_by(stories.c.created.desc())
+        if statuses is not None:
+            query = query.where(stories.c.status.in_(list(statuses)))
+        if beat is not None:
+            query = query.where(stories.c.beat == beat)
+        with self._engine.connect() as conn:
+            rows = conn.execute(query.limit(limit)).all()
+        return [StoredStory(Story.model_validate(r.frontmatter), r.body) for r in rows]
 
     def ids_with_status(self, status: str) -> list[str]:
         """Ids of stories with a status, oldest first."""

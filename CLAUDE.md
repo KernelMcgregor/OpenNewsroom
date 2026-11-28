@@ -14,6 +14,7 @@ Pitch: "A newsroom that remembers and fact-checks itself." Trust over volume, al
 - `docs/build-plan.md`: the order we build in. Work on the current slice only.
 - `docs/monorepo.md`: repo layout, tooling, workflow.
 - `docs/design.md`: UI design brief. Required reading for any frontend work.
+- `docs/ui-style-guide.md`: the binding visual rules (Pane, liquid glass). Where it differs from `design.md`, it wins.
 
 If a request conflicts with the spec, stop and ask. If a decision changes the spec, update `docs/spec.md` in the same change and add an ADR in `docs/adr/`.
 

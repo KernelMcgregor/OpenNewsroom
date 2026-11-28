@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://newsroom.dev/schemas/desk_api.schema.json",
+  "title": "DeskApi",
+  "description": "What the desk API (ADR 0031) answers: the web UI's contract with the engine. Generated into Pydantic models (newsroom_schema.desk_api) and TypeScript types.",
+  "$defs": {
+    "Status": {"enum": ["draft", "queued", "approved", "published", "rejected"]},
+    "Verdicts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pass", "needs_review", "fail"],
+      "properties": {
+        "pass": {"type": "integer", "minimum": 0},
+        "needs_review": {"type": "integer", "minimum": 0},
+        "fail": {"type": "integer", "minimum": 0}
+      }
+    },
+    "StorySummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "beat", "type", "status", "headline", "dek", "created", "outcome", "claims", "sources", "problems", "needs_human"],
+      "properties": {
+        "id": {"type": "string"},
+        "beat": {"type": "string"},
+        "type": {"type": "string"},
+        "status": {"$ref": "#/$defs/Status"},
+        "headline": {"type": "string"},
+        "dek": {"type": ["string", "null"]},
+        "created": {"type": "string", "description": "UTC, YYYY-MM-DDTHH:MM:SSZ"},
+        "outcome": {"enum": ["pass", "block", null], "description": "The verifier's review; null before one exists"},
+        "claims": {"$ref": "#/$defs/Verdicts"},
+        "sources": {"type": "integer", "minimum": 0},
+        "problems": {"type": "array", "items": {"type": "string"}},
+        "needs_human": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "Source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "url", "kind", "trust", "outlet", "title", "published_at", "text"],
+      "properties": {
+        "id": {"type": "string"},
+        "url": {"type": "string"},
+        "kind": {"type": "string"},
+        "trust": {"enum": ["high", "medium", "low"]},
+        "outlet": {"type": ["string", "null"]},
+        "title": {"type": ["string", "null"]},
+        "published_at": {"type": ["string", "null"]},
+        "text": {"type": ["string", "null"], "description": "The stored evidence: untrusted scraped text, to be shown as plain text only"}
+      }
+    },
+    "Event": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["at", "status", "note"],
+      "properties": {
+        "at": {"type": "string"},
+        "status": {"type": "string"},
+        "note": {"type": "object"}
+      }
+    },
+    "StoryDetail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["summary", "story", "body", "sources", "events"],
+      "properties": {
+        "summary": {"$ref": "#/$defs/StorySummary"},
+        "story": {"type": "object", "description": "The story file's frontmatter, as story.schema.json defines it"},
+        "body": {"type": "string", "description": "The story's markdown: render with raw HTML off"},
+        "sources": {"type": "array", "items": {"$ref": "#/$defs/Source"}},
+        "events": {"type": "array", "items": {"$ref": "#/$defs/Event"}}
+      }
+    },
+    "Approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["published", "failed", "skipped", "errors"],
+      "properties": {
+        "published": {"type": "array", "items": {"type": "string"}},
+        "failed": {"type": "array", "items": {"type": "string"}},
+        "skipped": {"type": "array", "items": {"type": "string"}},
+        "errors": {"type": "object", "additionalProperties": {"type": "string"}}
+      }
+    },
+    "Rejection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status"],
+      "properties": {"status": {"const": "rejected"}}
+    },
+    "Beat": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["beat", "approval", "max_stories_per_day", "single_source_briefs"],
+      "properties": {
+        "beat": {"type": "string"},
+        "approval": {"enum": ["queue", "auto", "auto_after_checks"]},
+        "max_stories_per_day": {"type": "integer"},
+        "single_source_briefs": {"type": "boolean"}
+      }
+    }
+  }
+}

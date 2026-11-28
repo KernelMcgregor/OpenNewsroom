@@ -18,6 +18,7 @@ dependencies = [
 [dependency-groups]
 dev = [
     "datamodel-code-generator>=0.102.0",
+    "httpx>=0.28",  # FastAPI's TestClient (apps/api tests)
     "jsonschema>=4.26.0",
     "mypy>=1.18",
     "psycopg[binary]>=3.2",  # Postgres + pgvector smoke test (ADR 0002)

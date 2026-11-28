@@ -1,6 +1,7 @@
 """Load and validate a beat pack: the folder that teaches the newsroom one topic (spec: Beat
 packs). Every problem is collected and reported together, each with its file and field."""
 
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,14 @@ class BeatPack:
     index: EntityIndex
     templates: dict[str, str] = field(default_factory=dict)  # story_types/<type>.md
     news: str = ""  # news.md: what counts as news on this beat, for the desk (ADR 0026)
+
+
+def find_pack(name: str, search: tuple[Path, ...]) -> Path | None:
+    """A beat pack's folder. A bare name is only looked up in the beats folders, so a stray
+    local folder can't shadow a real pack. Anything with a path separator is a path."""
+    is_path = os.sep in name or "/" in name or name in (".", "..")
+    candidates = [Path(name)] if is_path else [d / name for d in search]
+    return next((c for c in candidates if (c / "beat.yaml").is_file()), None)
 
 
 def load_beat(root: Path) -> BeatPack:
