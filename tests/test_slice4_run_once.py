@@ -12,6 +12,7 @@ import pytest
 
 from newsroom_agents.models import Models, ScriptedModel
 from newsroom_core.beatpack import load_beat
+from newsroom_core.beats import BeatLibrary
 from newsroom_core.home import open_home
 from newsroom_core.queue import Queue, QueueError
 from newsroom_memory.ledger import StoryLedger
@@ -40,6 +41,9 @@ def run(
     # The fixture posts are dated 2026-11-24; look back far enough to find them from today.
     hours = (datetime.now(UTC) - datetime(2026, 11, 24, tzinfo=UTC)).total_seconds() / 3600 + 1
     home = tmp_path / "home"
+    added = open_home(home)  # beats are added, never found (ADR 0034)
+    BeatLibrary(added).import_folder(REPO / "beats" / "examples" / "city-hall", datetime.now(UTC))
+    added.engine.dispose()
     code = cli.main(["run", "city-hall", "--once", "--offline", "--hours", str(hours),
                      "--home", str(home), "--beats-dir", str(REPO / "beats")])  # fmt: skip
     return code, home

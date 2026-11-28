@@ -46,7 +46,7 @@ from newsroom_agents.models import (
 from newsroom_agents.probe import REASONS, Prober
 from newsroom_connectors import FactSourceError
 from newsroom_core.beatpack import BeatPackError
-from newsroom_core.beats import BeatLibrary, import_new_beats
+from newsroom_core.beats import BeatLibrary
 from newsroom_core.home import Home
 from newsroom_core.probe.examples import DryRun, Example, Sweep
 from newsroom_core.probe.playback import describe
@@ -146,9 +146,7 @@ def create_app(
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(hosts))
     ledger = StoryLedger(home.engine)
     events = EventLog(home.engine)
-    library = BeatLibrary(home)
-    # The first time this newsroom sees a pack folder, it becomes a beat (ADR 0034).
-    import_new_beats(library, beats_dirs, warn=log.warning)
+    library = BeatLibrary(home)  # beats come from Add a beat, or `newsroom beat import`
     store = EvidenceStore(home.engine)
     one_at_a_time = threading.Lock()  # approvals, rejections and probe steps: one at a time
     probes = ProbeStore(home.engine)
