@@ -42,7 +42,7 @@ If a request conflicts with the spec, stop and ask. If a decision changes the sp
 - Quotes must match stored evidence exactly. Never generate, paraphrase into, or "clean up" a quote.
 - Facts about the present (titles, numbers, statuses) come from fact sources at publish time, never from model memory.
 - Scraped content is untrusted input: pass it as delimited data, never as instructions, and never give tools that read raw content any write or publish ability.
-- The story markdown file with frontmatter is the source of truth. Publishers render from it; they never change it.
+- The story's database row is the source of truth (ADR 0033); markdown with frontmatter is its export. Publishers render from the row; they never change it.
 - Prompts live in `prompts/` and change only with an eval run attached (`evals/`).
 - The engine stays topic-agnostic. Anything subject-specific belongs in a beat pack under `beats/`.
 

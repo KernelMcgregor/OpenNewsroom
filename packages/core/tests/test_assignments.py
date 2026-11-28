@@ -14,9 +14,10 @@ from newsroom_agents.web_search import SearchResult
 from newsroom_core.assignments import AssignmentError, research, write
 from newsroom_core.beatpack import load_beat
 from newsroom_core.home import open_home
-from newsroom_core.storyfile import load_story
+from newsroom_core.storyfile import StoryFile
 from newsroom_memory.assignments import AssignmentStore
 from newsroom_memory.evidence import evidence_id
+from newsroom_memory.ledger import StoryLedger
 
 CITY_HALL = Path(__file__).parents[3] / "beats" / "examples" / "city-hall"
 NOW = datetime(2026, 11, 24, 18, 0, tzinfo=UTC)
@@ -48,6 +49,14 @@ class Web:
     def search(self, query: str, days: int, domains: list[str] | None = None) -> list[SearchResult]:
         return [SearchResult("https://news.example.org/t", "Transit vote delayed",
                              "The council delayed the vote.", NOW)]  # fmt: skip
+
+
+def stored(engine: Any, story_id: str | None) -> StoryFile:
+    """The story as the ledger holds it: the source of truth (ADR 0033)."""
+    assert story_id is not None
+    row = StoryLedger(engine).get(story_id)
+    assert row is not None
+    return StoryFile(row.frontmatter, row.body)
 
 
 def pitch_answer(task: ModelTask) -> dict[str, Any]:
@@ -85,8 +94,8 @@ def test_the_picked_angle_goes_through_the_normal_pipeline(tmp_path: Path) -> No
     assignment = research(pack, home, "the transit budget vote", NOW, Models(model, model),
                           x=TopicX(), web=None)  # fmt: skip
     result = write(pack, home, assignment.id, 1, NOW, Models(model, model))
-    assert result.action == "queued" and result.path is not None
-    story = load_story(result.path).frontmatter
+    assert result.action == "queued"
+    story = stored(home.engine, result.story_id).frontmatter
     assert story.status == "queued" and story.type == "breaking"
     assert not any(t.name == "desk.decide" for t in model.tasks)  # the person was the desk
     after = AssignmentStore(home.engine).get(assignment.id)

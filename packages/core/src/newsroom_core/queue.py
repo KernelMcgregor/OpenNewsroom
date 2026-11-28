@@ -6,6 +6,10 @@ story the verifier still fails needs an explicit override, recorded with who gav
 publish is logged as it happens; an approved story whose channels didn't all publish can be
 approved again, which re-checks it and retries only those channels. One person at a time: two
 simultaneous approvals aren't guarded against yet (the API and worker will need that).
+
+The story's ledger row is the story (ADR 0033): every change is validated and saved there.
+When a story goes live it is also exported as a markdown file to the home's `stories/`, the
+portable copy other tools read; the export never feeds back into the row.
 """
 
 import os
@@ -22,7 +26,7 @@ from newsroom_agents.writer import Draft, DraftClaim
 from newsroom_connectors import open_fact_source
 from newsroom_core.beatpack import BeatPack
 from newsroom_core.home import Home
-from newsroom_core.storyfile import StoryFile, load_story, save_story
+from newsroom_core.storyfile import StoryFile, export_story, validate_story
 from newsroom_memory.events import EventLog
 from newsroom_memory.evidence import EvidenceStore
 from newsroom_memory.ledger import StoryLedger
@@ -62,29 +66,28 @@ class QueueItem:
     blocked: bool
     problems: list[str]
     needs_human: list[str]
-    path: Path
 
 
 @dataclass(frozen=True)
 class Approval:
-    path: Path
     published: list[str]
     failed: list[str]
     skipped: list[str]  # publishers the beat names that aren't set up
     errors: dict[str, str] = field(default_factory=dict)  # why each failed channel failed
+    export: Path | None = None  # the markdown copy, once the story is live
 
 
 class Queue:
     def __init__(
         self,
         engine: Engine,
-        stories_dir: Path,
+        exports_dir: Path,
         site_dir: Path,
         site_url: str | None = None,
         x_thread: XThread | None = None,
         webhook: Webhook | None = None,
     ) -> None:
-        self._stories = stories_dir
+        self._exports = exports_dir
         self._ledger = StoryLedger(engine)
         self._events = EventLog(engine)
         self._store = EvidenceStore(engine)
@@ -97,29 +100,28 @@ class Queue:
     def pending(self) -> list[QueueItem]:
         items = []
         for story_id in self._ledger.ids_with_status("queued"):
-            path = self.path(story_id)
-            front = load_story(path).frontmatter
+            front = self.story(story_id).frontmatter
             review = front.review
             items.append(QueueItem(
                 story_id, front.headline, front.created,
                 blocked=review is not None and review.outcome == "block",
                 problems=list(review.problems) if review else [],
-                needs_human=list(review.needs_human) if review else [], path=path,
+                needs_human=list(review.needs_human) if review else [],
             ))  # fmt: skip
         return items
 
-    def path(self, story_id: str) -> Path:
-        for event in reversed(self._events.history(story_id)):
-            if event.status == "queued" and "path" in event.note:
-                return self._stories / str(event.note["path"])  # relative to the stories folder
-        raise QueueError(f"{story_id} is not a story the pipeline queued")
+    def story(self, story_id: str) -> StoryFile:
+        """The story as stored: its row is the source of truth (ADR 0033)."""
+        row = self._ledger.get(story_id)
+        if row is None:
+            raise QueueError(f"no story {story_id}")
+        return StoryFile(row.frontmatter, row.body)
 
     def approve(
         self, story_id: str, pack: BeatPack, now: datetime, by: str, despite_problems: bool = False
     ) -> Approval:
         now = _utc(now)
-        path = self.path(story_id)
-        story = load_story(path)
+        story = self.story(story_id)
         status = story.frontmatter.status
         done = {n for n, c in (story.frontmatter.channels or {}).items() if c.status == "published"}
         # A retry: approved before, and a channel the beat names that's set up here hasn't gone out.
@@ -148,7 +150,7 @@ class Queue:
             story = _with(story, status="approved")
         else:
             story = _with(story, status="approved", review=_review(check), claims=_claims(check))
-        self._save(story, path)
+        self._save(story)
         self._events.record(story_id, "approved", now, by=by, despite_problems=override,
                             outcome=check.outcome, retry=retry)  # fmt: skip
 
@@ -165,7 +167,7 @@ class Queue:
                 continue
             if channels.get(name, {}).get("status") == "published":
                 continue  # a retry publishes only what didn't go out
-            if name in went_out:  # posted, but the story file never heard: record, don't repost
+            if name in went_out:  # posted, but the story never heard: record, don't repost
                 channels[name] = went_out[name]
                 published.append(name)
                 continue
@@ -174,7 +176,7 @@ class Queue:
                 failed.append(name)
                 errors[name] = (f"{name} partly went out earlier (first post "
                                 f"{earlier['remote_id']}): finish or delete it by hand; to post it "
-                                "again, remove the channel from the story file")  # fmt: skip
+                                "again, remove the channel from the story")  # fmt: skip
                 continue
             try:
                 # Rendered with the channels as they stand: x_thread links to the site's page.
@@ -202,15 +204,21 @@ class Queue:
         live = any(c.get("status") == "published" for c in channels.values())
         story = _with(story, status="published" if live else "approved", channels=channels or None)
         try:
-            self._save(story, path)
+            self._save(story)
         except Exception as exc:
             self._events.record(story_id, "save_failed", now, error=str(exc), channels=channels)
             raise
-        return Approval(path, published, failed, skipped, errors)
+        export = None
+        if live:
+            # The portable copy; a failure here never undoes a publish that happened.
+            try:
+                export = export_story(story, self._exports)
+            except OSError as exc:
+                self._events.record(story_id, "export_failed", now, error=str(exc))
+        return Approval(published, failed, skipped, errors, export)
 
     def reject(self, story_id: str, now: datetime, by: str, reason: str) -> None:
-        path = self.path(story_id)
-        story = load_story(path)
+        story = self.story(story_id)
         front = story.frontmatter
         never_live = front.status == "approved" and not any(
             c.status == "published" for c in (front.channels or {}).values()
@@ -218,7 +226,7 @@ class Queue:
         if front.status != "queued" and not never_live:
             raise QueueError(f"{story_id} is {front.status}: only a queued story, or an approved "
                              "one that never went live, can be rejected")  # fmt: skip
-        self._save(_with(story, status="rejected"), path)
+        self._save(_with(story, status="rejected"))
         self._events.record(story_id, "rejected", _utc(now), by=by, reason=reason)
 
     def _went_out(self, story_id: str) -> dict[str, dict[str, Any]]:
@@ -243,8 +251,8 @@ class Queue:
         draft = Draft(front.headline, front.dek or "", story.body.strip(), claims)
         return Verifier(facts).verify(draft, evidence)
 
-    def _save(self, story: StoryFile, path: Path) -> None:
-        save_story(story, path)
+    def _save(self, story: StoryFile) -> None:
+        validate_story(story)
         self._ledger.save(story.frontmatter, story.body)
 
 

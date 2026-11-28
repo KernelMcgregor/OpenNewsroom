@@ -13,6 +13,7 @@ from newsroom_core.beatpack import load_beat
 from newsroom_core.home import open_home
 from newsroom_core.run import run_once
 from newsroom_core.storyfile import load_story
+from newsroom_memory.ledger import StoryLedger
 
 CITY_HALL = Path(__file__).parents[3] / "beats" / "examples" / "city-hall"
 NOW = datetime(2026, 11, 24, 18, 0, tzinfo=UTC)
@@ -46,9 +47,10 @@ def test_one_sweep_queues_a_verified_story(tmp_path: Path) -> None:
         offline=True,
     )
     assert (report.candidates, report.queued, report.blocked, report.skipped) == (1, 1, 0, 0)
-    [path] = (home.stories).rglob("*.md")
-    review = load_story(path).frontmatter.review
+    [story] = StoryLedger(home.engine).recent()
+    review = story.frontmatter.review
     assert review is not None and review.outcome == "pass"
+    assert not home.stories.exists() or not any(home.stories.rglob("*.md"))  # no file until live
 
 
 def test_a_second_sweep_can_only_build_on_what_is_not_covered(tmp_path: Path) -> None:
@@ -455,8 +457,8 @@ def _gate(tmp_path: Path, monkeypatch: Any, approval: str, clean: bool) -> tuple
 
 
 def _status(home: Any) -> str:
-    [path] = home.stories.rglob("*.md")
-    return str(load_story(path).frontmatter.status)
+    [story] = StoryLedger(home.engine).recent()
+    return str(story.frontmatter.status)
 
 
 def test_with_the_gate_off_a_clean_story_waits_for_a_person(
@@ -474,8 +476,10 @@ def test_with_the_gate_on_a_clean_story_publishes_on_its_own(
     assert any("published on its own" in line for line in report.lines)
     from newsroom_memory.events import EventLog
 
-    [path] = home.stories.rglob("*.md")
-    story_id = load_story(path).frontmatter.id
+    [story] = StoryLedger(home.engine).recent()
+    story_id = story.frontmatter.id
+    [export] = home.stories.rglob("*.md")  # published: the markdown copy is written
+    assert load_story(export).frontmatter.status == "published"
     approved = next(e for e in EventLog(home.engine).history(story_id) if e.status == "approved")
     assert approved.note["by"] == "newsroom (auto)"
 
@@ -542,7 +546,7 @@ def test_an_auto_approval_that_reached_no_channel_is_an_error(
     from newsroom_core.queue import Approval, Queue
 
     def nowhere(self: Queue, story_id: str, *args: Any, **kwargs: Any) -> Any:
-        return Approval(Path("x"), [], ["site_markdown"], [], {"site_markdown": "disk full"})
+        return Approval([], ["site_markdown"], [], {"site_markdown": "disk full"})
 
     monkeypatch.setattr(Queue, "approve", nowhere)
     report, _ = _gate(tmp_path, monkeypatch, "auto_after_checks", clean=True)

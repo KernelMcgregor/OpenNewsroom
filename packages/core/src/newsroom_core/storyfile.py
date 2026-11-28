@@ -1,9 +1,10 @@
 """Story markdown files: YAML frontmatter validated against the story schema, then a body.
 
-The file is the source of truth (spec: Output format). Loading checks the JSON Schema, the
-generated model and cross-field rules; saving checks the same before anything touches disk.
-The body is kept exactly as written. Saving does not enforce the publish gate: only the
-verifier or a human approval may move a story to approved (CLAUDE.md hard rules).
+The story's row in the ledger is the source of truth (ADR 0033); this is its portable format,
+exported when a story is published and readable by other people's tools. `validate_story` is
+the one check every story passes before it's stored: the JSON Schema, the generated model and
+cross-field rules. The body is kept exactly as written. Nothing here enforces the publish gate:
+only the verifier or a human approval may move a story to approved (CLAUDE.md hard rules).
 """
 
 import os
@@ -88,6 +89,32 @@ def load_story(path: Path) -> StoryFile:
         raise StoryFileError(f"{path}: not valid UTF-8: {exc}") from exc
     except StoryFileError as exc:
         raise StoryFileError(f"{path}: {exc}") from exc
+
+
+def validate_story(story: StoryFile) -> None:
+    """Raise StoryFileError unless the story passes the schema and the cross-field rules."""
+    _validate(_as_data(story.frontmatter))
+
+
+def export_story(story: StoryFile, folder: Path) -> Path:
+    """Write the story as `folder/YYYY/MM/DD/<slug>.md` and return the path. The story's own
+    earlier export is overwritten; another story's file with the same slug is never touched."""
+    from newsroom_core.ids import slugify
+
+    day = folder / story.frontmatter.created.strftime("%Y/%m/%d")
+    slug = slugify(story.frontmatter.headline)
+    path, n = day / f"{slug}.md", 2
+    while path.exists() and _story_id(path) != story.frontmatter.id:
+        path, n = day / f"{slug}-{n}.md", n + 1
+    save_story(story, path)
+    return path
+
+
+def _story_id(path: Path) -> str | None:
+    try:
+        return load_story(path).frontmatter.id
+    except (StoryFileError, OSError):
+        return None
 
 
 def save_story(story: StoryFile, path: Path) -> None:

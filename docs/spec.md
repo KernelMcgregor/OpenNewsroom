@@ -313,9 +313,9 @@ Good articles come from a writing system, not one clever prompt: structured inpu
 
 ## Output format and publishers
 
-The source of truth for every story is one markdown file with YAML frontmatter. Publishers are small plug-ins that turn that file into a channel's format. Users add API keys only for the channels they want, and contributors can add a publisher without touching the core.
+The source of truth for every story is its row in the database (ADR 0033), in the shape of one markdown file with YAML frontmatter, which is also how a story is exported once it goes live. Publishers are small plug-ins that turn the story into a channel's format. Users add API keys only for the channels they want, and contributors can add a publisher without touching the core.
 
-**Story file** (`stories/2026/11/24/transit-budget-vote-delayed.md`):
+**Story file**, as exported (`stories/2026/11/24/transit-budget-vote-delayed.md`):
 
 ``` markdown
 ---
@@ -363,7 +363,7 @@ The full contract is the JSON Schema in `packages/schema` (`story.schema.json`);
 
 **Approval queue.** A minimal web UI (or CLI, then a Telegram/Discord bot) lists queued stories with their claim checks highlighted. Approve, edit or reject. Every decision is logged and fed back into the beat's style guide.
 
-**How paid tools publish, and how we match it.** Paid tools push straight to CMS APIs (a WordPress plugin or REST API, Ghost, Webflow, Shopify, Wix), as drafts or live, with a time gap between posts. For anything else they fire a signed webhook with retries. We do the same: markdown is the master copy, publisher plug-ins call each platform's API, and the `webhook` publisher sends HMAC-signed JSON with automatic retries, so any site can verify and receive stories. A `schedule_gap` setting spaces posts out.
+**How paid tools publish, and how we match it.** Paid tools push straight to CMS APIs (a WordPress plugin or REST API, Ghost, Webflow, Shopify, Wix), as drafts or live, with a time gap between posts. For anything else they fire a signed webhook with retries. We do the same: the story row is the master copy, publisher plug-ins call each platform's API, and the `webhook` publisher sends HMAC-signed JSON with automatic retries, so any site can verify and receive stories. A `schedule_gap` setting spaces posts out.
 
 ## Media: embeds, images and video
 

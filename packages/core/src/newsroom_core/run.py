@@ -129,7 +129,7 @@ def run_once(
             for m in (models.small, models.strong)
         )
         # The strong model also judges claims (ADR 0016), inside the same budget.
-        pipeline = Pipeline.open(pack, home.engine, home.stories, small, strong, judge=strong,
+        pipeline = Pipeline.open(pack, home.engine, small, strong, judge=strong,
                                  editor=strong)  # fmt: skip
         feeds = None if offline else HttpFeedFetcher()
         search_key = os.environ.get("TAVILY_API_KEY")
@@ -192,7 +192,7 @@ def run_once(
             report.blocked += result.action == "blocked"
             made_today += 1
             label = "BLOCKED" if result.action == "blocked" else "queued"
-            report.lines.append(f"{label} {result.story_id}: {result.path}")
+            report.lines.append(f"{label} {result.story_id}")
             if queue is not None and result.story_id and _may_publish_alone(pack, result, report):
                 _publish_alone(queue, pack, result.story_id, now, report)
     _record(log, pack, lane, now, report, clean)

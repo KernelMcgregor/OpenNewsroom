@@ -128,7 +128,7 @@ def write(
     decision = DeskDecision("pitch", f"assigned: {assignment.topic}", chosen.story_type,  # type: ignore[arg-type]
                             chosen.angle, None, candidate.evidence_ids)  # fmt: skip
     budgeted = _budgeted(pack, home, models, now)
-    pipeline = Pipeline.open(pack, home.engine, home.stories, budgeted.small, budgeted.strong,
+    pipeline = Pipeline.open(pack, home.engine, budgeted.small, budgeted.strong,
                              judge=budgeted.strong, editor=budgeted.strong)  # fmt: skip
     result = pipeline.process(candidate, now, decision=decision)
     if result.story_id is not None:

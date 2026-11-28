@@ -3,7 +3,7 @@
 Date: 2026-11-25
 
 ## Status
-Accepted
+Accepted. Since ADR 0033 the story's database row is the source of truth, and this file format is its export.
 
 ## Context
 The story markdown file is the source of truth, and other people's tools (static sites, webhooks, CMS plug-ins) will read it. The spec's example frontmatter left a few things open: nothing records the date that decides the file's `stories/YYYY/MM/DD/` folder, there's no way to evolve the format, the allowed values of several fields aren't listed, and a claim's `via` is a single string in one place and a list in another.

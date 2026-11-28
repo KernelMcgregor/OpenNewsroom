@@ -21,7 +21,6 @@ import hashlib
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any, Literal
 
 from sqlalchemy import Engine
@@ -39,8 +38,8 @@ from newsroom_agents.verifier import Verification, Verifier, count_owners
 from newsroom_agents.writer import TARGET_WORDS, Brief, Draft, Writer, split_style
 from newsroom_connectors import FactSource, open_fact_source
 from newsroom_core.beatpack import BeatPack
-from newsroom_core.ids import new_story_id, slugify
-from newsroom_core.storyfile import StoryFile, save_story
+from newsroom_core.ids import new_story_id
+from newsroom_core.storyfile import StoryFile, validate_story
 from newsroom_memory.events import EventLog
 from newsroom_memory.evidence import EvidenceStore, StoredEvidence
 from newsroom_memory.ledger import StoryLedger
@@ -56,7 +55,6 @@ DEFAULT_DISCLOSURE = "Researched and drafted with AI agents, checked by the news
 class Result:
     action: Literal["skipped", "queued", "blocked"]
     story_id: str | None
-    path: Path | None
     verification: Verification | None
     reason: str
     thin: bool = False  # one source: never published without a person (ADR 0022)
@@ -73,13 +71,11 @@ class Pipeline:
         desk: Desk,
         writer: Writer,
         verifier: Verifier,
-        stories_dir: Path,
         editor: WritingJudge | None = None,
         corroborator: Corroborates | None = None,
     ) -> None:
         self.pack, self.facts, self.store, self.ledger = pack, facts, store, ledger
         self.events, self.desk, self.writer, self.verifier = events, desk, writer, verifier
-        self.stories_dir = stories_dir
         self.editor = editor  # the editor pass: flags sentences, never rewrites
         # Looks for a second outlet before a one-outlet story is written (ADR 0030); set by
         # the run when it has web search.
@@ -90,7 +86,6 @@ class Pipeline:
         cls,
         pack: BeatPack,
         engine: Engine,
-        stories_dir: Path,
         small: Model,
         strong: Model,
         judge: Model | None = None,
@@ -120,7 +115,6 @@ class Pipeline:
                 load_prompt("writer-edit"),
             ),
             Verifier(facts, judge=claim_judge, extractor=extractor, consistency=consistency),
-            stories_dir,
             WritingJudge(editor, load_prompt("judge-writing")) if editor else None,
         )
 
@@ -146,11 +140,11 @@ class Pipeline:
             if not fresh:
                 reason = "every item is already cited by one of our stories"
                 self.events.record(key, "rejected", now, reason=reason)
-                return Result("skipped", None, None, None, reason)
+                return Result("skipped", None, None, reason)
             decision = replace(decision, evidence_ids=fresh)
         if decision.action == "skip":
             self.events.record(key, "rejected", now, reason=decision.reason)
-            return Result("skipped", None, None, None, decision.reason)
+            return Result("skipped", None, None, decision.reason)
         if not (decision.story_type and decision.angle):
             raise ValueError("the desk pitched a story without a type or angle")
         thread, decision = self._thread(candidate, decision, threads)
@@ -160,7 +154,7 @@ class Pipeline:
         decision, lead, thin = self._sourcing(candidate, decision, evidence, added)
         if lead:
             self.events.record(key, "rejected", now, reason=lead)
-            return Result("skipped", None, None, None, lead)
+            return Result("skipped", None, None, lead)
         coverage = self._with_followed(coverage, decision.follows)
 
         story_id = new_story_id(now)
@@ -224,24 +218,21 @@ class Pipeline:
 
         story = self._story(story_id, now, candidate, decision.story_type, draft, verification,
                             by_id, decision.follows, thread)  # fmt: skip
-        path = self._path(now, draft.headline)
-        save_story(story, path)
+        validate_story(story)
         saved = False
         try:
+            # The row is the story (ADR 0033); it and its queued event stand or fall together.
             self.ledger.save(story.frontmatter, story.body)
             saved = True
             log(story_id, "queued", now, outcome=verification.outcome, blocked=blocked,
                 problems=list(verification.problems),
-                human_reasons=list(verification.human_reasons),
-                path=path.relative_to(self.stories_dir).as_posix())  # fmt: skip
+                human_reasons=list(verification.human_reasons))  # fmt: skip
         except Exception:
-            # File, ledger row and queued event stand or fall together.
-            path.unlink(missing_ok=True)
             if saved:
                 self.ledger.delete(story_id)
             raise
         reason = "blocked: " + "; ".join(verification.problems) if blocked else decision.reason
-        return Result("blocked" if blocked else "queued", story_id, path, verification, reason,
+        return Result("blocked" if blocked else "queued", story_id, verification, reason,
                       thin)  # fmt: skip
 
     def _corroborated(
@@ -485,14 +476,6 @@ class Pipeline:
         if thread:
             data["thread"] = thread
         return StoryFile(Story.model_validate(data), f"\n{draft.body.strip()}\n")
-
-    def _path(self, now: datetime, headline: str) -> Path:
-        folder = self.stories_dir / now.strftime("%Y/%m/%d")
-        slug = slugify(headline)
-        path, n = folder / f"{slug}.md", 2
-        while path.exists():
-            path, n = folder / f"{slug}-{n}.md", n + 1
-        return path
 
 
 def _went_out(story: Story) -> bool:

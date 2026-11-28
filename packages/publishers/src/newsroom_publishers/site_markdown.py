@@ -1,5 +1,6 @@
 """site_markdown: writes an approved story as a markdown page for a static site (Astro, Next,
-Hugo). The story file stays the source of truth; this renders from it and never changes it.
+Hugo). The story's row stays the source of truth (ADR 0033); this renders from it and never
+changes it.
 
 render is pure and deterministic and refuses anything not approved; publish writes the page
 atomically inside the site folder and reports where it went. Internal fields (status, the

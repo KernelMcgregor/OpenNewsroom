@@ -12,8 +12,8 @@ from newsroom_agents.scout import FixtureXSource, Scout
 from newsroom_core.beatpack import load_beat
 from newsroom_core.home import open_home
 from newsroom_core.pipeline import Pipeline
-from newsroom_core.storyfile import load_story
 from newsroom_memory.evidence import EvidenceStore
+from newsroom_memory.ledger import StoryLedger
 from newsroom_worker.cli import main
 
 REPO = Path(__file__).parents[3]
@@ -44,7 +44,7 @@ def queue_one(tmp_path: Path, answers: dict[str, Any]) -> tuple[Path, str]:
         .candidates
     )
     model = ScriptedModel(answers)
-    result = Pipeline.open(pack, home.engine, home.stories, model, model).process(candidate, NOW)
+    result = Pipeline.open(pack, home.engine, model, model).process(candidate, NOW)
     home.engine.dispose()
     assert result.story_id
     return home.root, result.story_id
@@ -92,8 +92,8 @@ def test_reject(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     common = ["--home", str(root), "--beats-dir", str(REPO / "beats")]
     code, out = cli(["queue", "reject", story_id, "--reason", "duplicate", *common], capsys)
     assert code == 0 and "rejected" in out
-    [path] = (root / "stories").rglob("*.md")
-    assert load_story(path).frontmatter.status == "rejected"
+    row = StoryLedger(open_home(root).engine).get(story_id)
+    assert row is not None and row.frontmatter.status == "rejected"
     code, out = cli(["queue", "approve", story_id, *common], capsys)
     assert code == 1 and "rejected" in out
 

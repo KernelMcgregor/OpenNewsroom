@@ -18,7 +18,7 @@ from newsroom_core.home import DEFAULT_HOME, Home, open_home
 from newsroom_core.queue import Queue, QueueError, open_queue
 from newsroom_core.run import GATE_ON, RunReport, run_once
 from newsroom_core.scheduler import BeatLocked, Scheduler, beat_lock
-from newsroom_core.storyfile import StoryFileError, load_story
+from newsroom_core.storyfile import StoryFileError, render_story
 from newsroom_memory.assignments import Assignment, AssignmentStore
 from newsroom_memory.events import EventLog
 from newsroom_memory.usage import UsageLedger
@@ -259,9 +259,7 @@ def run_assign(args: argparse.Namespace) -> int:
         with beat_lock(home, pack.beat.beat):  # never alongside a sweep of the same beat
             result = write(pack, home, args.assignment_id, args.angle, now, models)
         label = {"queued": "queued", "blocked": "BLOCKED", "skipped": "not written"}[result.action]
-        print(
-            f"{args.assignment_id}: {label} {result.story_id or ''} {result.path or result.reason}"
-        )
+        print(f"{args.assignment_id}: {label} {result.story_id or result.reason}")
         if result.action != "skipped":
             print("review it with: newsroom queue list")
         return 0
@@ -349,9 +347,7 @@ def run_queue(args: argparse.Namespace) -> int:
                     print(f"    - needs you: {reason}")
             return 0
         if args.queue_command == "show":
-            path = queue.path(args.story_id)
-            print(f"{path}\n")
-            print(path.read_text(encoding="utf-8"))
+            print(render_story(queue.story(args.story_id)))
             print("history:")
             for event in EventLog(home.engine).history(args.story_id):
                 print(f"  {event.at:%Y-%m-%d %H:%M}  {event.status}")
@@ -360,7 +356,7 @@ def run_queue(args: argparse.Namespace) -> int:
             queue.reject(args.story_id, now, by=args.by, reason=args.reason)
             print(f"{args.story_id}: rejected ({args.reason})")
             return 0
-        story = load_story(queue.path(args.story_id))
+        story = queue.story(args.story_id)
         root = find_pack(story.frontmatter.beat, (args.beats_dir, args.beats_dir / "examples"))
         if root is None:
             print(f"no beat pack {story.frontmatter.beat!r} in {args.beats_dir}", file=sys.stderr)
@@ -373,6 +369,8 @@ def run_queue(args: argparse.Namespace) -> int:
         print(f"{args.story_id}: approved")
         for name in approval.published:
             print(f"  published to {name}")
+        if approval.export:
+            print(f"  markdown copy: {approval.export}")
         for name in approval.failed:
             print(f"  FAILED to publish to {name}: {approval.errors.get(name, 'see the log')}")
         for name in approval.skipped:
