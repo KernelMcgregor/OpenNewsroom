@@ -38,6 +38,7 @@ from datetime import UTC, datetime
 from typing import Literal
 from urllib.parse import urlparse
 
+from newsroom_agents.articles import site
 from newsroom_agents.claim_judge import ClaimJudge, Passage
 from newsroom_agents.extractor import ClaimExtractor
 from newsroom_agents.models import ModelError, ModelUnavailable
@@ -489,7 +490,7 @@ def _backed(
                 if ref in evidence and evidence[ref].item.kind != "search_result"
                 and evidence[ref].item.trust != "low"]  # fmt: skip
 
-    if len({_owner(e) for c in passing for e in sources(c)}) >= 2:
+    if count_owners(e for c in passing for e in sources(c)) >= 2:
         return True
     with_sources = [c for c in passing if sources(c)]
     return bool(with_sources) and all(
@@ -497,8 +498,41 @@ def _backed(
     )
 
 
-def _owner(e: StoredEvidence) -> str:
-    return (e.item.source or urlparse(e.item.url).netloc).casefold()
+def owner(e: StoredEvidence) -> str:
+    """Who stands behind a piece of evidence, for "independent" sources: an X account for a
+    post, the website for anything else (ADR 0030). One outlet counts once, whatever name its
+    feed gives it and whichever of its hosts a page is on."""
+    if e.item.kind == "x_post" and e.item.source:
+        return e.item.source.casefold()
+    host = urlparse(e.item.url).hostname or ""
+    return site(host) if host else (e.item.source or "").casefold()
+
+
+def count_owners(items: Iterable[StoredEvidence]) -> int:
+    """How many independent owners some evidence has (ADR 0030). Two items share an owner
+    when they share a website or a feed's name for its outlet (an X post: its account), so one
+    outlet counts once whether its feed links to two domains or its pages are stored under two
+    names. Never less strict than either rule alone."""
+    items = list(items)
+    parent = list(range(len(items)))
+
+    def root(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    first: dict[str, int] = {}
+    for i, e in enumerate(items):
+        keys = {f"owner:{owner(e)}"}
+        if e.item.kind != "x_post" and e.item.source:
+            keys.add(f"name:{' '.join(e.item.source.casefold().split())}")
+        for key in keys:
+            if key in first:
+                parent[root(i)] = root(first[key])
+            else:
+                first[key] = i
+    return len({root(i) for i in range(len(items))})
 
 
 def _well_sourced(cited: list[StoredEvidence]) -> bool:
@@ -507,7 +541,7 @@ def _well_sourced(cited: list[StoredEvidence]) -> bool:
         return True
     # A low-trust post is a lead (spec: tweets are leads; ADR 0026): echoing a claim doesn't
     # make it a second source.
-    return len({_owner(e) for e in cited if e.item.trust != "low"}) >= 2
+    return count_owners(e for e in cited if e.item.trust != "low") >= 2
 
 
 # --- facts in text: dates, scores and numbers, compared by meaning ---

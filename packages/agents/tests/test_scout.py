@@ -300,7 +300,7 @@ class FakeSearch:
         self.results, self.fail = results, fail
         self.asked: list[str] = []
 
-    def search(self, query: str, days: int) -> list[Any]:
+    def search(self, query: str, days: int, domains: list[str] | None = None) -> list[Any]:
         self.asked.append(query)
         if self.fail:
             raise RuntimeError("search provider down")
@@ -342,7 +342,7 @@ def test_a_spent_search_budget_stops_the_seeds_and_old_or_claimed_hits_are_dropp
     from newsroom_agents.web_search import SearchBudgetExceeded, SearchResult
 
     class Budgeted(FakeSearch):
-        def search(self, query: str, days: int) -> list[Any]:
+        def search(self, query: str, days: int, domains: list[str] | None = None) -> list[Any]:
             self.asked.append(query)
             if query == "flaky":
                 raise RuntimeError("timeout")

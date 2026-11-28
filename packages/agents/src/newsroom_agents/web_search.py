@@ -37,7 +37,9 @@ class SearchResult:
 
 
 class WebSearch(Protocol):
-    def search(self, query: str, days: int) -> list[SearchResult]: ...
+    def search(
+        self, query: str, days: int, domains: list[str] | None = None
+    ) -> list[SearchResult]: ...
 
 
 class SearchError(RuntimeError):
@@ -79,13 +81,17 @@ class TavilySearch:
         self._key, self._beat, self._budget = key, beat, searches_per_day
         self._usage, self._now, self._post = usage, now, post or _http_post
 
-    def search(self, query: str, days: int) -> list[SearchResult]:
+    def search(self, query: str, days: int, domains: list[str] | None = None) -> list[SearchResult]:
+        """Recent news for `query`, only on `domains` when given (corroboration, ADR 0030)."""
         now = self._now()
         spent = int(self._usage.today(self._beat, "searches", now))
         if spent >= self._budget:
             raise SearchBudgetExceeded(f"daily search budget reached ({spent} of {self._budget})")
         self._usage.add(self._beat, "searches", 1, now)
-        body = {"query": query, "topic": "news", "days": days, "max_results": MAX_RESULTS}
+        body: dict[str, Any] = {"query": query, "topic": "news", "days": days,
+                                "max_results": MAX_RESULTS}  # fmt: skip
+        if domains:
+            body["include_domains"] = list(domains)
         try:
             status, reply = self._post(TAVILY, body, {"Authorization": f"Bearer {self._key}"})
         except Exception as exc:  # report the kind only: messages can echo the request headers

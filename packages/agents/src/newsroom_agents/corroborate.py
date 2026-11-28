@@ -1,0 +1,173 @@
+"""Corroboration (ADR 0030): before a story with only one outlet is written, look for the same
+news at the beat's other known outlets.
+
+First, articles the beat's feeds already brought in, published (or, undated, first read) in the
+last few days, from another of its outlets, whose headline and lede name who the story is
+about: free, and already read in full. Then, only if none is found and there's web search, one
+search for the story's angle, limited to the hosts those outlets publish on: a feed's own host,
+and the site behind a feed-only host (never a whole shared-hosting domain). Each hit on one
+of those hosts is read in full (newsroom_agents.articles, checked against the outlet's own feed
+address, with all its limits), kept only if its opening names who the story is about, and
+stored as an article with that feed's trust. A hit anywhere else is ignored. Pure code, no
+model. What's found never makes a story better sourced by itself: the verifier decides, claim
+by claim, whether each outlet states what the story says (ADR 0027).
+"""
+
+import urllib.parse
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Protocol
+
+from newsroom_agents.articles import site
+from newsroom_agents.scout import ArticleSource
+from newsroom_agents.web_search import SearchError, WebSearch
+from newsroom_memory.entities import EntityIndex
+from newsroom_memory.evidence import EvidenceItem, EvidenceStore, StoredEvidence, Trust
+from newsroom_schema.sources import Sources
+
+MAX_ADDED = 2  # outlets added to one story
+DAYS = 3  # how recent a corroborating report must be
+MAX_QUERY_CHARS = 300
+OPENING = 300  # an article's headline and lede: what it's about (ADR 0028)
+_FEED_LABELS = frozenset({"feeds", "feed", "rss"})  # a feed-only host in front of the site
+
+
+@dataclass(frozen=True)
+class Corroboration:
+    evidence_ids: tuple[str, ...]
+    notes: tuple[str, ...]  # what didn't work, for the run's log
+
+
+class Corroborates(Protocol):
+    def find(
+        self,
+        angle: str,
+        subjects: tuple[str, ...],
+        have: list[StoredEvidence],
+        now: datetime,
+        exclude: frozenset[str] = frozenset(),
+    ) -> Corroboration: ...
+
+
+@dataclass(frozen=True)
+class _Outlet:
+    feed_url: str
+    trust: Trust
+
+
+class Corroborator:
+    def __init__(
+        self,
+        search: WebSearch | None,
+        articles: ArticleSource | None,
+        sources: Sources,
+        index: EntityIndex,
+        store: EvidenceStore,
+    ) -> None:
+        self._search, self._articles, self._index, self._store = search, articles, index, store
+        # The beat's outlets that can be a second source, by site.
+        self._outlets: dict[str, _Outlet] = {}
+        for feed in sources.rss or []:
+            if feed.trust != "low" and feed.full_text is not False:
+                self._outlets.setdefault(_site(feed.url), _Outlet(feed.url, feed.trust))
+
+    def find(
+        self,
+        angle: str,
+        subjects: tuple[str, ...],
+        have: list[StoredEvidence],
+        now: datetime,
+        exclude: frozenset[str] = frozenset(),
+    ) -> Corroboration:
+        """At most MAX_ADDED articles from outlets the story lacks. `exclude`: evidence our
+        stories already cite, which can't corroborate a new one."""
+        owned = {_site(e.item.url) for e in have}
+        wanted = [s for s in self._outlets if s not in owned]
+        if not wanted:
+            return Corroboration((), ())
+        cutoff = now - timedelta(days=DAYS)
+        recent = [e for e in self._store.recent_articles(cutoff - timedelta(days=DAYS))
+                  if (e.item.published_at or e.fetched_at or now) >= cutoff]  # fmt: skip
+        # First what the beat's feeds already brought in: free, and already read in full.
+        found = [e.id for e in self._usable(recent, subjects, owned, wanted, exclude)]
+        if found or self._search is None or self._articles is None:
+            return Corroboration(tuple(found), ())
+        hosts = self._hosts(wanted)
+        query = " ".join(angle.split())[:MAX_QUERY_CHARS]
+        try:
+            hits = self._search.search(query, DAYS, domains=sorted(set(hosts) - {""}))
+        except SearchError as exc:
+            return Corroboration((), (f"corroboration search: {exc}",))
+        notes: list[str] = []
+        for hit in hits:
+            outlet = hosts.get(_host(hit.url))
+            if outlet is None or outlet in owned or len(found) >= MAX_ADDED:
+                continue  # not a host one of the outlets publishes on (shared hosting, strangers)
+            if (ev := self._store.by_url(hit.url)) is not None:
+                # Stored already, kind and trust fixed (ADR 0015): an outlet's article can
+                # corroborate; a search lead stays a lead.
+                stored = self._store.get(ev)
+                if stored and self._usable([stored], subjects, owned, wanted, exclude):
+                    found.append(ev)
+                continue
+            try:
+                text = self._articles.read(hit.url, self._outlets[outlet].feed_url)
+            except Exception as exc:  # one outlet failing never stops the story
+                notes.append(f"{hit.url}: article not read: {exc}")
+                continue
+            if not self._names(text[:OPENING], subjects):
+                continue  # about something else, or a paywall
+            # The page's own words only: never the search provider's title for it.
+            item = EvidenceItem(hit.url, "article", self._outlets[outlet].trust, text, outlet,
+                                None, hit.published_at)  # fmt: skip
+            found.append(self._store.add(item, fetched_at=now))
+            owned.add(outlet)
+        return Corroboration(tuple(found), tuple(notes))
+
+    def _usable(
+        self,
+        items: list[StoredEvidence],
+        subjects: tuple[str, ...],
+        owned: set[str],
+        wanted: list[str],
+        exclude: frozenset[str],
+    ) -> list[StoredEvidence]:
+        """Articles from wanted outlets the story lacks, not already cited, not low trust,
+        whose opening names who the story is about. `owned` gains each outlet used."""
+        out: list[StoredEvidence] = []
+        for e in items:
+            outlet = _site(e.item.url)
+            if len(out) >= MAX_ADDED or outlet not in wanted or outlet in owned:
+                continue
+            if e.id in exclude or e.item.kind != "article" or e.item.trust == "low":
+                continue
+            if self._names(e.item.text[:OPENING], subjects):
+                out.append(e)
+                owned.add(outlet)
+        return out
+
+    def _hosts(self, wanted: list[str]) -> dict[str, str]:
+        """host -> outlet: each wanted outlet's feed host, and the site behind a feed-only host
+        (feeds.bbc.co.uk serves bbc.co.uk's news). Never a host learned from stored pages: on
+        shared hosting another feed's pages, of another trust, live on sibling hosts."""
+        hosts: dict[str, str] = {}
+        for outlet in wanted:
+            feed = _host(self._outlets[outlet].feed_url)
+            hosts[feed] = outlet
+            label, _, rest = feed.partition(".")
+            if label in _FEED_LABELS and "." in rest:
+                hosts.setdefault(rest, outlet)
+        return hosts
+
+    def _names(self, text: str, subjects: tuple[str, ...]) -> bool:
+        """Does the text name who the story is about (two of its subjects, or its one)?"""
+        named = {m.entity_id for m in self._index.find_mentions(text)}
+        return len(named & set(subjects)) >= min(2, len(subjects))
+
+
+def _host(url: str) -> str:
+    return (urllib.parse.urlsplit(url).hostname or "").casefold().removeprefix("www.")
+
+
+def _site(url: str) -> str:
+    return site(urllib.parse.urlsplit(url).hostname or "")

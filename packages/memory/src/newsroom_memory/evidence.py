@@ -101,6 +101,15 @@ class EvidenceStore:
         )
         return StoredEvidence(row.id, item, _utc(row.fetched_at))
 
+    def recent_articles(self, since: datetime, limit: int = 500) -> list[StoredEvidence]:
+        """Articles fetched since `since`, newest first (corroboration, ADR 0030)."""
+        query = (select(evidence.c.id).where(evidence.c.kind == "article")
+                 .where(evidence.c.fetched_at >= _utc(since))
+                 .order_by(evidence.c.fetched_at.desc()).limit(limit))  # fmt: skip
+        with self._engine.connect() as conn:
+            ids = [row.id for row in conn.execute(query)]
+        return [e for e in map(self.get, ids) if e is not None]
+
     def by_url(self, url: str) -> str | None:
         ev = evidence_id(url)
         return ev if self.get(ev) is not None else None
