@@ -5,7 +5,7 @@ The editor desk: read, check and approve the newsroom's stories in a browser. Ne
 ```bash
 uv run newsroom serve                     # the desk API on 127.0.0.1:8210 (ADR 0031)
 pnpm --filter @newsroom/web dev           # the web app on http://localhost:3210
-pnpm --filter @newsroom/web screenshots   # /styleguide and /queue in light and reduced-transparency modes
+pnpm --filter @newsroom/web screenshots   # every screen's states, against a mocked desk API
 pnpm --filter @newsroom/web gen:api       # regenerate src/lib/api-types.ts after a desk_api schema change
 ```
 
@@ -13,11 +13,19 @@ The app runs on port 3210, the one origin the desk API trusts. Port 3000 is left
 
 Screens:
 
-- `/queue`, the approval queue: the stories (waiting, published, rejected or all) beside the one you're reading.
-  - The article has each sentence underlined in the worst verdict of the claims it states. This is matched by words, because the story file doesn't keep which sentence a claim came from. Hover a sentence for its verdict and sources.
-  - Below the article: the verifier's problems, the reasons it needs you, every claim, and every source's stored text, shown as plain text.
-  - A thick-glass bar with Approve and Reject. A blocked story asks you to confirm the override; a rejection needs a reason.
-  - Loading, empty and API-unreachable states.
+The desk is a newspaper front page on Apple-style glass (style guide §10): serif headlines and ruled sections on a white page, glass only for the sidebar and floating controls.
+
+- `/` (Today), and `/?beat=<slug>` for one beat:
+  - The masthead, with today's stories (UTC) against the beats' `max_stories_per_day`.
+  - **Needs you**: queued stories, the newest one a person can act on as the lead and blocked ones last. Review opens a story. Approve appears only on a story with no failing or doubtful check; a blocked story offers "Open check".
+  - **Done today**: today's approved and published stories.
+  - Writing now, Up next and Developing stay hidden until the desk API serves their data (§10).
+- `/story?id=<id>`, one story as a page:
+  - The article in serif, each sentence underlined in the worst verdict of the claims it states. This is matched by words, because the story file doesn't keep which sentence a claim came from. Hover or focus a sentence for its verdict and sources.
+  - Beside it: Checks (the verifier's problems, why it needs you, every claim) and Sources (each source's stored text, as plain text).
+  - A thick-glass bar with Approve and Reject. A blocked story asks you to confirm the override; a rejection needs a reason. Either goes back to Today.
+- `/published`: what's been published, newest first. `/queue` redirects to `/`.
+- Every screen has loading, empty and API-unreachable states.
 - `/styleguide`: every Pane component, the glass weights, the tokens and the type scale (style guide §8, approved).
 
 Layout:

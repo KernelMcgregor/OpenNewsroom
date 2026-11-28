@@ -33,21 +33,23 @@ Never hard-code a colour, radius, blur or shadow. Use shadcn's theme variables p
 
 **Accent.** Point Pane's accent at the theme, so each publication's accent colour (a user setting) flows everywhere:
 ```css
-:root, .dark {
+:root {
   --pane-accent: var(--primary);
   --pane-accent-foreground: var(--primary-foreground);
 }
 ```
-Default `--primary` is Apple system blue: `#007aff` in light mode, `#0a84ff` in dark. Set `--pane-accent-text` to match.
+Default `--primary` is Apple system blue, `#007aff`. Set `--pane-accent-text` to `#0066cc` so accent text passes AA.
 
 **Status colours** carry meaning only. Never use them for decoration.
 
-| Meaning | Token | Light | Dark |
+| Meaning | Token | Fill | As text (`-text`, AA on white) |
 | --- | --- | --- | --- |
-| Verified / pass | `--status-verified` | `#34c759` | `#30d158` |
-| Needs review | `--status-review` | `#ff9500` | `#ff9f0a` |
-| Blocked / error | `--status-blocked` (also `--pane-destructive`) | `#ff3b30` | `#ff453a` |
-| Agent working | `--status-active` | `var(--primary)` | `var(--primary)` |
+| Verified / pass | `--status-verified` | `#34c759` | `#248a3d` |
+| Needs review | `--status-review` | `#ff9500` | `#b25000` |
+| Blocked / error | `--status-blocked` (also `--pane-destructive`) | `#ff3b30` | `#d70015` |
+| Agent working | `--status-active` | `var(--primary)` | `--pane-accent-text` |
+
+Fills are for dots and bars; any status-coloured text uses the `-text` variant.
 
 **Glass weight.** Pane has three variants. Use them consistently:
 
@@ -79,8 +81,6 @@ Article text column: max width 680px.
 ## 4. Glass needs something behind it
 
 Liquid glass on a flat white page looks like nothing. The app shell has one backdrop layer: a very soft, low-contrast gradient field in neutral greys with a hint of the accent at 6 to 10% opacity, fixed behind the sidebar and toolbars. It must never sit behind article text. Content panels float on it as solid surfaces.
-
-In dark mode, use near-black (`#0b0b0f`) with the same soft field.
 
 ## 5. Rules for glass
 
@@ -170,11 +170,11 @@ The serif is for headlines, titles and article text only. Controls, labels, kick
 
 | Section | Holds (spec statuses) | Label colour | Row shows | Actions |
 | --- | --- | --- | --- | --- |
-| Needs you | `queued` stories, blocked ones included | `--status-review` | The first as the lead (kicker, serif headline, dek); the rest as rows with a one-line reason | Review opens the story. Approve appears only on a story with no failing or doubtful check; otherwise the row offers Review only |
+| Needs you | `queued` stories, blocked ones included | `--status-review-text` | The first as the lead (kicker, serif headline, dek); the rest as rows with a one-line reason | Review opens the story. Approve appears only on a story with no failing or doubtful check; otherwise the row offers Review only |
 | Writing now | `planned` (shown "Researching"), `researched` ("Drafting"), `drafted` and `verified` ("Checking"; `verified` is the brief step before `queued`) | primary text | Kicker, serif title, the stage word on the right | None |
 | Up next | Pitches | primary text | Kicker with where it came from, serif title, one line of angle or sourcing | Write it, Skip; rows can be reordered |
 | Rail: Developing | Open packages | primary text | Package title, then a vertical timeline of its stories with role and status | The whole item opens the package |
-| Rail: Done today | Today's `approved` stories (blue dot, "Approved · not yet published") and `published` stories (green dot, time · channels) | `--status-verified` | Status line, serif title | The whole item opens the story |
+| Rail: Done today | Today's `approved` stories (blue dot, "Approved · not yet published") and `published` stories (green dot, time · channels) | `--status-verified-text` | Status line, serif title | The whole item opens the story |
 
 **Data comes first.** Build a section only from what the desk API serves (ADR 0031). Today that is the queue (`queued`), published stories, approve/reject and the beats list. Until the API serves them, **hide** Writing now, Up next, Developing and "Add a beat", and never show invented progress numbers (searches, posts, claims checked). Adding the data is a schema and API change first (`packages/schema`), in its own PR.
 

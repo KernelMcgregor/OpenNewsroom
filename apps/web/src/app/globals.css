@@ -142,62 +142,6 @@
   --pane-shadow: rgba(0, 0, 0, 0.1);
 }
 
-.dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
-  --pane-fg: var(--foreground);
-  --pane-tint-thick: rgba(28, 28, 32, 0.3);
-  --pane-tint-regular: rgba(18, 18, 22, 0.12);
-  --pane-tint-thin: rgba(18, 18, 22, 0);
-  --pane-tint-overlay: rgba(28, 28, 32, 0.76);
-  --pane-nested-thick: rgba(255, 255, 255, 0.12);
-  --pane-nested-regular: rgba(255, 255, 255, 0.07);
-  --pane-nested-thin: rgba(255, 255, 255, 0);
-  --pane-border-thick: rgba(255, 255, 255, 0.14);
-  --pane-border-regular: rgba(255, 255, 255, 0.1);
-  --pane-border-thin: rgba(255, 255, 255, 0.1);
-  --pane-accent: #30d158;
-  --pane-accent-foreground: #ffffff;
-  --pane-accent-opacity: 75%;
-  --pane-accent-text: #30db5b;
-  --pane-border-accent: rgba(255, 255, 255, 0.24);
-  --pane-destructive: #ff453a;
-  --pane-destructive-text: #ff6961;
-  --pane-tinted-opacity: 22%;
-  --pane-knob: rgba(255, 255, 255, 0.95);
-  --pane-highlight: rgba(255, 255, 255, 0.22);
-  --pane-shadow: rgba(0, 0, 0, 0.5);
-}
-
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -252,6 +196,17 @@
   --desk-field-b: rgba(120, 120, 128, 0.12);
   --desk-surface: #ffffff;
   --desk-surface-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.06);
+
+  /* Editorial theme (§10): serif headlines and newspaper rules on a white page. */
+  --font-serif: ui-serif, "New York", var(--font-source-serif), Georgia, serif;
+  --rule-strong: var(--foreground);
+  --rule-hairline: rgba(0, 0, 0, 0.12);
+  /* Beat identity dots, clear of the four status hues; assigned by position, wrapping after five. */
+  --beat-1: #af52de;
+  --beat-2: #5856d6;
+  --beat-3: #30b0c7;
+  --beat-4: #a2845e;
+  --beat-5: #8e8e93;
 }
 
 @theme inline {
@@ -265,6 +220,14 @@
   --color-desk-canvas: var(--desk-canvas);
   --color-desk-surface: var(--desk-surface);
   --shadow-desk-surface: var(--desk-surface-shadow);
+  --font-serif: var(--font-serif);
+  --color-rule-strong: var(--rule-strong);
+  --color-rule-hairline: var(--rule-hairline);
+  --color-beat-1: var(--beat-1);
+  --color-beat-2: var(--beat-2);
+  --color-beat-3: var(--beat-3);
+  --color-beat-4: var(--beat-4);
+  --color-beat-5: var(--beat-5);
 }
 
 @theme {
@@ -294,6 +257,36 @@
   --text-caption: 12px;
   --text-caption--line-height: 16px;
   --text-caption--font-weight: 500;
+
+  /* Editorial roles (§10). Serif sizes pair with font-serif; label and kicker stay sans. */
+  --text-masthead: 52px;
+  --text-masthead--line-height: 56px;
+  --text-masthead--font-weight: 700;
+  --text-masthead--letter-spacing: -0.02em;
+  --text-lead: 34px;
+  --text-lead--line-height: 40px;
+  --text-lead--font-weight: 700;
+  --text-lead--letter-spacing: -0.015em;
+  --text-row-title: 19px;
+  --text-row-title--line-height: 25px;
+  --text-row-title--font-weight: 600;
+  --text-rail-title: 17px;
+  --text-rail-title--line-height: 23px;
+  --text-rail-title--font-weight: 600;
+  --text-package-title: 22px;
+  --text-package-title--line-height: 28px;
+  --text-package-title--font-weight: 700;
+  --text-dek: 18px;
+  --text-dek--line-height: 27px;
+  --text-section-label: 12px;
+  --text-section-label--line-height: 16px;
+  --text-section-label--font-weight: 700;
+  --text-section-label--letter-spacing: 0.1em;
+  --text-kicker: 11px;
+  --text-kicker--line-height: 14px;
+  --text-kicker--font-weight: 600;
+  --text-kicker--letter-spacing: 0.06em;
+  --container-front-page: 1080px;
 }
 
 @utility desk-type-body {
@@ -317,6 +310,19 @@
 @utility desk-solid {
   background-color: var(--desk-surface);
   box-shadow: var(--desk-surface-shadow);
+}
+
+/* Newspaper rules (§10): the masthead's double rule, a section's opening rule, row dividers. */
+@utility masthead-rule {
+  border-bottom: 3px double var(--rule-strong);
+}
+
+@utility section-rule {
+  border-top: 2px solid var(--rule-strong);
+}
+
+@utility hairline {
+  border-bottom: 0.5px solid var(--rule-hairline);
 }
 
 /* Reduced motion (style guide §6): dialogs, tooltips, accordions and skeletons change at once. */

@@ -5,14 +5,16 @@ description: Use when building or changing any screen or component in apps/web o
 
 # Build a UI screen
 
-1. Read `docs/design.md` in full, then the section for this screen.
-2. Use existing components from `packages/ui` first, then shadcn/ui via its CLI. Don't add a second component system.
-3. Use design tokens (CSS variables) for every colour, radius, shadow and spacing value.
-4. Build all states: empty, loading (skeletons), error, populated. Light and dark themes.
-5. Keyboard navigation and visible focus everywhere; WCAG AA contrast; respect reduced motion.
-6. Open the screen with Playwright, take screenshots of each state in both themes, and compare against the brief before calling it done.
+1. Read `docs/ui-style-guide.md` in full (it wins over `docs/design.md`), then the §7 recipe for this screen. For Today and the story reader, §10 (editorial theme) and `docs/design-refs/` too.
+2. Pane is the one component system (`apps/web/src/components/ui`, installed via the shadcn registry). Plain shadcn only for what Pane lacks (Table, Calendar, Skeleton, Breadcrumb, Resizable). Never edit the installed Pane files or `lib/glass/config.ts`.
+3. Glass is for chrome, solid is for content. Serif (`font-serif`) for headlines, titles and article text only; controls, labels and kickers stay sans.
+4. Use design tokens for every colour, radius, rule, type size and spacing value. No hard-coded or arbitrary values.
+5. Build only from data the desk API serves. Hide a section the API can't fill; never show invented numbers.
+6. Build all states: empty, loading (skeletons), error (API unreachable), populated. Light theme only.
+7. Keyboard navigation and visible focus everywhere; WCAG AA contrast; respect reduced motion and reduced transparency.
+8. Open the screen with Playwright, screenshot each state (light, and reduced transparency where glass shows), and compare against the style guide and any design reference before calling it done.
 
 Checklist:
 - [ ] Screenshots attached to the PR.
 - [ ] No hard-coded colours or sizes.
-- [ ] Data comes from typed contracts generated from `packages/schema`.
+- [ ] Data comes from the types generated from `packages/schema` (`src/lib/api-types.ts`).

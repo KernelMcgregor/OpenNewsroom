@@ -1,0 +1,67 @@
+import type { Page, Route } from "@playwright/test";
+import type { StorySummary } from "../src/lib/api-types";
+import { APPROVED, BEATS, BLOCKED, CLEAN, DETAILS, NOW, PUBLISHED, READY } from "./fixtures/queue";
+
+export const API = "http://127.0.0.1:8210/api";
+
+export const ALL = [CLEAN, READY, BLOCKED, APPROVED, PUBLISHED];
+
+/** The desk API, answered from fixtures with the clock on the fixtures' day; records the
+ * actions the page sends. */
+export async function mockApi(
+  page: Page,
+  stories: StorySummary[] = ALL,
+  options: { refuseFirstApprove?: boolean; slowActions?: boolean } = {},
+) {
+  await page.clock.setFixedTime(NOW);
+  const posted: { url: string; body: unknown }[] = [];
+  let refusals = options.refuseFirstApprove ? 1 : 0;
+  await page.route(`${API}/**`, async (route: Route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (request.method() === "POST") {
+      posted.push({ url: url.pathname, body: request.postDataJSON() });
+      const approve = url.pathname.endsWith("/approve");
+      if (approve && refusals > 0) {
+        refusals--;
+        return route.fulfill({
+          status: 409,
+          json: {
+            detail:
+              "the verifier still fails this story against today's data: a title changed (approve with --despite-problems to override)",
+          },
+        });
+      }
+      if (options.slowActions) await new Promise((done) => setTimeout(done, 1500));
+      return route.fulfill({
+        json: approve
+          ? { published: ["site_markdown"], failed: [], skipped: [], errors: {} }
+          : { status: "rejected" },
+      });
+    }
+    if (url.pathname === "/api/beats") return route.fulfill({ json: BEATS });
+    if (url.pathname === "/api/stories") {
+      const status = url.searchParams.get("status");
+      const beat = url.searchParams.get("beat");
+      return route.fulfill({
+        json: stories.filter(
+          (s) => (status === "all" || s.status === status) && (!beat || s.beat === beat),
+        ),
+      });
+    }
+    const id = url.pathname.split("/").pop() ?? "";
+    // A listed story without its own fixture reads as the clean story's body under its summary.
+    const listed = stories.find((s) => s.id === id);
+    const base = DETAILS[CLEAN.id];
+    const detail = DETAILS[id] ?? (listed && base ? { ...base, summary: listed } : undefined);
+    return detail
+      ? route.fulfill({ json: detail })
+      : route.fulfill({ status: 404, json: { detail: "no story" } });
+  });
+  return posted;
+}
+
+export async function shoot(page: Page, name: string) {
+  await page.waitForTimeout(400); // glass settles after first paint
+  await page.screenshot({ path: `screenshots/${name}.png`, fullPage: true });
+}
