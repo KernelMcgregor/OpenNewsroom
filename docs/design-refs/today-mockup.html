@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Today: front page with beats</title>
+
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0;background:#ffffff}
+a{color:#007aff;text-decoration:none}a:hover{color:#0062cc}
+button{font:inherit;cursor:pointer}
+.glass{background:rgba(255,255,255,0.6);backdrop-filter:blur(22px) saturate(1.8);-webkit-backdrop-filter:blur(22px) saturate(1.8);border:0.5px solid rgba(0,0,0,0.08);box-shadow:0 10px 30px rgba(0,0,0,0.10),inset 0 1px 0 rgba(255,255,255,0.9)}
+.serif{font-family:ui-serif,'New York','Source Serif 4',Georgia,serif}
+.nav{display:flex;align-items:center;gap:10px;padding:7px 8px;border-radius:7px;color:#1d1d1f;font-size:13px}
+.sec{display:flex;align-items:baseline;gap:10px;margin:40px 0 0;padding-top:10px;border-top:2px solid #1d1d1f;font-size:12px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:center;padding:14px 0;border-bottom:0.5px solid rgba(0,0,0,0.12)}
+.kick{font-size:11px;font-weight:600;letter-spacing:0.06em;text-transform:uppercase;color:#636366}
+.btn{min-height:34px;border:0;padding:0 15px;border-radius:17px;font-size:13px;font-weight:500;background:rgba(118,118,128,0.13);color:#1d1d1f}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px}
+</style>
+</helmet>
+<div style="display:flex;flex-wrap:wrap;min-height:100vh;font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',Inter,system-ui,sans-serif;color:#1d1d1f;background:#f2f2f7 radial-gradient(420px 380px at 0% 0%,rgba(0,122,255,0.10),transparent 70%)">
+
+<nav aria-label="Newsroom" style="flex:1 0 232px;max-width:232px;box-sizing:border-box;padding:20px 12px;display:flex;flex-direction:column;gap:20px;background:rgba(246,246,248,0.72);backdrop-filter:blur(24px) saturate(1.7);border-right:0.5px solid rgba(0,0,0,0.1)">
+<div class="serif" style="padding:0 8px;font-size:19px;font-weight:700;letter-spacing:-0.01em">The Newsroom</div>
+<div style="display:flex;flex-direction:column;gap:2px">
+<a href="#" class="nav" aria-current="page" style="background:rgba(0,0,0,0.07);font-weight:500"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 4h11v16H6a2 2 0 0 1-2-2V5a1 1 0 0 1 1-1z"/><path d="M16 8h3v10a2 2 0 0 1-2 2M8 8h5M8 12h5M8 16h3"/></svg>Today<span style="margin-left:auto;font-size:12px;color:#636366">2</span></a>
+<a href="#" class="nav"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="4" y="4" width="16" height="6" rx="1.5"/><rect x="4" y="14" width="7" height="6" rx="1.5"/><rect x="13" y="14" width="7" height="6" rx="1.5"/></svg>Packages</a>
+<a href="#" class="nav"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 19V9M12 19V5M19 19v-7"/></svg>Published</a>
+</div>
+<div style="display:flex;flex-direction:column;gap:2px">
+<div style="padding:0 8px 6px;font-size:11px;font-weight:600;color:#636366">Beats</div>
+<a href="#" class="nav"><span class="dot" style="background:#af52de;margin:0 2px"></span>City Hall<span style="margin-left:auto;font-size:12px;color:#636366">2</span></a>
+<a href="#" class="nav"><span class="dot" style="background:#5856d6;margin:0 2px"></span>Transit<span style="margin-left:auto;font-size:12px;color:#636366">1</span></a>
+<a href="#" class="nav"><span class="dot" style="background:#30b0c7;margin:0 2px"></span>Schools</a>
+<a href="#" class="nav" style="color:#636366"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add a beat</a>
+</div>
+<div style="margin-top:auto;display:flex;flex-direction:column;gap:10px">
+<div style="padding:12px;border-radius:12px;background:rgba(255,255,255,0.7);border:0.5px solid rgba(0,0,0,0.08);font-size:12px;line-height:17px;color:#636366"><div style="display:flex;align-items:center;color:#0062cc;font-weight:600;margin-bottom:4px"><span class="dot" style="background:#007aff;box-shadow:0 0 0 3px rgba(0,122,255,0.2)"></span>3 agents working</div>Next sweep 2:00 PM<br>4 of 10 stories today</div>
+<a href="#" class="nav"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>Settings</a>
+</div>
+</nav>
+
+<main style="flex:999 1 640px;min-width:0;background:#ffffff">
+<div style="max-width:1080px;margin:0 auto;padding:40px 40px 140px">
+<header style="display:flex;flex-wrap:wrap;align-items:flex-end;gap:16px;padding-bottom:16px;border-bottom:3px double #1d1d1f">
+<div>
+<div class="kick">Friday, November 27 · All beats</div>
+<h1 class="serif" style="margin:6px 0 0;font-size:52px;line-height:56px;font-weight:700;letter-spacing:-0.02em">Today's lineup</h1>
+</div>
+<div style="margin-left:auto;min-width:260px">
+<div style="display:flex;justify-content:space-between;font-size:12px;color:#636366;margin-bottom:6px"><span>Today's stories</span><span><strong style="color:#1d1d1f">4</strong> of 10 today</span></div>
+<div role="progressbar" aria-label="Today's stories against the daily cap" aria-valuenow="4" aria-valuemin="0" aria-valuemax="10" style="display:flex;gap:3px"><span style="flex:1;height:6px;border-radius:3px;background:#34c759"></span><span style="flex:1;height:6px;border-radius:3px;background:#34c759"></span><span style="flex:1;height:6px;border-radius:3px;background:#ff9500"></span><span style="flex:1;height:6px;border-radius:3px;background:#ff3b30"></span><span style="flex:6;height:6px;border-radius:3px;background:rgba(118,118,128,0.16)"></span></div>
+<div style="display:flex;gap:12px;margin-top:6px;font-size:11px;color:#636366"><span><span class="dot" style="background:#34c759"></span>Published</span><span><span class="dot" style="background:#007aff"></span>Approved</span><span><span class="dot" style="background:#ff9500"></span>Waiting</span><span><span class="dot" style="background:#ff3b30"></span>Blocked</span></div>
+</div>
+</header>
+
+<div style="display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:40px">
+<div style="grid-column:span 8">
+
+<h2 class="sec" style="margin-top:28px;color:#b25000">Needs you <span style="font-weight:500;letter-spacing:0;text-transform:none;color:#636366">2</span></h2>
+<article style="padding:18px 0 20px;border-bottom:0.5px solid rgba(0,0,0,0.12)">
+<div class="kick"><span class="dot" style="background:#ff9500"></span>City Hall · Breaking · 1 claim needs a second source</div>
+<h3 class="serif" style="margin:8px 0 0;font-size:34px;line-height:40px;font-weight:700;letter-spacing:-0.015em">Council delays transit budget vote to March 12</h3>
+<p class="serif" style="margin:10px 0 0;font-size:18px;line-height:27px;color:#48484a">The plan cleared committee 7-2 last week. Riders' groups had asked for more time.</p>
+<div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:16px"><button class="btn" style="background:#007aff;color:#fff;font-weight:600">Review</button></div>
+</article>
+<div class="row">
+<div><div class="kick"><span class="dot" style="background:#ff3b30"></span>City Hall · Brief · Blocked</div><div class="serif" style="font-size:19px;line-height:25px;font-weight:600;margin-top:4px">Mayor calls the delay a victory for riders</div><div style="font-size:13px;color:#636366;margin-top:2px">A quote doesn't match its source.</div></div>
+<button class="btn" style="background:rgba(255,59,48,0.12);color:#d70015">Open check</button>
+</div>
+
+<h2 class="sec">Writing now <span style="font-weight:500;letter-spacing:0;text-transform:none;color:#636366">3</span></h2>
+<div class="row"><div><div class="kick">Transit · Analysis</div><div class="serif" style="font-size:19px;line-height:25px;font-weight:600;margin-top:4px">What a two-week delay costs</div></div><div style="font-size:12px;color:#0062cc;text-align:right"><span class="dot" style="background:#007aff"></span>Researching<br><span style="color:#636366">6 searches · 11 posts</span></div></div>
+<div class="row"><div><div class="kick">Transit · Context</div><div class="serif" style="font-size:19px;line-height:25px;font-weight:600;margin-top:4px">How the budget got here</div></div><div style="font-size:12px;color:#0062cc;text-align:right"><span class="dot" style="background:#007aff"></span>Drafting<br><span style="color:#636366">section 2 of 3</span></div></div>
+<div class="row"><div><div class="kick">City Hall · Follow-up</div><div class="serif" style="font-size:19px;line-height:25px;font-weight:600;margin-top:4px">Library weekend hours restored</div></div><div style="font-size:12px;color:#0062cc;text-align:right"><span class="dot" style="background:#007aff"></span>Checking<br><span style="color:#636366">3 of 5 claims</span></div></div>
+
+<h2 class="sec">Up next <span style="font-weight:500;letter-spacing:0;text-transform:none;color:#636366">2 pitches</span></h2>
+<div class="row"><div><div class="kick">Transit · from @CityCouncil</div><div class="serif" style="font-size:19px;line-height:25px;font-weight:600;margin-top:4px">Council weighs a bus-lane pilot on Main Street</div><div style="font-size:13px;color:#636366;margin-top:2px">Angle: who loses parking. 2 sources so far.</div></div><div style="display:flex;gap:6px"><button class="btn" style="background:rgba(0,122,255,0.12);color:#0062cc">Write it</button><button class="btn" style="background:transparent;color:#636366">Skip</button></div></div>
+<div class="row"><div><div class="kick">Schools · from the Gazette</div><div class="serif" style="font-size:19px;line-height:25px;font-weight:600;margin-top:4px">School board moves its budget hearing</div><div style="font-size:13px;color:#636366;margin-top:2px">1 source. Needs a second before writing.</div></div><div style="display:flex;gap:6px"><button class="btn" style="background:rgba(0,122,255,0.12);color:#0062cc">Write it</button><button class="btn" style="background:transparent;color:#636366">Skip</button></div></div>
+</div>
+
+<aside style="grid-column:span 4">
+<h2 class="sec" style="margin-top:28px">Developing</h2>
+<div class="serif" style="margin:14px 0 14px;font-size:22px;line-height:28px;font-weight:700">The transit budget</div>
+<ol style="list-style:none;margin:0;padding:0;border-left:1.5px solid rgba(0,0,0,0.15)">
+<li style="position:relative;padding:0 0 14px 16px"><span aria-hidden="true" style="position:absolute;left:-5px;top:5px;width:8px;height:8px;border-radius:50%;background:#ff9500"></span><div style="font-size:11px;color:#636366">Lead · needs you</div><div style="font-size:14px;font-weight:600;line-height:19px">Council delays vote to March 12</div></li>
+<li style="position:relative;padding:0 0 14px 16px"><span aria-hidden="true" style="position:absolute;left:-5px;top:5px;width:8px;height:8px;border-radius:50%;background:#34c759"></span><div style="font-size:11px;color:#636366">Reaction · published 11:20 AM</div><div style="font-size:14px;font-weight:600;line-height:19px">Riders' groups ask to speak</div></li>
+<li style="position:relative;padding:0 0 14px 16px"><span aria-hidden="true" style="position:absolute;left:-5px;top:5px;width:8px;height:8px;border-radius:50%;background:#007aff"></span><div style="font-size:11px;color:#636366">Context · drafting</div><div style="font-size:14px;font-weight:600;line-height:19px">How the budget got here</div></li>
+<li style="position:relative;padding:0 0 0 16px"><span aria-hidden="true" style="position:absolute;left:-5px;top:5px;width:8px;height:8px;border-radius:50%;background:#007aff"></span><div style="font-size:11px;color:#636366">Analysis · researching</div><div style="font-size:14px;font-weight:600;line-height:19px">What a two-week delay costs</div></li>
+</ol>
+
+<h2 class="sec" style="color:#248a3d">Done today <span style="font-weight:500;letter-spacing:0;text-transform:none;color:#636366">2</span></h2>
+<a href="#" style="display:block;padding:12px 0;border-bottom:0.5px solid rgba(0,0,0,0.12);color:#1d1d1f"><div style="font-size:11px;color:#636366">8:02 AM · site, X thread</div><div class="serif" style="font-size:17px;line-height:23px;font-weight:600">Snow routes announced for the season</div></a>
+<a href="#" style="display:block;padding:12px 0;color:#1d1d1f"><div style="font-size:11px;color:#636366">11:20 AM · site</div><div class="serif" style="font-size:17px;line-height:23px;font-weight:600">Riders' groups ask to speak at the hearing</div></a>
+</aside>
+</div>
+</div>
+
+<div style="position:fixed;left:232px;right:0;bottom:24px;z-index:3;display:flex;justify-content:center;padding:0 24px">
+<label class="glass" style="display:flex;align-items:center;gap:10px;width:100%;max-width:560px;padding:0 8px 0 18px;min-height:52px;border-radius:26px">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#636366" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>
+<span style="position:absolute;width:1px;height:1px;overflow:hidden">Research a topic</span>
+<input placeholder="Research a topic…" style="flex:1;min-width:0;border:0;background:transparent;font:inherit;font-size:15px;color:#1d1d1f;outline:none">
+<span style="padding:5px 10px;border-radius:8px;background:rgba(118,118,128,0.14);font-size:12px;color:#636366">⌘K</span>
+</label>
+</div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1320}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

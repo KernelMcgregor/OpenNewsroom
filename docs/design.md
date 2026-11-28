@@ -14,7 +14,7 @@ The UI should feel like a calm, Apple-style editor's desk: soft rounded surfaces
 
 | Element | Direction |
 | --- | --- |
-| Typography | System font stack (SF Pro on Apple devices, Inter as fallback). Large, bold titles; 17px body; generous line height (1.5 to 1.6) |
+| Typography | System font stack (SF Pro on Apple devices, Inter as fallback) for the interface; a serif for headlines and article text (`docs/ui-style-guide.md` §10). Large, bold titles; generous line height (1.5 to 1.6) |
 | Corners | 12 to 16px on cards, 20 to 28px on sheets and modals, fully rounded pills for buttons, tabs and status chips |
 | Surfaces | Light theme only (owner, 2026-11-28; `docs/ui-style-guide.md`). Frosted translucent toolbars and sidebars (backdrop blur), solid cards on top |
 | Colour | Mostly neutral greys. One accent colour per publication (user-configurable). Status colours: green verified, amber needs review, red blocked |
@@ -25,7 +25,7 @@ The UI should feel like a calm, Apple-style editor's desk: soft rounded surfaces
 
 ## Key screens
 
-**1. Today (home).** A morning story list as a vertical stack of rounded cards. Each card shows the headline pitch, section pill, package badge, sourcing-strength meter and Approve / Skip pill buttons. A floating pill at the top shows the newsroom's live status ("3 agents researching · next sweep 14:00").
+**1. Today (home).** An editorial front page: a serif masthead, then Needs you, Writing now and Up next, with a right rail for developing packages and today's published stories, beside a glass sidebar of beats. Superseded in detail by `docs/ui-style-guide.md` §10 and `docs/design-refs/today.png`.
 
 **2. Approval queue.** Split view: list of drafts on the left, the article on the right in reading layout. Verification shows as quiet underlines on claims (green, amber, red). A bottom action bar holds Approve, Edit, Send back and Reject.
 
