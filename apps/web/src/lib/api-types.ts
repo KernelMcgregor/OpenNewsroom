@@ -17,6 +17,7 @@ Rejection?: Rejection
 Beat?: Beat
 ProbeQuestion?: ProbeQuestion
 ProbeSlot?: ProbeSlot
+ProbeExample?: ProbeExample
 Probe?: Probe
 }
 export interface Verdicts {
@@ -135,13 +136,45 @@ confidence: number
 sentences: string[]
 }
 /**
- * A beat probe session (ADR 0035): asking questions, then the playback, then confirmed into a beat.
+ * One example story the beat probe shows for a reaction (docs/beat-probe.md, Example stories to react to; ADR 0036). A real one is scraped text from a dry-run sweep; a hypothetical one was written by a model from the profile and is never news. Show every field as plain text.
+ */
+export interface ProbeExample {
+id: string
+/**
+ * A hypothetical example is labelled as one, never presented as news
+ */
+kind: ("real" | "hypothetical")
+headline: string
+/**
+ * Who published it (an X handle, a feed's title, a site); null for a hypothetical
+ */
+source: (string | null)
+url: (string | null)
+/**
+ * ISO 8601, UTC
+ */
+published_at: (string | null)
+/**
+ * Plain text, at most about 400 characters
+ */
+excerpt: (string | null)
+/**
+ * The owner's reaction, once given
+ */
+reaction: ("cover" | "maybe" | "skip" | null)
+/**
+ * The reason chips the owner picked, from the reaction's fixed list
+ */
+reasons: string[]
+}
+/**
+ * A beat probe session (ADR 0035, ADR 0036): asking questions, reacting to example stories, then the playback, then confirmed into a beat.
  */
 export interface Probe {
 id: string
 name: string
 description: string
-status: ("asking" | "playback" | "confirmed")
+status: ("asking" | "reacting" | "playback" | "confirmed")
 /**
  * Questions answered so far
  */
@@ -151,13 +184,17 @@ max_questions: number
  * The question waiting for an answer; null outside asking
  */
 question: (ProbeQuestion | null)
+/**
+ * The example stories to react to; empty outside reacting
+ */
+examples: ProbeExample[]
 slots: ProbeSlot[]
 /**
  * The beat's slug, once confirmed
  */
 beat: (string | null)
 /**
- * Why the last confirm didn't save the beat
+ * Why the last step fell short: a confirm that didn't save the beat, or no example stories to show
  */
 problems: string[]
 }

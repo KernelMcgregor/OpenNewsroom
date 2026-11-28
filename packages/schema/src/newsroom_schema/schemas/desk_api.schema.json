@@ -128,22 +128,40 @@
         "sentences": {"type": "array", "items": {"type": "string"}}
       }
     },
-    "Probe": {
-      "description": "A beat probe session (ADR 0035): asking questions, then the playback, then confirmed into a beat.",
+    "ProbeExample": {
+      "description": "One example story the beat probe shows for a reaction (docs/beat-probe.md, Example stories to react to; ADR 0036). A real one is scraped text from a dry-run sweep; a hypothetical one was written by a model from the profile and is never news. Show every field as plain text.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "name", "description", "status", "asked", "max_questions", "question", "slots", "beat", "problems"],
+      "required": ["id", "kind", "headline", "source", "url", "published_at", "excerpt", "reaction", "reasons"],
+      "properties": {
+        "id": {"type": "string"},
+        "kind": {"enum": ["real", "hypothetical"], "description": "A hypothetical example is labelled as one, never presented as news"},
+        "headline": {"type": "string"},
+        "source": {"type": ["string", "null"], "description": "Who published it (an X handle, a feed's title, a site); null for a hypothetical"},
+        "url": {"type": ["string", "null"]},
+        "published_at": {"type": ["string", "null"], "description": "ISO 8601, UTC"},
+        "excerpt": {"type": ["string", "null"], "description": "Plain text, at most about 400 characters"},
+        "reaction": {"enum": ["cover", "maybe", "skip", null], "description": "The owner's reaction, once given"},
+        "reasons": {"type": "array", "items": {"type": "string"}, "description": "The reason chips the owner picked, from the reaction's fixed list"}
+      }
+    },
+    "Probe": {
+      "description": "A beat probe session (ADR 0035, ADR 0036): asking questions, reacting to example stories, then the playback, then confirmed into a beat.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "description", "status", "asked", "max_questions", "question", "examples", "slots", "beat", "problems"],
       "properties": {
         "id": {"type": "string"},
         "name": {"type": "string"},
         "description": {"type": "string"},
-        "status": {"enum": ["asking", "playback", "confirmed"]},
+        "status": {"enum": ["asking", "reacting", "playback", "confirmed"]},
         "asked": {"type": "integer", "minimum": 0, "description": "Questions answered so far"},
         "max_questions": {"type": "integer", "minimum": 0},
         "question": {"anyOf": [{"$ref": "#/$defs/ProbeQuestion"}, {"type": "null"}], "description": "The question waiting for an answer; null outside asking"},
+        "examples": {"type": "array", "items": {"$ref": "#/$defs/ProbeExample"}, "description": "The example stories to react to; empty outside reacting"},
         "slots": {"type": "array", "items": {"$ref": "#/$defs/ProbeSlot"}},
         "beat": {"type": ["string", "null"], "description": "The beat's slug, once confirmed"},
-        "problems": {"type": "array", "items": {"type": "string"}, "description": "Why the last confirm didn't save the beat"}
+        "problems": {"type": "array", "items": {"type": "string"}, "description": "Why the last step fell short: a confirm that didn't save the beat, or no example stories to show"}
       }
     }
   }

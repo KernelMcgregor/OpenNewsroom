@@ -22,4 +22,7 @@ A prompt's version is the first 12 hex characters of a hash of both files. Eval 
 | `probe-draft/` | Beat probe: draft a beat's profile from its owner's name and description | strong |
 | `probe-ask/` | Beat probe: one short question about one slot, with quick replies | small |
 | `probe-update/` | Beat probe: the slots an owner's answer or correction bears on | strong |
+| `probe-classify/` | Beat probe: label example stories want, skip or unsure by the profile | small |
+| `probe-hypothetical/` | Beat probe: labelled hypothetical example stories, when the trial sweep finds too few | strong |
+| `probe-react/` | Beat probe: the slot changes an owner's reaction to an example suggests, and any contradiction | strong |
 | `judge-writing/` | Writing judge: readability and line scores, quoted problem sentences; never rewrites | strong |

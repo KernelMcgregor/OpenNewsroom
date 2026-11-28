@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from newsroom_agents.models import ModelError, Models, open_models
-from newsroom_agents.probe import Prober
+from newsroom_agents.probe import REASONS, Prober, Reaction
 from newsroom_agents.scout import FixtureXSource
 from newsroom_agents.web_search import SearchError, TavilySearch, WebSearch
 from newsroom_agents.x_api import XApiError, XApiSource
@@ -17,6 +17,7 @@ from newsroom_core.assignments import AssignmentError, TopicSearch, research, wr
 from newsroom_core.beatpack import BeatPack, BeatPackError, find_pack, load_beat
 from newsroom_core.beats import BeatLibrary, import_new_beats
 from newsroom_core.home import DEFAULT_HOME, Home, open_home
+from newsroom_core.probe.examples import DryRun
 from newsroom_core.probe.generate import ProfileError, save_profile
 from newsroom_core.probe.playback import describe
 from newsroom_core.probe.session import ProbeError, ProbeSession
@@ -71,6 +72,11 @@ def main(argv: list[str] | None = None) -> int:
         dest="from_profile",
         type=Path,
         help="save a beat from a profile file you trust (its confirmations stand), no questions",
+    )
+    probe.add_argument(
+        "--offline",
+        action="store_true",
+        help="no trial sweep for example stories: hypothetical examples only",
     )
     for sub in (listed_beats, imported, exported, removed, probe):
         _home_option(sub)
@@ -512,8 +518,9 @@ def run_beat_command(args: argparse.Namespace) -> int:
 
 
 def run_probe(args: argparse.Namespace) -> int:
-    """`newsroom beat probe`: the beat probe's loop in the terminal (ADR 0035), or a beat saved
-    from a profile file with no questions. The same session the desk's web UI drives."""
+    """`newsroom beat probe`: the beat probe's loop in the terminal (ADR 0035, ADR 0036), or a
+    beat saved from a profile file with no questions. The same session the desk's web UI
+    drives: questions, example stories to react to, then the playback."""
     if args.from_profile is None and not (args.name or "").strip():
         print("beat probe: give the beat's name, or --from a saved profile", file=sys.stderr)
         return 2
@@ -524,11 +531,16 @@ def run_probe(args: argparse.Namespace) -> int:
             return _probe_from_file(library, args.from_profile)
         prober = Prober(open_models())
         session = ProbeSession.start(ProbeStore(home.engine), library, prober, args.name,
-                                     args.description)  # fmt: skip
+                                     args.description,
+                                     sweep=DryRun(offline=args.offline))  # fmt: skip
         print(f"{session.id}: drafted from your description. Answer in a word, a number, or "
               "your own words; 'enough' stops the questions.")  # fmt: skip
-        if not _ask_questions(session):
-            return 1
+        while session.status in ("asking", "reacting"):
+            step = _ask_questions if session.status == "asking" else _react
+            if not step(session):
+                return 1
+        for problem in session.problems:
+            print(f"note: {problem}")
         return _play_back(session)
     except (ProbeError, ModelError, BeatPackError, ProfileError, OSError, ValueError) as exc:
         print(f"beat probe: {exc}", file=sys.stderr)
@@ -570,6 +582,63 @@ def _ask_questions(session: ProbeSession) -> bool:
             reply = question.chips[int(reply) - 1]
         if reply:
             session.answer(question.id, reply)
+    return True
+
+
+_REACTION_KEYS: dict[str, Reaction] = {
+    "c": "cover",
+    "cover": "cover",
+    "m": "maybe",
+    "maybe": "maybe",
+    "s": "skip",
+    "skip": "skip",
+}
+
+
+def _react(session: ProbeSession) -> bool:
+    """The example stories, one at a time: c, m or s, then reason numbers. A reaction that
+    contradicts an earlier answer hands back to the questions for one follow-up. False if you
+    leave (Ctrl-D); the session is kept."""
+    for problem in session.problems:
+        print(f"note: {problem}")
+    session.problems = []
+    print("\nSome stories to react to: c (cover it), m (maybe) or s (skip), then any reason "
+          "numbers, e.g. 's 1 3'. Enter passes; 'enough' goes on to the playback.")  # fmt: skip
+    for example in session.examples:
+        if example.reaction is not None:
+            continue
+        mark = "  (hypothetical, not real news)" if example.kind == "hypothetical" else ""
+        print(f"\n{example.id}. {example.headline}{mark}")
+        about = " · ".join(x for x in (example.source, example.published_at) if x)
+        for line in (about, example.excerpt):
+            if line:
+                print(f"    {line}")
+        print("    " + " | ".join(
+            f"{kind[0]}: " + ", ".join(f"{n} {r}" for n, r in enumerate(chips, 1))
+            for kind, chips in REASONS.items()
+        ))  # fmt: skip
+        while True:
+            reply = _read("> ")
+            if reply is None:
+                print(f"\nleft the probe; it's kept as {session.id}")
+                return False
+            if reply.casefold() in ("enough", "that's enough"):
+                session.enough()
+                return True
+            if not reply:
+                break
+            key, *numbers = reply.split()
+            reaction = _REACTION_KEYS.get(key.casefold())
+            chips = REASONS[reaction] if reaction else ()
+            numbered = all(n.isdigit() and 1 <= int(n) <= len(chips) for n in numbers)
+            if reaction is None or not numbered:
+                print("    c, m or s, then reason numbers from that list (or Enter to pass)")
+                continue
+            session.react(example.id, reaction, [chips[int(n) - 1] for n in numbers])
+            if session.status == "asking":  # a follow-up question first
+                return True
+            break
+    session.enough()
     return True
 
 

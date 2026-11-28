@@ -1,5 +1,6 @@
-"""`newsroom beat probe`: the beat probe's loop in the terminal (ADR 0035), and a beat from a
-saved profile with no questions. Scripted models only."""
+"""`newsroom beat probe`: the beat probe's loop in the terminal (ADR 0035, ADR 0036), with
+example stories to react to, and a beat from a saved profile with no questions. Scripted models
+only; `--offline`, so no trial sweep reaches the network."""
 
 import json
 from collections.abc import Iterator
@@ -66,7 +67,16 @@ def test_a_probe_in_the_terminal_ends_in_a_beat(
     _typing(monkeypatch, ["1", "y"])  # chip 1, then confirm
     home = tmp_path / "home"
     code = cli.main(
-        ["beat", "probe", "Cage Notes", "--description", "UFC news", "--home", str(home)]
+        [
+            "beat",
+            "probe",
+            "Cage Notes",
+            "--description",
+            "UFC news",
+            "--offline",
+            "--home",
+            str(home),
+        ]
     )
     out = capsys.readouterr().out
     assert code == 0, out
@@ -92,7 +102,9 @@ def test_enough_stops_the_questions_and_edits_fix_the_playback(
     # enough, then edit slot 3 (scope_out), then confirm.
     _typing(monkeypatch, ["enough", "e 3", "No boxing or betting", "y"])
     home = tmp_path / "home"
-    code = cli.main(["beat", "probe", "Cage Notes", "--description", "UFC", "--home", str(home)])
+    code = cli.main(
+        ["beat", "probe", "Cage Notes", "--description", "UFC", "--offline", "--home", str(home)]
+    )
     out = capsys.readouterr().out
     assert code == 0, out
     assert "It leaves out Boxing and Betting." in out
@@ -105,11 +117,54 @@ def test_problems_on_confirm_are_shown_and_quitting_keeps_nothing(
     _models(monkeypatch, {"probe.draft": [_guesses(thin)], "probe.ask": _question})
     _typing(monkeypatch, ["enough", "y", "q"])
     home = tmp_path / "home"
-    code = cli.main(["beat", "probe", "Cage Notes", "--home", str(home)])
+    code = cli.main(["beat", "probe", "Cage Notes", "--offline", "--home", str(home)])
     out = capsys.readouterr().out
     assert code == 1
     assert "audience_voice: required slot is empty" in out
     assert BeatLibrary(open_home(home)).slugs() == []
+
+
+def _imagine(task: ModelTask) -> dict[str, Any]:
+    count = int(task.request.split("Write ")[1].split(" ")[0])
+    return {
+        "examples": [
+            {
+                "headline": f"Imagined story {i}",
+                "excerpt": "A scenario.",
+                "label": "unsure",
+                "slot": "news_judgment",
+            }
+            for i in range(count)
+        ]
+    }
+
+
+def test_example_stories_take_reactions_in_the_terminal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    reading: dict[str, Any] = {"changes": {}, "contradicts": None, "follow_up": None}
+    model = _models(
+        monkeypatch,
+        {
+            "probe.draft": [_guesses(FULL)],
+            "probe.ask": _question,
+            "probe.update": [_guesses({"scope_out": ["Boxing"]})],
+            "probe.hypothetical": _imagine,
+            "probe.react": [reading, reading],
+        },
+    )
+    # Chip 1; skip e1 as "Not news"; a bad reply, then cover e2; pass e3; enough; confirm.
+    _typing(monkeypatch, ["1", "s 2", "x 9", "c", "", "enough", "y"])
+    home = tmp_path / "home"
+    code = cli.main(["beat", "probe", "Cage Notes", "--offline", "--home", str(home)])
+    out = capsys.readouterr().out
+    assert code == 0, out
+    assert "e1. Imagined story 0  (hypothetical, not real news)" in out
+    assert "s: 1 Off topic, 2 Not news, 3 Bad source, 4 Too minor" in out
+    assert "c, m or s, then reason numbers" in out
+    reacts = [t for t in model.tasks if t.name == "probe.react"]
+    assert len(reacts) == 2 and "Their reasons: Not news." in reacts[0].request
+    assert "cage-notes: saved" in out
 
 
 def test_a_beat_from_a_saved_profile(

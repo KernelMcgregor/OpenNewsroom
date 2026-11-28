@@ -54,6 +54,16 @@ def test_saving_keeps_created_and_replaces_the_rest(store: ProbeStore) -> None:
     assert (found.created, found.updated) == (T, later)
 
 
+def test_a_session_keeps_its_example_stories(store: ProbeStore) -> None:
+    store.add(_row())
+    assert store.get("pr_1") == _row(examples=[])  # none until the questions end
+    example = {"id": "e1", "kind": "hypothetical", "headline": "A title fight is set",
+               "reaction": "cover", "reasons": ["Big news"]}  # fmt: skip
+    store.save(_row(status="reacting", examples=[example]))
+    found = store.get("pr_1")
+    assert found is not None and (found.status, found.examples) == ("reacting", [example])
+
+
 def test_saving_an_unknown_session_is_an_error(store: ProbeStore) -> None:
     with pytest.raises(KeyError, match="pr_nope"):
         store.save(_row(id="pr_nope"))

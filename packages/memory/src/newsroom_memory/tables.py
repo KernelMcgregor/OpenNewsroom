@@ -17,6 +17,7 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    text,
 )
 
 metadata = MetaData(
@@ -203,9 +204,11 @@ probe_sessions = Table(
     Column("id", String, primary_key=True),
     Column("name", Text, nullable=False),
     Column("description", Text, nullable=False),
-    Column("status", String, nullable=False),  # asking | playback | confirmed
+    Column("status", String, nullable=False),  # asking | reacting | playback | confirmed
     Column("profile", JSON, nullable=False),  # beat_profile.schema.json
     Column("questions", JSON, nullable=False),  # [{id, slot, mode, text, chips, answer?}]
+    # The example stories shown for reactions (ADR 0036): [{id, kind, headline, ...}]
+    Column("examples", JSON, nullable=False, server_default=text("'[]'")),
     Column("beat", String),  # the beat's slug, once confirmed
     Column("created", DateTime(timezone=True), nullable=False),
     Column("updated", DateTime(timezone=True), nullable=False),

@@ -165,9 +165,46 @@ class ProbeSlot(BaseModel):
     sentences: list[str]
 
 
+class ProbeExample(BaseModel):
+    """
+    One example story the beat probe shows for a reaction (docs/beat-probe.md, Example stories to react to; ADR 0036). A real one is scraped text from a dry-run sweep; a hypothetical one was written by a model from the profile and is never news. Show every field as plain text.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: str
+    kind: Literal["real", "hypothetical"]
+    """
+    A hypothetical example is labelled as one, never presented as news
+    """
+    headline: str
+    source: str | None
+    """
+    Who published it (an X handle, a feed's title, a site); null for a hypothetical
+    """
+    url: str | None
+    published_at: str | None
+    """
+    ISO 8601, UTC
+    """
+    excerpt: str | None
+    """
+    Plain text, at most about 400 characters
+    """
+    reaction: Literal["cover", "maybe", "skip"] | None
+    """
+    The owner's reaction, once given
+    """
+    reasons: list[str]
+    """
+    The reason chips the owner picked, from the reaction's fixed list
+    """
+
+
 class Probe(BaseModel):
     """
-    A beat probe session (ADR 0035): asking questions, then the playback, then confirmed into a beat.
+    A beat probe session (ADR 0035, ADR 0036): asking questions, reacting to example stories, then the playback, then confirmed into a beat.
     """
 
     model_config = ConfigDict(
@@ -176,7 +213,7 @@ class Probe(BaseModel):
     id: str
     name: str
     description: str
-    status: Literal["asking", "playback", "confirmed"]
+    status: Literal["asking", "reacting", "playback", "confirmed"]
     asked: Annotated[int, Field(ge=0)]
     """
     Questions answered so far
@@ -186,6 +223,10 @@ class Probe(BaseModel):
     """
     The question waiting for an answer; null outside asking
     """
+    examples: list[ProbeExample]
+    """
+    The example stories to react to; empty outside reacting
+    """
     slots: list[ProbeSlot]
     beat: str | None
     """
@@ -193,5 +234,5 @@ class Probe(BaseModel):
     """
     problems: list[str]
     """
-    Why the last confirm didn't save the beat
+    Why the last step fell short: a confirm that didn't save the beat, or no example stories to show
     """

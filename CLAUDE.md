@@ -58,7 +58,7 @@ uv run ruff format .             # format
 uv run mypy                      # types (strict)
 uv run newsroom beat validate city-hall   # check a beat pack and its data
 uv run newsroom beat list                 # the newsroom's beats (also: import, export, remove; ADR 0034)
-uv run newsroom beat probe "Cage Notes" --description "UFC news for fans"   # set up a beat by answering a few questions (also --from profile.json; ADR 0035)
+uv run newsroom beat probe "Cage Notes" --description "UFC news for fans"   # set up a beat by answering a few questions (also --from profile.json, --offline; ADR 0035, 0036)
 uv run python -m newsroom_agents.evals probe   # the beat probe's evals against gold profiles, live
 uv run pytest -m live            # tests that call a real model on your login (never in CI)
 uv run newsroom run city-hall --once --offline   # one sweep: scout, desk, writer, verifier, queue
