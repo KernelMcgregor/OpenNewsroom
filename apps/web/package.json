@@ -3,9 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "next dev --port 3210",
+    "dev": "next dev --hostname 127.0.0.1 --port 3210",
     "build": "next build",
-    "start": "next start --port 3210",
+    "start": "next start --hostname 127.0.0.1 --port 3210",
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run",
     "gen:api": "node scripts/gen-api-types.mjs",

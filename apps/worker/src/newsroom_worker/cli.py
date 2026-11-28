@@ -104,9 +104,19 @@ def main(argv: list[str] | None = None) -> int:
     _home_option(serve)
     _beats_dir_option(serve)
 
+    desk = commands.add_parser(
+        "desk", help="open the desk: the web app and its API together, in your browser"
+    )
+    desk.add_argument("--dev", action="store_true", help="the web app's dev server (contributors)")
+    desk.add_argument("--no-open", action="store_true", help="don't open a browser tab")
+    _home_option(desk)
+    _beats_dir_option(desk)
+
     args = parser.parse_args(argv)
     if args.command == "serve":
         return run_serve(args)
+    if args.command == "desk":
+        return run_desk_command(args)
     if args.command == "beat":
         return validate_beat(args.pack, args.beats_dir)
     if args.command == "run":
@@ -118,16 +128,28 @@ def main(argv: list[str] | None = None) -> int:
 
 def run_serve(args: argparse.Namespace) -> int:
     """`newsroom serve`: the desk API (ADR 0031) on 127.0.0.1 only, until stopped (Ctrl-C)."""
+    _serve_api(args.home, args.beats_dir, args.port)
+    return 0
+
+
+def run_desk_command(args: argparse.Namespace) -> int:
+    """`newsroom desk`: the web app and the desk API together, opened in the browser."""
+    from newsroom_worker.desk import API_PORT, WEB_DIR, run_desk
+
+    return run_desk(WEB_DIR, dev=args.dev, open_browser=not args.no_open,
+                    serve=lambda: _serve_api(args.home, args.beats_dir, API_PORT))  # fmt: skip
+
+
+def _serve_api(home_dir: Path | None, beats_dir: Path, port: int) -> None:
     import uvicorn
 
     from newsroom_api.app import create_app
 
-    home = open_home(args.home)
-    app = create_app(home, (args.beats_dir, args.beats_dir / "examples"),
+    home = open_home(home_dir)
+    app = create_app(home, (beats_dir, beats_dir / "examples"),
                      editor=f"{getpass.getuser()} (web)")  # fmt: skip
-    print(f"desk API on http://127.0.0.1:{args.port}/api (home: {home.root})")
-    uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
-    return 0
+    print(f"desk API on http://127.0.0.1:{port}/api (home: {home.root})")
+    uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
 
 
 def run_beat(args: argparse.Namespace) -> int:

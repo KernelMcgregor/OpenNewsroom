@@ -404,7 +404,7 @@ Build the orchestration, memory, verification and publishing layers. Reuse resea
 | X                         | Official API (pay-per-use), pluggable provider                                             | Hard daily budget                                                          |
 | Storage                   | SQLite + sqlite-vec for local (default), Postgres + pgvector for hosted                    | One schema, two backends; both tested in CI. Docker optional (ADR 0002)    |
 | Scheduler                 | In-process loop with a cron reader (ADR 0012); GitHub Actions cron option                  | ARA shows Actions-only setups are popular for zero-infra users             |
-| Approval UI               | FastAPI desk API (`newsroom serve`, ADR 0031) + Next.js web app styled with Pane (`docs/ui-style-guide.md`); Telegram bot later | Local-only first; accounts before anything is hosted |
+| Approval UI               | FastAPI desk API (`newsroom serve`, ADR 0031) + Next.js web app styled with Pane (`docs/ui-style-guide.md`), both started by `newsroom desk` (ADR 0032); Telegram bot later | Local-only first; accounts before anything is hosted |
 
 **Licences**
 
