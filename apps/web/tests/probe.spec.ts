@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import type { Probe, ProbeSlot } from "../src/lib/probe-types";
+import type { Probe, ProbeExample, ProbeSlot } from "../src/lib/probe-types";
 import { API, mockApi, shoot } from "./mock-api";
 
 /** A made-up beat: a local cycling club's racing calendar. */
@@ -23,6 +23,31 @@ function slots(confirmed: string[] = []): ProbeSlot[] {
   ] as ProbeSlot[];
 }
 
+const EXAMPLES: ProbeExample[] = [
+  {
+    id: "ex1",
+    kind: "real",
+    headline: "Club hill climb moves to Sunday",
+    source: "@HillClub",
+    url: "https://x.com/HillClub/status/1",
+    published_at: "2026-11-27T09:00:00Z",
+    excerpt: "The hill climb moves to Sunday because of the forecast.",
+    reaction: null,
+    reasons: [],
+  },
+  {
+    id: "ex2",
+    kind: "hypothetical",
+    headline: "A new frame sponsor for the club team",
+    source: null,
+    url: null,
+    published_at: null,
+    excerpt: null,
+    reaction: null,
+    reasons: [],
+  },
+];
+
 async function mockProbe(page: Page) {
   await mockApi(page, []);
   const sent: { path: string; body: unknown }[] = [];
@@ -41,6 +66,7 @@ async function mockProbe(page: Page) {
       chips: ["Pro racing", "Gear reviews"],
     },
     slots: slots(),
+    examples: [],
     beat: null,
     problems: [],
   };
@@ -67,7 +93,25 @@ async function mockProbe(page: Page) {
           ),
         };
       } else if (path.endsWith("/enough")) {
-        probe = { ...probe, status: "playback", question: null };
+        // Questions end in example stories; reacting ends in the playback.
+        probe =
+          probe.status === "asking"
+            ? { ...probe, status: "reacting", question: null, examples: EXAMPLES }
+            : { ...probe, status: "playback" };
+      } else if (path.endsWith("/reactions")) {
+        const body = request.postDataJSON() as {
+          example_id: string;
+          reaction: string;
+          reasons: string[];
+        };
+        probe = {
+          ...probe,
+          examples: probe.examples.map((e) =>
+            e.id === body.example_id
+              ? { ...e, reaction: body.reaction as "cover", reasons: body.reasons }
+              : e,
+          ),
+        };
       } else if (path.endsWith("/edits")) {
         probe = {
           ...probe,
@@ -114,6 +158,15 @@ test("adding a beat: name it, answer, play back, confirm", async ({ page }) => {
   await page.getByLabel("Your answer").fill("Yes, and the results page");
   await page.getByRole("button", { name: "Answer", exact: true }).click();
   await page.getByRole("button", { name: /That's enough/ }).click();
+  // Example stories: a real one and a labelled hypothetical, never presented as news.
+  await expect(page.getByRole("heading", { name: "Would you cover these?" })).toBeVisible();
+  await expect(page.getByText("Hypothetical, not news")).toBeVisible();
+  await page.getByRole("button", { name: "Cover it" }).first().click();
+  await page.getByRole("button", { name: "Right people" }).click();
+  await shoot(page, "probe-react");
+  await page.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByText("1 of 2")).toBeVisible();
+  await page.getByRole("button", { name: "That's enough" }).click();
   await expect(page.getByRole("heading", { name: "Here's what I understood" })).toBeVisible();
   await page.getByRole("button", { name: "Edit Covers" }).click();
   await page.getByLabel("Correct Covers").fill("Club races, time trials and the hill climb.");
@@ -131,6 +184,8 @@ test("adding a beat: name it, answer, play back, confirm", async ({ page }) => {
     "/api/probes/pr_1/answers",
     "/api/probes/pr_1/answers",
     "/api/probes/pr_1/enough",
+    "/api/probes/pr_1/reactions",
+    "/api/probes/pr_1/enough",
     "/api/probes/pr_1/edits",
     "/api/probes/pr_1/confirm",
   ]);
@@ -140,6 +195,11 @@ test("adding a beat: name it, answer, play back, confirm", async ({ page }) => {
   });
   expect(sent[1]?.body).toEqual({ question_id: "q1", answer: "Pro racing" });
   expect(sent[4]?.body).toEqual({
+    example_id: "ex1",
+    reaction: "cover",
+    reasons: ["Right people"],
+  });
+  expect(sent[6]?.body).toEqual({
     slot: "scope_in",
     text: "Club races, time trials and the hill climb.",
   });

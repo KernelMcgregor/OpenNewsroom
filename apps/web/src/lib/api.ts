@@ -3,7 +3,7 @@
  * runs on this machine (`uv run newsroom serve`), on NEXT_PUBLIC_DESK_API or 127.0.0.1:8210 (its own port: 8000 is often taken).
  */
 import type { Approval, Beat, StoryDetail, StorySummary } from "@/lib/api-types";
-import type { Probe } from "@/lib/probe-types";
+import type { Probe, Reaction } from "@/lib/probe-types";
 
 export const API_BASE = process.env.NEXT_PUBLIC_DESK_API ?? "http://127.0.0.1:8210";
 
@@ -106,6 +106,19 @@ export function editProbe(id: string, slot: string, text: string): Promise<Probe
   return call(`/api/probes/${encodeURIComponent(id)}/edits`, {
     method: "POST",
     body: JSON.stringify({ slot, text }),
+  });
+}
+
+/** The owner's reaction to an example story, with any reason chips. */
+export function reactProbe(
+  id: string,
+  exampleId: string,
+  reaction: Reaction,
+  reasons: string[],
+): Promise<Probe> {
+  return call(`/api/probes/${encodeURIComponent(id)}/reactions`, {
+    method: "POST",
+    body: JSON.stringify({ example_id: exampleId, reaction, reasons }),
   });
 }
 

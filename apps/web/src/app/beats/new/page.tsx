@@ -6,6 +6,7 @@ import { DeskShell } from "@/components/desk-shell";
 import { NameIt } from "@/components/probe/name-it";
 import { Created, Playback } from "@/components/probe/playback";
 import { Question } from "@/components/probe/question";
+import { React as ReactToStories } from "@/components/probe/react";
 import { Understanding } from "@/components/probe/understanding";
 import { Problem } from "@/components/problem";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -16,6 +17,7 @@ import {
   editProbe,
   enoughProbe,
   getProbe,
+  reactProbe,
   startProbe,
 } from "@/lib/api";
 import { asApiError } from "@/lib/load";
@@ -23,6 +25,7 @@ import type { Probe } from "@/lib/probe-types";
 
 const TITLE: Record<Probe["status"], string> = {
   asking: "A few questions",
+  reacting: "Would you cover these?",
   playback: "Here's what I understood",
   confirmed: "Ready",
 };
@@ -111,6 +114,23 @@ function AddBeat() {
                 busy={busy}
                 onAnswer={(answer) =>
                   act(() => answerProbe(probe.id, probe.question?.id ?? "", answer))
+                }
+                onEnough={() => act(() => enoughProbe(probe.id))}
+              />
+            </div>
+            <aside className="lg:col-span-5">
+              <Understanding slots={probe.slots} />
+            </aside>
+          </div>
+        ) : null}
+        {probe?.status === "reacting" ? (
+          <div className="mt-7 grid grid-cols-1 gap-x-10 gap-y-10 lg:grid-cols-12">
+            <div className="lg:col-span-7">
+              <ReactToStories
+                probe={probe}
+                busy={busy}
+                onReact={(example, reaction, reasons) =>
+                  act(() => reactProbe(probe.id, example, reaction, reasons))
                 }
                 onEnough={() => act(() => enoughProbe(probe.id))}
               />

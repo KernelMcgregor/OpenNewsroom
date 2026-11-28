@@ -19,14 +19,32 @@ export interface ProbeSlot {
   sentences: string[];
 }
 
+export type Reaction = "cover" | "maybe" | "skip";
+
+/** A story to react to: real, from the probe's dry-run sweep, or hypothetical (always labelled,
+ * never presented as news) when the sweep found too few. */
+export interface ProbeExample {
+  id: string;
+  kind: "real" | "hypothetical";
+  headline: string;
+  source: string | null;
+  url: string | null;
+  published_at: string | null;
+  excerpt: string | null;
+  reaction: Reaction | null;
+  reasons: string[];
+}
+
 export interface Probe {
   id: string;
   name: string;
   description: string;
-  status: "asking" | "playback" | "confirmed";
+  status: "asking" | "reacting" | "playback" | "confirmed";
   asked: number;
   max_questions: number;
   question: ProbeQuestion | null;
+  /** While reacting: about ten stories, each with the owner's reaction once given. */
+  examples: ProbeExample[];
   slots: ProbeSlot[];
   beat: string | null;
   problems: string[];
