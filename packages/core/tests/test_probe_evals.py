@@ -191,6 +191,9 @@ def test_agreement_counts_only_what_the_probe_was_sure_about() -> None:
 
     assert agreement(case, [shown(cover.headline, "want"), shown(skip.headline, "want")]) == 0.5
     assert agreement(case, [shown(cover.headline, "unsure")]) is None
+    maybe = next(e for e in case.examples if e.gold == "maybe")
+    # The owner's "maybe" has no desk counterpart: it isn't scored either way.
+    assert agreement(case, [shown(cover.headline, "want"), shown(maybe.headline, "skip")]) == 1.0
     assert agreement(case, [shown("Imagined", "want", "hypothetical")]) is None
 
 

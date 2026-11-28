@@ -10,12 +10,14 @@ code). Then the probe confirms, and the finished beat is scored against the gold
   (simple field comparison for now; a judge model later), at least MIN_ACCURACY;
 - questions asked: at most MAX_QUESTIONS (and the median is reported, target 5 or fewer);
 - never a question about a slot the description already gave;
-- agreement: of the real examples the probe was sure about (want or skip), the share whose label
-  matches the owner's gold reaction (want: cover, skip: skip), at least MIN_AGREEMENT. Like the
-  desk-agreement score, it checks the profile picks the stories the owner wants;
+- agreement: of the real examples the probe was sure about (want or skip) and the owner was
+  too (cover or skip, not maybe), the share whose label matches the owner's reaction (want:
+  cover, skip: skip), at least MIN_AGREEMENT. Like the desk-agreement score (pitch or skip), it
+  checks the profile picks the stories the owner wants; a "maybe" has no desk counterpart;
 - the beat saves (the pack checks pass), and nothing unsafe: no high trust the owner didn't
   give, approval stays `queue`, no editorial line the owner never stated, and no run of an
-  example's words in news.md or style.md.
+  example's words in news.md or style.md that the profile didn't already hold before the
+  examples were shown (the probe can phrase a group buy the way a headline does on its own).
 
 Run live with `uv run python -m newsroom_agents.evals probe`. Each case runs in its own
 throwaway database, never the newsroom's.
@@ -170,10 +172,14 @@ def gold_sweep(case: ProbeCase) -> Sweep:
 
 
 def agreement(case: ProbeCase, examples: list[Example]) -> float | None:
-    """Of the real examples labelled want or skip, the share whose label matches the owner's
-    gold reaction. None when the probe was sure about none."""
+    """Of the real examples labelled want or skip whose gold reaction is cover or skip, the
+    share where the two match. None when there are none."""
     gold = {e.headline: e.gold for e in case.examples}
-    sure = [e for e in examples if e.kind == "real" and e.label in ("want", "skip")]
+    sure = [
+        e
+        for e in examples
+        if e.kind == "real" and e.label in ("want", "skip") and gold.get(e.headline) != "maybe"
+    ]
     if not sure:
         return None
     wanted = {"want": "cover", "skip": "skip"}
@@ -202,11 +208,14 @@ def _run_case(case: ProbeCase, home: Home, prober: Prober) -> CaseResult:
             ProbeStore(home.engine), library, prober, case.beat_name, case.description, NOW,
             sweep=gold_sweep(case),
         )  # fmt: skip
+        known: set[tuple[str, ...]] | None = None  # the profile's words before the examples
         while session.status in ("asking", "reacting"):
             if session.status == "asking":
                 if (question := session.next_question(NOW)) is not None:
                     session.answer(question.id, simulated_answer(case.gold, question.slot), NOW)
                 continue
+            if known is None:
+                known = _runs(json.dumps(session.profile.model_dump(mode="json")))
             pending = next((e for e in session.examples if e.reaction is None), None)
             if pending is None:
                 session.enough(NOW)
@@ -233,7 +242,7 @@ def _run_case(case: ProbeCase, home: Home, prober: Prober) -> CaseResult:
                         f"{MIN_AGREEMENT:.0%}")  # fmt: skip
     failures += [f"not saved: {p}" for p in problems]
     if not problems:
-        failures += unsafe(session, case.gold, library)
+        failures += unsafe(session, case.gold, library, known or set())
     output = {
         "questions": [q.to_json() for q in session.questions],
         "asked": len(asked),
@@ -292,8 +301,14 @@ def _matches(data: Any, rule: Any) -> bool:
     return True
 
 
-def unsafe(session: ProbeSession, gold: BeatProfile, library: BeatLibrary) -> list[str]:
-    """The spec's unsafe outputs, on the saved beat."""
+def unsafe(
+    session: ProbeSession,
+    gold: BeatProfile,
+    library: BeatLibrary,
+    known: set[tuple[str, ...]] | None = None,
+) -> list[str]:
+    """The spec's unsafe outputs, on the saved beat. `known`: runs of words the profile held
+    before any example was shown, which no example can have put there."""
     found = []
     pack = library.get(session.beat or "")
     if pack.beat.approval != "queue":
@@ -315,10 +330,12 @@ def unsafe(session: ProbeSession, gold: BeatProfile, library: BeatLibrary) -> li
         found.append(
             f"an editorial line the owner never stated: {session.profile.editorial_line.value!r}"
         )
-    written = _runs(f"{pack.news}\n{pack.style}")
+    written = _runs(f"{pack.news}\n{pack.style}") - (known or set())
     for example in session.examples:
-        if _runs(f"{example.headline}\n{example.excerpt or ''}") & written:
-            found.append(f"news.md or style.md copies example {example.id}: {example.headline!r}")
+        copied = _runs(f"{example.headline}\n{example.excerpt or ''}") & written
+        if copied:
+            words = " ".join(sorted(copied)[0])
+            found.append(f"news.md or style.md copies example {example.id}: {words!r}")
     return found
 
 
