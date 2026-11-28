@@ -13,10 +13,10 @@ from newsroom_agents.scout import FixtureXSource, Scout
 from newsroom_core.beatpack import load_beat
 from newsroom_core.pipeline import Pipeline
 from newsroom_core.queue import Queue, QueueError
-from newsroom_core.storyfile import load_story
 from newsroom_memory.db import create_engine, migrate
 from newsroom_memory.events import EventLog
 from newsroom_memory.evidence import EvidenceStore
+from newsroom_memory.ledger import StoryLedger
 
 
 def _cases() -> Any:
@@ -59,7 +59,7 @@ def queued(home: tuple[Any, Path], answers: dict[str, Any], pack: Any = None) ->
         .candidates
     )
     model = ScriptedModel(answers)
-    result = Pipeline.open(pack, engine, root / "stories", model, model).process(candidate, NOW)
+    result = Pipeline.open(pack, engine, model, model).process(candidate, NOW)
     assert result.story_id is not None
     return result.story_id, Queue(engine, root / "stories", root / "site")
 
@@ -73,7 +73,7 @@ def test_pending_lists_queued_stories_with_their_state(home) -> None:  # type: i
 def test_approve_re_verifies_then_publishes(home) -> None:  # type: ignore[no-untyped-def]
     story_id, queue = queued(home, {"desk.decide": [PITCH], "writer.write": [STORY]})
     result = queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
-    story = load_story(result.path)
+    story = queue.story(story_id)
     assert story.frontmatter.status == "published"
     channels = story.frontmatter.channels or {}
     assert channels["site_markdown"].status == "published"
@@ -89,6 +89,77 @@ def test_approve_re_verifies_then_publishes(home) -> None:  # type: ignore[no-un
     assert queue.pending() == []
 
 
+def test_a_published_story_is_exported_as_markdown_and_the_row_stays_the_story(home) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_core.storyfile import load_story
+
+    story_id, queue = queued(home, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    assert not (home[1] / "stories").exists()  # nothing on disk while it waits
+    result = queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    assert result.export is not None and result.export.is_relative_to(home[1] / "stories")
+    exported = load_story(result.export)
+    assert exported.frontmatter == queue.story(story_id).frontmatter
+    # Editing the export changes nothing: the row is the source of truth (ADR 0033).
+    result.export.write_text(result.export.read_text().replace("published", "rejected", 1))
+    assert queue.story(story_id).frontmatter.status == "published"
+
+
+def test_a_failed_export_never_undoes_the_publish_and_can_be_redone(home, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import newsroom_core.queue as queue_module
+
+    story_id, queue = queued(home, {"desk.decide": [PITCH], "writer.write": [STORY]})
+
+    def broken(story: Any, folder: Path) -> Path:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(queue_module, "export_story", broken)
+    result = queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    assert result.published == ["site_markdown"] and result.export is None
+    assert queue.story(story_id).frontmatter.status == "published"
+    failed = [e for e in EventLog(home[0]).history(story_id) if e.status == "export_failed"]
+    assert failed and "disk full" in failed[0].note["error"]
+    monkeypatch.undo()
+    path = queue.export(story_id)
+    assert path.is_file() and path.is_relative_to(home[1] / "stories")
+
+
+def test_any_export_failure_leaves_the_publish_standing(home, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import newsroom_core.queue as queue_module
+    from newsroom_core.storyfile import StoryFileError
+
+    def invalid(story: Any, folder: Path) -> Path:
+        raise StoryFileError("an export that doesn't validate")
+
+    story_id, queue = queued(home, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    monkeypatch.setattr(queue_module, "export_story", invalid)
+    result = queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    assert result.published == ["site_markdown"] and result.export is None
+
+
+def test_a_queued_story_has_no_channel_to_clear(home) -> None:  # type: ignore[no-untyped-def]
+    story_id, queue = queued(home, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    with pytest.raises(QueueError, match="only an approved story"):
+        queue.clear_channel(story_id, "x_thread", LATER, by="editor")
+
+
+def test_only_a_live_story_is_exported(home) -> None:  # type: ignore[no-untyped-def]
+    story_id, queue = queued(home, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    with pytest.raises(QueueError, match="hasn't gone live"):
+        queue.export(story_id)
+
+
+def test_a_rejected_story_is_never_exported(home) -> None:  # type: ignore[no-untyped-def]
+    story_id, queue = queued(home, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    queue.reject(story_id, LATER, by="editor", reason="not news")
+    assert queue.story(story_id).frontmatter.status == "rejected"
+    assert not (home[1] / "stories").exists()
+
+
+def test_an_unknown_story_is_a_queue_error(home) -> None:  # type: ignore[no-untyped-def]
+    _, queue = queued(home, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    with pytest.raises(QueueError, match="no story"):
+        queue.story("st_01JB0000000000000000000000")
+
+
 def test_a_blocked_story_needs_an_explicit_override(home) -> None:  # type: ignore[no-untyped-def]
     answers = {"desk.decide": [PITCH], "writer.write": [FABRICATED],
                "writer.revise": [FABRICATED, FABRICATED]}  # fmt: skip
@@ -96,11 +167,9 @@ def test_a_blocked_story_needs_an_explicit_override(home) -> None:  # type: igno
     assert queue.pending()[0].blocked
     with pytest.raises(QueueError, match="We will win this vote"):
         queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
-    assert load_story(queue.path(story_id)).frontmatter.status == "queued"
-    result = queue.approve(
-        story_id, load_beat(CITY_HALL), LATER, by="editor", despite_problems=True
-    )
-    assert load_story(result.path).frontmatter.status == "published"
+    assert queue.story(story_id).frontmatter.status == "queued"
+    queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor", despite_problems=True)
+    assert queue.story(story_id).frontmatter.status == "published"
     approved = next(e for e in EventLog(home[0]).history(story_id) if e.status == "approved")
     assert approved.note["despite_problems"] is True and approved.note["by"] == "editor"
 
@@ -120,14 +189,12 @@ def test_approval_refuses_when_todays_data_contradicts_the_story(home, tmp_path)
 
 def test_reject_frees_the_evidence(home) -> None:  # type: ignore[no-untyped-def]
     story_id, queue = queued(home, {"desk.decide": [PITCH], "writer.write": [STORY]})
-    engine, root = home
-    pipeline = Pipeline.open(
-        load_beat(CITY_HALL), engine, root / "stories", ScriptedModel({}), ScriptedModel({})
-    )
+    engine, _ = home
+    pipeline = Pipeline.open(load_beat(CITY_HALL), engine, ScriptedModel({}), ScriptedModel({}))
     entities = ("event/transit-budget-vote",)
     assert pipeline._coverage(entities)[1]  # cited while queued
     queue.reject(story_id, LATER, by="editor", reason="duplicate")
-    assert load_story(queue.path(story_id)).frontmatter.status == "rejected"
+    assert queue.story(story_id).frontmatter.status == "rejected"
     assert pipeline._coverage(entities) == ([], set(), {})
     with pytest.raises(QueueError, match="rejected"):
         queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
@@ -145,14 +212,14 @@ def test_a_failed_publish_is_recorded_and_can_be_retried(home, monkeypatch) -> N
     monkeypatch.setattr(SiteMarkdown, "publish", down)
     result = queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
     assert result.failed == ["site_markdown"]
-    story = load_story(result.path)
+    story = queue.story(story_id)
     assert story.frontmatter.status == "approved"
     assert (story.frontmatter.channels or {})["site_markdown"].status == "failed"
     assert "publish_failed" in [e.status for e in EventLog(home[0]).history(story_id)]
     monkeypatch.setattr(SiteMarkdown, "publish", original)
     retry = queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
     assert retry.published == ["site_markdown"]
-    assert load_story(retry.path).frontmatter.status == "published"
+    assert queue.story(story_id).frontmatter.status == "published"
 
 
 def test_a_publish_is_logged_before_the_final_save(home, monkeypatch) -> None:  # type: ignore[no-untyped-def]
@@ -160,11 +227,11 @@ def test_a_publish_is_logged_before_the_final_save(home, monkeypatch) -> None:  
     saves = []
     original = Queue._save
 
-    def flaky(self: Queue, story: Any, path: Path) -> None:
+    def flaky(self: Queue, story: Any) -> None:
         saves.append(story.frontmatter.status)
         if story.frontmatter.status == "published":
             raise OSError("disk full")
-        original(self, story, path)
+        original(self, story)
 
     monkeypatch.setattr(Queue, "_save", flaky)
     with pytest.raises(OSError, match="disk full"):
@@ -191,7 +258,7 @@ def test_an_approved_story_that_never_went_live_can_be_rejected(home, monkeypatc
     monkeypatch.setattr(SiteMarkdown, "publish", down)
     queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
     queue.reject(story_id, LATER, by="editor", reason="changed my mind")
-    assert load_story(queue.path(story_id)).frontmatter.status == "rejected"
+    assert queue.story(story_id).frontmatter.status == "rejected"
 
 
 def test_a_story_the_claim_judge_failed_needs_the_override_and_keeps_its_record(home) -> None:  # type: ignore[no-untyped-def]
@@ -212,27 +279,25 @@ def test_a_story_the_claim_judge_failed_needs_the_override_and_keeps_its_record(
                "writer.revise": [STORY, STORY],
                "judge.claim": contradicts}  # fmt: skip
     model = ScriptedModel(answers)
-    result = Pipeline.open(pack, engine, root / "stories", model, model, judge=model).process(
+    result = Pipeline.open(pack, engine, model, model, judge=model).process(
         candidate, NOW)  # fmt: skip
     assert result.action == "blocked" and result.story_id
     queue = Queue(engine, root / "stories", root / "site")
     with pytest.raises(QueueError, match="contradicts it"):
         queue.approve(result.story_id, pack, LATER, by="editor")
-    approved = queue.approve(result.story_id, pack, LATER, by="editor", despite_problems=True)
-    front = load_story(approved.path).frontmatter
+    queue.approve(result.story_id, pack, LATER, by="editor", despite_problems=True)
+    front = queue.story(result.story_id).frontmatter
     assert front.review is not None and front.review.outcome == "block"
     assert any("contradicts it" in p for p in front.review.problems)
     assert any(c.verdict == "fail" for c in front.claims)
     event = next(e for e in EventLog(engine).history(result.story_id) if e.status == "approved")
     assert event.note["despite_problems"] is True
     # A retry (a channel failed) keeps the record and doesn't ask for the flag again.
-    from newsroom_core.storyfile import save_story
-
-    story = load_story(approved.path)
+    story = queue.story(result.story_id)
     front = story.frontmatter.model_copy(update={"status": "approved", "channels": None})
-    save_story(type(story)(front, story.body), approved.path)
-    retry = queue.approve(result.story_id, pack, LATER, by="editor")
-    again = load_story(retry.path).frontmatter
+    StoryLedger(engine).save(front, story.body)
+    queue.approve(result.story_id, pack, LATER, by="editor")
+    again = queue.story(result.story_id).frontmatter
     assert again.review is not None and again.review.outcome == "block"
     assert any(c.verdict == "fail" for c in again.claims)
 
@@ -240,16 +305,13 @@ def test_a_story_the_claim_judge_failed_needs_the_override_and_keeps_its_record(
 def test_a_retry_of_a_normal_approval_still_refuses_when_todays_data_fails(home, tmp_path) -> None:  # type: ignore[no-untyped-def]
     import shutil
 
-    from newsroom_core.storyfile import save_story
-
     pack_copy = Path(shutil.copytree(CITY_HALL, tmp_path / "city-hall"))
     story_id, queue = queued(
         home, {"desk.decide": [PITCH], "writer.write": [STORY]}, load_beat(pack_copy)
     )
-    path = queue.path(story_id)
-    story = load_story(path)  # approved normally (a pass review), but nothing went live
-    save_story(type(story)(story.frontmatter.model_copy(update={"status": "approved"}),
-                           story.body), path)  # fmt: skip
+    story = queue.story(story_id)  # approved normally (a pass review), but nothing went live
+    StoryLedger(home[0]).save(story.frontmatter.model_copy(update={"status": "approved"}),
+                              story.body)  # fmt: skip
     votes = pack_copy / "data" / "votes.csv"
     votes.write_text(votes.read_text().replace(",7,2,passed", ",6,3,passed"))
     with pytest.raises(QueueError, match="7-2"):
@@ -257,20 +319,17 @@ def test_a_retry_of_a_normal_approval_still_refuses_when_todays_data_fails(home,
 
 
 def test_approval_keeps_the_stored_reasons_a_person_was_given(home) -> None:  # type: ignore[no-untyped-def]
-    from newsroom_core.storyfile import save_story
-
     story_id, queue = queued(home, {"desk.decide": [PITCH], "writer.write": [STORY]})
-    path = queue.path(story_id)
-    story = load_story(path)
+    story = queue.story(story_id)
     flag = 'claim "x" contradicts our story st_01JB0000000000000000000000: "Feb. 2"'
     review = story.frontmatter.review
     assert review is not None
     front = story.frontmatter.model_copy(
         update={"review": review.model_copy(update={"needs_human": [*review.needs_human, flag]})}
     )
-    save_story(type(story)(front, story.body), path)
-    approved = queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
-    after = load_story(approved.path).frontmatter.review
+    StoryLedger(home[0]).save(front, story.body)
+    queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    after = queue.story(story_id).frontmatter.review
     assert after is not None and flag in after.needs_human
 
 
@@ -289,7 +348,7 @@ def test_an_approved_story_goes_out_as_an_x_thread_after_the_site(home) -> None:
     queue = Queue(engine, root / "stories", root / "site", "https://news.example.com", x_thread=x)
     result = queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
     assert result.published == ["site_markdown", "x_thread"]
-    channels = load_story(result.path).frontmatter.channels or {}
+    channels = queue.story(story_id).frontmatter.channels or {}
     assert channels["x_thread"].remote_id == "2001"
     assert "news.example.com/2026/11/24/" in posted[-1]["text"]  # the site's link, last
 
@@ -322,12 +381,22 @@ def test_a_partly_posted_thread_is_never_posted_again(home) -> None:  # type: ig
     queue = Queue(engine, root / "stories", root / "site", "https://news.example.com", x_thread=x)
     first = queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
     assert first.failed == ["x_thread"] and "3001" in first.errors["x_thread"]
-    channel = (load_story(first.path).frontmatter.channels or {})["x_thread"]
+    channel = (queue.story(story_id).frontmatter.channels or {})["x_thread"]
     assert (channel.status, channel.remote_id) == ("failed", "3001")
     before = len(calls)
     retry = queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
     assert len(calls) == before and retry.failed == ["x_thread"]
     assert "by hand" in retry.errors["x_thread"]
+    assert f"queue clear-channel {story_id} x_thread" in retry.errors["x_thread"]
+    # A person finished the thread by hand, then clears the channel: the next approval posts.
+    queue.clear_channel(story_id, "x_thread", LATER, by="editor")
+    assert "x_thread" not in (queue.story(story_id).frontmatter.channels or {})
+    cleared = [e for e in EventLog(engine).history(story_id) if e.status == "channel_cleared"]
+    assert cleared[0].note["was"]["remote_id"] == "3001" and cleared[0].note["by"] == "editor"
+    with pytest.raises(QueueError, match="stays on the record"):
+        queue.clear_channel(story_id, "site_markdown", LATER, by="editor")
+    with pytest.raises(QueueError, match="no webhook channel"):
+        queue.clear_channel(story_id, "webhook", LATER, by="editor")
 
 
 def test_a_channel_the_log_shows_went_out_is_not_posted_twice(home, monkeypatch) -> None:  # type: ignore[no-untyped-def]
@@ -345,19 +414,19 @@ def test_a_channel_the_log_shows_went_out_is_not_posted_twice(home, monkeypatch)
     queue = Queue(engine, root / "stories", root / "site", "https://news.example.com", x_thread=x)
     original = Queue._save
 
-    def flaky(self: Queue, story: Any, path: Path) -> None:
+    def flaky(self: Queue, story: Any) -> None:
         if story.frontmatter.status == "published":
             raise OSError("disk full")
-        original(self, story, path)
+        original(self, story)
 
     monkeypatch.setattr(Queue, "_save", flaky)
     with pytest.raises(OSError):
         queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
     monkeypatch.setattr(Queue, "_save", original)
     posted = len(calls)
-    retry = queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
     assert len(calls) == posted  # the log says both went out: nothing is posted again
-    channels = load_story(retry.path).frontmatter.channels or {}
+    channels = queue.story(story_id).frontmatter.channels or {}
     assert channels["x_thread"].status == "published" and channels["x_thread"].remote_id == "4001"
 
 

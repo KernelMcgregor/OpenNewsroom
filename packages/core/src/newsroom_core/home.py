@@ -1,5 +1,6 @@
-"""A newsroom's home folder: its database, story files and published site, in one place so
-every command (and the API and worker later) uses the same ones (ADR 0010)."""
+"""A newsroom's home folder: its database (stories live there, ADR 0033), the markdown exports
+of live stories and the published site, in one place so every command uses the same ones
+(ADR 0010)."""
 
 import os
 from dataclasses import dataclass

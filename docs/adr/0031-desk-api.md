@@ -38,4 +38,4 @@ The owner wants to read and judge stories in a browser while the beat runs, inst
 ## Consequences
 - The web app can list, read and decide on stories with the engine's own checks. Nothing about approving changes.
 - Evidence text is returned in full (up to an article's 20,000 characters), which is fine on one machine and needs paging before anything is hosted.
-- Editing a story from the web isn't here yet. The story file stays the source of truth, and an edit endpoint needs its own design (re-verification, the file and the ledger together).
+- Editing a story from the web isn't here yet. The story's row is the source of truth (ADR 0033), and an edit endpoint needs its own design (re-verification).

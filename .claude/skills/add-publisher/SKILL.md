@@ -5,7 +5,7 @@ description: Use when adding or changing a publisher plug-in in packages/publish
 
 # Add or change a publisher
 
-A publisher turns a verified story file into one channel's format. It never edits the story file.
+A publisher turns a verified story (its database row, the source of truth: ADR 0033) into one channel's format. It never edits the story.
 
 1. Implement the interface: `render(story) -> payload` and `publish(payload) -> result`.
 2. `render` must be pure and deterministic, so test it with snapshot tests from fixture stories.

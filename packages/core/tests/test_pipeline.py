@@ -13,7 +13,7 @@ from newsroom_agents.models import ModelTask, ScriptedModel
 from newsroom_agents.scout import FixtureXSource, Scout
 from newsroom_core.beatpack import BeatPack, load_beat
 from newsroom_core.pipeline import Pipeline
-from newsroom_core.storyfile import load_story
+from newsroom_core.storyfile import StoryFile
 from newsroom_memory.db import create_engine, migrate
 from newsroom_memory.events import EventLog
 from newsroom_memory.evidence import EvidenceStore, evidence_id
@@ -48,6 +48,14 @@ STORY: dict[str, Any] = {
 FABRICATED = {**STORY, "body": STORY["body"] + '\n\n"We will win this vote," she added.'}
 
 
+def stored(engine: Any, story_id: str | None) -> StoryFile:
+    """The story as the ledger holds it: the source of truth (ADR 0033)."""
+    assert story_id is not None
+    row = StoryLedger(engine).get(story_id)
+    assert row is not None
+    return StoryFile(row.frontmatter, row.body)
+
+
 @pytest.fixture
 def setup(tmp_path: Path) -> Iterator[tuple[BeatPack, Any, Path]]:
     pack = load_beat(CITY_HALL)
@@ -58,7 +66,7 @@ def setup(tmp_path: Path) -> Iterator[tuple[BeatPack, Any, Path]]:
 
 
 def run(setup: tuple[BeatPack, Any, Path], answers: dict[str, Any], pack: BeatPack | None = None):  # type: ignore[no-untyped-def]
-    base, engine, stories = setup
+    base, engine, _ = setup
     pack = pack or base
     store = EvidenceStore(engine)
     assert pack.sources.x_fixture
@@ -69,15 +77,15 @@ def run(setup: tuple[BeatPack, Any, Path], answers: dict[str, Any], pack: BeatPa
         .candidates
     )
     model = ScriptedModel(answers)
-    pipeline = Pipeline.open(pack, engine, stories, model, model)
+    pipeline = Pipeline.open(pack, engine, model, model)
     return pipeline.process(candidate, NOW), engine, model
 
 
 def test_a_clean_story_is_written_verified_and_queued_for_a_person(setup) -> None:  # type: ignore[no-untyped-def]
     result, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
-    assert result.action == "queued" and result.path is not None
-    story = load_story(result.path)  # validates against the schema
-    assert result.path.parent.as_posix().endswith("stories/2026/11/24")
+    assert result.action == "queued"
+    story = stored(engine, result.story_id)  # validates against the schema
+    assert not setup[2].exists()  # the row is the story: no file at queue time (ADR 0033)
     assert story.frontmatter.status == "queued"
     assert [c.verdict for c in story.frontmatter.claims] == ["pass", "pass", "pass"]
     assert {s.id for s in story.frontmatter.sources} == {COUNCIL, MAYOR}
@@ -92,7 +100,7 @@ def test_auto_approval_is_ignored_while_the_verifier_is_v1(setup) -> None:  # ty
     auto = replace(base, beat=base.beat.model_copy(update={"approval": "auto"}))
     result, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]}, pack=auto)
     assert result.action == "queued"
-    assert load_story(result.path).frontmatter.status == "queued"
+    assert stored(engine, result.story_id).frontmatter.status == "queued"
     last = EventLog(engine).history(result.story_id)[-1]
     assert last.status == "queued" and "verifier v1" in last.note["human_reasons"][0]
 
@@ -121,7 +129,7 @@ def test_a_quote_still_fabricated_after_two_revisions_is_blocked(setup) -> None:
                "writer.revise": [FABRICATED, FABRICATED]}  # fmt: skip
     result, engine, _ = run(setup, answers)
     assert result.action == "blocked"
-    story = load_story(result.path)
+    story = stored(engine, result.story_id)
     assert story.frontmatter.status == "queued"  # waits for a person; never approved
     last = EventLog(engine).history(result.story_id)[-1]
     assert last.status == "queued" and last.note["blocked"] is True
@@ -131,16 +139,15 @@ def test_a_quote_still_fabricated_after_two_revisions_is_blocked(setup) -> None:
 def test_a_desk_skip_writes_nothing(setup) -> None:  # type: ignore[no-untyped-def]
     skip = {**PITCH, "action": "skip", "story_type": None, "angle": None}
     result, _, model = run(setup, {"desk.decide": [skip]})
-    assert (result.action, result.story_id, result.path) == ("skipped", None, None)
+    assert (result.action, result.story_id) == ("skipped", None)
     assert [t.name for t in model.tasks] == ["desk.decide"]
-    _, _, stories = setup
-    assert not stories.exists()
+    assert not setup[2].exists()
 
 
 def test_a_follow_up_links_the_story_it_follows(setup) -> None:  # type: ignore[no-untyped-def]
     first, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
-    _, _, stories = setup
-    earlier = load_story(first.path).frontmatter.id
+    _, _, _ = setup
+    earlier = stored(engine, first.story_id).frontmatter.id
     follow = {
         **PITCH,
         "action": "follow_up",
@@ -163,18 +170,18 @@ def test_a_follow_up_links_the_story_it_follows(setup) -> None:  # type: ignore[
                            "writer.write": [{**STORY, "headline": "Mayor: not done yet",
                                              "dek": "Alvarez wrote on X.", "body": body,
                                              "claims": claims}]})  # fmt: skip
-    result = Pipeline.open(pack, engine, stories, model, model).process(candidate, NOW)
-    assert result.path is not None and result.story_id is not None
-    frontmatter = load_story(result.path).frontmatter
+    result = Pipeline.open(pack, engine, model, model).process(candidate, NOW)
+    assert result.story_id is not None
+    frontmatter = stored(engine, result.story_id).frontmatter
     assert frontmatter.related == [earlier] and frontmatter.type == "follow_up"
     assert frontmatter.claims[0].verdict == "needs_review"  # one medium-trust source
 
 
-def test_a_blocked_story_says_so_in_its_own_file(setup) -> None:  # type: ignore[no-untyped-def]
+def test_a_blocked_story_says_so_in_its_own_record(setup) -> None:  # type: ignore[no-untyped-def]
     answers = {"desk.decide": [PITCH], "writer.write": [FABRICATED],
                "writer.revise": [FABRICATED, FABRICATED]}  # fmt: skip
     result, engine, _ = run(setup, answers)
-    review = load_story(result.path).frontmatter.review
+    review = stored(engine, result.story_id).frontmatter.review
     assert review is not None and review.outcome == "block"
     assert any("We will win this vote" in p for p in review.problems)
     assert review.needs_human and "verifier v1" in review.needs_human[0]
@@ -185,8 +192,8 @@ def test_a_blocked_story_says_so_in_its_own_file(setup) -> None:  # type: ignore
 
 
 def test_a_clean_story_records_its_review_too(setup) -> None:  # type: ignore[no-untyped-def]
-    result, _, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
-    review = load_story(result.path).frontmatter.review
+    result, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    review = stored(engine, result.story_id).frontmatter.review
     assert review is not None and (review.outcome, review.problems) == ("pass", [])
 
 
@@ -194,7 +201,7 @@ def test_a_vanished_data_row_blocks_on_the_first_pass(setup) -> None:  # type: i
     """The mayor's row exists when the story is written and is gone when it's verified."""
     from newsroom_agents.verifier import Verifier
 
-    base, engine, stories = setup
+    base, engine, _ = setup
     store = EvidenceStore(engine)
     assert base.sources.x_fixture
     x = FixtureXSource(base.root / base.sources.x_fixture)
@@ -204,7 +211,7 @@ def test_a_vanished_data_row_blocks_on_the_first_pass(setup) -> None:  # type: i
         .candidates
     )
     model = ScriptedModel({"desk.decide": [PITCH], "writer.write": [STORY]})
-    pipeline = Pipeline.open(base, engine, stories, model, model)
+    pipeline = Pipeline.open(base, engine, model, model)
 
     class Vanished:
         def __getattr__(self, name: str) -> Any:
@@ -226,25 +233,25 @@ def test_a_vanished_data_row_blocks_on_the_first_pass(setup) -> None:  # type: i
     assert statuses == ["planned", "researched", "drafted", "queued"]
 
 
-def test_a_failure_mid_run_ends_the_chain_and_leaves_no_file(setup) -> None:  # type: ignore[no-untyped-def]
+def test_a_failure_mid_run_ends_the_chain_and_stores_nothing(setup) -> None:  # type: ignore[no-untyped-def]
     from newsroom_agents.models import ModelError
 
-    _, engine, stories = setup
+    _, engine, _ = setup
     with pytest.raises(ModelError):
         run(setup, {"desk.decide": [PITCH], "writer.write": []})
     rows = engine.connect().exec_driver_sql("SELECT story_id, status, note FROM story_events").all()
     assert rows[-1][1] == "rejected" and "error" in rows[-1][2]
-    assert not stories.exists()
+    assert not setup[2].exists()
 
 
 def test_naive_times_are_refused(setup) -> None:  # type: ignore[no-untyped-def]
-    base, engine, stories = setup
-    pipeline = Pipeline.open(base, engine, stories, ScriptedModel({}), ScriptedModel({}))
+    base, engine, _ = setup
+    pipeline = Pipeline.open(base, engine, ScriptedModel({}), ScriptedModel({}))
     with pytest.raises(ValueError, match="time zone"):
         pipeline.process(None, datetime(2026, 11, 24))  # type: ignore[arg-type]
 
 
-def test_a_failure_after_the_ledger_save_undoes_file_and_row(setup, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+def test_a_failure_after_the_ledger_save_undoes_the_row(setup, monkeypatch) -> None:  # type: ignore[no-untyped-def]
     original = EventLog.record
 
     def broken(self: EventLog, story_id: str, status: str, *args: Any, **kwargs: Any) -> None:
@@ -253,10 +260,10 @@ def test_a_failure_after_the_ledger_save_undoes_file_and_row(setup, monkeypatch)
         original(self, story_id, status, *args, **kwargs)
 
     monkeypatch.setattr(EventLog, "record", broken)
-    _, engine, stories = setup
+    _, engine, _ = setup
     with pytest.raises(RuntimeError, match="log unavailable"):
         run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
-    assert not any(stories.rglob("*.md"))
+    assert not setup[2].exists()  # no story file is ever written at queue time
     count = engine.connect().exec_driver_sql("SELECT count(*) FROM stories").scalar()
     assert count == 0
 
@@ -278,8 +285,8 @@ def test_the_original_error_survives_a_failing_log(setup, monkeypatch) -> None: 
 
 def test_evidence_a_quote_comes_from_is_always_a_listed_source(setup) -> None:  # type: ignore[no-untyped-def]
     no_mayor_claim = {**STORY, "claims": STORY["claims"][:2]}  # the mayor's quote, but no claim
-    result, _, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [no_mayor_claim]})
-    assert MAYOR in {s.id for s in load_story(result.path).frontmatter.sources}
+    result, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [no_mayor_claim]})
+    assert MAYOR in {s.id for s in stored(engine, result.story_id).frontmatter.sources}
 
 
 THREAD = "thread/event-transit-budget-vote"
@@ -289,7 +296,7 @@ def _again(
     setup: Any, engine: Any, desk_answer: dict[str, Any], pack: BeatPack | None = None
 ) -> Any:
     """The same candidate a second time, with a new desk answer and a follow-up story."""
-    _, _, stories = setup
+    _, _, _ = setup
     pack = pack or load_beat(CITY_HALL)
     assert pack.sources.x_fixture
     x = FixtureXSource(pack.root / pack.sources.x_fixture)
@@ -304,19 +311,19 @@ def _again(
                            "writer.write": [{**STORY, "headline": "Mayor: not done yet",
                                              "dek": "Alvarez wrote on X.", "body": body,
                                              "claims": claims}]})  # fmt: skip
-    return Pipeline.open(pack, engine, stories, model, model).process(candidate, NOW)
+    return Pipeline.open(pack, engine, model, model).process(candidate, NOW)
 
 
 def test_a_new_story_starts_the_thread_of_its_event(setup) -> None:  # type: ignore[no-untyped-def]
-    result, _, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
-    assert load_story(result.path).frontmatter.thread == THREAD
+    result, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    assert stored(engine, result.story_id).frontmatter.thread == THREAD
 
 
 def test_a_pitch_on_an_existing_thread_becomes_a_follow_up(setup) -> None:  # type: ignore[no-untyped-def]
     first, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
-    earlier = load_story(first.path).frontmatter.id
+    earlier = stored(engine, first.story_id).frontmatter.id
     result = _again(setup, engine, {**PITCH, "evidence_ids": [NEWS]})  # the desk says "new story"
-    frontmatter = load_story(result.path).frontmatter
+    frontmatter = stored(engine, result.story_id).frontmatter
     assert (frontmatter.type, frontmatter.related, frontmatter.thread) == (
         "follow_up", [earlier], THREAD)  # fmt: skip
     planned = next(e for e in EventLog(engine).history(result.story_id) if e.status == "planned")
@@ -364,8 +371,8 @@ def _candidate(*entities: str) -> Any:
     ],
 )  # fmt: skip
 def test_the_thread_rule(setup, entities, decision, threads, expected) -> None:  # type: ignore[no-untyped-def]
-    pack, engine, stories = setup
-    pipeline = Pipeline.open(pack, engine, stories, ScriptedModel({}), ScriptedModel({}))
+    pack, engine, _ = setup
+    pipeline = Pipeline.open(pack, engine, ScriptedModel({}), ScriptedModel({}))
     thread, out = pipeline._thread(_candidate(*entities), decision, threads)
     assert (thread, out.action, out.follows, out.story_type) == expected
 
@@ -376,14 +383,14 @@ def test_a_blocked_story_does_not_anchor_its_thread(setup) -> None:  # type: ign
     first, engine, _ = run(setup, answers)
     assert first.action == "blocked"
     result = _again(setup, engine, {**PITCH, "evidence_ids": [NEWS]})
-    frontmatter = load_story(result.path).frontmatter
+    frontmatter = stored(engine, result.story_id).frontmatter
     assert frontmatter.type == "brief" and not frontmatter.related  # one source: a brief
     assert frontmatter.thread == THREAD
 
 
 def test_the_writer_always_sees_the_story_it_follows(setup, monkeypatch) -> None:  # type: ignore[no-untyped-def]
     first, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
-    earlier = load_story(first.path).frontmatter.id
+    earlier = stored(engine, first.story_id).frontmatter.id
     original = Pipeline._coverage
 
     def crowded(self: Pipeline, entities: Any) -> Any:  # ten newer stories pushed it off the list
@@ -391,7 +398,7 @@ def test_the_writer_always_sees_the_story_it_follows(setup, monkeypatch) -> None
         return [], cited, threads
 
     monkeypatch.setattr(Pipeline, "_coverage", crowded)
-    _, _, stories = setup
+    _, _, _ = setup
     pack = load_beat(CITY_HALL)
     assert pack.sources.x_fixture
     x = FixtureXSource(pack.root / pack.sources.x_fixture)
@@ -399,7 +406,7 @@ def test_the_writer_always_sees_the_story_it_follows(setup, monkeypatch) -> None
         datetime(2026, 11, 24, tzinfo=UTC), NOW).candidates  # fmt: skip
     model = ScriptedModel({"desk.decide": [{**PITCH, "evidence_ids": [NEWS]}]})
     with pytest.raises(Exception, match="no scripted answer"):  # stop at the writer
-        Pipeline.open(pack, engine, stories, model, model).process(candidate, NOW)
+        Pipeline.open(pack, engine, model, model).process(candidate, NOW)
     write = next(t for t in model.tasks if t.name == "writer.write")
     assert any(item.id == earlier for item in write.data)
 
@@ -415,9 +422,11 @@ def test_a_beat_can_turn_threads_off(setup) -> None:  # type: ignore[no-untyped-
     base, _, _ = setup
     none = replace(base, beat=base.beat.model_copy(update={"thread_kinds": []}))
     first, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]}, pack=none)
-    assert load_story(first.path).frontmatter.thread is None
+    assert stored(engine, first.story_id).frontmatter.thread is None
     result = _again(setup, engine, {**PITCH, "evidence_ids": [NEWS]}, pack=none)
-    assert load_story(result.path).frontmatter.type == "brief"  # nothing to follow; one source
+    assert (
+        stored(engine, result.story_id).frontmatter.type == "brief"
+    )  # nothing to follow; one source
 
 
 def test_a_story_from_before_threads_still_anchors_its_event(setup) -> None:  # type: ignore[no-untyped-def]
@@ -426,9 +435,9 @@ def test_a_story_from_before_threads_still_anchors_its_event(setup) -> None:  # 
     first, engine, _ = run(
         setup, {"desk.decide": [PITCH], "writer.write": [STORY]}, pack=unthreaded
     )
-    assert load_story(first.path).frontmatter.thread is None  # as slice 4 wrote them
+    assert stored(engine, first.story_id).frontmatter.thread is None  # as slice 4 wrote them
     result = _again(setup, engine, {**PITCH, "evidence_ids": [NEWS]})
-    frontmatter = load_story(result.path).frontmatter
+    frontmatter = stored(engine, result.story_id).frontmatter
     assert frontmatter.type == "follow_up" and frontmatter.related == [first.story_id]
     assert frontmatter.thread == THREAD
 
@@ -436,7 +445,7 @@ def test_a_story_from_before_threads_still_anchors_its_event(setup) -> None:  # 
 def test_a_preview_on_a_running_thread_is_a_valid_story(setup) -> None:  # type: ignore[no-untyped-def]
     first, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
     result = _again(setup, engine, {**PITCH, "story_type": "preview", "evidence_ids": [NEWS]})
-    frontmatter = load_story(result.path).frontmatter  # validates against the story schema
+    frontmatter = stored(engine, result.story_id).frontmatter  # validates against the story schema
     assert (frontmatter.type, frontmatter.related) == ("preview", [first.story_id])
 
 
@@ -445,8 +454,8 @@ def test_a_search_result_is_never_listed_as_where_a_quote_came_from(setup) -> No
     from newsroom_agents.writer import Draft, DraftClaim
     from newsroom_memory.evidence import EvidenceItem, StoredEvidence
 
-    pack, engine, stories = setup
-    pipeline = Pipeline.open(pack, engine, stories, ScriptedModel({}), ScriptedModel({}))
+    pack, engine, _ = setup
+    pipeline = Pipeline.open(pack, engine, ScriptedModel({}), ScriptedModel({}))
     mayor = StoredEvidence("ev_mayor", EvidenceItem("https://x.com/m/1", "x_post", "high",
                            "We're not done yet.", "@MayorAlvarez", None, NOW), NOW)  # fmt: skip
     snippet = StoredEvidence("ev_hit", EvidenceItem("https://news.example/x", "search_result",
@@ -466,8 +475,8 @@ def test_only_what_we_published_is_compared_with_a_new_story(setup) -> None:  # 
     from newsroom_memory.ledger import StoryLedger
 
     first, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
-    pack, _, stories = setup
-    pipeline = Pipeline.open(pack, engine, stories, ScriptedModel({}), ScriptedModel({}))
+    pack, _, _ = setup
+    pipeline = Pipeline.open(pack, engine, ScriptedModel({}), ScriptedModel({}))
     entities = ("event/transit-budget-vote",)
     assert pipeline._published_claims(entities) == []  # queued: not something we published
     stored = StoryLedger(engine).get(first.story_id)
@@ -493,7 +502,7 @@ def test_the_editor_flags_sentences_and_the_writer_fixes_only_those(setup) -> No
     notes = {"readability": 3, "line": 3,
              "issues": [{"sentence": flagged, "label": "buried_news"}]}  # fmt: skip
     edited = {**STORY, "headline": "Council vote moves to March 12"}
-    pack, engine, stories = setup
+    pack, engine, _ = setup
     answers: dict[str, Any] = {"desk.decide": [PITCH], "writer.write": [STORY],
                                "judge.writing": [notes], "writer.edit": [edited]}  # fmt: skip
     model = ScriptedModel(answers)
@@ -502,26 +511,26 @@ def test_the_editor_flags_sentences_and_the_writer_fixes_only_those(setup) -> No
     x = FixtureXSource(pack.root / pack.sources.x_fixture)
     [candidate] = Scout(pack.sources, pack.index, store, x=x).sweep(
         datetime(2026, 11, 24, tzinfo=UTC), NOW).candidates  # fmt: skip
-    pipeline = Pipeline.open(pack, engine, stories, model, model, editor=model)
+    pipeline = Pipeline.open(pack, engine, model, model, editor=model)
     result = pipeline.process(candidate, NOW)
     edit = next(t for t in model.tasks if t.name == "writer.edit")
     assert any(flagged in d.text and "buried_news" in d.text for d in edit.data)
-    assert result.path is not None and result.story_id is not None
-    assert load_story(result.path).frontmatter.headline == "Council vote moves to March 12"
+    assert result.story_id is not None
+    assert stored(engine, result.story_id).frontmatter.headline == "Council vote moves to March 12"
     statuses = [e.status for e in EventLog(engine).history(result.story_id)]
     assert statuses[:4] == ["planned", "researched", "drafted", "edited"]
 
 
 def test_a_clean_draft_is_not_edited(setup) -> None:  # type: ignore[no-untyped-def]
     clean = {"readability": 5, "line": 5, "issues": []}
-    pack, engine, stories = setup
+    pack, engine, _ = setup
     model = ScriptedModel({"desk.decide": [PITCH], "writer.write": [STORY],
                            "judge.writing": [clean]})  # fmt: skip
     assert pack.sources.x_fixture
     x = FixtureXSource(pack.root / pack.sources.x_fixture)
     [candidate] = Scout(pack.sources, pack.index, EvidenceStore(engine), x=x).sweep(
         datetime(2026, 11, 24, tzinfo=UTC), NOW).candidates  # fmt: skip
-    Pipeline.open(pack, engine, stories, model, model, editor=model).process(candidate, NOW)
+    Pipeline.open(pack, engine, model, model, editor=model).process(candidate, NOW)
     assert not any(t.name == "writer.edit" for t in model.tasks)
 
 
@@ -538,30 +547,30 @@ def test_one_source_with_the_beats_data_becomes_a_brief(setup) -> None:  # type:
     council_only = {**STORY, "body": "The full council vote on the transit budget moves to "
                     "March 12, the council said.\n\nThe plan cleared committee 7-2 on Nov. 17.",
                     "claims": STORY["claims"][:2]}  # fmt: skip
-    result, _, model = run(setup, {"desk.decide": [{**PITCH, "evidence_ids": [COUNCIL]}],
+    result, engine, model = run(setup, {"desk.decide": [{**PITCH, "evidence_ids": [COUNCIL]}],
                                    "writer.write": [council_only]})  # fmt: skip
     write = next(t for t in model.tasks if t.name == "writer.write")
     assert "Story type: brief" in write.request and "about 60 words" in write.request
-    assert load_story(result.path).frontmatter.type == "brief"
+    assert stored(engine, result.story_id).frontmatter.type == "brief"
 
 
 def test_one_low_trust_source_and_no_data_is_a_lead_not_a_story(setup) -> None:  # type: ignore[no-untyped-def]
     from newsroom_agents.scout import Candidate
 
-    pack, engine, stories = setup
+    pack, engine, _ = setup
     ev = _store(engine, "https://x.com/rumor/1", "x_post", "medium", "@CityHallNews",
                 "Word is the parks director may resign.")  # fmt: skip
     candidate = Candidate(("org/parks-board-example",), (ev,), NOW, NOW, "medium")
     pitch = {**PITCH, "evidence_ids": [ev]}
     model = ScriptedModel({"desk.decide": [pitch]})
-    result = Pipeline.open(pack, engine, stories, model, model).process(candidate, NOW)
+    result = Pipeline.open(pack, engine, model, model).process(candidate, NOW)
     assert result.action == "skipped" and "lead" in result.reason
     assert not any(t.name == "writer.write" for t in model.tasks)
 
 
 def test_two_independent_sources_make_a_full_story(setup) -> None:  # type: ignore[no-untyped-def]
-    result, _, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
-    assert load_story(result.path).frontmatter.type == "breaking"
+    result, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    assert stored(engine, result.story_id).frontmatter.type == "breaking"
 
 
 def test_a_thin_follow_up_keeps_its_type_and_is_kept_short(setup, monkeypatch) -> None:  # type: ignore[no-untyped-def]
@@ -576,21 +585,21 @@ def test_a_thin_follow_up_keeps_its_type_and_is_kept_short(setup, monkeypatch) -
     monkeypatch.setattr(ScriptedModel, "complete", spy)
     _, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
     result = _again(setup, engine, {**PITCH, "evidence_ids": [NEWS]})
-    assert load_story(result.path).frontmatter.type == "follow_up"
+    assert stored(engine, result.story_id).frontmatter.type == "follow_up"
     assert "about 60 words" in requests[-1]
 
 
 def _single(setup: Any, entities: tuple[str, ...], trust: str, kind: str = "x_post") -> Any:
     from newsroom_agents.scout import Candidate
 
-    pack, engine, stories = setup
+    pack, engine, _ = setup
     ev = _store(engine, f"https://x.com/someone/{trust}{kind}", kind, trust, "@Someone",
                 "The mayor may present a new plan.")  # fmt: skip
     candidate = Candidate(entities, (ev,), NOW, NOW, "medium")
     model = ScriptedModel({"desk.decide": [{**PITCH, "evidence_ids": [ev]}],
                            "writer.write": [STORY]})  # fmt: skip
     try:
-        return Pipeline.open(pack, engine, stories, model, model).process(candidate, NOW), model
+        return Pipeline.open(pack, engine, model, model).process(candidate, NOW), model
     except Exception as exc:  # past the sourcing rule: the scripted story doesn't fit this lead
         return exc, model
 
@@ -618,30 +627,26 @@ def test_an_edit_that_changes_a_quote_is_still_caught(setup) -> None:  # type: i
     answers: dict[str, Any] = {"desk.decide": [PITCH], "writer.write": [STORY],
                                "judge.writing": [notes], "writer.edit": [FABRICATED],
                                "writer.revise": [FABRICATED, FABRICATED]}  # fmt: skip
-    pack, engine, stories = setup
+    pack, engine, _ = setup
     model = ScriptedModel(answers)
     assert pack.sources.x_fixture
     x = FixtureXSource(pack.root / pack.sources.x_fixture)
     [candidate] = Scout(pack.sources, pack.index, EvidenceStore(engine), x=x).sweep(
         datetime(2026, 11, 24, tzinfo=UTC), NOW).candidates  # fmt: skip
-    result = Pipeline.open(pack, engine, stories, model, model, editor=model).process(
-        candidate, NOW
-    )
+    result = Pipeline.open(pack, engine, model, model, editor=model).process(candidate, NOW)
     assert result.action == "blocked" and "We will win this vote" in result.reason
 
 
 def test_an_unusable_editor_is_skipped_and_a_spent_budget_stops_the_run(setup) -> None:  # type: ignore[no-untyped-def]
     from newsroom_agents.budget import BudgetReached
 
-    pack, engine, stories = setup
+    pack, engine, _ = setup
     assert pack.sources.x_fixture
     x = FixtureXSource(pack.root / pack.sources.x_fixture)
     [candidate] = Scout(pack.sources, pack.index, EvidenceStore(engine), x=x).sweep(
         datetime(2026, 11, 24, tzinfo=UTC), NOW).candidates  # fmt: skip
     model = ScriptedModel({"desk.decide": [PITCH], "writer.write": [STORY]})  # no judge answer
-    result = Pipeline.open(pack, engine, stories, model, model, editor=model).process(
-        candidate, NOW
-    )
+    result = Pipeline.open(pack, engine, model, model, editor=model).process(candidate, NOW)
     assert result.action == "queued" and result.story_id
     assert "edit_skipped" in [e.status for e in EventLog(engine).history(result.story_id)]
 
@@ -655,15 +660,15 @@ def test_an_unusable_editor_is_skipped_and_a_spent_budget_stops_the_run(setup) -
                   "time to weigh in.", "claims": claims}  # fmt: skip
     model2 = ScriptedModel({"desk.decide": [{**PITCH, "evidence_ids": [NEWS]}],
                             "writer.write": [news_story]})  # fmt: skip
-    pipeline = Pipeline.open(pack, engine, stories, model2, model2, editor=Spent())
+    pipeline = Pipeline.open(pack, engine, model2, model2, editor=Spent())
     with pytest.raises(BudgetReached):
         pipeline.process(candidate, NOW)
 
 
 def test_a_pipeline_with_a_judge_sets_up_every_check(setup) -> None:  # type: ignore[no-untyped-def]
-    pack, engine, stories = setup
+    pack, engine, _ = setup
     model = ScriptedModel({})
-    pipeline = Pipeline.open(pack, engine, stories, model, model, judge=model)
+    pipeline = Pipeline.open(pack, engine, model, model, judge=model)
     from newsroom_agents.writer import Draft
 
     result = pipeline.verifier.verify(Draft("h", "d", "b", ()), {})
@@ -673,12 +678,12 @@ def test_a_pipeline_with_a_judge_sets_up_every_check(setup) -> None:  # type: ig
 def test_two_low_trust_strangers_are_still_a_lead(setup) -> None:  # type: ignore[no-untyped-def]
     from newsroom_agents.scout import Candidate
 
-    pack, engine, stories = setup
+    pack, engine, _ = setup
     a = _store(engine, "https://x.com/a/1", "x_post", "low", "@StrangerA", "The vote moved.")
     b = _store(engine, "https://x.com/b/2", "x_post", "low", "@StrangerB", "The vote moved!")
     candidate = Candidate(("event/transit-budget-vote",), (a, b), NOW, NOW, "low")
     model = ScriptedModel({"desk.decide": [{**PITCH, "evidence_ids": [a, b]}]})
-    result = Pipeline.open(pack, engine, stories, model, model).process(candidate, NOW)
+    result = Pipeline.open(pack, engine, model, model).process(candidate, NOW)
     assert result.action == "skipped" and "lead" in result.reason
 
 
@@ -688,8 +693,8 @@ def test_a_supplied_decision_obeys_the_desks_rules(setup) -> None:  # type: igno
     from newsroom_agents.scout import Candidate
 
     _, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
-    pack, _, stories = setup
-    pipeline = Pipeline.open(pack, engine, stories, ScriptedModel({}), ScriptedModel({}))
+    pack, _, _ = setup
+    pipeline = Pipeline.open(pack, engine, ScriptedModel({}), ScriptedModel({}))
     candidate = Candidate(("event/transit-budget-vote",), (COUNCIL, MAYOR), NOW, NOW, "high")
     with pytest.raises(ValueError, match="own evidence"):
         pipeline.process(candidate, NOW, DeskDecision("pitch", "r", "breaking", "A.", None,
@@ -715,9 +720,9 @@ def test_the_story_types_template_reaches_the_writer(setup) -> None:  # type: ig
 def _with_single_source_briefs(setup: Any) -> Any:
     from dataclasses import replace as swap
 
-    pack, engine, stories = setup
+    pack, engine, _ = setup
     beat = pack.beat.model_copy(update={"single_source_briefs": True})
-    return swap(pack, beat=beat), engine, stories
+    return swap(pack, beat=beat), engine, setup[2]
 
 
 def test_by_default_one_medium_trust_outlet_is_a_lead(setup) -> None:  # type: ignore[no-untyped-def]
@@ -744,10 +749,10 @@ def test_with_the_setting_low_trust_and_search_results_are_still_leads(setup) ->
 def test_a_single_source_brief_is_thin_so_never_published_alone(setup) -> None:  # type: ignore[no-untyped-def]
     from newsroom_agents.desk import DeskDecision
 
-    pack, engine, stories = _with_single_source_briefs(setup)
+    pack, engine, _ = _with_single_source_briefs(setup)
     ev = _store(engine, "https://news.example/one", "article", "medium", "One Outlet",
                 "The mayor may present a new plan.")  # fmt: skip
-    pipeline = Pipeline.open(pack, engine, stories, ScriptedModel({}), ScriptedModel({}))
+    pipeline = Pipeline.open(pack, engine, ScriptedModel({}), ScriptedModel({}))
     from newsroom_agents.scout import Candidate
 
     candidate = Candidate(("person/maria-alvarez",), (ev,), NOW, NOW, "medium")
@@ -778,13 +783,13 @@ class _FakeCorroborator:
 def _one_outlet(setup: Any, corroborator: Any) -> Any:
     from newsroom_agents.scout import Candidate
 
-    pack, engine, stories = setup
+    pack, engine, _ = setup
     ev = _store(engine, "https://news.example/one", "article", "medium", "One Outlet",
                 "The mayor may present a new plan.")  # fmt: skip
     candidate = Candidate(("person/maria-alvarez",), (ev,), NOW, NOW, "medium")
     model = ScriptedModel({"desk.decide": [{**PITCH, "evidence_ids": [ev]}],
                            "writer.write": [STORY]})  # fmt: skip
-    pipeline = Pipeline.open(pack, engine, stories, model, model)
+    pipeline = Pipeline.open(pack, engine, model, model)
     pipeline.corroborator = corroborator
     try:
         return pipeline.process(candidate, NOW), model
@@ -819,9 +824,9 @@ def test_a_story_with_two_outlets_or_a_high_trust_one_isnt_corroborated(setup) -
     from newsroom_agents.desk import DeskDecision
     from newsroom_agents.scout import Candidate
 
-    pack, engine, stories = setup
+    pack, engine, _ = setup
     corroborator = _FakeCorroborator(engine, ["https://other.example/two"])
-    pipeline = Pipeline.open(pack, engine, stories, ScriptedModel({}), ScriptedModel({}))
+    pipeline = Pipeline.open(pack, engine, ScriptedModel({}), ScriptedModel({}))
     pipeline.corroborator = corroborator
     one = _store(engine, "https://a.example/1", "article", "medium", "A", "A plan.")
     two = _store(engine, "https://b.example/1", "article", "medium", "B", "A plan.")

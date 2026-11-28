@@ -51,7 +51,7 @@ The story editor is the most important component. Recommended: **Tiptap** (core 
 | [BlockNote](https://www.blocknotejs.org) | MPL-2.0 core | Block-based Notion feel out of the box | AI and export packages are GPL-3.0 or paid; avoid those |
 | [Plate](https://platejs.org) | MIT | Native shadcn/ui integration | Built on Slate, heavier |
 
-**Editor features we need:** markdown in and out (the story file is the source of truth), custom marks for verified claims, slash commands, embed nodes (X, YouTube via oEmbed), image nodes with caption and credit, inline AI rewrite of a selection with tone controls, and track-changes style diffs when an agent revises.
+**Editor features we need:** markdown in and out (the story's row is the source of truth, and markdown its format: ADR 0033), custom marks for verified claims, slash commands, embed nodes (X, YouTube via oEmbed), image nodes with caption and credit, inline AI rewrite of a selection with tone controls, and track-changes style diffs when an agent revises.
 
 ## Component libraries (all free)
 

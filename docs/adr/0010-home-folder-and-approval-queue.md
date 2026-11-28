@@ -3,7 +3,7 @@
 Date: 2026-11-25
 
 ## Status
-Accepted. Where it says only a person approves, ADR 0022 adds the publish gate for beats that turn it on.
+Accepted. Where it says only a person approves, ADR 0022 adds the publish gate for beats that turn it on. Since ADR 0033 the story's row is the source of truth; `stories/` holds exports of live stories.
 
 ## Context
 Every command needs the same database, story files and site output, and ADR 0004 left the default SQLite path relative to wherever a command started. ADR 0008 and 0009 say only a person moves a story past `queued`, so the queue is where approval happens, and the spec asks for freshness at publish time.

@@ -8,10 +8,12 @@ import pytest
 from newsroom_core.storyfile import (
     StoryFile,
     StoryFileError,
+    export_story,
     load_story,
     parse_story,
     render_story,
     save_story,
+    validate_story,
 )
 
 EXAMPLE = Path(__file__).parents[2] / "schema" / "examples" / "transit-budget-vote-delayed.md"
@@ -179,3 +181,27 @@ def test_undecodable_or_bom_files_raise_story_file_error(tmp_path: Path, raw: by
 def test_closing_delimiter_at_end_of_file_means_empty_body() -> None:
     head, _ = example_text().split("\n---\n", 1)
     assert parse_story(head + "\n---").body == ""
+
+
+def test_validate_story_is_the_check_before_any_row_is_stored() -> None:
+    story = parse_story(example_text())
+    validate_story(story)  # a valid story passes quietly
+    bad = story.frontmatter.model_copy(
+        update={"claims": [story.frontmatter.claims[0].model_copy(update={"via": ["ev_missing"]})]}
+    )
+    with pytest.raises(StoryFileError, match="ev_missing"):
+        validate_story(type(story)(bad, story.body))
+
+
+def test_export_writes_by_day_and_slug_and_overwrites_only_its_own_copy(tmp_path: Path) -> None:
+    story = parse_story(example_text())
+    first = export_story(story, tmp_path)
+    assert first.relative_to(tmp_path).parts[:3] == tuple(
+        story.frontmatter.created.strftime("%Y/%m/%d").split("/")
+    )
+    assert export_story(story, tmp_path) == first  # the same story: the same file
+    assert parse_story(first.read_text()).frontmatter.id == story.frontmatter.id
+    other = story.frontmatter.model_copy(update={"id": "st_01JB0000000000000000000099"})
+    second = export_story(type(story)(other, story.body), tmp_path)
+    assert second != first and second.name.endswith("-2.md")
+    assert parse_story(first.read_text()).frontmatter.id == story.frontmatter.id  # untouched

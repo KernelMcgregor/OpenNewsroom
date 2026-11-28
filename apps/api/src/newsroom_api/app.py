@@ -31,7 +31,7 @@ from newsroom_connectors import FactSourceError
 from newsroom_core.beatpack import BeatPackError, find_pack, load_beat
 from newsroom_core.home import Home
 from newsroom_core.queue import Queue, QueueError, open_queue
-from newsroom_core.storyfile import StoryFileError, load_story
+from newsroom_core.storyfile import StoryFileError
 from newsroom_memory.events import EventLog
 from newsroom_memory.evidence import EvidenceStore
 from newsroom_memory.ledger import StoredStory, StoryLedger
@@ -161,8 +161,8 @@ def create_app(
         with one_at_a_time:
             desk = queue()
             try:
-                # The beat comes from the story file, the source of truth, as in the CLI.
-                beat = load_story(desk.path(story_id)).frontmatter.beat
+                # The beat comes from the story's row, the source of truth (ADR 0033).
+                beat = desk.story(story_id).frontmatter.beat
                 root = find_pack(beat, beats_dirs)
                 if root is None:
                     raise QueueError(f"no beat pack {beat!r} on this machine")
