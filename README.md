@@ -18,16 +18,23 @@ Building a researcher + writer agent takes an afternoon. What doesn't exist is a
 
 ## Quick start
 
-Nothing runs yet beyond the test suite. You need [uv](https://docs.astral.sh/uv/), and for the web side Node 22+ and pnpm. No Docker or database server is required (see ADR 0002).
+You need [uv](https://docs.astral.sh/uv/), Node 22+ and [pnpm](https://pnpm.io/installation). No Docker or database server is required (see ADR 0002).
 
 ```bash
 git clone https://github.com/KernelMcgregor/OpenNewsroom.git
 cd OpenNewsroom
-uv sync && uv run pytest
-uv run newsroom beat validate city-hall
-uv run newsroom run city-hall --once --offline --hours 72   # needs Claude Code logged in (ADR 0007)
+uv sync
+uv run newsroom desk
+```
+
+`newsroom desk` installs and builds the web app the first time, starts it with the desk API, and opens the desk in your browser. Ctrl-C stops it. From there you work in the browser.
+
+The command line is still there for scripts and power users:
+
+```bash
+uv run newsroom run city-hall --once --offline --hours 72   # one sweep; needs Claude Code logged in (ADR 0007)
 uv run newsroom queue list
-pnpm install && pnpm test
+uv run pytest && pnpm install && pnpm test                   # the test suites
 ```
 
 Full command list: the Commands section of [CLAUDE.md](CLAUDE.md).

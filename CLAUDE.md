@@ -62,6 +62,8 @@ uv run newsroom run city-hall --once --offline   # one sweep: scout, desk, write
 X_BEARER_TOKEN=... uv run newsroom run city-hall --once   # live X, inside the beat's read budget
 uv run newsroom run city-hall    # keep sweeping on the beat's schedule + fast lane (Ctrl-C stops)
 uv run newsroom queue list       # stories waiting for a person (also: show, approve, reject)
+uv run newsroom desk             # the web desk: builds and starts the web app and API, opens the browser
+uv run newsroom desk --dev       # the same with the web app's dev server (also: pnpm dev)
 uv run newsroom assign new city-hall "the transit budget" --offline   # research a topic into a pitch
 uv run newsroom assign pick <id> 1   # write a pitched angle through the pipeline
 uv run python -m newsroom_agents.evals desk   # prompt evals, live; attach to prompt PRs
