@@ -309,7 +309,9 @@ class ProbeSession:
         if wrong:
             raise ProbeError(f"not a reason to {reaction}: {', '.join(wrong)}")
         if (example.reaction, example.reasons) == (chosen, reasons):
-            return
+            return  # the same reaction again (a retry) changes nothing
+        if example.reaction is not None:
+            raise ProbeError(f"{example_id} already has a reaction; a reaction is final")
         answers = [
             {"id": q.id, "slot": q.slot, "question": q.text, "answer": q.answer}
             for q in self.questions

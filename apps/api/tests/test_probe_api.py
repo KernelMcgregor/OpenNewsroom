@@ -278,3 +278,13 @@ def test_reactions_take_the_fixed_reason_chips_only(home: Home) -> None:
     assert played["status"] == "playback"
     late = _post(client, path, {"example_id": "e1", "reaction": "cover", "reasons": []})
     assert late.status_code == 409
+
+
+def test_an_example_link_reaches_the_page_only_as_a_web_link() -> None:
+    from newsroom_api.app import _web_link
+
+    assert _web_link("https://mma.example.com/a/1") == "https://mma.example.com/a/1"
+    assert _web_link(" HTTP://x.com/ufc/status/1 ") == "HTTP://x.com/ufc/status/1"
+    for hostile in ("javascript:alert(1)", "data:text/html,x", "//evil.example", "ftp://x"):
+        assert _web_link(hostile) is None
+    assert _web_link(None) is None

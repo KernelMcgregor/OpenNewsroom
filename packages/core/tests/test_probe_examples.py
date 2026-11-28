@@ -63,12 +63,15 @@ def _guesses(confidence: float, **values: Any) -> dict[str, Any]:
 
 
 def _profile(named_feed: bool = True, **changes: Any) -> BeatProfile:
-    """The drafted profile; with `named_feed`, as if the owner had named its feed in an answer."""
+    """The drafted profile; with `named_feed`, as if the owner had named its feed and account in
+    an answer."""
     model = ScriptedModel({"probe.draft": [_guesses(0.9, **(FULL | changes))]})
     profile = Prober(Models(model, model)).draft("Cage Notes", "UFC news", "cage-notes")
     sources = profile.sources.value
     assert sources is not None and sources.rss
     sources.rss[0].unverified = not named_feed
+    for watched in sources.x_watchlist or []:
+        watched.unverified = not named_feed
     return profile
 
 
@@ -78,6 +81,7 @@ class Posts:
 
     def posts(self, handles: list[str], since: datetime) -> list[XPost]:
         self.calls += 1
+        self.handles = list(handles)
         return [p for p in self._posts if p.created_at >= since]
 
 
@@ -380,12 +384,15 @@ def test_reactions_are_checked(home: Home) -> None:
 
 
 def test_bad_source_lowers_the_examples_source_and_nothing_raises_it(home: Home) -> None:
-    session, _ = _session(home, {"probe.react": lambda task: _reading()}, _sightings(1))
+    session, _ = _session(home, {"probe.react": lambda task: _reading()}, _sightings(2))
     session.next_question(NOW)
     session.react("e1", "skip", ["Bad source"], NOW)
     sources = session.profile.sources.value
     assert sources and sources.x_watchlist and sources.x_watchlist[0].trust == "low"
-    session.react("e1", "cover", ["Good source", "Big news"], NOW)
+    with pytest.raises(ProbeError, match="final"):  # a reaction is final: none stack
+        session.react("e1", "cover", ["Good source", "Big news"], NOW)
+    session.react("e1", "skip", ["Bad source"], NOW)  # the same one again is a retry
+    session.react("e2", "cover", ["Good source", "Big news"], NOW)
     sources = session.profile.sources.value
     assert sources and sources.x_watchlist and sources.x_watchlist[0].trust == "low"
 
@@ -462,3 +469,11 @@ def test_with_no_examples_at_all_the_probe_plays_back_with_a_note(home: Home) ->
     assert session.next_question(NOW) is None
     assert _status(session) == "playback" and session.examples == []
     assert any("No example stories" in p for p in session.problems)
+
+
+def test_the_dry_run_reads_only_accounts_and_feeds_the_owner_named() -> None:
+    x, feeds = Posts(POSTS), Feeds()
+    DryRun(x=x, feeds=feeds, env={})(_profile(named_feed=False), NOW)
+    assert x.calls == 0 and feeds.urls == []  # the model proposed them: never read
+    DryRun(x=x, feeds=feeds, env={})(_profile(), NOW)
+    assert x.handles == ["@ufc"] and feeds.urls == ["https://mma.example.com/feed.xml"]

@@ -236,7 +236,7 @@ The desk-agreement score is the one that matters most: it checks the profile act
 | --- | --- |
 | Too many questions; users quit | Draft from the description first, 8-question cap, "show me stories" escape at any point, quick-reply chips |
 | The model infers wrongly and the user doesn't notice | Inferred items are visibly dotted in the playback; nothing is *confirmed* without the user; reactions cross-check answers |
-| Prompt injection from scraped example stories | Examples are passed to the probe as delimited data like every other scraped input; their text never reaches `news.md` or `style.md`; only the user's own answers and the slot templates write those files |
+| Prompt injection from scraped example stories | Examples are passed to the probe as delimited data like every other scraped input; a proposal copying six words in a row from one is dropped, nothing they do reaches `style.md` or sources, and what reactions change stays inferred (dotted) until the owner confirms the playback |
 | Proposed X handles or feeds don't exist | Marked `unverified` until the first sweep confirms them; `beat validate` warns on any still unverified after a day |
 | Learned updates drift the beat away from what the owner wants | Every change is a proposal with evidence; nothing changes silently; each accepted change adds desk eval cases so drift shows up in evals |
 | The dry-run sweep costs money on every probe | Its own small budget (50 X reads, 5 searches); falls back to labelled hypothetical examples when a key is missing |

@@ -19,7 +19,9 @@ Nothing here dead-ends the probe: a sweep that fails or finds nothing falls back
 examples, and if those fail too there are simply none (the session goes on to the playback).
 
 Real examples are scraped text. They are shown as plain text and reach a model only as untrusted
-data; they never reach news.md or style.md (newsroom_agents.probe.apply_reaction).
+data; a proposal copying six words in a row from one is dropped, nothing reaches style.md,
+and what a reaction changes stays inferred until the owner confirms the playback
+(newsroom_agents.probe.apply_reaction).
 """
 
 import os
@@ -153,7 +155,7 @@ class DryRun:
         engine = create_engine("sqlite://")  # in memory: gone when this returns
         try:
             migrate(engine)
-            return self._sweep(pack, engine, now, _named_feeds(profile))
+            return self._sweep(pack, engine, now, _named(profile))
         finally:
             engine.dispose()
 
@@ -163,7 +165,9 @@ class DryRun:
         slug, problems = pack.beat.beat, []
         x, search = self.x, self.search
         token, key = env.get("X_BEARER_TOKEN"), env.get("TAVILY_API_KEY")
-        if x is None and not self.offline and token and pack.sources.x_watchlist:
+        # Only what the owner named is read: never a handle or feed the model proposed.
+        watch = [w for w in pack.sources.x_watchlist or [] if w.handle.casefold() in named]
+        if x is None and not self.offline and token and watch:
             x = XApiSource(token, slug, MAX_X_READS, usage, now=lambda: now)
         if search is None and not self.offline and key and pack.sources.search_seeds:
             try:
@@ -172,7 +176,9 @@ class DryRun:
                 problems.append(f"search: {exc}")
         feeds = self.feeds or (None if self.offline else HttpFeedFetcher(FEED_TIMEOUT))
         rss = [f for f in pack.sources.rss or [] if f.url.casefold() in named][:MAX_FEEDS]
-        sources = pack.sources.model_copy(update={"rss": rss or None})
+        # Search seeds stay: they're phrases to search for, not accounts or addresses to read,
+        # and a search result is only ever a lead (ADR 0015) inside the trial's own budget.
+        sources = pack.sources.model_copy(update={"rss": rss or None, "x_watchlist": watch or None})
         store = EvidenceStore(engine)
         scout = Scout(sources, pack.index, store, x=x, feeds=feeds, search=search)
         result = scout.sweep(now - LOOKBACK, now)
@@ -190,10 +196,14 @@ class DryRun:
         return Found(sightings, problems)
 
 
-def _named_feeds(profile: BeatProfile) -> set[str]:
-    """The feed URLs the owner named (not the model's unverified proposals), lower case."""
+def _named(profile: BeatProfile) -> set[str]:
+    """The X handles and feed URLs the owner named (not the model's unverified proposals),
+    lower case."""
     sources = profile.sources.value
-    return {f.url.casefold() for f in (sources.rss or []) if not f.unverified} if sources else set()
+    if not sources:
+        return set()
+    feeds = {f.url.casefold() for f in sources.rss or [] if not f.unverified}
+    return feeds | {w.handle.casefold() for w in sources.x_watchlist or [] if not w.unverified}
 
 
 def find_examples(

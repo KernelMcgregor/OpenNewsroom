@@ -408,6 +408,13 @@ def _probe(session: ProbeSession, problems: list[str] | None = None) -> Probe:
     )
 
 
+def _web_link(url: str | None) -> str | None:
+    if url is None:
+        return None
+    scheme = url.strip().split(":", 1)[0].casefold()
+    return url.strip() if scheme in ("http", "https") and "://" in url else None
+
+
 def _example(example: Example) -> ProbeExample:
     """What the owner sees of an example: never what the profile made of it."""
     return ProbeExample(
@@ -415,7 +422,7 @@ def _example(example: Example) -> ProbeExample:
         kind=example.kind,
         headline=example.headline,
         source=example.source,
-        url=example.url,
+        url=_web_link(example.url),  # scraped: only an http(s) link ever reaches the page
         published_at=example.published_at,
         excerpt=example.excerpt,
         reaction=example.reaction,
