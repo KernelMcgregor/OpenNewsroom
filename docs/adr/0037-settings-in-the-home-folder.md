@@ -29,4 +29,5 @@ Keys are the most sensitive thing the newsroom holds: they spend money (X and Ta
 - A wrong X or Tavily key shows up only at the next sweep, in its error, not on the page.
 - The trust boundary widens. ADR 0031 trusts any page served on port 3210 to approve; now it can also change where approved stories go (`WEBHOOK_URL`), swap the X posting keys and change the model backend. That is still one person's machine, local only; authentication is needed before anything is hosted, as ADR 0031 says, and these settings are part of what it must protect.
 - A switch from an API key back to Claude Code keeps any provider-style model names saved (e.g. `anthropic/claude-haiku-4-5`), which `claude --model` refuses; Test connection says so, and clearing the names restores the defaults.
-- Saved keys are in the environment `claude -p` inherits (only `ANTHROPIC_*` and `CLAUDE_CODE_USE_*` are removed, ADR 0007). It runs with no tools, so it can't use them; removing every known secret there too is a small follow-up.
+- `claude -p` never sees the newsroom's own keys: besides `ANTHROPIC_*` and `CLAUDE_CODE_USE_*` (ADR 0007), the X, search, OpenAI, webhook, database and publisher keys are removed from its environment.
+- A value pasted with a pair of quotes around it is saved without them.

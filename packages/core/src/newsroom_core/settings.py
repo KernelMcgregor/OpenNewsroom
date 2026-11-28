@@ -161,6 +161,8 @@ def check(key: str, value: str) -> str:
     if setting is None:
         raise SettingsError(f"{key} is not a setting the newsroom saves")
     value = value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+        value = value[1:-1].strip()  # pasted with quotes around it
     if not value:
         return ""
     if any(ord(c) < 32 or ord(c) == 127 for c in value):

@@ -92,6 +92,12 @@ def test_values_are_trimmed_and_an_empty_value_clears(tmp_path: Path) -> None:
     assert read_settings(tmp_path) == {"X_BEARER_TOKEN": "b" * 20}
 
 
+def test_quotes_pasted_around_a_value_are_dropped() -> None:
+    assert settings.check("TAVILY_API_KEY", '"tvly-key-5678"') == "tvly-key-5678"
+    assert settings.check("TAVILY_API_KEY", "'tvly-key-5678'") == "tvly-key-5678"
+    assert settings.check("TAVILY_API_KEY", 'tvly"key') == 'tvly"key'  # only a wrapping pair
+
+
 @pytest.mark.parametrize(
     ("changes", "reason"),
     [

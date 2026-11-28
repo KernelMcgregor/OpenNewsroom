@@ -286,11 +286,19 @@ def _litellm_cost(litellm: Any, response: Any) -> float | None:
 _HIDDEN_PREFIXES = ("ANTHROPIC_", "CLAUDE_CODE_USE_")
 
 
+# The newsroom's own keys (saved in Settings, ADR 0037): `claude` never needs them.
+_NEWSROOM_SECRETS = frozenset({
+    "X_BEARER_TOKEN", "X_API_KEY", "X_API_SECRET", "X_ACCESS_TOKEN", "X_ACCESS_SECRET",
+    "TAVILY_API_KEY", "OPENAI_API_KEY", "WEBHOOK_URL", "WEBHOOK_SECRET", "DATABASE_URL",
+    "GHOST_ADMIN_API_KEY", "WORDPRESS_URL", "WORDPRESS_USER", "WORDPRESS_APP_PASSWORD",
+})  # fmt: skip
+
+
 def _cli_env() -> dict[str, str]:
     return {
         k: v
         for k, v in os.environ.items()
-        if not k.startswith(_HIDDEN_PREFIXES) and k != "CLAUDECODE"
+        if not k.startswith(_HIDDEN_PREFIXES) and k != "CLAUDECODE" and k not in _NEWSROOM_SECRETS
     }
 
 
