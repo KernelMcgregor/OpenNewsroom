@@ -4,6 +4,8 @@ Draft, 2026-11-28. Source doc: [Beat Probe: Spec](https://claude.ai/artifact/JND
 
 > **Storage (ADR 0034).** Beats live in the newsroom's database. Where this spec says the probe "writes the pack files" or stores `profile.yaml` in the pack, read: it saves the beat's row, with each part (`beat`, `sources`, `entities`, `news`, `style`) in the shape of that file and the confirmed profile in the row's `profile` column. A pack folder is what `newsroom beat export` writes to share a beat.
 
+> **As built (2026-11-28).** A source is high trust only when its own entry names one of the user's answers (`confirmed_by`); an answer about one source never vouches for another. Handles and feeds the probe proposed are marked `unverified` in the profile and kept in the stored profile, since the pack files have no such field, until the first sweep confirms them. "Open" slots are those not yet settled (filled, and at least 0.7 confident or confirmed), so a question is never spent on a settled slot; an empty list or blank text counts as nothing. A blank editorial line means neutral. The generated beat has no story-type templates yet: the writer's built-in structure applies.
+
 ## Summary
 
 The beat probe turns "I want a newsroom about X" into a working beat pack in about five minutes. The user names the beat and describes it in their own words. The probe drafts a profile, asks a few targeted questions, shows real stories from a dry-run sweep for thumbs up or down, and plays the result back for confirmation. Then it writes the pack files the engine already reads: `beat.yaml`, `sources.yaml`, `entities.yaml`, `news.md` and `style.md`.

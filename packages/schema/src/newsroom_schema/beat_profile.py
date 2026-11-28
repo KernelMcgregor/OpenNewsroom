@@ -93,6 +93,14 @@ class XWatchlistItem(BaseModel):
     )
     handle: Annotated[str, Field(pattern="^@[A-Za-z0-9_]{1,15}$")]
     trust: Literal["high", "medium", "low"]
+    confirmed_by: Annotated[str | None, Field(min_length=1)] = None
+    """
+    The ref of the user's own answer that set this source's trust. A source is high trust only with one (docs/beat-probe.md: trust is never raised without the user saying so).
+    """
+    unverified: bool | None = None
+    """
+    Proposed by the probe and not seen yet: confirmed by the first sweep.
+    """
 
 
 class RssItem(BaseModel):
@@ -101,6 +109,14 @@ class RssItem(BaseModel):
     )
     url: Annotated[str, Field(pattern="^https?://\\S+$")]
     trust: Literal["high", "medium", "low"]
+    confirmed_by: Annotated[str | None, Field(min_length=1)] = None
+    """
+    The ref of the user's own answer that set this source's trust. A source is high trust only with one (docs/beat-probe.md: trust is never raised without the user saying so).
+    """
+    unverified: bool | None = None
+    """
+    Proposed by the probe and not seen yet: confirmed by the first sweep.
+    """
 
 
 class ProfileSources(BaseModel):

@@ -14,7 +14,7 @@ from newsroom_core.probe.generate import (
     PackContent,
     ProfileError,
     pack_from_profile,
-    validate_pack_content,
+    save_profile,
 )
 from newsroom_schema import BeatProfile
 
@@ -85,10 +85,11 @@ def _mma(**overrides: Any) -> BeatProfile:
             **CONFIRMED_ANSWER,
             "value": {
                 "x_watchlist": [
-                    {"handle": "@arielhelwani", "trust": "high"},
-                    {"handle": "@ufc", "trust": "high"},
-                    {"handle": "@mmafighting", "trust": "medium"},
+                    {"handle": "@arielhelwani", "trust": "high", "confirmed_by": "q3"},
+                    {"handle": "@ufc", "trust": "high", "confirmed_by": "q3"},
+                    {"handle": "@mmafighting", "trust": "medium", "unverified": True},
                 ],
+                # Inferred high, but the user never named it: it can't stay high.
                 "rss": [{"url": "https://example.com/mma.rss", "trust": "high"}],
                 "search_seeds": ["UFC fight announcement"],
             },
@@ -125,8 +126,7 @@ def _write(content: PackContent, root: Path) -> Path:
 
 def test_a_full_profile_makes_a_pack_that_loads(tmp_path: Path) -> None:
     content = pack_from_profile(_mma())
-    assert validate_pack_content(content) == []
-    assert content.display_name == "Cage Notes"
+    assert content.display_name == "Cage Notes" and content.beat["name"] == "Cage Notes"
     assert content.description == "UFC and top-tier MMA news for hardcore fans"
     pack = load_beat(_write(content, tmp_path))
     assert pack.beat.beat == "cage-notes"
@@ -160,7 +160,7 @@ def test_thread_kinds_follow_the_entity_kinds() -> None:
 def test_high_trust_needs_the_users_explicit_answer() -> None:
     confirmed = pack_from_profile(_mma()).sources
     assert [w["trust"] for w in confirmed["x_watchlist"]] == ["high", "high", "medium"]
-    assert confirmed["rss"][0]["trust"] == "high"
+    assert confirmed["rss"][0]["trust"] == "medium"  # high, but not the user's word
 
     value = _mma().sources.model_dump(exclude_none=True)["value"]
     for slot in (
@@ -186,7 +186,7 @@ def test_unverified_handles_are_kept_apart_from_entities() -> None:
     content = pack_from_profile(_mma())
     jones = next(e for e in content.entities if e["id"] == "person/jon-jones")
     assert "unverified" not in jones and "kind" not in jones  # entities.yaml has no such fields
-    assert content.unverified_handles == ("@JonnyBones",)
+    assert content.unverified == ("@mmafighting", "@JonnyBones")
 
 
 @pytest.mark.parametrize(
@@ -282,3 +282,40 @@ def test_news_holds_only_the_profiles_own_words() -> None:
         assert text in allowed or story_type, line
     assert "- breaking: 40% of stories" in content.news
     assert "- Boxing, even crossover fights" in content.news
+
+
+def test_an_answer_about_one_source_never_vouches_for_another() -> None:
+    named = {"handle": "@named", "trust": "high", "confirmed_by": "q3"}
+    guessed = {"handle": "@guessed", "trust": "high", "confirmed_by": "q9"}
+    value = {"x_watchlist": [named, guessed]}
+    sources = pack_from_profile(_mma(sources={**CONFIRMED_ANSWER, "value": value})).sources
+    assert [w["trust"] for w in sources["x_watchlist"]] == ["high", "medium"]
+
+
+@pytest.mark.parametrize("slot", ["scope_in", "news_judgment", "audience_voice"])
+def test_a_required_slot_with_nothing_in_it_refuses(slot: str) -> None:
+    blank: Any = {"scope_in": [], "news_judgment": {"rules": ["  "]},
+                  "audience_voice": {"audience": " ", "voice": []}}[slot]  # fmt: skip
+    with pytest.raises(ProfileError, match=slot):
+        pack_from_profile(_mma(**{slot: {**INFERRED, "value": blank}}))
+
+
+def test_a_blank_editorial_line_is_neutral() -> None:
+    content = pack_from_profile(_mma(editorial_line={**INFERRED, "value": "   "}))
+    assert "## Editorial line\n- Neutral" in content.style
+
+
+def test_save_profile_stores_the_beat_with_its_profile(tmp_path: Path) -> None:
+    from datetime import UTC, datetime
+
+    from newsroom_core.beats import BeatLibrary
+    from newsroom_core.home import open_home
+    from newsroom_memory.beats import BeatRecords
+
+    home = open_home(tmp_path / "home")
+    pack = save_profile(BeatLibrary(home), _mma(), datetime(2026, 11, 28, tzinfo=UTC))
+    assert pack.beat.beat == "cage-notes" and pack.beat.name == "Cage Notes"
+    row = BeatRecords(home.engine).get("cage-notes")
+    assert row is not None and row.profile is not None
+    assert row.profile["unverified"] == ["@mmafighting", "@JonnyBones"]
+    assert row.profile["sources"]["state"] == "confirmed"

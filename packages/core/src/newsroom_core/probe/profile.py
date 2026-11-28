@@ -1,7 +1,7 @@
 """The beat profile's question picker (docs/beat-probe.md, Question strategy): score each open
 slot by how much an answer would change the profile, ask about the highest, stop when ready."""
 
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 from newsroom_schema.beat_profile import BeatProfile, Evidence
 
@@ -87,12 +87,36 @@ def slot(profile: BeatProfile, name: SlotName) -> Slot:
     return found
 
 
+def has_value(profile: BeatProfile, name: SlotName) -> bool:
+    """The slot holds something: not None, an empty list or blank text, at any depth."""
+    return _filled(getattr(profile, name).value)
+
+
+def _filled(value: Any) -> bool:
+    if value is None:
+        return False
+    if isinstance(value, str):
+        return bool(value.strip())
+    if isinstance(value, (list, tuple)):
+        return any(_filled(v) for v in value)
+    if hasattr(value, "model_dump"):
+        return any(_filled(v) for v in value.model_dump().values())
+    if isinstance(value, dict):
+        return any(_filled(v) for v in value.values())
+    return True  # a number or a flag
+
+
+def is_settled(profile: BeatProfile, name: SlotName) -> bool:
+    """Filled and at least READY_CONFIDENCE sure: nothing to ask."""
+    current = slot(profile, name)
+    return (current.state == "confirmed" or current.confidence >= READY_CONFIDENCE) and (
+        current.state != "empty" and has_value(profile, name)
+    )
+
+
 def is_ready(profile: BeatProfile) -> bool:
     """Every required slot holds something, at least READY_CONFIDENCE sure."""
-    return all(
-        slot(profile, name).state != "empty" and slot(profile, name).confidence >= READY_CONFIDENCE
-        for name in REQUIRED_SLOTS
-    )
+    return all(is_settled(profile, name) for name in REQUIRED_SLOTS)
 
 
 def priority(name: SlotName, current: Slot) -> float:
@@ -107,10 +131,11 @@ def next_slot(profile: BeatProfile, asked_count: int) -> SlotName | None:
     Never a slot the user has confirmed."""
     if asked_count >= MAX_QUESTIONS or is_ready(profile):
         return None
+    # Open slots only: one already settled (or confirmed) isn't worth a question.
     scored = [
         (round(priority(name, slot(profile, name)), 9), -i, name)
         for i, name in enumerate(FUNNEL)
-        if slot(profile, name).state != "confirmed"
+        if slot(profile, name).state != "confirmed" and not is_settled(profile, name)
     ]
     best = max(scored, default=None)
     if best is None or best[0] <= 0:

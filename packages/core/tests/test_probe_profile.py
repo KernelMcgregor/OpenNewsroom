@@ -20,10 +20,28 @@ from newsroom_schema import BeatProfile
 OPTIONAL: tuple[SlotName, ...] = ("editorial_line", "thin_sourcing", "fact_source")
 
 
+# Something in each slot: a slot the probe has inferred or asked about holds a value.
+FILLER: dict[str, object] = {
+    "name_pitch": {"slug": "x", "display_name": "X", "pitch": "p"},
+    "scope_in": ["a"],
+    "scope_out": ["b"],
+    "entities": [{"id": "person/a", "kind": "person", "name": "A"}],
+    "news_judgment": {"rules": ["r"]},
+    "story_types": [{"type": "breaking", "weight": 1}],
+    "sources": {"search_seeds": ["s"]},
+    "audience_voice": {"audience": "a", "voice": ["v"]},
+    "editorial_line": "neutral",
+    "volume_cadence": {"max_stories_per_day": 1, "schedule": "0 * * * *", "fast_lane": False},
+    "thin_sourcing": {"single_source_briefs": False},
+    "fact_source": {"suggestion": "s"},
+}
+
+
 def _set(profile: BeatProfile, name: SlotName, state: State, confidence: float) -> None:
     slot = getattr(profile, name)
     slot.state = state
     slot.confidence = confidence
+    slot.value = None if state == "empty" else FILLER[name]
 
 
 def _all(profile: BeatProfile, state: State, confidence: float) -> BeatProfile:
@@ -110,7 +128,8 @@ def test_not_ready_below_the_bar_or_when_a_required_slot_is_empty() -> None:
     profile = _all(empty_profile(), "inferred", READY_CONFIDENCE)
     _set(profile, "audience_voice", "inferred", 0.69)
     assert not is_ready(profile)
-    assert next_slot(profile, 0) is not None
+    # The one slot holding things up is the one asked: settled slots aren't open.
+    assert next_slot(profile, 0) == "audience_voice"
     profile = _all(empty_profile(), "inferred", READY_CONFIDENCE)
     _set(profile, "sources", "empty", 1.0)  # empty is never ready, whatever the number says
     assert not is_ready(profile)
@@ -129,3 +148,10 @@ def test_a_fully_certain_slot_is_not_open() -> None:
     profile = _all(empty_profile(), "inferred", 1.0)
     _set(profile, "audience_voice", "inferred", 0.5)
     assert next_slot(profile, 0) == "audience_voice"
+
+
+def test_a_slot_with_nothing_in_it_is_never_settled() -> None:
+    profile = _all(empty_profile(), "inferred", 0.9)
+    profile.scope_in.value = []
+    assert not is_ready(profile)
+    assert next_slot(profile, 0) == "scope_in"

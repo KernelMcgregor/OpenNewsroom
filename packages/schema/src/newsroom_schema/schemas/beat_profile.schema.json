@@ -280,6 +280,15 @@
                   "medium",
                   "low"
                 ]
+              },
+              "confirmed_by": {
+                "description": "The ref of the user's own answer that set this source's trust. A source is high trust only with one (docs/beat-probe.md: trust is never raised without the user saying so).",
+                "type": "string",
+                "minLength": 1
+              },
+              "unverified": {
+                "description": "Proposed by the probe and not seen yet: confirmed by the first sweep.",
+                "type": "boolean"
               }
             }
           }
@@ -304,6 +313,15 @@
                   "medium",
                   "low"
                 ]
+              },
+              "confirmed_by": {
+                "description": "The ref of the user's own answer that set this source's trust. A source is high trust only with one (docs/beat-probe.md: trust is never raised without the user saying so).",
+                "type": "string",
+                "minLength": 1
+              },
+              "unverified": {
+                "description": "Proposed by the probe and not seen yet: confirmed by the first sweep.",
+                "type": "boolean"
               }
             }
           }
