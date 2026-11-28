@@ -121,9 +121,20 @@ def test_errors_are_plain(home: Home) -> None:
     client, _ = _client(home, {"probe.draft": [_guesses(NO_SCOPE_OUT)], "probe.ask": []})
     assert client.get("/api/probes/pr_nope").status_code == 404
     assert _post(client, "/api/probes/pr_nope/enough", {}).status_code == 404
-    failed = _post(client, "/api/probes", {"name": "Cage Notes", "description": "UFC"})
-    assert failed.status_code == 502 and "model" in failed.json()["detail"]
     assert _post(client, "/api/probes", {"name": "", "description": "x"}).status_code == 422
+    no_draft, _ = _client(home, {"probe.draft": []})
+    failed = _post(no_draft, "/api/probes", {"name": "Cage Notes", "description": "UFC"})
+    assert failed.status_code == 502 and "model" in failed.json()["detail"]
+
+
+def test_a_failed_first_question_keeps_the_draft_and_can_be_asked_again(home: Home) -> None:
+    client, model = _client(home, {"probe.draft": [_guesses(NO_SCOPE_OUT)], "probe.ask": []})
+    probe = _post(client, "/api/probes", {"name": "Cage Notes", "description": "UFC"}).json()
+    assert probe["question"] is None and probe["status"] == "asking"
+    assert any("first question" in p for p in probe["problems"])
+    model.answers["probe.ask"] = [{"text": "What's out?", "chips": ["Boxing", "Betting"]}]
+    again = _post(client, f"/api/probes/{probe['id']}/next", {}).json()
+    assert again["question"]["text"] == "What's out?" and again["problems"] == []
 
 
 def test_the_same_answer_again_retries_a_failed_next_question(home: Home) -> None:

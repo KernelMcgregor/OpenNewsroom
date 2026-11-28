@@ -238,7 +238,9 @@ def test_unknown_slots_are_refused() -> None:
 
 
 def test_slot_names_and_labels_cover_the_profile() -> None:
-    assert set(SLOTS) == set(BeatProfile.model_fields) and set(LABELS) == set(SLOTS)
+    # Every field but the two the saved beat keeps beside the slots (unverified, fact source).
+    kept = {"unverified", "fact_source_suggestion"}
+    assert set(SLOTS) == set(BeatProfile.model_fields) - kept and set(LABELS) == set(SLOTS)
 
 
 @pytest.mark.parametrize(

@@ -32,7 +32,7 @@ from newsroom_agents.probe import Prober
 from newsroom_core.beats import BeatLibrary
 from newsroom_core.home import Home
 from newsroom_core.probe.playback import describe
-from newsroom_core.probe.profile import MAX_QUESTIONS, OPTIONAL_SLOTS, SlotName
+from newsroom_core.probe.profile import FUNNEL, MAX_QUESTIONS, OPTIONAL_SLOTS, SlotName
 from newsroom_core.probe.session import ProbeSession
 from newsroom_memory.db import create_engine, migrate
 from newsroom_memory.probes import ProbeStore
@@ -75,7 +75,7 @@ def load_probe_cases(folder: Path) -> list[ProbeCase]:
 def gold_profile(values: dict[str, Any], slug: str) -> BeatProfile:
     """The gold values as a confirmed profile. The owner said every high trust in it."""
     slots: dict[str, Any] = {}
-    for name in BeatProfile.model_fields:
+    for name in FUNNEL:  # the slots, not the profile's other fields
         value: Any = values.get(name)
         if name == "name_pitch":
             value = {**values[name], "slug": slug}

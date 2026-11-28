@@ -268,7 +268,22 @@ def create_app(
             session = ProbeSession.start(
                 probes, library, prober(), request.name, request.description
             )
-            session.next_question()
+        try:
+            with probe_step():
+                session.next_question()
+        except HTTPException:
+            # The draft is saved: answer with it, no question yet, so the page keeps the probe
+            # and can ask again (POST /api/probes/{id}/next).
+            return _probe(session, ["The model couldn't write the first question; try again."])
+        return _probe(session)
+
+    @app.post("/api/probes/{probe_id}/next")
+    def next_question(probe_id: str, request: NoFields) -> Probe:
+        """Ask the next question again, after asking it failed."""
+        with probe_step():
+            session = load(probe_id)
+            if session.status == "asking" and session.question is None:
+                session.next_question()
         return _probe(session)
 
     @app.get("/api/probes/{probe_id}")
@@ -325,7 +340,7 @@ class _OnFirstCall:
         return self._open().complete(task)
 
 
-def _probe(session: ProbeSession) -> Probe:
+def _probe(session: ProbeSession, problems: list[str] | None = None) -> Probe:
     question = session.question
     return Probe(
         id=session.id,
@@ -355,7 +370,7 @@ def _probe(session: ProbeSession) -> Probe:
             for line in describe(session.profile)
         ],
         beat=session.beat,
-        problems=list(session.problems),
+        problems=[*session.problems, *(problems or [])],
     )
 
 
