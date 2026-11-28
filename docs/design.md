@@ -16,7 +16,7 @@ The UI should feel like a calm, Apple-style editor's desk: soft rounded surfaces
 | --- | --- |
 | Typography | System font stack (SF Pro on Apple devices, Inter as fallback). Large, bold titles; 17px body; generous line height (1.5 to 1.6) |
 | Corners | 12 to 16px on cards, 20 to 28px on sheets and modals, fully rounded pills for buttons, tabs and status chips |
-| Surfaces | Light and dark themes. Frosted translucent toolbars and sidebars (backdrop blur), solid cards on top |
+| Surfaces | Light theme only (owner, 2026-11-28; `docs/ui-style-guide.md`). Frosted translucent toolbars and sidebars (backdrop blur), solid cards on top |
 | Colour | Mostly neutral greys. One accent colour per publication (user-configurable). Status colours: green verified, amber needs review, red blocked |
 | Spacing | 8-point grid; wide margins around article text (max width about 680px) |
 | Icons | SF Symbols style: Lucide icons at a light stroke weight |
@@ -79,7 +79,7 @@ The story editor is the most important component. Recommended: **Tiptap** (core 
 ## Instructions for build agents
 
 - Use design tokens (CSS variables) for every colour, radius, shadow and spacing value; no hard-coded values.
-- Build light and dark themes from the start.
+- Light theme only (owner, 2026-11-28).
 - Accessibility is required: keyboard navigation everywhere, visible focus rings, WCAG AA contrast, reduced-motion support.
 - Every screen must handle empty, loading (skeletons, not spinners) and error states.
 - Prefer one strong accent per screen; status colours only carry meaning.

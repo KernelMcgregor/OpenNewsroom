@@ -219,7 +219,7 @@
 }
 
 /*
- * Newsroom overrides, after Pane's block (docs/ui-style-guide.md §3).
+ * Newsroom overrides, after Pane's block (docs/ui-style-guide.md §3). Light theme only.
  * Every colour, radius and type size the app uses comes from here or from Pane's --pane-*.
  */
 :root {
@@ -252,27 +252,6 @@
   --desk-field-b: rgba(120, 120, 128, 0.12);
   --desk-surface: #ffffff;
   --desk-surface-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 24px rgba(0, 0, 0, 0.06);
-}
-
-.dark {
-  --primary: #0a84ff;
-  --primary-foreground: #ffffff;
-  --ring: #0a84ff;
-  --pane-accent-text: #409cff;
-  --background: #0b0b0f;
-
-  --status-verified: #30d158;
-  --status-review: #ff9f0a;
-  --status-blocked: #ff453a;
-  --status-verified-text: #30d158;
-  --status-review-text: #ffb340;
-  --status-blocked-text: #ff6961;
-
-  --desk-canvas: #0b0b0f;
-  --desk-field-a: color-mix(in srgb, var(--primary) 7%, transparent);
-  --desk-field-b: rgba(120, 120, 128, 0.1);
-  --desk-surface: #1c1c1e;
-  --desk-surface-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35);
 }
 
 @theme inline {

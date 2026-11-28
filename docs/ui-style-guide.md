@@ -6,6 +6,8 @@ Pane: https://pane.theui.company (MIT, source at github.com/denizisikzero/pane).
 
 ## 1. The one-sentence rule
 
+**Light theme only** (owner decision, 2026-11-28). The desk has no dark theme. Ignore the dark-mode values below, and screenshot light and reduced-transparency modes only.
+
 **Glass is for chrome, solid is for content.** Toolbars, sidebars, pills, menus, sheets and floating controls are glass. Anything people read or edit at length (articles, the editor, tables, long lists) sits on a solid surface.
 
 ## 2. Setup (do once, in this order)
@@ -112,9 +114,9 @@ In dark mode, use near-black (`#0b0b0f`) with the same soft field.
 
 ## 8. Prove it before building screens
 
-Before any product screen, build `/styleguide` in `apps/web`: a kitchen-sink page showing every installed Pane component in all three variants, the token tables above as swatches, the type scale, the backdrop layer and one solid article panel. It must render in light, dark and reduced-transparency modes.
+Before any product screen, build `/styleguide` in `apps/web`: a kitchen-sink page showing every installed Pane component in all three variants, the token tables above as swatches, the type scale, the backdrop layer and one solid article panel. It must render in light and reduced-transparency modes (light only: see the top of this file).
 
-Take Playwright screenshots of `/styleguide` in all three modes and stop for the owner's approval. Screens are built only after the style guide page is approved, and each screen PR includes light and dark screenshots compared against this file.
+Take Playwright screenshots of `/styleguide` in all three modes and stop for the owner's approval. Screens are built only after the style guide page is approved, and each screen PR includes light screenshots compared against this file.
 
 ## 9. Don'ts
 
