@@ -61,6 +61,7 @@ uv run newsroom beat list                 # the newsroom's beats (also: import, 
 uv run newsroom beat probe "Cage Notes" --description "UFC news for fans"   # set up a beat by answering a few questions (also --from profile.json, --offline; ADR 0035, 0036)
 uv run python -m newsroom_agents.evals probe   # the beat probe's evals against gold profiles, live
 uv run pytest -m live            # tests that call a real model on your login (never in CI)
+uv run newsroom beat import beats/examples/city-hall   # a newsroom starts with no beats: add the example
 uv run newsroom run city-hall --once --offline   # one sweep: scout, desk, writer, verifier, queue
 X_BEARER_TOKEN=... uv run newsroom run city-hall --once   # live X, inside the beat's read budget
 uv run newsroom run city-hall    # keep sweeping on the beat's schedule + fast lane (Ctrl-C stops)

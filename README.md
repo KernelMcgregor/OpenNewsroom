@@ -32,6 +32,7 @@ uv run newsroom desk
 The command line is still there for scripts and power users:
 
 ```bash
+uv run newsroom beat import beats/examples/city-hall        # add the example beat (a newsroom starts with none)
 uv run newsroom run city-hall --once --offline --hours 72   # one sweep; needs Claude Code logged in (ADR 0007)
 uv run newsroom queue list
 uv run pytest && pnpm install && pnpm test                   # the test suites

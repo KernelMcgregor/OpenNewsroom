@@ -127,13 +127,13 @@ def test_beats_live_in_the_newsroom(tmp_path: Path, capsys: pytest.CaptureFixtur
     assert code == 3
 
 
-def test_folder_beats_are_imported_the_first_time(
+def test_folder_beats_are_never_imported_unasked(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     beats = tmp_path / "beats"
     shutil.copytree(CITY_HALL, beats / "examples" / "city-hall")
     common = ["--home", str(tmp_path / "home"), "--beats-dir", str(beats)]
     code, out = run(["beat", "list", *common], capsys)
-    assert code == 0 and "imported beat city-hall" in out and "city-hall  City Hall" in out
-    code, out = run(["beat", "list", *common], capsys)
-    assert "imported beat" not in out  # once
+    assert code == 0 and "city-hall" not in out  # a newsroom starts with no beats
+    code, out = run(["run", "city-hall", "--once", "--offline", *common], capsys)
+    assert code == 3 and "newsroom beat import" in out and "examples/city-hall" in out

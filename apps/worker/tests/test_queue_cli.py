@@ -10,6 +10,7 @@ import pytest
 from newsroom_agents.models import ScriptedModel
 from newsroom_agents.scout import FixtureXSource, Scout
 from newsroom_core.beatpack import load_beat
+from newsroom_core.beats import BeatLibrary
 from newsroom_core.home import open_home
 from newsroom_core.pipeline import Pipeline
 from newsroom_memory.evidence import EvidenceStore
@@ -33,8 +34,16 @@ def _cases() -> Any:
 C = _cases()
 
 
+def with_city_hall(root: Path) -> Path:
+    """A home with the city-hall example added as a beat (beats are added, never found)."""
+    home = open_home(root)
+    BeatLibrary(home).import_folder(CITY_HALL, NOW)
+    home.engine.dispose()
+    return root
+
+
 def queue_one(tmp_path: Path, answers: dict[str, Any]) -> tuple[Path, str]:
-    home = open_home(tmp_path / "home")
+    home = open_home(with_city_hall(tmp_path / "home"))
     pack = load_beat(CITY_HALL)
     assert pack.sources.x_fixture
     x = FixtureXSource(pack.root / pack.sources.x_fixture)
@@ -150,7 +159,14 @@ def test_run_without_once_starts_the_scheduler(
     monkeypatch.setattr(Scheduler, "run", fake_run)
     monkeypatch.setattr("newsroom_worker.cli.open_models", lambda: _scripted())
     code, out = cli(
-        ["run", "city-hall", "--home", str(tmp_path / "h"), "--beats-dir", str(REPO / "beats")],
+        [
+            "run",
+            "city-hall",
+            "--home",
+            str(with_city_hall(tmp_path / "h")),
+            "--beats-dir",
+            str(REPO / "beats"),
+        ],
         capsys,
     )
     assert code == 0 and started == ["city-hall"] and "stopped" in out
@@ -162,7 +178,7 @@ def test_run_once_refuses_while_the_beat_is_being_swept(
     from newsroom_core.scheduler import beat_lock
 
     monkeypatch.setattr("newsroom_worker.cli.open_models", lambda: _scripted())
-    home = open_home(tmp_path / "h")
+    home = open_home(with_city_hall(tmp_path / "h"))
     with beat_lock(home, "city-hall"):
         code, out = cli(["run", "city-hall", "--once", "--offline", "--home", str(tmp_path / "h"),
                          "--beats-dir", str(REPO / "beats")], capsys)  # fmt: skip
@@ -210,7 +226,7 @@ def test_assign_research_show_and_pick(
 
     model = ScriptedModel({"pitch.assignment": pitch, "writer.write": [C.STORY]})
     monkeypatch.setattr("newsroom_worker.cli.open_models", lambda: Models(model, model))
-    home = str(tmp_path / "h")
+    home = str(with_city_hall(tmp_path / "h"))
     common = ["--home", home, "--beats-dir", str(REPO / "beats")]
     code, out = cli(["assign", "new", "city-hall", "transit budget vote", "--offline", *common],
                     capsys)  # fmt: skip

@@ -1,5 +1,6 @@
 """The newsroom's beats (ADR 0034). A beat's row in the database is the beat; a pack folder is
-how a beat is shared: imported once, exported on demand, never read again after import. A beat's
+how a beat is shared: imported when a person asks (`newsroom beat import`), exported on
+demand, never read again after import. A newsroom starts with no beats. A beat's
 data files (the fact source's CSVs, recorded posts, documents) live in the home, in
 `beats/<slug>/`, which is the pack's root for everything that reads files.
 """
@@ -7,9 +8,8 @@ data files (the fact source's CSVs, recorded posts, documents) live in the home,
 import os
 import re
 import shutil
-from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -158,34 +158,6 @@ class BeatLibrary:
         """Remove a beat. Its stories and its data files in the home are kept, and its folder,
         if it came from one, isn't imported again on its own (`import` brings it back)."""
         return self._records.remove(slug)
-
-
-def import_new_beats(
-    library: BeatLibrary,
-    folders: Iterable[Path],
-    now: datetime | None = None,
-    warn: Callable[[str], None] = lambda note: None,
-) -> list[str]:
-    """Import each pack folder whose beat this newsroom doesn't have yet: the first time a
-    newsroom opens, its folder beats and the shipped examples become rows. A beat already in the
-    newsroom is never touched by its folder again. A broken folder is passed to `warn`."""
-    now = now or datetime.now(UTC)
-    known = set(library.known())
-    imported = []
-    for parent in folders:
-        if not parent.is_dir():
-            continue
-        for folder in sorted(parent.iterdir()):
-            if folder.name in known or not (folder / "beat.yaml").is_file():
-                continue
-            try:
-                library.import_folder(folder, now)
-            except (BeatPackError, OSError) as exc:
-                warn(f"{folder}: not imported: {exc}")
-                continue
-            known.add(folder.name)
-            imported.append(folder.name)
-    return imported
 
 
 def _data_files(pack: BeatPack) -> list[str]:

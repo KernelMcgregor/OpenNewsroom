@@ -1,6 +1,6 @@
 # Beat packs
 
-A beat pack is a folder that teaches the newsroom one topic: the shape a beat is shared, imported and exported in. Inside a newsroom a beat lives in its database (ADR 0034): the first time the newsroom sees a pack folder here, it imports it, and after that the folder isn't read again (`newsroom beat import <folder> --replace` imports a changed one). The engine stays topic-agnostic; everything subject-specific lives in beats.
+A beat pack is a folder that teaches the newsroom one topic: the shape a beat is shared, imported and exported in. Inside a newsroom a beat lives in its database (ADR 0034): a folder here becomes a beat only when you import it (`newsroom beat import beats/<name>`; `--replace` imports a changed one), and after that the folder isn't read again. A newsroom starts with no beats. The engine stays topic-agnostic; everything subject-specific lives in beats.
 
 | File | Purpose |
 | --- | --- |

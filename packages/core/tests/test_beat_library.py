@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from newsroom_core.beatpack import BeatPackError, load_beat, read_pack
-from newsroom_core.beats import BeatLibrary, import_new_beats
+from newsroom_core.beats import BeatLibrary
 from newsroom_core.home import Home, open_home
 
 REPO = Path(__file__).parents[3]
@@ -115,19 +115,6 @@ def test_entries_name_each_beat(home: Home, tmp_path: Path) -> None:
     assert entry.pack is not None
 
 
-def test_new_folder_beats_are_imported_once(home: Home, tmp_path: Path) -> None:
-    beats = tmp_path / "beats"
-    shutil.copytree(CITY_HALL, beats / "examples" / "city-hall")
-    (beats / "broken").mkdir()
-    (beats / "broken" / "beat.yaml").write_text("beat: broken\n")
-    library = BeatLibrary(home)
-    warnings: list[str] = []
-    imported = import_new_beats(library, (beats, beats / "examples"), NOW, warnings.append)
-    assert imported == ["city-hall"]
-    assert any("broken" in w for w in warnings)
-    assert import_new_beats(library, (beats, beats / "examples"), NOW) == []
-
-
 def test_removing_a_beat_keeps_its_files(home: Home) -> None:
     library = BeatLibrary(home)
     library.import_folder(CITY_HALL, NOW)
@@ -171,15 +158,12 @@ def test_a_bad_slug_is_refused_before_anything_is_written(home: Home, tmp_path: 
         library.save(missing, NOW)
 
 
-def test_a_removed_beat_stays_removed_until_imported_again(home: Home, tmp_path: Path) -> None:
-    beats = tmp_path / "beats"
-    shutil.copytree(CITY_HALL, beats / "city-hall")
+def test_a_removed_beat_comes_back_only_when_imported_again(home: Home) -> None:
     library = BeatLibrary(home)
-    assert import_new_beats(library, (beats,), NOW) == ["city-hall"]
+    library.import_folder(CITY_HALL, NOW)
     library.remove("city-hall")
-    assert import_new_beats(library, (beats,), NOW) == []
-    assert library.slugs() == []
-    library.import_folder(beats / "city-hall", NOW)  # a person asks: it's back
+    assert library.slugs() == [] and library.known() == ["city-hall"]
+    library.import_folder(CITY_HALL, NOW)  # a person asks: it's back
     assert library.slugs() == ["city-hall"]
 
 

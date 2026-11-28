@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from newsroom_agents.models import Models, ScriptedModel
 from newsroom_api.app import LOCAL_HOSTS, create_app
 from newsroom_core.beatpack import load_beat
+from newsroom_core.beats import BeatLibrary
 from newsroom_core.home import Home, open_home
 from newsroom_core.run import run_once
 from newsroom_memory.events import EventLog
@@ -37,6 +38,7 @@ C = _pipeline_cases()
 
 def _home(tmp_path: Path, answers: dict[str, Any]) -> Home:
     home = open_home(tmp_path / "home")
+    BeatLibrary(home).import_folder(BEATS[0] / "city-hall", NOW)  # beats are added, never found
     model = ScriptedModel(answers)
     run_once(load_beat(BEATS[0] / "city-hall"), home, Models(model, model), NOW, offline=True)
     return home

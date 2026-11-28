@@ -15,7 +15,7 @@ from newsroom_agents.x_api import XApiError, XApiSource
 from newsroom_connectors import FactSourceError, open_fact_source
 from newsroom_core.assignments import AssignmentError, TopicSearch, research, write
 from newsroom_core.beatpack import BeatPack, BeatPackError, find_pack, load_beat
-from newsroom_core.beats import BeatLibrary, import_new_beats
+from newsroom_core.beats import BeatLibrary
 from newsroom_core.home import DEFAULT_HOME, Home, open_home
 from newsroom_core.probe.examples import DryRun
 from newsroom_core.probe.generate import ProfileError, save_profile
@@ -492,7 +492,6 @@ def run_beat_command(args: argparse.Namespace) -> int:
     library = BeatLibrary(home)
     try:
         if args.beat_command == "list":
-            _import_folder_beats(library, args.beats_dir)
             for entry in library.entries():
                 state = "ok" if entry.pack else "PROBLEMS: " + "; ".join(entry.problems)
                 print(f"{entry.slug}  {entry.name}  ({state})")
@@ -681,14 +680,6 @@ def _read(prompt: str) -> str | None:
         return None
 
 
-def _import_folder_beats(library: BeatLibrary, beats_dir: Path) -> None:
-    """The first time a newsroom sees a pack folder in the beats folders, it becomes a beat."""
-    warn = lambda note: print(f"note: {note}", file=sys.stderr)  # noqa: E731
-    for slug in import_new_beats(library, (beats_dir, beats_dir / "examples"), warn=warn):
-        print(f"note: imported beat {slug} from its folder; the newsroom keeps it from now on",
-              file=sys.stderr)  # fmt: skip
-
-
 def _open_beat(name: str, home: Home, beats_dir: Path) -> BeatPack | None:
     """A beat to work on. A folder path is read as is (to try a pack before importing it);
     a name is the newsroom's beat. None, with a message, when there's no such beat."""
@@ -699,9 +690,11 @@ def _open_beat(name: str, home: Home, beats_dir: Path) -> BeatPack | None:
             return None
         return load_beat(root)
     library = BeatLibrary(home)
-    _import_folder_beats(library, beats_dir)
     if name not in library.slugs():
-        print(f"no beat {name!r} in this newsroom (newsroom beat list)", file=sys.stderr)
+        folder = find_pack(name, (beats_dir, beats_dir / "examples"))
+        hint = (f"; to add its pack folder: newsroom beat import {folder}" if folder
+                else "; add one in the desk with Add a beat")  # fmt: skip
+        print(f"no beat {name!r} in this newsroom{hint}", file=sys.stderr)
         return None
     return library.get(name)
 
