@@ -134,10 +134,10 @@ def run_serve(args: argparse.Namespace) -> int:
 
 def run_desk_command(args: argparse.Namespace) -> int:
     """`newsroom desk`: the web app and the desk API together, opened in the browser."""
-    from newsroom_worker.desk import WEB_DIR, run_desk
+    from newsroom_worker.desk import API_PORT, WEB_DIR, run_desk
 
     return run_desk(WEB_DIR, dev=args.dev, open_browser=not args.no_open,
-                    serve=lambda: _serve_api(args.home, args.beats_dir, 8210))  # fmt: skip
+                    serve=lambda: _serve_api(args.home, args.beats_dir, API_PORT))  # fmt: skip
 
 
 def _serve_api(home_dir: Path | None, beats_dir: Path, port: int) -> None:

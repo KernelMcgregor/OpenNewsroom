@@ -27,7 +27,7 @@ uv sync
 uv run newsroom desk
 ```
 
-`newsroom desk` installs and builds the web app the first time, starts it with the desk API, and opens the desk in your browser. Ctrl-C stops it. From there you work in the browser.
+`newsroom desk` installs and builds the web app the first time, starts it with the desk API, and opens the desk in your browser. Ctrl-C stops it. From there you work in the browser. The desk starts empty: stories arrive after a sweep (below).
 
 The command line is still there for scripts and power users:
 
