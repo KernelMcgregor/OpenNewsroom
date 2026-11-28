@@ -5,9 +5,10 @@ from functools import cache
 from importlib.resources import files
 from typing import Any
 
+from newsroom_schema.beat_profile import BeatProfile
 from newsroom_schema.story import ChannelState, Claim, Hero, Source, Story
 
-__all__ = ["ChannelState", "Claim", "Hero", "Source", "Story", "load_schema"]
+__all__ = ["BeatProfile", "ChannelState", "Claim", "Hero", "Source", "Story", "load_schema"]
 
 
 @cache
