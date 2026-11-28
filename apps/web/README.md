@@ -14,11 +14,13 @@ The app runs on port 3210, the one origin the desk API trusts. Port 3000 is left
 So far: `/styleguide`, a kitchen-sink page with every Pane component, the glass weights, the tokens, the type scale and a solid article panel. Screens come only after the owner approves it (style guide §8).
 
 Layout:
+
 - `src/components/ui`, `src/lib/glass`, `src/hooks`: installed from the Pane registry with `npx shadcn@latest add @pane/<name>`. Kept as installed, and excluded from Biome so registry updates stay clean diffs.
 - `src/app/globals.css`: Pane's variables, then our tokens (accent, status colours, type scale, radii, backdrop) after them.
 - `src/lib/api-types.ts`: generated from `packages/schema`'s `desk_api.schema.json`. A test fails if it drifts.
 
 Must not:
+
 - contain business logic or define its own contracts; types come from `packages/schema`;
 - hard-code colours, radius or blur;
 - put glass behind body text;
