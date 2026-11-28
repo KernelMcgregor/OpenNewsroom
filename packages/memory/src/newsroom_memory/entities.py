@@ -63,8 +63,10 @@ class EntityIndex:
         if problems := collisions(entities):
             raise ValueError("; ".join(problems))
         self._ids: dict[str, str] = {}
+        self._forms: dict[str, list[str]] = {}
         owner: dict[str, str] = {}
         for entity in entities:
+            self._forms[entity.id] = _surface_forms(entity)
             for form in _surface_forms(entity):
                 self._ids[normalize(form)] = entity.id
                 owner[form] = entity.id
@@ -84,6 +86,10 @@ class EntityIndex:
             if groups
             else None
         )
+
+    def forms(self, entity_id: str) -> list[str]:
+        """Every name an entity goes by: its name, aliases and handles ([] if unknown)."""
+        return list(self._forms.get(entity_id, []))
 
     def resolve(self, name: str) -> str | None:
         """The entity id a name refers to, or None."""

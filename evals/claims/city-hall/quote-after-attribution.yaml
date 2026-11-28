@@ -1,0 +1,8 @@
+# A quote whose speaker is named just before it, as articles write them: the span is the quote,
+# and who said it comes from the attribution (ADR 0029).
+claim: Mayor Maria Alvarez said she asked the council for a recount.
+entities:
+  - {id: person/maria-alvarez, name: Maria Alvarez, aliases: [Mayor Alvarez]}
+passages:
+  - {id: ev_ledger, header: "article from City Ledger, 2026-11-26", text: "The vote ended 7-2 on Monday night. Speaking to reporters afterwards, Mayor Alvarez said: \"I asked the council for a recount, and I will ask again.\""}
+expect: {ev_ledger: [supports]}

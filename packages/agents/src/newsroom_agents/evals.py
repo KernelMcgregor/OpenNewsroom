@@ -30,7 +30,9 @@ from newsroom_agents.prompts import load_prompt
 from newsroom_agents.scout import TRUST_ORDER, Candidate
 from newsroom_agents.writer import Brief, Draft, DraftClaim, Writer
 from newsroom_connectors.facts import Record
+from newsroom_memory.entities import EntityIndex
 from newsroom_memory.evidence import EvidenceItem, StoredEvidence
+from newsroom_schema.entities import Entity
 
 # This file is packages/agents/src/newsroom_agents/evals.py; evals/ is at the repo root.
 EVALS_ROOT = Path(os.environ.get("NEWSROOM_EVALS", Path(__file__).resolve().parents[4] / "evals"))
@@ -364,6 +366,7 @@ class ClaimCase:
     claim: str
     passages: list[Passage]
     expect: dict[str, list[str]]  # passage id -> allowed labels
+    names: EntityIndex | None = None  # the beat's entities, when the case gives them (ADR 0029)
 
 
 def load_claim_cases(folder: Path) -> list[ClaimCase]:
@@ -372,7 +375,10 @@ def load_claim_cases(folder: Path) -> list[ClaimCase]:
         raw = yaml.safe_load(path.read_text("utf-8"))
         passages = [Passage(str(p["id"]), p["header"], p["text"], None) for p in raw["passages"]]
         name = path.relative_to(folder).with_suffix("").as_posix()
-        cases.append(ClaimCase(name, raw["claim"], passages, raw["expect"]))
+        names = None
+        if raw.get("entities"):
+            names = EntityIndex([Entity.model_validate(e) for e in raw["entities"]])
+        cases.append(ClaimCase(name, raw["claim"], passages, raw["expect"], names))
     return cases
 
 
@@ -385,7 +391,8 @@ def run_claims(
     for case in cases:
         try:
             name = "judge.consistency" if agent == "consistency" else "judge.claim"
-            judgement = ClaimJudge(model, prompt, name).judge(case.claim, case.passages)
+            judge = ClaimJudge(model, prompt, name, names=case.names)
+            judgement = judge.judge(case.claim, case.passages)
             labels = judgement.labels
         except ModelError as exc:
             results.append(CaseResult(case.name, False, [f"error: {exc}"]))

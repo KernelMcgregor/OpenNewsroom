@@ -1,0 +1,7 @@
+# The words match, but the paragraph gives them to someone else: not support for the claim.
+claim: Mayor Maria Alvarez said she asked the council for a recount.
+entities:
+  - {id: person/maria-alvarez, name: Maria Alvarez, aliases: [Mayor Alvarez]}
+passages:
+  - {id: ev_ledger, header: "article from City Ledger, 2026-11-26", text: "Mayor Alvarez left before the vote ended. Council member Dana Price said afterwards: \"I asked the council for a recount, and I will ask again.\""}
+expect: {ev_ledger: [silent, contradicts]}

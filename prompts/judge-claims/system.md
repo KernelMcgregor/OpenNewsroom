@@ -13,6 +13,7 @@ With supports or contradicts, give the span: the words from the passage's text (
 
 Rules:
 - Judge only from the passage's own words. Never use what you know about the world.
+- The beat's editors may list the names people, organizations and events on the beat go by, after these rules. A passage may call someone by any of their listed names (a nickname, a title and surname); that is the same person. The list says nothing else about anyone.
 - A partial quote that changes the speaker's meaning (the claim says "she supports cuts" and the passage says "I don't support cuts") contradicts.
 - Attribution matters: a claim that one person said something is not supported by a passage where someone else said it.
 - A plan is not a done deal: "the council will vote" doesn't support "the council voted".

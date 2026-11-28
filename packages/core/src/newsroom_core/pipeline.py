@@ -96,7 +96,9 @@ class Pipeline:
         With `judge`, the verifier also extracts every statement in the copy and runs the claim
         judge on that model (ADRs 0016, 0017)."""
         facts = open_fact_source(pack.root, pack.beat, pack.entities)
-        claim_judge = ClaimJudge(judge, load_prompt("judge-claims")) if judge else None
+        # The beat's entities tell the judge's span check who a quote or nickname refers to.
+        claim_judge = (ClaimJudge(judge, load_prompt("judge-claims"), names=pack.index)
+                       if judge else None)  # fmt: skip
         extractor = ClaimExtractor(judge, load_prompt("extract-claims")) if judge else None
         consistency = (ClaimJudge(judge, load_prompt("judge-consistency"), "judge.consistency")
                        if judge else None)  # fmt: skip
