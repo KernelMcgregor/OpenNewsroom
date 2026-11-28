@@ -1,0 +1,7 @@
+# A claim cites two outlets, but only one states it; the other is about the same person and
+# something else. The second must be silent, or padding a citation would count as a second source.
+claim: Parks Director Ana Ruiz will resign at the end of the year.
+passages:
+  - {id: ev_ledger, header: "article from City Ledger, 2026-11-26", text: "Parks Director Ana Ruiz will resign at the end of the year, she told staff in an email on Wednesday."}
+  - {id: ev_herald, header: "article from Metro Herald, 2026-11-26", text: "Ana Ruiz, the city's parks director, oversaw the opening of the Eastside pool in 2024. The pool drew 40,000 visitors in its first summer."}
+expect: {ev_ledger: [supports], ev_herald: [silent]}

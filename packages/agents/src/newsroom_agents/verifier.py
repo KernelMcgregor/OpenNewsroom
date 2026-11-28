@@ -11,7 +11,8 @@ Checks, in order:
    numbers with their sign and %, never a row's id or the pieces of a date. Evidence it cites
    needs a high-trust source or two independent ones, else a person must confirm it. Web search
    results are leads, never sources: no quote can come from one, and they never count toward
-   the sourcing rule, whatever trust they carry (ADR 0015).
+   the sourcing rule, whatever trust they carry (ADR 0015). Low-trust posts never count as an
+   independent source either (ADR 0027).
 3. Titles. Anywhere in the copy, anyone the beat's data knows (a row with a name and a title),
    named with another title the data holds, fails: before the name, or in apposition.
 4. Coverage. Every date, score and number in the copy must belong to a claim or an exact quote.
@@ -20,6 +21,8 @@ Checks, in order:
    passed goes to a separate model call that sees only the claim and the passages it cites. A
    claim needs a passage that supports it, with an exact span, and no contradicting passage as
    new as its newest support. The judge can only fail claims; it never passes one the code failed.
+   The sourcing rule then runs again on what the judge found supports the claim, so a citation
+   it found silent never counts as a source (ADR 0027).
 
 Outcomes: pass, fixable (back to the writer with the problems), block (to the human queue with
 the reason). `human_reasons` says why a person should look. A person approves every story unless
@@ -232,6 +235,14 @@ def _judged(
         return ClaimCheck(check.text, check.via, "fail", (*check.problems, *problems)), False
     if doubt:
         return ClaimCheck(check.text, check.via, "needs_review", (*check.problems, doubt)), True
+    # The sourcing rule again, on what the judge found supports the claim: a citation it found
+    # silent is no source, so padding a claim with a second outlet doesn't make it two.
+    backing = [evidence[ref] for ref in supporters
+               if ref in evidence and evidence[ref].item.kind != "search_result"]  # fmt: skip
+    if check.verdict == "pass" and backing and not _well_sourced(backing):
+        problem = "one source, not high trust: a person must confirm it"
+        return ClaimCheck(check.text, check.via, "needs_review", (*check.problems, problem),
+                          supporters), False  # fmt: skip
     return replace(check, supported_by=supporters), False
 
 
@@ -475,7 +486,8 @@ def _backed(
 
     def sources(claim: ClaimCheck) -> list[StoredEvidence]:
         return [evidence[ref] for ref in claim.supported_by
-                if ref in evidence and evidence[ref].item.kind != "search_result"]  # fmt: skip
+                if ref in evidence and evidence[ref].item.kind != "search_result"
+                and evidence[ref].item.trust != "low"]  # fmt: skip
 
     if len({_owner(e) for c in passing for e in sources(c)}) >= 2:
         return True
@@ -493,8 +505,9 @@ def _well_sourced(cited: list[StoredEvidence]) -> bool:
     """One high-trust source (e.g. an official account), or two independent ones."""
     if any(e.item.trust == "high" for e in cited):
         return True
-    owners = {(e.item.source or urlparse(e.item.url).netloc).casefold() for e in cited}
-    return len(owners) >= 2
+    # A low-trust post is a lead (spec: tweets are leads; ADR 0026): echoing a claim doesn't
+    # make it a second source.
+    return len({_owner(e) for e in cited if e.item.trust != "low"}) >= 2
 
 
 # --- facts in text: dates, scores and numbers, compared by meaning ---
