@@ -94,8 +94,7 @@ class BeatLibrary:
         slug = source.beat.get("beat") if isinstance(source.beat, dict) else None
         if not isinstance(slug, str) or not SLUG.match(slug):
             raise BeatPackError([f"beat.yaml: beat: {slug!r} is not a beat name (a-z, 0-9, -)"])
-        source = PackSource({**source.beat, **FILE_NAMES}, source.sources, source.entities,
-                            source.style, source.news, source.templates)  # fmt: skip
+        source = _standard(source)
         pack = build_pack(self.files(slug), source)  # every check, before anything is written
         self.files(slug).mkdir(parents=True, exist_ok=True)
         self._records.save(_row(slug, source, profile, imported_from), now)
@@ -108,12 +107,27 @@ class BeatLibrary:
         if not replace and slug in self.slugs():
             raise BeatPackError([f"there is already a beat {slug!r}; import with replace"])
         problems: list[str] = []
-        source = read_pack(pack.root, problems)
+        source = _standard(read_pack(pack.root, problems))
+        # Copy into a staging folder and check the beat there: a failed import or replace
+        # leaves the old beat and its files exactly as they were.
         target = self.files(slug)
-        if target.exists():  # a replaced beat keeps none of its old files
-            shutil.rmtree(target)
-        for relative in _data_files(pack):
-            _copy_inside(pack.root, pack.root / relative, target / relative)
+        staging = self._files / f".{slug}.importing"
+        if staging.exists():
+            shutil.rmtree(staging)
+        try:
+            for relative in _data_files(pack):
+                _copy_inside(pack.root, pack.root / relative, staging / relative)
+            staging.mkdir(parents=True, exist_ok=True)
+            build_pack(staging, source)
+        except BaseException:
+            shutil.rmtree(staging, ignore_errors=True)
+            raise
+        old = self._files / f".{slug}.replaced"
+        if target.exists():
+            shutil.rmtree(old, ignore_errors=True)
+            target.rename(old)
+        staging.rename(target)  # a replaced beat keeps none of its old files
+        shutil.rmtree(old, ignore_errors=True)
         return self.save(source, now, imported_from=str(pack.root))
 
     def export(self, slug: str, folder: Path) -> Path:
@@ -121,13 +135,12 @@ class BeatLibrary:
         row = self._records.get(slug)
         if row is None:
             raise BeatPackError([f"no beat {slug!r} in this newsroom"])
+        pack = self.get(slug)  # a beat that doesn't check out isn't exported
         target = folder / slug
         if target.exists() and any(target.iterdir()):
             raise BeatPackError([f"{target} already exists and isn't empty"])
         target.mkdir(parents=True, exist_ok=True)
-        beat = dict(row.beat)
-        files = {"sources": "sources.yaml", "entities": "entities.yaml", "style": "style.md"}
-        beat.update({k: str(beat.get(k) or v) for k, v in files.items()})
+        beat = {**row.beat, **FILE_NAMES}  # the standard names, whatever a row says
         _write_yaml(target / "beat.yaml", beat)
         _write_yaml(target / beat["sources"], row.sources)
         _write_yaml(target / beat["entities"], row.entities)
@@ -137,7 +150,6 @@ class BeatLibrary:
         for kind, text in sorted(row.templates.items()):
             (target / "story_types").mkdir(exist_ok=True)
             (target / "story_types" / f"{kind}.md").write_text(text.strip() + "\n", "utf-8")
-        pack = self.get(slug)
         for relative in _data_files(pack):  # only the data files, never anything else there
             _copy_inside(pack.root, pack.root / relative, target / relative)
         return target
@@ -204,6 +216,13 @@ def _copy_inside(root: Path, origin: Path, destination: Path) -> None:
                 out = destination / (here / name).relative_to(origin)
                 out.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(here / name, out)
+
+
+def _standard(source: PackSource) -> PackSource:
+    """The source with the standard file names: in a row, the parts are columns."""
+    beat = {**source.beat, **FILE_NAMES} if isinstance(source.beat, dict) else source.beat
+    return PackSource(beat, source.sources, source.entities, source.style, source.news,
+                      source.templates)  # fmt: skip
 
 
 def _source(row: BeatRow) -> PackSource:

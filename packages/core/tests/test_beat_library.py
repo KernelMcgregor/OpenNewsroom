@@ -205,3 +205,20 @@ def test_export_copies_only_the_data_files(home: Home, tmp_path: Path) -> None:
     folder = library.export("city-hall", tmp_path / "out")
     assert not (folder / "notes.txt").exists()
     assert (folder / "data" / "votes.csv").is_file()
+
+
+def test_a_failed_replace_leaves_the_old_beat_and_its_files(home: Home, tmp_path: Path) -> None:
+    library = BeatLibrary(home)
+    library.import_folder(CITY_HALL, NOW)
+    broken = Path(shutil.copytree(CITY_HALL, tmp_path / "city-hall"))
+    fixture = broken / "fixtures" / "x_posts.json"
+    target = tmp_path / "elsewhere.json"
+    target.write_text(fixture.read_text())
+    fixture.unlink()
+    fixture.symlink_to(target)  # skipped when copying, so the staged beat lacks it
+    with pytest.raises(BeatPackError, match="x_fixture"):
+        library.import_folder(broken, NOW, replace=True)
+    pack = library.get("city-hall")
+    assert pack.sources.x_fixture and (pack.root / pack.sources.x_fixture).is_file()
+    assert (pack.root / "data" / "votes.csv").is_file()
+    assert not list(library.files("city-hall").parent.glob(".city-hall.*"))
