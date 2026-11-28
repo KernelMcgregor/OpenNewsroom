@@ -9,10 +9,11 @@ from typing import Any
 import pytest
 from sqlalchemy import Engine
 
-from newsroom_agents.scout import FixtureXSource, Scout, XPost
+from newsroom_agents.scout import FixtureXSource, Scout, XPost, _connected
 from newsroom_memory.db import create_engine, migrate
 from newsroom_memory.entities import EntityIndex
-from newsroom_memory.evidence import EvidenceStore
+from newsroom_memory.evidence import EvidenceItem, EvidenceStore, Trust
+from newsroom_memory.inbox import Inbox
 from newsroom_schema.entities import Entity
 from newsroom_schema.sources import Sources
 
@@ -468,3 +469,70 @@ def test_one_sweep_reads_at_most_so_many_articles(engine: Engine) -> None:
     articles = FakeArticles({})
     with_articles(engine, articles, rss=rss.encode()).sweep(SINCE, NOW)
     assert len(articles.read_) == MAX_ARTICLES_PER_SWEEP
+
+
+def test_full_articles_are_grouped_by_who_they_are_about_not_every_name_in_them(
+    engine: Engine,
+) -> None:
+    """A full article names many people in passing; grouping by every name would chain a
+    whole beat into one candidate. Items group by the names in their headline and lede."""
+    filler = "Background paragraph about the city's budget process and its history. " * 12
+    pool = ("Parks Board delays pool vote\n\nThe Parks Board put off its pool vote on Monday.\n\n"
+            f"{filler}\n\nDirector Ana Ruiz was not at the meeting.")  # fmt: skip
+    ruiz = ("Director Ruiz to present parks plan\n\nAna Ruiz will present a parks plan in "
+            f"March.\n\n{filler}\n\nThe Parks Board has not seen the plan.")  # fmt: skip
+    store = EvidenceStore(engine)
+    for url, text in (("https://example.com/pool", pool), ("https://example.com/plan", ruiz)):
+        title = text.split("\n\n")[0]
+        store.add(EvidenceItem(url, "article", "medium", text, "Parks Daily", title, NOW), NOW)
+    inbox = Inbox(engine)
+    inbox.add("parks", [store.by_url("https://example.com/pool") or "",
+                        store.by_url("https://example.com/plan") or ""], NOW)  # fmt: skip
+    candidates = Scout(SOURCES, INDEX, store, inbox=(inbox, "parks")).sweep(SINCE, NOW).candidates
+    assert sorted(c.entities for c in candidates) == [("org/parks-board",), ("person/ana-ruiz",)]
+
+
+def test_an_item_whose_lede_names_no_one_groups_by_everything_it_names(engine: Engine) -> None:
+    text = "Weekend roundup\n\n" + "Nothing to see. " * 60 + "\n\nAna Ruiz spoke on Friday."
+    store = EvidenceStore(engine)
+    ev = store.add(EvidenceItem("https://example.com/r", "article", "medium", text, "Parks Daily",
+                                "Weekend roundup", NOW), NOW)  # fmt: skip
+    inbox = Inbox(engine)
+    inbox.add("parks", [ev], NOW)
+    [candidate] = Scout(SOURCES, INDEX, store, inbox=(inbox, "parks")).sweep(SINCE, NOW).candidates
+    assert candidate.entities == ("person/ana-ruiz",)
+
+
+def test_one_shared_name_doesnt_chain_items_about_different_things() -> None:
+    def item(n: int, *entities: str) -> tuple[frozenset[str], datetime, str, Trust]:
+        return (frozenset(entities), NOW, f"ev_{n}", "medium")
+
+    found = [
+        item(1, "person/a", "person/b"),  # A vs B
+        item(2, "person/b", "person/c"),  # B vs C: shares only B with the first
+        item(3, "person/c", "person/d"),  # C vs D: would chain all three before
+        item(4, "person/a", "person/b", "event/x"),  # A vs B at event X: same story as 1
+        item(5, "person/d"),  # only about D: joins the C-vs-D story
+    ]
+    groups = sorted(sorted(i[2] for i in g) for g in _connected(found))
+    assert groups == [["ev_1", "ev_4"], ["ev_2"], ["ev_3", "ev_5"]]
+
+
+def test_an_item_with_no_subjects_links_to_nothing() -> None:
+    medium: Trust = "medium"
+    found = [(frozenset({"person/a", "person/b"}), NOW, "ev_1", medium),
+             (frozenset({"person/c", "person/d"}), NOW, "ev_2", medium),
+             (frozenset[str](), NOW, "ev_3", medium)]  # fmt: skip
+    assert len(_connected(found)) == 3
+
+
+def test_a_candidate_names_everyone_its_items_name(engine: Engine) -> None:
+    text = "Parks Board delays pool vote\n\n" + "Background. " * 40 + "\n\nAna Ruiz was absent."
+    store = EvidenceStore(engine)
+    ev = store.add(EvidenceItem("https://example.com/p", "article", "medium", text, "Daily",
+                                "Parks Board delays pool vote", NOW), NOW)  # fmt: skip
+    inbox = Inbox(engine)
+    inbox.add("parks", [ev], NOW)
+    [candidate] = Scout(SOURCES, INDEX, store, inbox=(inbox, "parks")).sweep(SINCE, NOW).candidates
+    assert candidate.entities == ("org/parks-board",)
+    assert candidate.named == ("org/parks-board", "person/ana-ruiz")

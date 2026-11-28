@@ -12,10 +12,12 @@ For a new feed item that names the beat's entities, the scout reads the full art
 feed's own site (ADR 0025, newsroom_agents.articles), falling back to the feed's teaser.
 
 Pure code, no model: everything it reads is untrusted and goes into the evidence store as
-data. Items that name none of the beat's entities are skipped. Items that share any entity
-are grouped into one candidate (a connected component); the desk editor decides what the
-candidates are worth, splits any a common entity glued together, and dedupes them against
-the ledger.
+data. Items that name none of the beat's entities are skipped. Items are grouped by who they are
+about, the entities named in their headline and lede (everything they name, if the opening
+names no one). Two items join when they share two of those, or one of them has only that one;
+joined items form one candidate (ADR 0028). The
+desk editor decides what the candidates are worth, splits any a common entity glued together,
+and dedupes them against the ledger.
 """
 
 import calendar
@@ -45,6 +47,8 @@ from newsroom_schema.x_posts import XPosts
 
 TRUST_ORDER: dict[Trust, int] = {"low": 0, "medium": 1, "high": 2}
 MAX_FEED_BYTES = 5 * 1024 * 1024
+# How much of an item's opening (headline and lede) says who it's about, for grouping.
+SUBJECT_CHARS = 300
 MAX_ARTICLES_PER_SWEEP = 20  # article pages read in one sweep (ADR 0025)
 USER_AGENT = "newsroom/0.0 (+https://github.com/KernelMcgregor/OpenNewsroom)"
 
@@ -79,11 +83,12 @@ class ArticleSource(Protocol):
 class Candidate:
     """A possible story: the entities it's about and the evidence that raised it."""
 
-    entities: tuple[str, ...]
+    entities: tuple[str, ...]  # who it's about: its items' subjects (ADR 0028)
     evidence_ids: tuple[str, ...]
     first_seen: datetime
     last_seen: datetime
     max_trust: Trust
+    named: tuple[str, ...] = ()  # everyone its items name, subjects or not (for data rows)
 
 
 @dataclass(frozen=True)
@@ -142,15 +147,17 @@ class Scout:
         else:
             pending = list(read)
         found: list[tuple[frozenset[str], datetime, str, Trust]] = []
+        named: dict[str, set[str]] = {}
         for ev in [*pending, *context]:
             stored = self._store.get(ev)
             if stored is None:
                 continue
-            mentioned = self._mentions(stored.item)
+            mentioned = self._subjects(stored.item)
             if not mentioned:  # the beat's entities changed since it was stored
                 continue
             seen = read.get(ev) or _seen(stored.item.published_at, stored.fetched_at, now)
             found.append((frozenset(mentioned), seen, ev, stored.item.trust))
+            named[ev] = self._mentions(stored.item)
         candidates = []
         new = set(pending)
         # Decided evidence is only context: a group needs something new to be a candidate.
@@ -164,6 +171,7 @@ class Scout:
                     first_seen=min(f[1] for f in group),
                     last_seen=max(f[1] for f in group),
                     max_trust=max((f[3] for f in group), key=TRUST_ORDER.__getitem__),
+                    named=tuple(sorted(set().union(*(named[f[2]] for f in group)))),
                 )
             )
         candidates.sort(key=lambda c: (c.first_seen, c.entities))
@@ -173,6 +181,13 @@ class Scout:
         """Fetched before (a row a story made before any fetch has no text yet)."""
         stored = self._store.get(evidence_id(url))
         return stored is not None and bool(stored.item.text)
+
+    def _subjects(self, item: EvidenceItem) -> set[str]:
+        """Who an item is about, for grouping: the entities its headline and lede name. A full
+        article names many people in passing, and grouping by all of them would chain a whole
+        beat into one candidate. An item whose opening names no one groups by everything."""
+        head = self._mentions(replace(item, text=item.text[:SUBJECT_CHARS]))
+        return head or self._mentions(item)
 
     def _mentions(self, item: EvidenceItem) -> set[str]:
         mentioned = {m.entity_id for m in self._index.find_mentions(item.text)}
@@ -330,7 +345,10 @@ def _seen(published: datetime | None, fetched: datetime | None, now: datetime) -
 
 
 def _connected[T: tuple[frozenset[str], datetime, str, Trust]](found: list[T]) -> list[list[T]]:
-    """Group items that share an entity, directly or through other items (union-find)."""
+    """Group items about the same thing, directly or through other items (union-find). Two
+    items are about the same thing when they share two of their subjects, or the only subject
+    one of them has: one name in common between two multi-subject items (a fighter, a council
+    member who's in everything) would chain a whole beat into one candidate."""
     parent = list(range(len(found)))
 
     def root(i: int) -> int:
@@ -339,13 +357,11 @@ def _connected[T: tuple[frozenset[str], datetime, str, Trust]](found: list[T]) -
             i = parent[i]
         return i
 
-    first_with: dict[str, int] = {}
-    for i, (entities, *_rest) in enumerate(found):
-        for entity in entities:
-            if entity in first_with:
-                parent[root(i)] = root(first_with[entity])
-            else:
-                first_with[entity] = i
+    for i, (a, *_rest) in enumerate(found):
+        for j in range(i):
+            b = found[j][0]
+            if a and b and len(a & b) >= min(2, len(a), len(b)):
+                parent[root(i)] = root(j)
     groups: dict[int, list[T]] = defaultdict(list)
     for i, item in enumerate(found):
         groups[root(i)].append(item)
