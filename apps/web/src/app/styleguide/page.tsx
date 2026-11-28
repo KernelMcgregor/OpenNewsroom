@@ -121,9 +121,15 @@ const TYPE_SCALE = [
   { role: "Title", className: "text-title", spec: "22 / 28 · 700" },
   { role: "Headline (card title)", className: "text-headline", spec: "17 / 22 · 600" },
   { role: "Body (UI)", className: "text-body", spec: "15 / 20 · 400" },
-  { role: "Article body", className: "text-article", spec: "18 / 29 · 400" },
+  { role: "Article body", className: "font-serif text-article", spec: "serif · 18 / 29 · 400" },
   { role: "Footnote / meta", className: "text-footnote", spec: "13 / 18 · 400" },
   { role: "Caption", className: "text-caption", spec: "12 / 16 · 500" },
+  { role: "Masthead", className: "font-serif text-masthead", spec: "serif · 52 / 56 · 700" },
+  { role: "Lead headline", className: "font-serif text-lead", spec: "serif · 34 / 40 · 700" },
+  { role: "Row title", className: "font-serif text-row-title", spec: "serif · 19 / 25 · 600" },
+  { role: "Dek", className: "font-serif text-dek", spec: "serif · 18 / 27 · 400" },
+  { role: "SECTION LABEL", className: "text-section-label", spec: "12 / 16 · 700 · caps" },
+  { role: "KICKER", className: "text-kicker text-muted-foreground", spec: "11 / 14 · 600 · caps" },
 ] as const;
 
 /** A status chip: the dot carries the meaning, the words say it. */
@@ -135,6 +141,8 @@ function StatusChip({ label, token }: { label: string; token: string }) {
     </Badge>
   );
 }
+
+const BEAT_DOTS = ["bg-beat-1", "bg-beat-2", "bg-beat-3", "bg-beat-4", "bg-beat-5"] as const;
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -520,13 +528,13 @@ export default function StyleguidePage() {
                 <p className="text-footnote text-muted-foreground">
                   Breaking · city-hall · 2 sources
                 </p>
-                <h3 className="mt-2 text-large-title">
+                <h3 className="mt-2 font-serif text-large-title">
                   Council delays transit budget vote to March 12
                 </h3>
-                <p className="mt-2 text-title font-normal text-muted-foreground">
+                <p className="mt-2 font-serif text-dek text-muted-foreground">
                   The plan cleared committee 7-2 last week.
                 </p>
-                <div className="mt-6 flex flex-col gap-4 text-article">
+                <div className="mt-6 flex flex-col gap-4 font-serif text-article">
                   <p>
                     <span className="underline decoration-status-verified decoration-2 underline-offset-4">
                       The full council vote on the transit budget moves to March 12
@@ -546,6 +554,64 @@ export default function StyleguidePage() {
                   </p>
                 </div>
               </article>
+            </Section>
+
+            <Section title="Editorial (§10)">
+              <div className="flex flex-col bg-desk-surface px-10 pt-10 pb-12">
+                <header className="masthead-rule flex flex-wrap items-end gap-4 pb-4">
+                  <div>
+                    <p className="text-kicker uppercase text-muted-foreground">
+                      Friday, November 27 · All beats
+                    </p>
+                    <h3 className="mt-1.5 font-serif text-masthead">Today&apos;s lineup</h3>
+                  </div>
+                </header>
+                <h4 className="section-rule mt-7 flex items-baseline gap-2.5 pt-2.5 text-section-label uppercase text-status-review-text">
+                  Needs you{" "}
+                  <span className="font-medium normal-case tracking-normal text-muted-foreground">
+                    2
+                  </span>
+                </h4>
+                <article className="hairline pt-4.5 pb-5">
+                  <p className="flex items-center gap-1.5 text-kicker uppercase text-muted-foreground">
+                    <span aria-hidden className="size-1.75 rounded-full bg-status-review" />
+                    City Hall · Breaking · 1 claim needs a second source
+                  </p>
+                  <p className="mt-2 font-serif text-lead">
+                    Council delays transit budget vote to March 12
+                  </p>
+                  <p className="mt-2.5 font-serif text-dek text-muted-foreground">
+                    The plan cleared committee 7-2 last week. Riders&apos; groups had asked for more
+                    time.
+                  </p>
+                </article>
+                <div className="hairline py-3.5">
+                  <p className="text-kicker uppercase text-muted-foreground">City Hall · Brief</p>
+                  <p className="mt-1 font-serif text-row-title">
+                    Mayor calls the delay a victory for riders
+                  </p>
+                </div>
+                <div className="mt-8 grid gap-6 sm:grid-cols-2">
+                  <div className="section-rule pt-2.5">
+                    <p className="text-section-label uppercase">Rail</p>
+                    <p className="mt-3 font-serif text-package-title">The transit budget</p>
+                    <p className="mt-2 font-serif text-rail-title">
+                      Riders&apos; groups ask to speak
+                    </p>
+                  </div>
+                  <div className="section-rule pt-2.5">
+                    <p className="text-section-label uppercase">Beats</p>
+                    <ul className="mt-3 flex flex-col gap-2 text-footnote">
+                      {BEAT_DOTS.map((dot, i) => (
+                        <li key={dot} className="flex items-center gap-2">
+                          <span aria-hidden className={`size-2 rounded-full ${dot}`} />
+                          Beat {i + 1}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              </div>
             </Section>
           </main>
         </SidebarInset>
