@@ -20,7 +20,8 @@ from pathlib import Path
 from typing import Protocol
 
 WEB_DIR = Path(__file__).resolve().parents[3] / "web"
-WEB_URL = "http://localhost:3210"  # an origin the desk API trusts (ADR 0031); the app listens on 127.0.0.1
+# An origin the desk API trusts (ADR 0031); the app itself listens on 127.0.0.1 only.
+WEB_URL = "http://localhost:3210"
 STARTUP_SECONDS = 90.0
 
 
