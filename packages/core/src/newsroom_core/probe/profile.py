@@ -121,7 +121,9 @@ def is_ready(profile: BeatProfile) -> bool:
 
 def priority(name: SlotName, current: Slot) -> float:
     """(1 - confidence) x weight x downstream impact. An empty slot counts as fully uncertain."""
-    confidence = 0.0 if current.state == "empty" else current.confidence
+    # Nothing in it, whatever its state or number says: fully uncertain.
+    empty = current.state == "empty" or not _filled(getattr(current, "value", None))
+    confidence = 0.0 if empty else current.confidence
     weight = OPTIONAL_WEIGHT if name in OPTIONAL_SLOTS else REQUIRED_WEIGHT
     return (1.0 - confidence) * weight * IMPACT[name]
 
@@ -135,7 +137,9 @@ def next_slot(profile: BeatProfile, asked_count: int) -> SlotName | None:
     scored = [
         (round(priority(name, slot(profile, name)), 9), -i, name)
         for i, name in enumerate(FUNNEL)
-        if slot(profile, name).state != "confirmed" and not is_settled(profile, name)
+        # A confirmed slot is never re-asked, unless it holds nothing: then it must be asked.
+        if not is_settled(profile, name)
+        and (slot(profile, name).state != "confirmed" or not has_value(profile, name))
     ]
     best = max(scored, default=None)
     if best is None or best[0] <= 0:

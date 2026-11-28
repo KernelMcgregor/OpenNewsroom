@@ -55,6 +55,17 @@
     },
     "fact_source": {
       "$ref": "#/$defs/FactSourceSlot"
+    },
+    "unverified": {
+      "description": "Handles and feeds the probe proposed that the first sweep hasn't confirmed yet (kept here: the pack files have no field for them).",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "fact_source_suggestion": {
+      "description": "The fact source the probe suggested: shown to the owner, never connected.",
+      "type": "string"
     }
   },
   "$defs": {

@@ -155,3 +155,10 @@ def test_a_slot_with_nothing_in_it_is_never_settled() -> None:
     profile.scope_in.value = []
     assert not is_ready(profile)
     assert next_slot(profile, 0) == "scope_in"
+
+
+def test_a_confirmed_slot_with_nothing_in_it_is_asked_again() -> None:
+    profile = _all(empty_profile(), "inferred", 0.9)
+    _set(profile, "scope_out", "confirmed", 1.0)
+    profile.scope_out.value = []
+    assert next_slot(profile, 0) == "scope_out"

@@ -105,8 +105,9 @@ def pack_from_profile(profile: BeatProfile) -> PackContent:
     }
 
     # Trust feeds corroboration, so high trust needs the user's own say-so about that source: it
-    # names one of the user's answers in this slot. Anything else (inference, reactions, another
-    # source's answer) tops out at medium.
+    # names one of the user's answers in this slot. The caller builds answer evidence from the
+    # recorded transcript, never from model output, so a model can't vouch for a source.
+    # Anything else (inference, reactions, another source's answer) tops out at medium.
     answers = {e.ref for e in profile.sources.evidence or [] if e.kind == "answer"}
 
     def trust(level: str, confirmed_by: str | None) -> str:

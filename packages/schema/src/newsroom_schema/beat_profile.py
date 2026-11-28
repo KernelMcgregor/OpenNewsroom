@@ -361,3 +361,11 @@ class BeatProfile(BaseModel):
     volume_cadence: VolumeCadenceSlot
     thin_sourcing: ThinSourcingSlot
     fact_source: FactSourceSlot
+    unverified: list[str] | None = None
+    """
+    Handles and feeds the probe proposed that the first sweep hasn't confirmed yet (kept here: the pack files have no field for them).
+    """
+    fact_source_suggestion: str | None = None
+    """
+    The fact source the probe suggested: shown to the owner, never connected.
+    """

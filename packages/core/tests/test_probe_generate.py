@@ -319,3 +319,6 @@ def test_save_profile_stores_the_beat_with_its_profile(tmp_path: Path) -> None:
     assert row is not None and row.profile is not None
     assert row.profile["unverified"] == ["@mmafighting", "@JonnyBones"]
     assert row.profile["sources"]["state"] == "confirmed"
+    stored = BeatProfile.model_validate(row.profile)  # the stored profile reads back as one
+    assert stored.unverified == ["@mmafighting", "@JonnyBones"]
+    assert stored.fact_source_suggestion == "A results and records CSV"
