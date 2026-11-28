@@ -3,15 +3,22 @@
 The editor desk: read, check and approve the newsroom's stories in a browser. Next.js (App Router), React 19, Tailwind CSS v4, shadcn and [Pane](https://pane.theui.company) (liquid glass). Binding visual rules: `docs/ui-style-guide.md`; design brief: `docs/design.md`.
 
 ```bash
-uv run newsroom serve                     # the desk API on 127.0.0.1:8000 (ADR 0031)
+uv run newsroom serve                     # the desk API on 127.0.0.1:8210 (ADR 0031)
 pnpm --filter @newsroom/web dev           # the web app on http://localhost:3210
-pnpm --filter @newsroom/web screenshots   # /styleguide in light, dark and reduced-transparency modes
+pnpm --filter @newsroom/web screenshots   # /styleguide and /queue in light and reduced-transparency modes
 pnpm --filter @newsroom/web gen:api       # regenerate src/lib/api-types.ts after a desk_api schema change
 ```
 
 The app runs on port 3210, the one origin the desk API trusts. Port 3000 is left to other dev servers.
 
-So far: `/styleguide`, a kitchen-sink page with every Pane component, the glass weights, the tokens, the type scale and a solid article panel. Screens come only after the owner approves it (style guide §8).
+Screens:
+
+- `/queue`, the approval queue: the stories (waiting, published, rejected or all) beside the one you're reading.
+  - The article has each sentence underlined in the worst verdict of the claims it states. This is matched by words, because the story file doesn't keep which sentence a claim came from. Hover a sentence for its verdict and sources.
+  - Below the article: the verifier's problems, the reasons it needs you, every claim, and every source's stored text, shown as plain text.
+  - A thick-glass bar with Approve and Reject. A blocked story asks you to confirm the override; a rejection needs a reason.
+  - Loading, empty and API-unreachable states.
+- `/styleguide`: every Pane component, the glass weights, the tokens and the type scale (style guide §8, approved).
 
 Layout:
 
