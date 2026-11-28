@@ -1,0 +1,205 @@
+"""The playback, "Here's what I understood" (docs/beat-probe.md): the profile as plain sentences,
+slot by slot, written by code from the values, never by a model, so the owner confirms exactly
+what will be saved. The sentences hold the owner's and the model's words: show them as plain
+text only."""
+
+import re
+from dataclasses import dataclass
+
+from newsroom_agents.probe import LABELS
+from newsroom_core.probe.profile import FUNNEL, OPTIONAL_SLOTS, SlotName, State, slot
+from newsroom_schema.beat_profile import BeatProfile
+
+MAX_NAMES = 8  # entities named in a sentence before "and N more"
+TYPE_NAMES = {
+    "breaking": "breaking news",
+    "follow_up": "follow-ups",
+    "preview": "previews",
+    "recap": "recaps",
+    "stat_feature": "stat features",
+    "brief": "briefs",
+}
+
+
+@dataclass(frozen=True)
+class SlotLine:
+    slot: SlotName
+    label: str
+    required: bool
+    state: State
+    confidence: float
+    sentences: tuple[str, ...]
+
+
+def describe(profile: BeatProfile) -> list[SlotLine]:
+    """Every slot, broad to narrow, with its state, confidence and plain sentences."""
+    lines = []
+    for name in FUNNEL:
+        current = slot(profile, name)
+        lines.append(
+            SlotLine(
+                name,
+                LABELS[name],
+                name not in OPTIONAL_SLOTS,
+                current.state,
+                current.confidence,
+                tuple(_sentences(profile, name)),
+            )
+        )
+    return lines
+
+
+def _sentences(p: BeatProfile, name: SlotName) -> list[str]:
+    if name == "editorial_line":
+        line = p.editorial_line.value
+        return (
+            [f"Editorial line: {_end(line)}"]
+            if line and line.strip()
+            else ["No editorial line: stories stay neutral."]
+        )
+    if name == "thin_sourcing":
+        thin = p.thin_sourcing.value
+        if thin and thin.single_source_briefs:
+            return [
+                "A story from one trusted source may run as a short brief; "
+                "every brief still goes to a person."
+            ]
+        return ["Single-source briefs are off: a story needs more than one source."]
+    if name == "fact_source":
+        fact = p.fact_source.value
+        if fact is None:
+            return ["No fact source suggested."]
+        return [f"Suggested fact source: {_end(fact.suggestion)} You connect it yourself."]
+    if getattr(p, name).value is None:
+        return ["Nothing yet."]
+    return _value_sentences(p, name)
+
+
+def _value_sentences(p: BeatProfile, name: SlotName) -> list[str]:
+    if name == "name_pitch":
+        value = p.name_pitch.value
+        assert value is not None
+        return [f"{_line(value.display_name)}: {_end(value.pitch)}"]
+    if name == "scope_in":
+        return _listed("It covers", p.scope_in.value)
+    if name == "scope_out":
+        return _listed("It leaves out", p.scope_out.value)
+    if name == "entities":
+        entities = p.entities.value or []
+        names = [_line(e.name) for e in entities]
+        shown = names[:MAX_NAMES] + (
+            [f"{len(names) - MAX_NAMES} more"] if len(names) > MAX_NAMES else []
+        )
+        out = [f"It follows {_join(shown)}."] if shown else ["Nothing yet."]
+        if any(e.unverified for e in entities):
+            out.append("X handles the probe suggested are unverified until the first sweep.")
+        return out
+    if name == "news_judgment":
+        judgment = p.news_judgment.value
+        assert judgment is not None
+        out = [_end(rule) for rule in judgment.rules if rule.strip()]
+        out += _listed("Counts as news:", judgment.counted)
+        out += _listed("Not news:", judgment.not_counted)
+        return out or ["Nothing yet."]
+    if name == "story_types":
+        weights = [(t.type, t.weight) for t in p.story_types.value or [] if t.weight > 0]
+        total = sum(w for _, w in weights)
+        if not weights:
+            return ["Nothing yet."]
+        mix = [
+            f"{TYPE_NAMES[t]} {round(100 * w / total)}%"
+            for t, w in sorted(weights, key=lambda tw: -tw[1])
+        ]
+        return [f"The mix: {_join(mix)}."]
+    if name == "sources":
+        return _sources(p)
+    if name == "audience_voice":
+        voice = p.audience_voice.value
+        assert voice is not None
+        out = [f"Written for {_end(_lower_first(voice.audience))}"]
+        if voice.voice:
+            out.append(f"Voice: {_end('; '.join(_line(v) for v in voice.voice))}")
+        return out
+    cadence = p.volume_cadence.value
+    assert cadence is not None
+    out = [
+        f"Up to {cadence.max_stories_per_day} "
+        f"{'story' if cadence.max_stories_per_day == 1 else 'stories'} a day, "
+        f"with a full sweep {_schedule(cadence.schedule)}."
+    ]
+    out.append(
+        "A fast lane checks for breaking news between sweeps."
+        if cadence.fast_lane
+        else "No fast lane between sweeps."
+    )
+    return out
+
+
+def _sources(p: BeatProfile) -> list[str]:
+    sources = p.sources.value
+    assert sources is not None
+    out = []
+    for level in ("high", "medium", "low"):
+        handles = [
+            _mark(w.handle, w.unverified) for w in sources.x_watchlist or [] if w.trust == level
+        ]
+        if handles:
+            out.append(f"On X, {level} trust: {_join(handles)}.")
+        feeds = [_mark(r.url, r.unverified) for r in sources.rss or [] if r.trust == level]
+        if feeds:
+            out.append(f"Feeds, {level} trust: {_join(feeds)}.")
+    if sources.search_seeds:
+        out.append(f"Searches for {_join([_quote(s) for s in sources.search_seeds])}.")
+    return out or ["Nothing yet."]
+
+
+def _schedule(cron: str) -> str:
+    """The common sweep schedules in words; anything else as its cron expression."""
+    minute, hour, *rest = cron.split()
+    if rest == ["*", "*", "*"]:
+        if hour == "*" and (m := re.fullmatch(r"\*/(\d+)", minute)):
+            return f"every {m[1]} minutes"
+        if minute.isdigit() and hour == "*":
+            return "every hour"
+        if minute.isdigit() and (h := re.fullmatch(r"\*/(\d+)", hour)):
+            return "every hour" if h[1] == "1" else f"every {h[1]} hours"
+        if minute.isdigit() and hour.isdigit():
+            return f"once a day at {int(hour):02d}:{int(minute):02d} UTC"
+    return f"on the schedule {cron}"
+
+
+def _listed(lead: str, items: list[str] | None) -> list[str]:
+    cleaned = [_line(i) for i in items or [] if i.strip()]
+    return [f"{lead} {_join(cleaned)}."] if cleaned else []
+
+
+def _join(items: list[str]) -> str:
+    if len(items) <= 1:
+        return "".join(items)
+    return f"{', '.join(items[:-1])} and {items[-1]}"
+
+
+def _mark(source: str, unverified: bool | None) -> str:
+    return f"{source} (unverified)" if unverified else source
+
+
+def _quote(text: str) -> str:
+    return f"“{_line(text)}”"
+
+
+def _line(text: str) -> str:
+    return " ".join(text.split())
+
+
+def _end(text: str) -> str:
+    """One line, ending as a sentence."""
+    line = _line(text)
+    return line if line.endswith((".", "!", "?")) else f"{line}."
+
+
+def _lower_first(text: str) -> str:
+    line = _line(text)
+    # "Knowledgeable fans" reads "Written for knowledgeable fans"; "UFC fans" keeps its case.
+    if len(line) > 1 and line[0].isupper() and line[1].islower():
+        return line[0].lower() + line[1:]
+    return line

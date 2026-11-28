@@ -1,0 +1,44 @@
+# A niche hobby beat. The simulated owner answers every question from `gold` only.
+name: Switch Notes
+descriptions:
+  short:
+    text: Mechanical keyboards.
+    given: []
+  rich:
+    text: >-
+      News on mechanical keyboards for enthusiasts: group buys, new switches, keycap sets and
+      vendor drama. No gaming peripherals or general PC hardware. Written by and for
+      hobbyists, a bit nerdy is fine. Two or three stories a day is plenty.
+    given: [scope_in, scope_out]
+gold:
+  name_pitch:
+    display_name: Switch Notes
+    pitch: Mechanical keyboard news for enthusiasts
+  scope_in: [Group buys, New switches, Keycap sets, Vendor news]
+  scope_out: [Gaming peripherals, General PC hardware]
+  entities:
+    - {id: org/cherry, kind: org, name: Cherry, aliases: [Cherry MX]}
+    - {id: org/gateron, kind: org, name: Gateron}
+  news_judgment:
+    rules:
+      - A group buy opening, closing or shipping late is news
+      - A vendor going quiet or out of business is news
+    not_counted: [Build showcase photos, Personal reviews]
+  story_types:
+    - {type: breaking, weight: 0.4}
+    - {type: brief, weight: 0.4}
+    - {type: stat_feature, weight: 0.2}
+  sources:
+    search_seeds: [mechanical keyboard group buy, new keyboard switch]
+  audience_voice:
+    audience: Keyboard hobbyists
+    voice: [Enthusiast, A bit nerdy is fine]
+  volume_cadence: {max_stories_per_day: 3, schedule: "0 */6 * * *", fast_lane: false}
+expect:
+  scope_in: [group buy, switch]
+  scope_out: [gaming]
+  news_judgment: [group buy]
+  story_types: [breaking]
+  sources: [group buy]
+  audience_voice: [hobbyist]
+  volume_cadence: {max_stories_per_day: [2, 4]}

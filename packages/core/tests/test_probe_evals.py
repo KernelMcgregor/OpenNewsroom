@@ -1,0 +1,121 @@
+"""The beat probe's eval harness (evals/probe/), with scripted models that answer from the gold
+profile. Live runs use a real model: uv run python -m newsroom_agents.evals probe."""
+
+import re
+from typing import Any
+
+import pytest
+
+from newsroom_agents.evals import EVALS_ROOT
+from newsroom_agents.models import Models, ModelTask, ScriptedModel
+from newsroom_core.probe.evals import (
+    ProbeCase,
+    gold_slots,
+    load_probe_cases,
+    median_questions,
+    run_probe,
+    simulated_answer,
+    slot_accuracy,
+)
+from newsroom_schema import BeatProfile
+
+FOLDER = EVALS_ROOT / "probe"
+
+
+def _model_value(gold: BeatProfile, slot: str, draft: bool) -> Any:
+    """The gold value as the model would say it: no slug, no confirmations, no seen flags."""
+    value = getattr(gold, slot).model_dump(mode="json", exclude_none=True)["value"]
+    if slot == "name_pitch":
+        return (
+            {"pitch": value["pitch"]} if draft else {k: value[k] for k in ("display_name", "pitch")}
+        )
+    if slot == "sources":
+        for kind in ("x_watchlist", "rss"):
+            for item in value.get(kind, []):
+                item.pop("confirmed_by", None)
+                item.pop("unverified", None)
+                if draft:
+                    item["trust"] = "medium"
+    if slot == "entities":
+        for entity in value:
+            entity.pop("unverified", None)
+    return value
+
+
+def _gold_model(case: ProbeCase, ask_about: str | None = None) -> Models:
+    """Drafts the slots the description gave; asks plainly; reads each answer as the gold."""
+
+    def draft(task: ModelTask) -> dict[str, Any]:
+        out = {
+            "name_pitch": {"value": _model_value(case.gold, "name_pitch", True), "confidence": 0.9}
+        }
+        for slot in case.given:
+            out[slot] = {"value": _model_value(case.gold, slot, True), "confidence": 0.9}
+        return out
+
+    def ask(task: ModelTask) -> dict[str, Any]:
+        return {"text": "Tell me more?", "chips": ["Yes", "No"]}
+
+    def update(task: ModelTask) -> dict[str, Any]:
+        found = re.search(r"about the slot (\w+)", task.request)
+        assert found
+        slot = ask_about or found[1]
+        value = getattr(case.gold, slot).value
+        if value is None:
+            return {}
+        return {slot: {"value": _model_value(case.gold, slot, False), "confidence": 0.9}}
+
+    model = ScriptedModel({"probe.draft": draft, "probe.ask": ask, "probe.update": update})
+    return Models(model, model)
+
+
+def test_there_are_gold_profiles_for_different_beats() -> None:
+    cases = load_probe_cases(FOLDER)
+    assert len({c.name.split("/")[0] for c in cases}) >= 3
+    assert {c.name.split("/")[1] for c in cases} == {"short", "rich"}
+    for case in cases:
+        assert set(gold_slots(case.gold)) >= set(case.expect) | set(case.given)
+
+
+@pytest.mark.parametrize("case", load_probe_cases(FOLDER), ids=lambda c: c.name)
+def test_a_probe_that_hears_the_gold_passes(case: ProbeCase) -> None:
+    report = run_probe([case], _gold_model(case), FOLDER)
+    [result] = report.results
+    assert result.passed, result.failures
+    assert result.output["accuracy"] == 1.0 and result.output["asked"] <= 8
+    if case.name.endswith("/rich"):  # the rich description saves questions
+        short = next(c for c in load_probe_cases(FOLDER) if c.name == case.name[:-4] + "short")
+        [thin] = run_probe([short], _gold_model(short), FOLDER).results
+        assert result.output["asked"] < thin.output["asked"]
+
+
+def test_the_simulated_owner_names_the_sources_they_trust() -> None:
+    case = next(c for c in load_probe_cases(FOLDER) if c.name == "wnba/rich")
+    answer = simulated_answer(case.gold, "sources")
+    assert "@WNBA" in answer and "high trust" in answer
+    [result] = run_probe([case], _gold_model(case), FOLDER).results
+    assert result.passed, result.failures
+
+
+def test_a_wrong_slot_and_a_question_about_a_given_slot_fail() -> None:
+    case = next(c for c in load_probe_cases(FOLDER) if c.name == "keyboards/rich")
+    accuracy, wrong = slot_accuracy(case.gold, {**case.expect, "scope_out": ["boxing"]})
+    assert accuracy < 1 and wrong[0].startswith("scope_out")
+
+    # A probe that forgets what the description said, and asks about scope anyway.
+    def forgetful(task: ModelTask) -> dict[str, Any]:
+        return {"name_pitch": {"value": {"pitch": "Keyboards"}, "confidence": 0.9}}
+
+    models = _gold_model(case)
+    assert isinstance(models.strong, ScriptedModel)
+    models.strong.answers["probe.draft"] = forgetful
+    [result] = run_probe([case], models, FOLDER).results
+    assert not result.passed
+    assert any("which the description gave" in f for f in result.failures)
+
+
+def test_the_median_is_reported() -> None:
+    cases = [c for c in load_probe_cases(FOLDER) if c.name.startswith("city-council")]
+    report = run_probe(cases[:1], _gold_model(cases[0]), FOLDER)
+    assert median_questions(report) == report.results[0].output["asked"]
+    assert len(report.prompt_version) == 12 and len(report.cases_version) == 12

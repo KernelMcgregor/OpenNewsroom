@@ -194,3 +194,19 @@ beats = Table(
     Column("created", DateTime(timezone=True), nullable=False),
     Column("updated", DateTime(timezone=True), nullable=False),
 )
+
+# Beat probe sessions (docs/beat-probe.md, ADR 0035): the profile being built and the questions
+# asked, until the owner confirms it and it becomes a beat.
+probe_sessions = Table(
+    "probe_sessions",
+    metadata,
+    Column("id", String, primary_key=True),
+    Column("name", Text, nullable=False),
+    Column("description", Text, nullable=False),
+    Column("status", String, nullable=False),  # asking | playback | confirmed
+    Column("profile", JSON, nullable=False),  # beat_profile.schema.json
+    Column("questions", JSON, nullable=False),  # [{id, slot, mode, text, chips, answer?}]
+    Column("beat", String),  # the beat's slug, once confirmed
+    Column("created", DateTime(timezone=True), nullable=False),
+    Column("updated", DateTime(timezone=True), nullable=False),
+)

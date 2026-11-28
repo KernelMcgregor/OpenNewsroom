@@ -15,6 +15,9 @@ StoryDetail?: StoryDetail
 Approval?: Approval
 Rejection?: Rejection
 Beat?: Beat
+ProbeQuestion?: ProbeQuestion
+ProbeSlot?: ProbeSlot
+Probe?: Probe
 }
 export interface Verdicts {
 pass: number
@@ -103,4 +106,58 @@ description: string
 approval: ("queue" | "auto" | "auto_after_checks")
 max_stories_per_day: number
 single_source_briefs: boolean
+}
+/**
+ * One question the beat probe asks (docs/beat-probe.md), with quick replies. Model-written: show as plain text.
+ */
+export interface ProbeQuestion {
+id: string
+/**
+ * The profile slot it asks about
+ */
+slot: string
+mode: ("open" | "confirm" | "edge_case")
+text: string
+chips: string[]
+}
+/**
+ * One slot of the playback, Here's what I understood: plain sentences written by code from the slot's value. Show as plain text.
+ */
+export interface ProbeSlot {
+name: string
+label: string
+required: boolean
+/**
+ * inferred lines are shown dotted
+ */
+state: ("empty" | "inferred" | "asked" | "confirmed")
+confidence: number
+sentences: string[]
+}
+/**
+ * A beat probe session (ADR 0035): asking questions, then the playback, then confirmed into a beat.
+ */
+export interface Probe {
+id: string
+name: string
+description: string
+status: ("asking" | "playback" | "confirmed")
+/**
+ * Questions answered so far
+ */
+asked: number
+max_questions: number
+/**
+ * The question waiting for an answer; null outside asking
+ */
+question: (ProbeQuestion | null)
+slots: ProbeSlot[]
+/**
+ * The beat's slug, once confirmed
+ */
+beat: (string | null)
+/**
+ * Why the last confirm didn't save the beat
+ */
+problems: string[]
 }

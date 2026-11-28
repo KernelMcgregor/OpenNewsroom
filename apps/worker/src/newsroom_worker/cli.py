@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from newsroom_agents.models import ModelError, Models, open_models
+from newsroom_agents.probe import Prober
 from newsroom_agents.scout import FixtureXSource
 from newsroom_agents.web_search import SearchError, TavilySearch, WebSearch
 from newsroom_agents.x_api import XApiError, XApiSource
@@ -16,13 +17,19 @@ from newsroom_core.assignments import AssignmentError, TopicSearch, research, wr
 from newsroom_core.beatpack import BeatPack, BeatPackError, find_pack, load_beat
 from newsroom_core.beats import BeatLibrary, import_new_beats
 from newsroom_core.home import DEFAULT_HOME, Home, open_home
+from newsroom_core.probe.generate import ProfileError, save_profile
+from newsroom_core.probe.playback import describe
+from newsroom_core.probe.session import ProbeError, ProbeSession
 from newsroom_core.queue import Queue, QueueError, open_queue
 from newsroom_core.run import GATE_ON, RunReport, run_once
+from newsroom_core.safeyaml import safe_load
 from newsroom_core.scheduler import BeatLocked, Scheduler, beat_lock
 from newsroom_core.storyfile import StoryFileError, render_story
 from newsroom_memory.assignments import Assignment, AssignmentStore
 from newsroom_memory.events import EventLog
+from newsroom_memory.probes import ProbeStore
 from newsroom_memory.usage import UsageLedger
+from newsroom_schema import BeatProfile
 
 EXIT_CODES = "exit codes: 0 valid, 1 problems found, 2 usage error, 3 pack not found"
 
@@ -54,7 +61,18 @@ def main(argv: list[str] | None = None) -> int:
         "remove", help="remove a beat (its stories and data files are kept)"
     )
     removed.add_argument("slug")
-    for sub in (listed_beats, imported, exported, removed):
+    probe = beat_commands.add_parser(
+        "probe", help="set up a new beat by answering a few questions (or --from a profile)"
+    )
+    probe.add_argument("name", nargs="?", help='the beat\'s name, e.g. "Cage Notes"')
+    probe.add_argument("--description", default="", help="the beat in your own words")
+    probe.add_argument(
+        "--from",
+        dest="from_profile",
+        type=Path,
+        help="save a beat from a profile file, no questions",
+    )
+    for sub in (listed_beats, imported, exported, removed, probe):
         _home_option(sub)
     _beats_dir_option(listed_beats)
 
@@ -147,6 +165,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "beat":
         if args.beat_command == "validate":
             return validate_beat(args.pack, args.beats_dir, args.home)
+        if args.beat_command == "probe":
+            return run_probe(args)
         return run_beat_command(args)
     if args.command == "run":
         return run_beat(args)
@@ -489,6 +509,107 @@ def run_beat_command(args: argparse.Namespace) -> int:
         return 1
     finally:
         home.engine.dispose()
+
+
+def run_probe(args: argparse.Namespace) -> int:
+    """`newsroom beat probe`: the beat probe's loop in the terminal (ADR 0035), or a beat saved
+    from a profile file with no questions. The same session the desk's web UI drives."""
+    if args.from_profile is None and not (args.name or "").strip():
+        print("beat probe: give the beat's name, or --from a saved profile", file=sys.stderr)
+        return 2
+    home = open_home(args.home)
+    library = BeatLibrary(home)
+    try:
+        if args.from_profile is not None:
+            return _probe_from_file(library, args.from_profile)
+        prober = Prober(open_models())
+        session = ProbeSession.start(ProbeStore(home.engine), library, prober, args.name,
+                                     args.description)  # fmt: skip
+        print(f"{session.id}: drafted from your description. Answer in a word, a number, or "
+              "your own words; 'enough' stops the questions.")  # fmt: skip
+        if not _ask_questions(session):
+            return 1
+        return _play_back(session)
+    except (ProbeError, ModelError, BeatPackError, ProfileError, OSError, ValueError) as exc:
+        print(f"beat probe: {exc}", file=sys.stderr)
+        return 1
+    finally:
+        home.engine.dispose()
+
+
+def _probe_from_file(library: BeatLibrary, path: Path) -> int:
+    data = safe_load(path.read_text("utf-8"))
+    if isinstance(data, dict):  # a beat's stored profile carries notes beside the slots
+        data = {k: v for k, v in data.items() if k not in ("unverified", "fact_source_suggestion")}
+    profile = BeatProfile.model_validate(data)
+    slug = profile.name_pitch.value.slug if profile.name_pitch.value else None
+    if slug in library.known():
+        print(f"beat probe: there is already a beat {slug!r}", file=sys.stderr)
+        return 1
+    pack = save_profile(library, profile, datetime.now(UTC))
+    print(f"{pack.beat.beat}: saved from {path}; check it with: newsroom beat validate "
+          f"{pack.beat.beat}")  # fmt: skip
+    return 0
+
+
+def _ask_questions(session: ProbeSession) -> bool:
+    """The questions, one at a time, until there's nothing left to ask or you say enough.
+    False if you leave (Ctrl-D); the session is kept."""
+    while (question := session.next_question()) is not None:
+        print(f"\n{session.asked + 1}. {question.text}")
+        for n, chip in enumerate(question.chips, 1):
+            print(f"   {n}. {chip}")
+        reply = _read("> ")
+        if reply is None:
+            print(f"\nleft the probe; it's kept as {session.id}")
+            return False
+        if reply.casefold() in ("enough", "that's enough"):
+            session.enough()
+            break
+        if reply.isdigit() and 1 <= int(reply) <= len(question.chips):
+            reply = question.chips[int(reply) - 1]
+        if reply:
+            session.answer(question.id, reply)
+    return True
+
+
+def _play_back(session: ProbeSession) -> int:
+    """Here's what I understood: edit a line, confirm, or quit."""
+    while True:
+        lines = describe(session.profile)
+        print("\nHere's what I understood:")
+        for n, line in enumerate(lines, 1):
+            guessed = "  (a guess)" if line.state == "inferred" else ""
+            print(f"{n:>3}. {line.label}{guessed}")
+            for sentence in line.sentences:
+                print(f"     {sentence}")
+        reply = _read("\n[y] save the beat  [e <number>] correct a line  [q] quit: ")
+        if reply is None or reply.casefold() == "q":
+            print(f"nothing saved; the probe is kept as {session.id}")
+            return 1
+        if reply.casefold() in ("y", "yes"):
+            problems = session.confirm()
+            if not problems:
+                print(f"{session.beat}: saved. Start it with: newsroom run {session.beat} --once")
+                return 0
+            print("the beat can't be saved yet:")
+            for problem in problems:
+                print(f"  - {problem}")
+            continue
+        number = reply.removeprefix("e").strip()
+        if number.isdigit() and 1 <= int(number) <= len(lines):
+            line = lines[int(number) - 1]
+            text = _read(f"{line.label}, in your words: ")
+            if text:
+                session.edit(line.slot, text)
+
+
+def _read(prompt: str) -> str | None:
+    """A line you typed, or None at the end of input."""
+    try:
+        return input(prompt).strip()
+    except EOFError:
+        return None
 
 
 def _import_folder_beats(library: BeatLibrary, beats_dir: Path) -> None:

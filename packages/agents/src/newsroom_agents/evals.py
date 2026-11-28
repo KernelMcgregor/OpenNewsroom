@@ -1,7 +1,7 @@
 """Eval harness (evals/README.md, the edit-prompt skill). Each case gives an agent its input
 and lists properties the output must have; checks are code, not a model. Run live with:
 
-    uv run python -m newsroom_agents.evals desk     # or: writer (judged), judge
+    uv run python -m newsroom_agents.evals desk     # or: writer (judged), judge, probe...
 
 which prints each case and appends a summary, keyed by prompt version, to
 evals/results/<agent>.jsonl. Attach that output to any PR that changes a prompt.
@@ -512,9 +512,9 @@ def _date(value: Any) -> date:
 
 def main(argv: list[str]) -> int:
     agents = (["desk"], ["writer"], ["writer", "--no-judge"], ["judge"], ["claims"], ["extract"],
-              ["consistency"], ["pitch"])  # fmt: skip
+              ["consistency"], ["pitch"], ["probe"])  # fmt: skip
     if argv not in agents:
-        usage = "desk|writer [--no-judge]|judge|claims|extract|consistency|pitch"
+        usage = "desk|writer [--no-judge]|judge|claims|extract|consistency|pitch|probe"
         print(f"usage: python -m newsroom_agents.evals {usage}", file=sys.stderr)
         return 2
     models = open_models()
@@ -526,6 +526,14 @@ def main(argv: list[str]) -> int:
     elif argv == ["pitch"]:
         pitches = load_pitch_cases(EVALS_ROOT / "pitch")
         model, report = models.strong, run_pitch(pitches, models.strong)
+    elif argv == ["probe"]:
+        # The probe's loop (and so its eval) lives in newsroom_core, which builds on this
+        # package; it's imported only here, when the probe evals are asked for (ADR 0035).
+        from newsroom_core.probe.evals import load_probe_cases, median_questions, run_probe
+
+        model, report = models.strong, run_probe(load_probe_cases(EVALS_ROOT / "probe"), models,
+                                                 EVALS_ROOT / "probe")  # fmt: skip
+        print(f"median questions asked: {median_questions(report)} (target 5 or fewer)")
     elif argv == ["consistency"]:
         cases = load_claim_cases(EVALS_ROOT / "consistency")
         model, report = models.strong, run_claims(cases, models.strong, agent="consistency")
@@ -545,6 +553,11 @@ def main(argv: list[str]) -> int:
             print(f"      - {failure}")
         if report.agent == "desk" and r.output:
             print(f"      {r.output['action']}: {r.output['angle'] or r.output['reason']}")
+        if report.agent == "probe" and r.output:
+            print(
+                f"      {r.output['asked']} questions, slot accuracy {r.output['accuracy']:.0%}"
+                + "".join(f"\n      {q['slot']}: {q['text']}" for q in r.output["questions"])
+            )
         if report.agent == "pitch" and r.output:
             print(f"      sourcing {r.output['sourcing']}; "
                   + "; ".join(a["angle"] for a in r.output["angles"]))  # fmt: skip

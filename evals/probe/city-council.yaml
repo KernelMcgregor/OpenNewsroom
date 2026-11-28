@@ -1,0 +1,50 @@
+# A city council beat. The simulated owner answers every question from `gold` only.
+name: Riverside Council Watch
+descriptions:
+  short:
+    text: Our city council.
+    given: []
+  rich:
+    text: >-
+      Riverside City Council, for residents who don't have time to watch meetings: votes,
+      budgets, zoning and who said what. Nothing about state or national politics. Neutral,
+      plain English, no jargon. The council's agenda feed is https://riverside.example.gov/agenda.rss
+      and I trust it fully.
+    given: [scope_in, scope_out, audience_voice]
+gold:
+  name_pitch:
+    display_name: Riverside Council Watch
+    pitch: What Riverside City Council decided, for residents who don't watch meetings
+  scope_in: [City council votes, City budget, Zoning decisions, Public comment at meetings]
+  scope_out: [State politics, National politics]
+  entities:
+    - {id: org/riverside-city-council, kind: org, name: Riverside City Council, aliases: [the council]}
+    - {id: event/council-meeting, kind: event, name: Council meeting}
+  news_judgment:
+    rules:
+      - A council vote is news, whichever way it goes
+      - A change to the budget or a zoning rule is news
+    not_counted: [Ceremonial proclamations, Routine minutes approval]
+  story_types:
+    - {type: recap, weight: 0.5}
+    - {type: preview, weight: 0.3}
+    - {type: breaking, weight: 0.2}
+  sources:
+    rss:
+      - {url: "https://riverside.example.gov/agenda.rss", trust: high}
+    search_seeds: [Riverside city council vote]
+  audience_voice:
+    audience: Residents who don't have time to watch meetings
+    voice: [Plain English, No jargon]
+  volume_cadence: {max_stories_per_day: 3, schedule: "0 8 * * *", fast_lane: false}
+  thin_sourcing: {single_source_briefs: false}
+  fact_source: {suggestion: The city's published budget tables}
+expect:
+  scope_in: [council]
+  scope_out: [state, national]
+  entities: [council]
+  news_judgment: [vote]
+  story_types: [recap]
+  sources: ["riverside.example.gov/agenda.rss"]
+  audience_voice: [residents]
+  volume_cadence: {max_stories_per_day: [1, 5]}

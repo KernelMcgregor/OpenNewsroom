@@ -20,4 +20,6 @@ Corroboration (`newsroom_agents.corroborate`, ADR 0030) looks for a second outle
 
 The article reader (`newsroom_agents.articles`, ADR 0025) fetches the page behind a feed item for the scout: only on the feed's own site, only public addresses, with size and time limits. It is read-only: it returns untrusted text and never gets any write or publish ability.
 
+The beat probe's model tasks (`newsroom_agents.probe.Prober`, ADR 0035): `draft` a profile from the owner's name and description, `ask` one short question with quick replies, and `update` the profile from an answer or a playback edit. The owner's words and the profile are untrusted data, and the answers are applied in code: a source is confirmed, and can be high trust, only when the owner's answer names its handle or URL literally; whatever the owner didn't type is `unverified`; the slug and confirmed slots never change except by the owner's own edit.
+
 The live X source (`newsroom_agents.x_api.XApiSource`, ADR 0011) searches the watchlist within the beat's daily read budget, and `newsroom_agents.budget.BudgetedModel` enforces the daily model-spend limit.
