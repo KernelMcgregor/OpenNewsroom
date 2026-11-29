@@ -199,8 +199,12 @@
 
   /* Editorial theme (§10): serif headlines and newspaper rules on a white page. */
   --font-serif: ui-serif, "New York", var(--font-source-serif), Georgia, serif;
+  /* The wordmark only: a newspaper nameplate's blackletter. */
+  --font-masthead: var(--font-blackletter), "Old English Text MT", var(--font-serif);
   --rule-strong: var(--foreground);
   --rule-hairline: rgba(0, 0, 0, 0.12);
+  /* A text field on the white page: solid, with an edge you can see (forms are never glass, §5). */
+  --field-border: rgba(0, 0, 0, 0.22);
   /* Beat identity dots, clear of the four status hues; assigned by position, wrapping after five. */
   --beat-1: #af52de;
   --beat-2: #5856d6;
@@ -221,6 +225,7 @@
   --color-desk-surface: var(--desk-surface);
   --shadow-desk-surface: var(--desk-surface-shadow);
   --font-serif: var(--font-serif);
+  --font-masthead: var(--font-masthead);
   --color-rule-strong: var(--rule-strong);
   --color-rule-hairline: var(--rule-hairline);
   --color-beat-1: var(--beat-1);
@@ -273,6 +278,9 @@
   --text-rail-title: 17px;
   --text-rail-title--line-height: 23px;
   --text-rail-title--font-weight: 600;
+  --text-wordmark: 30px;
+  --text-wordmark--line-height: 34px;
+  --text-wordmark--font-weight: 400;
   --text-package-title: 22px;
   --text-package-title--line-height: 28px;
   --text-package-title--font-weight: 700;
@@ -319,6 +327,12 @@
 
 @utility section-rule {
   border-top: 2px solid var(--rule-strong);
+}
+
+@utility desk-field {
+  background-color: var(--desk-surface);
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-group);
 }
 
 @utility hairline {

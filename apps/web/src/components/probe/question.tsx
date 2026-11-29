@@ -2,8 +2,8 @@
 
 import { useState } from "react";
 import { SectionHead } from "@/components/editorial";
+import { FieldTextarea } from "@/components/field";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 import type { Probe } from "@/lib/probe-types";
 
 /** Step 2: one question at a time, in serif, with quick-reply chips and room to type. */
@@ -70,7 +70,7 @@ export function Question({
           send(text);
         }}
       >
-        <Textarea
+        <FieldTextarea
           aria-label="Your answer"
           placeholder="Or say it in your own words"
           value={text}

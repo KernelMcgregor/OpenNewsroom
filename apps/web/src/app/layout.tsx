@@ -18,14 +18,26 @@ const sourceSerif = localFont({
   preload: false,
 });
 
+/* UnifrakturMaguntia (OFL, src/fonts/OFL-UnifrakturMaguntia.txt): the Open Newsroom wordmark's
+ * blackletter, a newspaper nameplate. Self-hosted; used for the wordmark only. */
+const masthead = localFont({
+  src: "../fonts/UnifrakturMaguntia-Book.ttf",
+  variable: "--font-blackletter",
+  display: "swap",
+});
+
 export const metadata: Metadata = {
-  title: "Newsroom desk",
-  description: "Read, check and approve the newsroom's stories.",
+  title: "Open Newsroom",
+  description: "Read, check and approve your newsroom's stories.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className={sourceSerif.variable} suppressHydrationWarning>
+    <html
+      lang="en"
+      className={`${sourceSerif.variable} ${masthead.variable}`}
+      suppressHydrationWarning
+    >
       <body className="font-sans antialiased">
         <ThemeProvider attribute="class" forcedTheme="light" enableSystem={false}>
           <MotionProvider>

@@ -141,6 +141,7 @@ The desk's home screen looks like a newspaper front page in an Apple app: newspa
 
 | Token | Light value | Use |
 | --- | --- | --- |
+| `--font-masthead` | `var(--font-blackletter)` (UnifrakturMaguntia, OFL, self-hosted), then Old English Text MT | The Open Newsroom wordmark in the sidebar only, like a newspaper nameplate. Never for headlines or text |
 | `--font-serif` | `ui-serif, "New York", var(--font-source-serif), Georgia, serif` | Every serif role below. Source Serif 4 (OFL) is self-hosted: its woff2 files and OFL licence are committed under `apps/web/src/fonts/` and loaded with `next/font/local` as `--font-source-serif`, so builds never fetch from Google. Without it the stack still falls back to `ui-serif` and Georgia |
 | `--rule-strong` | `var(--foreground)` | Masthead double rule, section rules |
 | `--rule-hairline` | `rgba(0, 0, 0, 0.12)` | Row dividers |
