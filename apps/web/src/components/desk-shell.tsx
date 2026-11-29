@@ -52,10 +52,10 @@ export function DeskShell({ children, refresh = 0 }: { children: ReactNode; refr
     <BeatNames.Provider value={Object.fromEntries(beatList.map((b) => [b.beat, b.name]))}>
       <TooltipProvider>
         <SidebarProvider>
-          <Sidebar aria-label="Newsroom">
+          <Sidebar aria-label="Open Newsroom">
             <SidebarHeader className="px-4 pt-5 pb-2">
-              <Link href="/" className="font-serif text-package-title">
-                The Newsroom
+              <Link href="/" className="font-masthead text-wordmark">
+                Open Newsroom
               </Link>
             </SidebarHeader>
             <SidebarContent>
@@ -125,7 +125,7 @@ export function DeskShell({ children, refresh = 0 }: { children: ReactNode; refr
           <SidebarInset className="min-h-svh min-w-0 bg-desk-surface">
             <div className="flex items-center gap-2 px-4 pt-3 md:hidden">
               <SidebarTrigger />
-              <span className="font-serif text-headline">The Newsroom</span>
+              <span className="font-masthead text-title font-normal">Open Newsroom</span>
             </div>
             {children}
           </SidebarInset>

@@ -1,4 +1,4 @@
-# Newsroom (working name)
+# Open Newsroom
 
 **A newsroom that remembers and fact-checks itself.**
 

@@ -88,9 +88,9 @@ function AddBeat() {
     <DeskShell refresh={probe?.status === "confirmed" ? 1 : 0}>
       <main className="mx-auto w-full max-w-front-page px-4 pt-8 pb-36 sm:px-10 sm:pt-10">
         <header className="masthead-rule pb-4">
-          <p className="text-kicker uppercase text-muted-foreground">
-            Add a beat{probe ? ` · ${probe.name}` : ""}
-          </p>
+          {probe ? (
+            <p className="text-kicker uppercase text-muted-foreground">Add a beat · {probe.name}</p>
+          ) : null}
           <h1 className="mt-2 font-serif text-lead sm:text-masthead">{title}</h1>
         </header>
         {error ? (

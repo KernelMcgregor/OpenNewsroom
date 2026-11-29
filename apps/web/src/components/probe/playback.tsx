@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useState } from "react";
 import { SectionHead } from "@/components/editorial";
+import { FieldTextarea } from "@/components/field";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 import type { Probe, ProbeSlot } from "@/lib/probe-types";
 import { SlotSentences } from "./understanding";
 
@@ -38,7 +38,7 @@ function PlaybackSlot({
               if (text.trim() && (await onEdit(slot.name, text.trim()))) setEditing(false);
             }}
           >
-            <Textarea
+            <FieldTextarea
               aria-label={`Correct ${slot.label}`}
               value={text}
               rows={3}
