@@ -312,3 +312,17 @@ def test_the_next_question_is_written_while_the_owner_answers(home: Home) -> Non
     asked = [t.request.split("Slot to ask about: ")[1].split(" ")[0]
              for t in model.tasks if t.name == "probe.ask"]  # fmt: skip
     assert asked == ["scope_out", "audience_voice"]
+
+
+def test_the_probe_shows_the_answers_given_so_far(home: Home) -> None:
+    answers = {
+        "probe.draft": [_guesses(NO_SCOPE_OUT)],
+        "probe.ask": _question,
+        "probe.update": [_guesses({"scope_out": ["Boxing"]})],
+    }
+    client, _ = _client(home, answers)
+    probe = _post(client, "/api/probes", {"name": "Cage Notes", "description": "UFC"}).json()
+    assert probe["answered"] == []
+    answer = {"question_id": probe["question"]["id"], "answer": "Boxing"}
+    after = _post(client, f"/api/probes/{probe['id']}/answers", answer).json()
+    assert after["answered"] == [{"question": "What's out of scope?", "answer": "Boxing"}]

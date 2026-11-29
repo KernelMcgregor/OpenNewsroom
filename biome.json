@@ -18,6 +18,7 @@
       "!**/.turbo",
       "!apps/web/src/components/ui",
       "!apps/web/src/lib/glass",
+      "!apps/web/src/components/orb",
       "!apps/web/src/hooks",
       "!apps/web/src/lib/utils.ts",
       "!apps/web/src/lib/api-types.ts",

@@ -145,11 +145,18 @@
         "reasons": {"type": "array", "items": {"type": "string"}, "description": "The reason chips the owner picked, from the reaction's fixed list"}
       }
     },
+    "ProbeAnswered": {
+      "description": "A question the probe asked and the owner's answer. Plain text.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["question", "answer"],
+      "properties": {"question": {"type": "string"}, "answer": {"type": "string"}}
+    },
     "Probe": {
       "description": "A beat probe session (ADR 0035, ADR 0036): asking questions, reacting to example stories, then the playback, then confirmed into a beat.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "name", "description", "status", "asked", "max_questions", "question", "examples", "slots", "beat", "problems"],
+      "required": ["id", "name", "description", "status", "asked", "max_questions", "question", "answered", "examples", "slots", "beat", "problems"],
       "properties": {
         "id": {"type": "string"},
         "name": {"type": "string"},
@@ -158,6 +165,7 @@
         "asked": {"type": "integer", "minimum": 0, "description": "Questions answered so far"},
         "max_questions": {"type": "integer", "minimum": 0},
         "question": {"anyOf": [{"$ref": "#/$defs/ProbeQuestion"}, {"type": "null"}], "description": "The question waiting for an answer; null outside asking"},
+        "answered": {"type": "array", "items": {"$ref": "#/$defs/ProbeAnswered"}, "description": "The questions answered so far, oldest first, with the owner's answers"},
         "examples": {"type": "array", "items": {"$ref": "#/$defs/ProbeExample"}, "description": "The example stories to react to; empty outside reacting"},
         "slots": {"type": "array", "items": {"$ref": "#/$defs/ProbeSlot"}},
         "beat": {"type": ["string", "null"], "description": "The beat's slug, once confirmed"},

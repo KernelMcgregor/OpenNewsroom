@@ -3,6 +3,7 @@
 import { Check } from "lucide-react";
 import { useState } from "react";
 import { classes } from "@/components/editorial";
+import { FieldTextarea } from "@/components/field";
 import { Button } from "@/components/ui/button";
 import type { Probe } from "@/lib/probe-types";
 
@@ -58,11 +59,12 @@ export function Question({
   return (
     <section aria-labelledby="question" className="flex flex-col">
       <p className="text-kicker uppercase text-muted-foreground">Question {probe.asked + 1}</p>
-      <h2 id="question" className="mt-3 text-balance font-serif text-lead">
+      <h2 id="question" className="mt-2 text-balance font-serif text-lead">
         {question.text}
       </h2>
+      <p className="mt-2 text-footnote text-muted-foreground">Choose all that apply.</p>
       <form
-        className="mt-8 flex flex-col"
+        className="mt-5 flex flex-col"
         onSubmit={(event) => {
           event.preventDefault();
           if (!busy && answer) onAnswer(answer);
@@ -84,17 +86,27 @@ export function Question({
               <span className="text-dek">{chip}</span>
             </label>
           ))}
-          <label className="hairline flex w-full items-center gap-4 py-3">
-            <Tick on={Boolean(ownWords.trim())} />
-            <span className="sr-only">In your own words</span>
-            <input
+          <div className="hairline flex w-full items-start gap-4 py-3">
+            <span className="mt-2.5">
+              <Tick on={Boolean(ownWords.trim())} />
+            </span>
+            <FieldTextarea
+              aria-label="In your own words"
               value={ownWords}
               onChange={(event) => setOwnWords(event.target.value)}
+              onKeyDown={(event) => {
+                // Enter answers; Shift-Enter starts a new line.
+                if (event.key === "Enter" && !event.shiftKey) {
+                  event.preventDefault();
+                  event.currentTarget.form?.requestSubmit();
+                }
+              }}
               maxLength={1000}
+              rows={1}
               placeholder="In your own words"
-              className="desk-field h-11 min-w-0 flex-1 px-3 text-body outline-none placeholder:text-muted-foreground focus-visible:border-ring disabled:opacity-50"
+              className="min-h-11 flex-1 py-2.5"
             />
-          </label>
+          </div>
         </fieldset>
         <div className="mt-6 flex flex-wrap items-center gap-4">
           <Button type="submit" variant="prominent" disabled={busy || !answer}>

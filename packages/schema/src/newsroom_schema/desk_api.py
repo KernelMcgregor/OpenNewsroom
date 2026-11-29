@@ -202,6 +202,18 @@ class ProbeExample(BaseModel):
     """
 
 
+class ProbeAnswered(BaseModel):
+    """
+    A question the probe asked and the owner's answer. Plain text.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    question: str
+    answer: str
+
+
 class Probe(BaseModel):
     """
     A beat probe session (ADR 0035, ADR 0036): asking questions, reacting to example stories, then the playback, then confirmed into a beat.
@@ -222,6 +234,10 @@ class Probe(BaseModel):
     question: ProbeQuestion | None
     """
     The question waiting for an answer; null outside asking
+    """
+    answered: list[ProbeAnswered]
+    """
+    The questions answered so far, oldest first, with the owner's answers
     """
     examples: list[ProbeExample]
     """

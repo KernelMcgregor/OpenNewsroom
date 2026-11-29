@@ -3,11 +3,12 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { DeskShell } from "@/components/desk-shell";
+import type { OrbState } from "@/components/orb/orb";
 import { NameIt } from "@/components/probe/name-it";
 import { Created, Playback } from "@/components/probe/playback";
 import { Question } from "@/components/probe/question";
 import { React as ReactToStories } from "@/components/probe/react";
-import { Understanding } from "@/components/probe/understanding";
+import { Answered, Understanding } from "@/components/probe/understanding";
 import { Problem } from "@/components/problem";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -44,7 +45,7 @@ function AddBeat() {
   const [probe, setProbe] = useState<Probe | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   // What's being done right now, shown under the title while it runs; null when idle.
-  const [working, setWorking] = useState<string | null>(null);
+  const [working, setWorking] = useState<{ label: string; state: OrbState } | null>(null);
   const busy = working !== null;
   const [refresh, setRefresh] = useState(0);
 
@@ -68,8 +69,12 @@ function AddBeat() {
   }, [id, refresh]);
 
   /** One step; true when it went through (an editor stays open with its text when not). */
-  async function act(label: string, run: () => Promise<Probe>): Promise<boolean> {
-    setWorking(label);
+  async function act(
+    label: string,
+    run: () => Promise<Probe>,
+    state: OrbState = "reasoning",
+  ): Promise<boolean> {
+    setWorking({ label, state });
     setError(null);
     try {
       const next = await run();
@@ -97,8 +102,8 @@ function AddBeat() {
           <h1 className="mt-2 font-serif text-lead sm:text-masthead">{title}</h1>
         </header>
         {working ? (
-          <div className="mx-auto mt-6 w-full max-w-article">
-            <Working label={working} />
+          <div className="mt-6">
+            <Working label={working.label} state={working.state} />
           </div>
         ) : null}
         {error ? (
@@ -126,8 +131,8 @@ function AddBeat() {
           />
         ) : null}
         {probe?.status === "asking" && probe.question ? (
-          <div className="mx-auto mt-10 flex w-full max-w-article flex-col gap-12">
-            <div>
+          <div className="mt-6 grid grid-cols-1 gap-x-10 gap-y-8 lg:grid-cols-12">
+            <div className="lg:col-span-7">
               <Question
                 probe={probe}
                 busy={busy}
@@ -137,11 +142,21 @@ function AddBeat() {
                   )
                 }
                 onEnough={() =>
-                  act("Finding stories for you to react to", () => enoughProbe(probe.id))
+                  act(
+                    "Finding stories for you to react to",
+                    () => enoughProbe(probe.id),
+                    "searching",
+                  )
                 }
               />
             </div>
-            <Understanding slots={probe.slots} folded />
+            {/* The rail never makes the row taller than the question: it scrolls inside. */}
+            <aside className="relative lg:col-span-5">
+              <div className="flex flex-col gap-8 lg:absolute lg:inset-0 lg:overflow-y-auto lg:pr-2">
+                <Answered answered={probe.answered} />
+                <Understanding slots={probe.slots} />
+              </div>
+            </aside>
           </div>
         ) : null}
         {probe?.status === "asking" && !probe.question ? (
@@ -190,7 +205,7 @@ function AddBeat() {
             onEdit={(slot, text) =>
               act("Rewriting that line from your words", () => editProbe(probe.id, slot, text))
             }
-            onConfirm={() => act("Creating the beat", () => confirmProbe(probe.id))}
+            onConfirm={() => act("Creating the beat", () => confirmProbe(probe.id), "working")}
           />
         ) : null}
         {probe?.status === "confirmed" ? <Created probe={probe} /> : null}

@@ -78,6 +78,7 @@ from newsroom_schema.desk_api import (
     ConnectionCheck,
     Event,
     Probe,
+    ProbeAnswered,
     ProbeExample,
     ProbeQuestion,
     ProbeSlot,
@@ -544,6 +545,11 @@ def _probe(session: ProbeSession, problems: list[str] | None = None) -> Probe:
         status=session.status,
         asked=session.asked,
         max_questions=MAX_QUESTIONS,
+        answered=[
+            ProbeAnswered(question=q.text, answer=q.answer)
+            for q in session.questions
+            if q.answer is not None
+        ],
         question=None
         if question is None
         else ProbeQuestion(

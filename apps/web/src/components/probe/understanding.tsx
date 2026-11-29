@@ -1,5 +1,5 @@
 import { classes, SectionHead } from "@/components/editorial";
-import type { ProbeSlot } from "@/lib/probe-types";
+import type { Probe, ProbeSlot } from "@/lib/probe-types";
 
 /** A slot's sentences. What the probe inferred has a dotted underline: a guess the owner hasn't
  * confirmed (docs/beat-probe.md, Playback). */
@@ -29,34 +29,32 @@ export function SlotSentences({ slot, serif = false }: { slot: ProbeSlot; serif?
   );
 }
 
-/** The beat as understood so far, filling in live. While a question is asked it stays folded
- * under it, so the question is the thing to look at. */
-export function Understanding({ slots, folded = false }: { slots: ProbeSlot[]; folded?: boolean }) {
-  if (folded) {
-    const filled = slots.filter((s) => s.sentences.length > 0).length;
-    return (
-      <details className="section-rule pt-3">
-        <summary className="cursor-pointer text-section-label uppercase outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          What I understand so far{" "}
-          <span className="font-medium normal-case tracking-normal text-muted-foreground">
-            {filled} of {slots.length}
-          </span>
-        </summary>
-        <Lines slots={slots} />
-      </details>
-    );
-  }
+/** The questions answered so far and what the owner said, newest first. */
+export function Answered({ answered }: { answered: Probe["answered"] }) {
+  if (answered.length === 0) return null;
   return (
-    <section aria-labelledby="understood">
-      <SectionHead id="understood" label="What I understand" />
-      <Lines slots={slots} />
+    <section aria-labelledby="answered">
+      <SectionHead id="answered" label="Your answers" count={answered.length} />
+      <ol className="flex flex-col">
+        {[...answered].reverse().map((item) => (
+          <li
+            key={`${item.question}\n${item.answer}`}
+            className="hairline flex flex-col gap-1 py-3"
+          >
+            <span className="text-footnote text-muted-foreground">{item.question}</span>
+            <span className="text-footnote">{item.answer}</span>
+          </li>
+        ))}
+      </ol>
     </section>
   );
 }
 
-function Lines({ slots }: { slots: ProbeSlot[] }) {
+/** The beat as understood so far, filling in live. */
+export function Understanding({ slots }: { slots: ProbeSlot[] }) {
   return (
-    <>
+    <section aria-labelledby="understood">
+      <SectionHead id="understood" label="What I understand" />
       <dl className="flex flex-col">
         {slots.map((slot) => (
           <div key={slot.name} className="hairline flex flex-col gap-1 py-3">
@@ -67,6 +65,6 @@ function Lines({ slots }: { slots: ProbeSlot[] }) {
           </div>
         ))}
       </dl>
-    </>
+    </section>
   );
 }
