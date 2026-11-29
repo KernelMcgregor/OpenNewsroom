@@ -117,7 +117,7 @@ def _target(brief: Brief) -> int:
 def _with_style(system: str, style: str, template: str = "") -> str:
     # The house style is the beat pack's own configuration (ADR 0005), so it is instructions;
     # minus any old "## Disclosure line" section: stories carry no disclosure (ADR 0038).
-    house, _ = split_style(style)
+    house = house_style(style)
     out = f"{system}\n\nHouse style for this beat:\n\n{house}"
     return f"{out}\n\nTemplate for this story type:\n\n{template}" if template else out
 
@@ -125,16 +125,16 @@ def _with_style(system: str, style: str, template: str = "") -> str:
 _DISCLOSURE = re.compile(r"^##\s*Disclosure line\s*\n(.*?)(?=^##\s|\Z)", re.MULTILINE | re.DOTALL)
 
 
-def split_style(style: str) -> tuple[str, str | None]:
-    """A style.md split into the house style and the text of any "## Disclosure line" section.
+def house_style(style: str) -> str:
+    """A style.md as the writer gets it: without any legacy "## Disclosure line" section.
 
-    Packs made before ADR 0038 may still have that section; it is never used, so the writer
-    never sees it."""
+    Packs made before ADR 0038 may still have one. Stories carry no disclosure, so the section
+    is dropped and its text is never used."""
     match = _DISCLOSURE.search(style)
     if match is None:
-        return style.strip(), None
+        return style.strip()
     house = (style[: match.start()] + style[match.end() :]).strip()
-    return re.sub(r"\n{3,}", "\n\n", house), match.group(1).strip() or None
+    return re.sub(r"\n{3,}", "\n\n", house)
 
 
 def _material(brief: Brief) -> tuple[Untrusted, ...]:
