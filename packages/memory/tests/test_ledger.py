@@ -4,7 +4,7 @@ from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import Engine, func, insert, select
+from sqlalchemy import Engine, func, insert, select, update
 from sqlalchemy.exc import IntegrityError
 
 from newsroom_memory.db import migrate
@@ -32,6 +32,24 @@ def test_saved_story_reloads_identically(ledger: StoryLedger, make_story: MakeSt
     story, body = make_story()
     ledger.save(story, body)
     assert ledger.get(story.id) == StoredStory(frontmatter=story, body=body)
+
+
+def test_a_story_stored_in_version_1_loads_without_its_disclosure(
+    ledger: StoryLedger, make_story: MakeStory, engine: Engine
+) -> None:
+    story, body = make_story()
+    ledger.save(story, body)
+    old = {**story.model_dump(mode="json", exclude_none=True), "schema_version": 1,
+           "ai_disclosure": "Researched and drafted with AI agents."}  # fmt: skip
+    with engine.begin() as conn:
+        conn.execute(update(stories).where(stories.c.id == story.id).values(frontmatter=old))
+    assert ledger.get(story.id) == StoredStory(frontmatter=story, body=body)  # ADR 0038
+    assert ledger.recent()[0].frontmatter == story
+    ledger.save(story, body)  # the next save writes version 2
+    with engine.connect() as conn:
+        query = select(stories.c.frontmatter).where(stories.c.id == story.id)
+        raw = conn.execute(query).scalar_one()
+    assert raw["schema_version"] == 2 and "ai_disclosure" not in raw
 
 
 def test_unknown_story_is_none(ledger: StoryLedger) -> None:

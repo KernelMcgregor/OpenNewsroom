@@ -24,7 +24,6 @@ DEFAULT_BUDGET: dict[str, int | float] = {
 PUBLISH = ["site_markdown"]
 # Entity kinds that anchor story threads, when the beat has any of them.
 THREAD_KINDS = ("event",)
-DISCLOSURE = "Researched and drafted with AI agents; facts verified against the beat's sources."
 NEUTRAL_LINE = "Neutral: report what happened and who said it, and take no side."
 
 
@@ -169,7 +168,6 @@ def pack_from_profile(profile: BeatProfile) -> PackContent:
         ("## Audience", _bullets([audience_voice.audience])),
         ("## Voice", _bullets(audience_voice.voice)),
         ("## Editorial line", _bullets([line])),
-        ("## Disclosure line", [DISCLOSURE]),
     )
     fact = profile.fact_source.value if profile.fact_source.state != "empty" else None
     content = PackContent(

@@ -20,7 +20,7 @@ from pydantic import ValidationError
 
 from newsroom_core.ids import slugify
 from newsroom_core.safeyaml import safe_load
-from newsroom_schema import Story, load_schema
+from newsroom_schema import Story, load_schema, upgrade_story
 
 DELIMITER = "---\n"
 
@@ -159,6 +159,7 @@ def _validator() -> Draft202012Validator:
 
 
 def _validate(data: dict[str, Any]) -> Story:
+    data = upgrade_story(data)  # older files still load (ADR 0038)
     errors = sorted(
         _validator().iter_errors(data),
         key=lambda e: list(map(str, e.absolute_path)),

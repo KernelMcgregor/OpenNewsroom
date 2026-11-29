@@ -102,19 +102,18 @@ def test_the_angle_is_data_because_a_model_wrote_it() -> None:
     assert task.data[0].id == "angle" and task.data[0].text == BRIEF.angle
 
 
-def test_house_style_without_the_disclosure_line() -> None:
-    from newsroom_agents.writer import split_style
+def test_house_style_drops_a_legacy_disclosure_line() -> None:
+    from newsroom_agents.writer import house_style
 
     style = (
         "# Style\n\n## Voice\nPlain.\n\n"
         "## Disclosure line\nDrafted with AI; verified.\n\n"
         "## Banned\n- delve\n"
     )
-    house, disclosure = split_style(style)
-    assert disclosure == "Drafted with AI; verified."
+    house = house_style(style)
     assert "Disclosure" not in house and "verified" not in house
     assert "## Voice\nPlain." in house and "## Banned\n- delve" in house
-    assert split_style("## Voice\nPlain.\n") == ("## Voice\nPlain.", None)
+    assert house_style("## Voice\nPlain.\n") == "## Voice\nPlain."
 
 
 def test_the_writer_never_sees_the_disclosure_line() -> None:

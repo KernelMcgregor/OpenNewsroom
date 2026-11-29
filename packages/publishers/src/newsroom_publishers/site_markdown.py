@@ -52,7 +52,6 @@ def public_fields(story: Story) -> dict[str, Any]:
         "related": data.get("related"),
         "sources": data["sources"],
         "claims": data["claims"],  # for a "How we verified this" box
-        "ai_disclosure": data["ai_disclosure"],
     }
     return {k: v for k, v in public.items() if v is not None}
 

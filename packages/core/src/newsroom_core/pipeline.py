@@ -35,7 +35,7 @@ from newsroom_agents.prompts import load_prompt
 from newsroom_agents.quotes import extract_quotes, quote_in
 from newsroom_agents.scout import Candidate
 from newsroom_agents.verifier import Verification, Verifier, count_owners
-from newsroom_agents.writer import TARGET_WORDS, Brief, Draft, Writer, split_style
+from newsroom_agents.writer import TARGET_WORDS, Brief, Draft, Writer
 from newsroom_connectors import FactSource, open_fact_source
 from newsroom_core.beatpack import BeatPack
 from newsroom_core.ids import new_story_id
@@ -48,7 +48,6 @@ from newsroom_schema import Story
 MAX_REVISIONS = 2
 MAX_PAST_STORIES, MAX_PAST_CLAIMS = 10, 40
 DEFAULT_THREAD_KINDS = ("event",)
-DEFAULT_DISCLOSURE = "Researched and drafted with AI agents, checked by the newsroom's verifier."
 
 
 @dataclass(frozen=True)
@@ -440,9 +439,8 @@ class Pipeline:
                 # A search snippet is never where a quote came from (ADR 0015).
                 if item.item.kind != "search_result" and quote_in(quote, [item.item.text])
             )
-        _, disclosure = split_style(self.pack.style)
         data: dict[str, Any] = {
-            "schema_version": 1,
+            "schema_version": 2,
             "id": story_id,
             "beat": self.pack.beat.beat,
             "type": story_type,
@@ -464,7 +462,6 @@ class Pipeline:
                 {"text": c.text, "verdict": c.verdict, "via": list(c.via)}
                 for c in verification.claims
             ],
-            "ai_disclosure": disclosure or DEFAULT_DISCLOSURE,
             "review": {
                 "outcome": "pass" if verification.outcome == "pass" else "block",
                 "problems": list(verification.problems),

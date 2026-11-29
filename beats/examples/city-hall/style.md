@@ -15,8 +15,5 @@ Plain, local, specific. Write for residents who want to know what changed and ho
 - "delve", "navigate the landscape", "a testament to"
 - Rhetorical questions and summary endings ("In conclusion...")
 
-## Disclosure line
-Researched and drafted with AI agents; facts verified against council records.
-
 ## Example articles
 Add 3 to 5 articles you admire here, or link them. Examples teach voice better than rules.

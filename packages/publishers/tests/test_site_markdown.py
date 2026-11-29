@@ -29,7 +29,7 @@ def test_render_is_deterministic_and_public(tmp_path: Path) -> None:
     front, rest = page.text.removeprefix("---\n").split("---\n", 1)
     meta = yaml.safe_load(front)
     assert list(meta) == ["id", "title", "dek", "date", "type", "thread", "entities", "related",
-                          "sources", "claims", "ai_disclosure"]  # fmt: skip
+                          "sources", "claims"]  # fmt: skip
     assert meta["title"] == approved.headline and meta["date"] == "2026-11-24T14:05:00Z"
     assert "review" not in meta and "status" not in meta and "channels" not in meta
     assert rest == body

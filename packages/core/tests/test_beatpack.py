@@ -24,7 +24,7 @@ def test_city_hall_loads() -> None:
     assert beat.beat.data_connector.kind == "csv"
     assert beat.sources.x_watchlist and beat.sources.x_watchlist[0].handle == "@CityCouncil"
     assert [e.id for e in beat.entities][:2] == ["person/maria-alvarez", "org/city-council"]
-    assert "Disclosure line" in beat.style
+    assert "## Example articles" in beat.style and "Disclosure" not in beat.style
     assert beat.index.resolve("the mayor") == "person/maria-alvarez"
 
 

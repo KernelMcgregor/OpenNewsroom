@@ -52,7 +52,7 @@ def test_import_refuses_a_second_copy_unless_replacing(home: Home, tmp_path: Pat
     with pytest.raises(BeatPackError, match="already a beat"):
         library.import_folder(CITY_HALL, NOW)
     copy = Path(shutil.copytree(CITY_HALL, tmp_path / "city-hall"))
-    (copy / "style.md").write_text("A new house style.\n\n## Disclosure line\nMade by agents.\n")
+    (copy / "style.md").write_text("A new house style.\n\n## Voice\nPlain.\n")
     assert library.import_folder(copy, NOW, replace=True).style.startswith("A new house style")
 
 

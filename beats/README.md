@@ -8,7 +8,7 @@ A beat pack is a folder that teaches the newsroom one topic: the shape a beat is
 | `sources.yaml` | X watchlist, RSS feeds, search seeds, document sources |
 | `entities.yaml` | Canonical people, organizations and events with aliases |
 | `data/` | Data for the built-in read-only fact source, set by `data_connector` in `beat.yaml` (built in slice 3) |
-| `style.md` | House style, banned phrasings, disclosure line, example articles |
+| `style.md` | House style, banned phrasings, example articles |
 | `story_types/` | Templates: breaking, follow-up, preview, recap, stat feature |
 
 `examples/city-hall/` is a fully fictional example. More examples in other domains are planned (see the roadmap in `docs/spec.md`).
