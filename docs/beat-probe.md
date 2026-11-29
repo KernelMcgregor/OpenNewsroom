@@ -64,7 +64,7 @@ The probe works toward one fixed target, the beat profile: twelve slots, each ma
 | 11 | Thin-sourcing tolerance | no | Allow single-source briefs from trusted reporters | `beat.yaml` (`single_source_briefs`) |
 | 12 | Fact source | no | A results and records CSV or database | `beat.yaml` (`data_connector`), suggested only |
 
-Two settings are never inferred and always start at their safe defaults: `approval: queue`, and budgets (`x_reads_per_day`, `llm_usd_per_day`, `searches_per_day`) at the example pack's values. The user changes them on the review screen.
+Two settings are never inferred and always start at their safe defaults: `approval: queue`, and budgets (`x_reads_per_day`, `llm_usd_per_day`, `searches_per_day`) at the example pack's values. The user changes them on the review screen. With `docs/beat-settings.md`, the owner can also set approval (and the other never-inferred settings listed there) on step 1; set there, it's the owner's choice, not an inference.
 
 The profile itself is stored as `profile.yaml` in the pack, with each slot's value, state, confidence and the evidence behind it (which answer or reaction). It is the probe's memory; the engine never reads it.
 
