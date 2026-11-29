@@ -146,7 +146,7 @@ A new step, after the editor pass and before the verifier. It is a prompt (`prom
 
 **Rules it must keep, enforced in code after it runs:**
 
-- Quoted text is untouchable. Code compares every quotation in the draft with the humanized copy; a quote that changed or vanished means the draft goes to the verifier un-humanized, and the event log records why.
+- Quoted text is untouchable. Before humanize, code finds the draft's quote spans and blockquote lines with the same code the verifier uses (`newsroom_agents.quotes`, which already normalises curly, straight and look-alike quote marks). After it, code checks two things: every span appears in the humanized copy as the exact same string, and the humanized copy has no quoted span the draft didn't have. If either fails, humanize's answer is thrown away and the un-humanized draft goes on to the verifier. That draft, never the failed rewrite, is what gets queued or published, and the event log records why.
 - No new claims: every claim in its answer must cite ids the draft already cited (the schema enforces it).
 - Length stays within the story type's target.
 
@@ -194,7 +194,7 @@ Every story keeps what its research found, whatever the auto-write setting, and 
 - **Research notes** (new task `research-notes`): for each source used, what was taken from it (the facts, each citing that source's evidence id, and any quotes, copied exactly and checked in code against the stored evidence, like the verifier's quote check), and a short summary of the story so far. Includes the perspective questions and which were answered, and what corroboration found or didn't.
 - **Outline** (now its own step, `outline`): the lede, and the points in order, each citing the sources it rests on. Today the outline is the first field of the writer's answer and then discarded (ADR 0024); it becomes a separate call whose answer is stored, and the writer drafts from it.
 
-Both are stored on the story's row (ADR 0033), are shown on the story page in a "Research" panel (sources, what was taken from each, summary, outline), and are never published. They are also what the writer gets, so the owner sees exactly what the story will be written from.
+Both are stored in their own table keyed by story id, not in the story row's file-shaped fields (ADR 0033), so they are never exported or published (see Data model). They reach the desk only through `GET /api/stories/{id}`, and show on the story page in a "Research" panel (sources, what was taken from each, summary, outline). They are also what the writer gets, so the owner sees exactly what the story will be written from.
 
 ### Auto-write
 
@@ -213,7 +213,7 @@ A story the owner writes themselves, from "I'll write it", is the owner's work:
 
 - **It skips the verifier** and publishes when the owner approves it. This keeps the hard rule: nothing publishes without passing the verifier *or an explicit human approval*. Publishing it is that approval, so the publish gate never auto-publishes one.
 - **It is labelled human-written, and still discloses AI.** The story row records `author: human`. AI agents did the research and the outline, and the spec's principle is that AI involvement is disclosed on every story, so `ai_disclosure` stays required; it gets a human-written line instead of the verifier line, by default "Written by {owner}. Research by AI agents; not checked by the newsroom's verifier." A beat can word its own in `style.md` under `## Disclosure line (human-written)`. The label shows on the site, so readers can tell checked stories from unchecked ones. The research panel stays with it.
-- **Its quotes aren't checked against evidence.** The quote rule binds machine-written copy; the owner is responsible for their own quotes. The editor shows the stored quotes beside the draft to make copying them exact easy.
+- **Its quotes are checked, as warnings.** The quote matcher still runs on the owner's draft against stored evidence, and shows any quote it can't find as a warning beside the draft, without blocking. The owner decides; the editor also shows the stored quotes beside the draft to make copying them exact easy. This needs `CLAUDE.md`'s quote rule and `docs/spec.md` (Verification) to say the rule blocks machine-written copy only, with an ADR, in step 5, before anything here is built.
 - **Its claims go in the ledger as `needs_review`.** The claim extractor runs on it (no judge), and each claim is stored with that verdict and no `via`, so a later machine-written story never treats it as checked. The consistency check (ADR 0018) compares new stories against verified claims only, so a human-written story never blocks one.
 
 ### Cadence
@@ -299,7 +299,7 @@ The story page gains a **Research** panel: sources with what was taken from each
 
 Every step changes behaviour, so each updates `docs/spec.md` and adds its ADR, per `CLAUDE.md`.
 
-**Where it fits.** None of this is on `docs/build-plan.md` yet, and the MVP gate (the two-week run) isn't met. Much of it is roadmap v0.2 work (editorial line per section, the web UI). On approval, the owner places it in the build plan: steps 1 to 6 improve every story the run writes, so they could come before or during the run; steps 7 to 11 extend the probe and belong after its web flow.
+**Where it fits.** This is a draft for approval: **no build step starts until the owner adds it to `docs/build-plan.md`**, as `CLAUDE.md` says to work on the current slice only. `docs/beat-probe.md` is unchanged until step 8, which updates its safe-defaults section (approval can be set on step 1), its review screen and its interfaces. None of this is on the build plan yet, and the MVP gate (the two-week run) isn't met. Much of it is roadmap v0.2 work (editorial line per section, the web UI). On approval, the owner places it in the build plan: steps 1 to 6 improve every story the run writes, so they could come before or during the run; steps 7 to 11 extend the probe and belong after its web flow.
 
 ## Risks and open questions
 
