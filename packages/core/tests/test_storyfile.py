@@ -39,6 +39,17 @@ def test_render_is_idempotent() -> None:
     assert render_story(parse_story(once)) == once
 
 
+def test_a_version_1_file_loads_and_saves_without_its_disclosure(tmp_path: Path) -> None:
+    old = example_text().replace("schema_version: 2\n", "schema_version: 1\n", 1)
+    old = old.replace("channels:\n", "ai_disclosure: Drafted with AI agents.\nchannels:\n", 1)
+    assert "ai_disclosure" in old and "schema_version: 1" in old
+    story = parse_story(old)
+    assert story == parse_story(example_text())  # ADR 0038: only the line is dropped
+    out = tmp_path / "story.md"
+    save_story(story, out)
+    assert out.read_text() == example_text()
+
+
 def test_parsed_story_has_typed_frontmatter_and_exact_body() -> None:
     story = parse_story(example_text())
     assert story.frontmatter.id == "st_01JD8K3Q5Z7X9V2B4N6M8P0R1T"

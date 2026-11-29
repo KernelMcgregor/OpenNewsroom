@@ -85,7 +85,7 @@ Every design decision below follows from these six rules.
 
 5.  **Remember everything.** The newsroom knows what it has published, who it was about and what it found, so it writes follow-ups instead of duplicates.
 
-6.  **Human in the loop by default, removable by choice.** New installs send stories to an approval queue. Users can turn on auto-publish per beat once they trust it. AI involvement is disclosed on every story.
+6.  **Human in the loop by default, removable by choice.** New installs send stories to an approval queue. Users can turn on auto-publish per beat once they trust it. Stories carry no AI disclaimer or label: the newsroom publishes them as the owner's own (owner decision, ADR 0038).
 
 ## Architecture
 
@@ -111,7 +111,7 @@ A pack contains:
 | `sources.yaml`  | X watchlist, RSS feeds, sites, search seed terms; `x_fixture` (recorded posts), used for `--offline` runs and when no `X_BEARER_TOKEN` is set |
 | `entities.yaml` | Canonical people/teams/events with aliases and X handles     |
 | `data/`        | The user's structured data for the built-in read-only fact source (e.g. one CSV per table) |
-| `style.md`      | House style, story types, banned phrasings, disclosure line  |
+| `style.md`      | House style, story types, banned phrasings                   |
 | `story_types/`  | Templates: breaking, follow-up, preview, recap, stat feature |
 | `news.md`       | Optional: what counts as news on this beat (opinion, feuds, trash talk...), for the desk editor (ADR 0026) |
 
@@ -319,7 +319,7 @@ The source of truth for every story is its row in the database (ADR 0033), in th
 
 ``` markdown
 ---
-schema_version: 1
+schema_version: 2
 id: st_01JD8K...
 beat: city-hall
 type: follow_up                # breaking | follow_up | preview | recap | stat_feature
@@ -336,7 +336,6 @@ sources:
 claims:
   - {text: "The plan cleared committee 7-2", verdict: pass, via: [data:votes/5521]}  # pass | fail | needs_review
   - {text: "The vote moves to March 12", verdict: pass, via: [ev_123, ev_124]}
-ai_disclosure: "Researched and drafted by AI agents; verified against council records."
 channels:
   x_thread: {status: pending}
 review:                        # the verifier's report, for the person who approves (ADR 0009)
@@ -356,7 +355,7 @@ The full contract is the JSON Schema in `packages/schema` (`story.schema.json`);
 |-----------------------|----------------------------------------------------------------------------|----------|
 | `site_markdown`       | Writes the approved story as a markdown page into a site folder for static sites (Astro, Next, Hugo); built (ADR 0010) | MVP      |
 | `webhook`             | POSTs HMAC-signed story JSON to any URL, with retries (built, ADR 0020)                      | MVP      |
-| `x_thread`            | Hook post, up to 5 posts of the story's own words, a last post with the disclosure and link (built, ADR 0019)                         | MVP      |
+| `x_thread`            | Hook post, up to 5 posts of the story's own words, a last post with the link (built, ADR 0019; no disclosure, ADR 0038)               | MVP      |
 | `x_article`           | Long-form X post from the body                                             | v0.2     |
 | `ghost` / `wordpress` | Draft or published post via their APIs                                     | v0.2     |
 | `newsletter`          | Daily digest of approved stories (Buttondown or similar)                   | v1       |
@@ -379,7 +378,7 @@ Every story can carry embeds, inline images with captions and a hero image or vi
 | Getty Images API or MCP server (user's own licence)  | Sports and news action photos, event coverage | Editorial licence; credit Getty and the photographer     |
 | Wikimedia Commons / Openverse                        | Headshots, venues, historical photos          | CC licences; credit and licence link required            |
 | Stills and thumbnails from embedded posts and videos | Breaking news                                 | Shown as an embed or linked to the original              |
-| AI-generated illustrations (opt-in, off by default)  | Abstract or explainer art only                | Labelled as AI illustration; never real people or events |
+| AI-generated illustrations (opt-in, off by default)  | Abstract or explainer art only                | Never real people or events; no AI label (ADR 0038)      |
 
 Top search-engine results are never used directly; copyright and wrong-subject risk is too high.
 
@@ -479,10 +478,10 @@ The biggest risk is being mistaken for another AI slop generator. The project's 
 | Risk                                           | Impact                                      | Mitigation                                                                       |
 |------------------------------------------------|---------------------------------------------|----------------------------------------------------------------------------------|
 | Published error or fabricated quote            | Site credibility; bad press for the project | Verifier blocks, quote exact-match rule, approval queue on by default            |
-| Seen as a content-farm tool                    | Fewer stars, community backlash             | Daily caps, disclosure line by default, README positions it against volume       |
+| Seen as a content-farm tool                    | Fewer stars, community backlash             | Daily caps, the verifier, README positions it against volume                      |
 | Google scaled-content penalties for users      | Traffic loss for sites using it             | Few, data-backed stories; follow-ups merge into threads                          |
 | X API cost creep                               | Surprise bills                              | Hard daily budgets, watchlist-first design, pluggable provider                   |
-| Audience hostility to AI content in some beats | Low engagement on the reference site        | Transparent labelling; lead with data-backed stories readers can't get elsewhere |
+| Audience hostility to AI content in some beats | Low engagement on the reference site        | Quality over volume; lead with data-backed stories readers can't get elsewhere   |
 | Prompt injection via scraped posts             | Hijacked agent output                       | Untrusted-content isolation; no write tools for readers                          |
 | Scope creep                                    | Never ships                                 | MVP is one beat, two publishers, the queue                                       |
 

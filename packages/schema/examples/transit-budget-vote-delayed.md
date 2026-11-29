@@ -1,5 +1,5 @@
 ---
-schema_version: 1
+schema_version: 2
 id: st_01JD8K3Q5Z7X9V2B4N6M8P0R1T
 beat: city-hall
 type: follow_up
@@ -34,7 +34,6 @@ claims:
     via:
       - ev_123
       - ev_124
-ai_disclosure: Researched and drafted by AI agents; verified against council records.
 channels:
   x_thread:
     status: pending

@@ -3,7 +3,7 @@
 Date: 2026-11-27
 
 ## Status
-Accepted
+Accepted. ADR 0038 removes the AI disclosure from it.
 
 ## Context
 The spec lists `webhook` as an MVP publisher: "POSTs HMAC-signed story JSON to any URL, with retries", so any site or system can receive stories without a plug-in written for it.

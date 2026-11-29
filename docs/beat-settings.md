@@ -11,7 +11,7 @@ Four decisions shape the rest:
 - **A voice is a `style.md`, not a new kind of file.** Presets are ready-made `style.md` sections the owner picks and edits. The writer already reads `style.md`.
 - **Humanizer is a real step in the pipeline.** After the draft and the editor pass, a humanize step rewrites the story to remove AI tells and match the beat's voice, adapted from the MIT-licensed [blader/humanizer](https://github.com/blader/humanizer). The verifier runs **after** it, so the final wording is what gets fact-checked.
 - **Research is always visible.** Every story keeps its research: the outline, the sources, what was taken from each, and a summary. With **auto-write** off, the pipeline stops there and the story waits for "Write article".
-- **A story the owner writes themselves is the owner's.** It skips the verifier, publishes on the owner's say-so, and is labelled human-written.
+- **A story the owner writes themselves is the owner's.** It skips the verifier, publishes on the owner's say-so, and is recorded as human-written (internally; no label, ADR 0038).
 
 ## Goals and non-goals
 
@@ -212,7 +212,7 @@ A story waiting to be written counts toward the day's story cap, so turning auto
 A story the owner writes themselves, from "I'll write it", is the owner's work:
 
 - **It skips the verifier** and publishes when the owner approves it. This keeps the hard rule: nothing publishes without passing the verifier *or an explicit human approval*. Publishing it is that approval, so the publish gate never auto-publishes one.
-- **It is labelled human-written, and still discloses AI.** The story row records `author: human`. AI agents did the research and the outline, and the spec's principle is that AI involvement is disclosed on every story, so `ai_disclosure` stays required; it gets a human-written line instead of the verifier line, by default "Written by {owner}. Research by AI agents; not checked by the newsroom's verifier." A beat can word its own in `style.md` under `## Disclosure line (human-written)`. The label shows on the site, so readers can tell checked stories from unchecked ones. The research panel stays with it.
+- **It is recorded as human-written, internally only.** The story row records `author: human`, for the desk, the ledger and the evals. Like every story, it carries no AI disclaimer or label on the site or any channel (ADR 0038). The research panel stays with it in the desk.
 - **Its quotes are checked, as warnings.** The quote matcher still runs on the owner's draft against stored evidence, and shows any quote it can't find as a warning beside the draft, without blocking. The owner decides; the editor also shows the stored quotes beside the draft to make copying them exact easy. This needs `CLAUDE.md`'s quote rule and `docs/spec.md` (Verification) to say the rule blocks machine-written copy only, with an ADR, in step 5, before anything here is built.
 - **Its claims go in the ledger as `needs_review`.** The claim extractor runs on it (no judge), and each claim is stored with that verdict and no `via`, so a later machine-written story never treats it as checked. The consistency check (ADR 0018) compares new stories against verified claims only, so a human-written story never blocks one.
 
@@ -254,7 +254,7 @@ The story page gains a **Research** panel: sources with what was taken from each
 - **`beat.yaml`** (`packages/schema`), all optional with the defaults above: `writing.auto_write`, `writing.humanize`, `research.depth`, `research.perspectives`, `timezone`, `quiet_hours`, `fast_lane_minutes`, `on_new_facts`, `breaking.approval`.
 - **`style.md`** `## Voice` gains three lines the probe writes and a parser reads: `Point of view:`, `Formality:` and `Opinion:`.
 - **Beat:** the custom voice fingerprint, stored on the beat's row as JSON (ADR 0034), exported with the pack as `voice.json`.
-- **Story file schema:** `story.schema.json` gains `author` (`agent` or `human`, default `agent`) and the status `ready_to_write`, and `schema_version` goes up (ADR 0003); old files read as `author: agent`.
+- **Story file schema:** `story.schema.json` gains `author` (`agent` or `human`, default `agent`) and the status `ready_to_write`, and `schema_version` goes up to 3 (ADR 0003; 2 is ADR 0038's); old files read as `author: agent`.
 - **Research and outline** are internal working material, not part of the story file: they live in their own table keyed by story id, not in the row's file-shaped fields (ADR 0033), so they're never exported or published.
 - **Probe profile:** new optional slots (`research`, `writing`, `story_handling`, `breaking`), per-field state where a slot holds several settings, and the `setting` evidence kind, so existing profiles stay valid.
 
@@ -288,7 +288,7 @@ The story page gains a **Research** panel: sources with what was taken from each
 2. **Outline as its own step, stored, and research notes in their own table.** ADR (supersedes part of 0024); eval run attached.
 3. **Research panel** on the story page and in `queue show`. ADR (the API's new fields); screenshots.
 4. **Auto-write:** the `ready_to_write` status, Write article, and the setting. ADR.
-5. **Human-written stories:** I'll write it, `author: human`, the disclosure line, the ledger verdict and the gate. ADR; spec.md update (Verification, Editorial control).
+5. **Human-written stories:** I'll write it, `author: human`, the ledger verdict and the gate. ADR; spec.md update (Verification, Editorial control).
 6. **Humanize step** with the quote guard, density pre-check and `NOTICE`. ADR; eval run attached.
 7. **Voice fields and presets:** schema for the `## Voice` lines, `prompts/voices/`, opinion labels. ADR; eval run attached.
 8. **Settings on step 1:** API `settings`, CLI flags, per-field slot state, the `setting` evidence kind, the never-inferred list, the probe's clarifying questions, then the web form. ADR; screenshots.
@@ -305,7 +305,7 @@ Every step changes behaviour, so each updates `docs/spec.md` and adds its ADR, p
 
 - **Humanize changing meaning.** A rewrite can soften "denied" into "disputed" with no quote touched. The verifier catches claims that lose their support, but not every change of tone. The evals compare claims before and after, and the editor shows the owner a before-and-after diff on request.
 - **Cost.** Humanize, research notes and the separate outline add up to three model calls a story. The density pre-check and the per-beat humanize switch are the levers; the review screen shows the estimate.
-- **Human-written stories and trust.** They skip the verifier by the owner's choice. The required human-written disclosure line keeps that visible to readers.
+- **Human-written stories and trust.** They skip the verifier by the owner's choice, and readers can't tell them from checked stories. Their claims stay `needs_review` in the ledger so the newsroom itself never mistakes them for checked.
 - **"Mostly our side" and trust.** This spec still seeks the other side's response for stories that accuse someone; the owner decides.
 - **First person and opinion.** The claim extractor must separate opinions from facts, or opinions get sent back as unsupported. The extractor's evals need opinion cases before preset voices with opinion ship.
 - **Custom samples.** Pasted samples could be someone else's copyrighted writing. They stay private to the beat, are only used as style examples, and the six-word rule stops them reaching stories.

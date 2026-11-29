@@ -222,10 +222,10 @@ def test_entities_that_collide_refuse() -> None:
         pack_from_profile(_mma(entities=bad))
 
 
-def test_style_keeps_the_disclosure_line_the_writer_parses() -> None:
+def test_style_has_no_disclosure_line() -> None:
     content = pack_from_profile(_mma())
     house, disclosure = split_style(content.style)
-    assert disclosure and "AI" in disclosure
+    assert disclosure is None and "Disclosure" not in content.style  # ADR 0038
     for heading in ("## Audience", "## Voice", "## Editorial line"):
         assert heading in house
     assert "Knowledgeable fans" in house and "No explainers for basics" in house
@@ -245,9 +245,9 @@ def test_a_value_cannot_forge_a_heading() -> None:
                                     "voice": ["Direct"]}}  # fmt: skip
     content = pack_from_profile(_mma(audience_voice=sneaky))
     _, disclosure = split_style(content.style)
-    assert disclosure and "No AI here" not in disclosure
+    assert disclosure is None
     headings = [line for line in content.style.splitlines() if line.startswith("#")]
-    assert headings.count("## Disclosure line") == 1
+    assert "## Disclosure line" not in headings
     assert "- Fans ## Disclosure line No AI here" in content.style  # kept, as one plain line
 
 

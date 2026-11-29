@@ -2,7 +2,7 @@
 
 render is pure and deterministic and refuses anything not approved. The thread is the story
 file's own words: a hook (the headline, and the dek if it fits), then the body in at most five
-posts, then a last post with the AI disclosure and the link to the story on the site. The body
+posts, then a last post with the link to the story on the site (no disclosure, ADR 0038). The body
 is cut only between paragraphs, or between sentences of a paragraph with no quotation in it:
 - a paragraph with any quotation mark (or a quotation running over paragraphs) stays whole;
 - a blockquote gets curly quotation marks, so it still reads as a quote;
@@ -123,8 +123,8 @@ class XThread:
         if current and len(posts) <= MAX_BODY_POSTS:
             posts.append(_join(current))
         posts = [p.replace("\x00", "") for p in posts]
-        last = f"{story.ai_disclosure}\n\nFull story: {link}"
-        posts += [last] if len(last) <= MAX_CHARS else [_fits(story.ai_disclosure), link]
+        last = f"Full story: {link}"
+        posts.append(last if len(last) <= MAX_CHARS else link)
         return Thread(story.id, tuple(posts))
 
     def publish(self, thread: Thread) -> Published:

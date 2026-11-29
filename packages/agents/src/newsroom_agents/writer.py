@@ -116,7 +116,7 @@ def _target(brief: Brief) -> int:
 
 def _with_style(system: str, style: str, template: str = "") -> str:
     # The house style is the beat pack's own configuration (ADR 0005), so it is instructions;
-    # minus the disclosure line, which the newsroom adds to the story's frontmatter itself.
+    # minus any old "## Disclosure line" section: stories carry no disclosure (ADR 0038).
     house, _ = split_style(style)
     out = f"{system}\n\nHouse style for this beat:\n\n{house}"
     return f"{out}\n\nTemplate for this story type:\n\n{template}" if template else out
@@ -126,7 +126,10 @@ _DISCLOSURE = re.compile(r"^##\s*Disclosure line\s*\n(.*?)(?=^##\s|\Z)", re.MULT
 
 
 def split_style(style: str) -> tuple[str, str | None]:
-    """A style.md split into the house style and its "## Disclosure line" section's text."""
+    """A style.md split into the house style and the text of any "## Disclosure line" section.
+
+    Packs made before ADR 0038 may still have that section; it is never used, so the writer
+    never sees it."""
     match = _DISCLOSURE.search(style)
     if match is None:
         return style.strip(), None

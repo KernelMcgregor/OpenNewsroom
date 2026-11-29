@@ -86,7 +86,7 @@ class Story(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    schema_version: Literal[1]
+    schema_version: Literal[2]
     """
     Version of this story file format.
     """
@@ -128,7 +128,6 @@ class Story(BaseModel):
     """
     sources: list[Source]
     claims: list[Claim]
-    ai_disclosure: Annotated[str, Field(min_length=1)]
     channels: dict[str, ChannelState] | None = None
     """
     Per-publisher state, keyed by publisher name.

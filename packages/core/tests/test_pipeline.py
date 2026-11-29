@@ -89,7 +89,8 @@ def test_a_clean_story_is_written_verified_and_queued_for_a_person(setup) -> Non
     assert story.frontmatter.status == "queued"
     assert [c.verdict for c in story.frontmatter.claims] == ["pass", "pass", "pass"]
     assert {s.id for s in story.frontmatter.sources} == {COUNCIL, MAYOR}
-    assert story.frontmatter.ai_disclosure.startswith("Researched and drafted with AI agents")
+    assert story.frontmatter.schema_version == 2
+    assert "ai_disclosure" not in story.frontmatter.model_dump()  # no disclosure (ADR 0038)
     assert StoryLedger(engine).get(story.frontmatter.id) is not None
     statuses = [e.status for e in EventLog(engine).history(story.frontmatter.id)]
     assert statuses == ["planned", "researched", "drafted", "verified", "queued"]

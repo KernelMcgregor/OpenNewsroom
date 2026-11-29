@@ -15,13 +15,12 @@
     "created",
     "entities",
     "sources",
-    "claims",
-    "ai_disclosure"
+    "claims"
   ],
   "properties": {
     "schema_version": {
       "description": "Version of this story file format.",
-      "const": 1
+      "const": 2
     },
     "id": {
       "$ref": "#/$defs/StoryId"
@@ -96,10 +95,6 @@
       "items": {
         "$ref": "#/$defs/Claim"
       }
-    },
-    "ai_disclosure": {
-      "type": "string",
-      "minLength": 1
     },
     "channels": {
       "description": "Per-publisher state, keyed by publisher name.",

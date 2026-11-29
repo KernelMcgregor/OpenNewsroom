@@ -28,7 +28,7 @@ from newsroom_memory.tables import (
     story_sources,
     threads,
 )
-from newsroom_schema import Story
+from newsroom_schema import Story, upgrade_story
 
 
 class LedgerError(ValueError):
@@ -90,7 +90,7 @@ class StoryLedger:
             ).first()
         if row is None:
             return None
-        return StoredStory(frontmatter=Story.model_validate(row.frontmatter), body=row.body)
+        return StoredStory(frontmatter=_story(row.frontmatter), body=row.body)
 
     def recent(
         self, statuses: Iterable[str] | None = None, beat: str | None = None, limit: int = 100
@@ -103,7 +103,7 @@ class StoryLedger:
             query = query.where(stories.c.beat == beat)
         with self._engine.connect() as conn:
             rows = conn.execute(query.limit(limit)).all()
-        return [StoredStory(Story.model_validate(r.frontmatter), r.body) for r in rows]
+        return [StoredStory(_story(r.frontmatter), r.body) for r in rows]
 
     def ids_with_status(self, status: str) -> list[str]:
         """Ids of stories with a status, oldest first."""
@@ -126,6 +126,11 @@ class StoryLedger:
                     .order_by(story_entities.c.story_id)
                 )
             )
+
+
+def _story(frontmatter: dict[str, Any]) -> Story:
+    """A stored story, upgraded first if it was saved in an older format (ADR 0038)."""
+    return Story.model_validate(upgrade_story(frontmatter))
 
 
 def _check_no_repeats(story: Story) -> None:

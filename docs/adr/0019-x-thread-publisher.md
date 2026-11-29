@@ -3,7 +3,7 @@
 Date: 2026-11-27
 
 ## Status
-Accepted
+Accepted. ADR 0038 removes the AI disclosure from it.
 
 ## Context
 The spec lists `x_thread` as an MVP publisher: "Hook post + 3 to 6 post thread, link in final post". Publishers render from the story file and never change it, and quotes must stay exactly as checked. Posting needs the account owner's permission: X's app-only bearer token (used for reading) can't post. OAuth 2.0 user tokens expire after two hours, which doesn't suit an unattended newsroom.

@@ -1,6 +1,6 @@
 """x_thread: an approved story as a thread on X (spec: Output format; ADR 0019). Rendered from
-the story file's own words, cut only between sentences; the link and disclosure in the last
-post. Posting signs with OAuth 1.0a user keys and never leaks them."""
+the story file's own words, cut only between sentences; the link in the last post, with no
+disclosure (ADR 0038). Posting signs with OAuth 1.0a user keys and never leaks them."""
 
 from pathlib import Path
 from typing import Any
@@ -61,7 +61,14 @@ def test_the_thread_is_the_storys_own_words_cut_between_sentences() -> None:
     words = " ".join(body.replace("*", "").split())  # emphasis markers aside, word for word
     for post in thread.posts[1:-1]:
         assert " ".join(post.split()) in words  # never rewritten, only cut
-    assert LINK in thread.posts[-1] and approved.ai_disclosure in thread.posts[-1]
+    assert thread.posts[-1] == f"Full story: {LINK}"  # no disclosure (ADR 0038)
+
+
+def test_a_link_too_long_for_its_label_is_posted_alone() -> None:
+    long = "https://news.example.com/" + "a" * 260
+    site = {"status": "published", "remote_id": "x.md", "url": long}
+    approved, body = story(channels={"site_markdown": site})
+    assert XThread(KEYS).render(approved, body).posts[-1] == long
 
 
 def test_a_quote_is_never_split_and_a_blockquote_stays_a_quote() -> None:

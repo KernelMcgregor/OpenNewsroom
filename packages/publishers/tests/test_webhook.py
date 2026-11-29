@@ -49,6 +49,7 @@ def test_the_payload_is_the_public_story_and_its_body() -> None:
     assert payload["story"]["id"] == approved.id and payload["story"]["title"] == approved.headline
     assert payload["body"] == body and payload["event"] == "story.published"
     assert "review" not in payload["story"] and "status" not in payload["story"]
+    assert "ai_disclosure" not in payload["story"]  # ADR 0038
 
 
 def test_a_delivery_is_signed_and_the_receiver_can_check_it() -> None:

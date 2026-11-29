@@ -9,7 +9,7 @@ import yaml
 from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 
-from newsroom_schema import Story, load_schema
+from newsroom_schema import Story, load_schema, upgrade_story
 
 EXAMPLE = Path(__file__).parents[1] / "examples" / "transit-budget-vote-delayed.md"
 
@@ -53,7 +53,8 @@ def _with(path: list[str | int], value: Any) -> dict[str, Any]:
 
 
 INVALID = {
-    "missing ai_disclosure": _without("ai_disclosure"),
+    "an AI disclosure line": _with(["ai_disclosure"], "Drafted with AI."),  # gone in v2
+    "version 1": _with(["schema_version"], 1),
     "missing claims": _without("claims"),
     "unknown field": _with(["mood"], "upbeat"),
     "bad story id": _with(["id"], "st_123"),
@@ -90,3 +91,18 @@ SCHEMA_ONLY = {
 @pytest.mark.parametrize("data", SCHEMA_ONLY.values(), ids=SCHEMA_ONLY.keys())
 def test_schema_catches_what_the_model_cannot(data: dict[str, Any]) -> None:
     assert schema_errors(data)
+
+
+def test_a_version_1_story_upgrades_by_dropping_its_disclosure() -> None:
+    old = {**example_frontmatter(), "schema_version": 1, "ai_disclosure": "Drafted with AI."}
+    upgraded = upgrade_story(old)
+    assert upgraded == example_frontmatter()  # ADR 0038: nothing else changes
+    assert schema_errors(upgraded) == []
+    assert old["ai_disclosure"] == "Drafted with AI."  # the input is left as it was
+
+
+def test_upgrade_leaves_the_current_version_and_unknown_ones_alone() -> None:
+    current = example_frontmatter()
+    assert upgrade_story(current) is current
+    future = {**current, "schema_version": 3}
+    assert upgrade_story(future) is future  # left for the schema to refuse

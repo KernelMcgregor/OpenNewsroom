@@ -142,7 +142,7 @@ People judge examples better than they describe rules, so after the questions th
 | `news.md` | slots 2, 3, 5, 6 | Plain-language editor's judgment, the format ADR 0026 already reads |
 | `entities.yaml` | slot 4 | Names, kinds, aliases, X handles. Handles the model proposed are marked `unverified: true` until the first sweep confirms they exist |
 | `sources.yaml` | slot 7 | Watchlist with trust levels, RSS feeds, search seeds |
-| `style.md` | slots 8, 9 | Voice, audience, editorial line, and the disclosure line. Scraped headlines never go in, since the writer reads this file as instructions (ADR 0026) |
+| `style.md` | slots 8, 9 | Voice, audience and editorial line (no disclosure line, ADR 0038). Scraped headlines never go in, since the writer reads this file as instructions (ADR 0026) |
 | `profile.yaml` | everything | The probe's record: values, states, confidence, evidence |
 
 **Review screen.** After writing, the user sees the generated pack as a short settings page (not raw YAML), with the budgets and approval mode that were never asked. `newsroom beat validate` runs automatically; a failing pack can't go live. Then one button: **Start the beat**, which runs the first real sweep.
@@ -164,7 +164,7 @@ The probe adds no new inputs to the agents. It fills the files they already read
 Two rules keep this safe:
 
 - **The verifier is out of scope for the probe.** No answer or reaction can lower the sourcing rules, quote matching or the publish gate. The probe can only turn on `single_source_briefs`, which ADR 0026 already sends to a person every time. Because trust levels feed corroboration, reactions can only *lower* a source's trust. A source becomes high trust only when the user explicitly says so, and new accounts from reactions join the watchlist at medium.
-- **Sections per beat.** A publication with several sections (Sports, Politics, Local) runs the probe once per section; each section is its own beat with its own profile. Shared settings (voice, disclosure) can be copied from an existing beat at the start of the probe instead of being asked again.
+- **Sections per beat.** A publication with several sections (Sports, Politics, Local) runs the probe once per section; each section is its own beat with its own profile. Shared settings (voice, editorial line) can be copied from an existing beat at the start of the probe instead of being asked again.
 
 ## Keeps learning after launch
 
