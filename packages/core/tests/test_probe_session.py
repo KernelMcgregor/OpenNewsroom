@@ -296,3 +296,41 @@ def test_the_playback_is_plain_sentences_from_the_values(start: Start) -> None:
     assert (lines["editorial_line"].state, lines["scope_in"].state) == ("empty", "inferred")
     sources = " ".join(lines["sources"].sentences)
     assert "@ufc" in sources and "medium trust" in sources and "unverified" in sources
+
+
+def test_the_next_question_can_be_written_while_the_owner_answers(start: Start) -> None:
+    sure = {k: v for k, v in FULL.items() if k not in ("scope_out", "audience_voice")}
+    session, model = start(_guesses(0.9, **sure), [_guesses(0.9, scope_out=["Boxing"])])
+    first = session.next_question(NOW)
+    assert first is not None and first.slot == "scope_out"
+    # Written ahead: the slot that comes next once this one is settled.
+    upcoming = session.upcoming()
+    assert upcoming == ("audience_voice", "open")
+    from newsroom_agents.probe import AskedQuestion
+
+    written = AskedQuestion("Who reads it?", ("Fans", "Insiders"))
+    offered: list[tuple[str, str]] = []
+
+    def ready(slot: str, mode: str) -> AskedQuestion | None:
+        offered.append((slot, mode))
+        return written if (slot, mode) == upcoming else None
+
+    session.answer(first.id, "Boxing", NOW)
+    asks = [t.name for t in model.tasks].count("probe.ask")
+    second = session.next_question(NOW, ready=ready)
+    assert second is not None and second.text == "Who reads it?" and second.slot == "audience_voice"
+    assert [t.name for t in model.tasks].count("probe.ask") == asks  # no model call for it
+
+
+def test_a_ready_question_that_no_longer_fits_is_not_used(start: Start) -> None:
+    sure = {k: v for k, v in FULL.items() if k not in ("scope_out", "audience_voice")}
+    session, _ = start(_guesses(0.9, **sure), [_guesses(0.9, scope_out=["Boxing"])])
+    first = session.next_question(NOW)
+    assert first is not None
+    session.answer(first.id, "Boxing", NOW)
+
+    second = session.next_question(
+        NOW,
+        ready=lambda slot, mode: None,  # the guess was for another slot: ask afresh
+    )
+    assert second is not None and second.text == "About audience_voice?"

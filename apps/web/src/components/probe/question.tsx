@@ -1,12 +1,35 @@
 "use client";
 
+import { Check } from "lucide-react";
 import { useState } from "react";
-import { SectionHead } from "@/components/editorial";
-import { FieldTextarea } from "@/components/field";
+import { classes } from "@/components/editorial";
 import { Button } from "@/components/ui/button";
 import type { Probe } from "@/lib/probe-types";
 
-/** Step 2: one question at a time, in serif, with quick-reply chips and room to type. */
+/** The answer as sent: the lines ticked, then the owner's own words. One ticked line alone is
+ * sent exactly as written, so the desk knows it was a quick reply (it never vouches for a
+ * source: ADR 0035). */
+export function answerFrom(chips: string[], ticked: string[], ownWords: string): string {
+  const parts = [...chips.filter((c) => ticked.includes(c)), ownWords.trim()].filter(Boolean);
+  return parts.join("; ");
+}
+
+function Tick({ on }: { on: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={classes(
+        "flex size-6 shrink-0 items-center justify-center rounded-full border",
+        on ? "border-primary bg-primary text-primary-foreground" : "border-field-border",
+      )}
+    >
+      {on ? <Check className="size-4" strokeWidth={2.5} /> : null}
+    </span>
+  );
+}
+
+/** Step 2: one question, the focus of the page. Tick any of the lines, or say it in your own
+ * words on the last one, then Answer. */
 export function Question({
   probe,
   busy,
@@ -18,79 +41,68 @@ export function Question({
   onAnswer: (answer: string) => void;
   onEnough: () => void;
 }) {
-  const [text, setText] = useState("");
   const question = probe.question;
+  const [ticked, setTicked] = useState<string[]>([]);
+  const [ownWords, setOwnWords] = useState("");
+  const [askedId, setAskedId] = useState(question?.id);
+  if (question && question.id !== askedId) {
+    // A new question: start with nothing ticked.
+    setAskedId(question.id);
+    setTicked([]);
+    setOwnWords("");
+  }
   if (!question) return null;
-  const send = (answer: string) => {
-    if (!busy && answer.trim()) {
-      onAnswer(answer.trim());
-      setText("");
-    }
-  };
+  const answer = answerFrom(question.chips, ticked, ownWords);
+  const toggle = (chip: string) =>
+    setTicked(ticked.includes(chip) ? ticked.filter((c) => c !== chip) : [...ticked, chip]);
   return (
     <section aria-labelledby="question" className="flex flex-col">
-      <SectionHead
-        id="question"
-        label="Question"
-        count={`${probe.asked + 1} of about ${probe.max_questions}`}
-      />
-      <div
-        role="progressbar"
-        aria-label="Questions asked"
-        aria-valuemin={0}
-        aria-valuemax={probe.max_questions}
-        aria-valuenow={probe.asked}
-        className="mt-2 h-0.5 bg-rule-hairline"
-      >
-        <div
-          className="h-full bg-rule-strong"
-          style={{ width: `${(100 * probe.asked) / Math.max(1, probe.max_questions)}%` }}
-        />
-      </div>
-      <p className="mt-6 text-balance font-serif text-lead">{question.text}</p>
-      {question.chips.length > 0 ? (
-        <fieldset className="mt-6 flex flex-wrap gap-2" aria-label="Quick replies">
-          {question.chips.map((chip) => (
-            <Button
-              key={chip}
-              tinted
-              variant="prominent"
-              disabled={busy}
-              onClick={() => send(chip)}
-            >
-              {chip}
-            </Button>
-          ))}
-        </fieldset>
-      ) : null}
+      <p className="text-kicker uppercase text-muted-foreground">Question {probe.asked + 1}</p>
+      <h2 id="question" className="mt-3 text-balance font-serif text-lead">
+        {question.text}
+      </h2>
       <form
-        className="mt-6 flex flex-col gap-3"
+        className="mt-8 flex flex-col"
         onSubmit={(event) => {
           event.preventDefault();
-          send(text);
+          if (!busy && answer) onAnswer(answer);
         }}
       >
-        <FieldTextarea
-          aria-label="Your answer"
-          placeholder="Or say it in your own words"
-          value={text}
-          rows={2}
-          maxLength={1000}
-          disabled={busy}
-          onChange={(event) => setText(event.target.value)}
-        />
-        <div className="flex flex-wrap items-center gap-3">
-          <Button type="submit" disabled={busy || !text.trim()}>
+        <fieldset className="section-rule flex flex-col" aria-label="Your answer" disabled={busy}>
+          {question.chips.map((chip) => (
+            <label
+              key={chip}
+              className="hairline flex w-full cursor-pointer items-center gap-4 py-4 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:disabled]:opacity-50"
+            >
+              <input
+                type="checkbox"
+                className="sr-only"
+                checked={ticked.includes(chip)}
+                onChange={() => toggle(chip)}
+              />
+              <Tick on={ticked.includes(chip)} />
+              <span className="text-dek">{chip}</span>
+            </label>
+          ))}
+          <label className="hairline flex w-full items-center gap-4 py-3">
+            <Tick on={Boolean(ownWords.trim())} />
+            <span className="sr-only">In your own words</span>
+            <input
+              value={ownWords}
+              onChange={(event) => setOwnWords(event.target.value)}
+              maxLength={1000}
+              placeholder="In your own words"
+              className="desk-field h-11 min-w-0 flex-1 px-3 text-body outline-none placeholder:text-muted-foreground focus-visible:border-ring disabled:opacity-50"
+            />
+          </label>
+        </fieldset>
+        <div className="mt-6 flex flex-wrap items-center gap-4">
+          <Button type="submit" variant="prominent" disabled={busy || !answer}>
             Answer
           </Button>
           <Button type="button" variant="ghost" disabled={busy} onClick={onEnough}>
-            That's enough, show me what you understood
+            That's enough, show me stories
           </Button>
-          {busy ? (
-            <span role="status" className="text-footnote text-muted-foreground">
-              Thinking…
-            </span>
-          ) : null}
         </div>
       </form>
     </section>

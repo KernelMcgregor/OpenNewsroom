@@ -161,11 +161,6 @@ export function React({
         <Button variant="prominent" disabled={busy} onClick={onEnough}>
           {done === probe.examples.length ? "Show me what you understood" : "That's enough"}
         </Button>
-        {busy ? (
-          <span role="status" className="text-footnote text-muted-foreground">
-            Thinking…
-          </span>
-        ) : null}
       </div>
     </section>
   );

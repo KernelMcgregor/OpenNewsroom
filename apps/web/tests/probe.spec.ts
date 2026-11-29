@@ -147,15 +147,22 @@ test("adding a beat: name it, answer, play back, confirm", async ({ page }) => {
   await start.click();
   await expect(page).toHaveURL(/\/beats\/new\?probe=pr_1/);
   await expect(page.getByText("What should this beat never cover?")).toBeVisible();
-  await expect(page.getByText("1 of about 8")).toBeVisible();
-  // The beat fills in on the right; a guess is marked as one.
-  const understood = page.getByRole("region", { name: "What I understand" });
-  await expect(understood).toContainText("Club races and time trials.");
-  await expect(understood.getByText("(a guess)").first()).toBeAttached();
+  await expect(page.getByText("Question 1", { exact: true })).toBeVisible();
+  await expect(page.getByText(/of about/)).toHaveCount(0);
+  // What the beat has become so far is folded under the question; a guess is marked as one.
+  await page.getByText("What I understand so far").click();
+  await expect(page.getByText("Club races and time trials.")).toBeVisible();
+  await expect(page.getByText("(a guess)").first()).toBeAttached();
+  await page.getByText("What I understand so far").click();
   await shoot(page, "probe-question");
-  await page.getByRole("button", { name: "Pro racing" }).click();
+  const answer = page.getByRole("button", { name: "Answer", exact: true });
+  await expect(answer).toBeDisabled();
+  await page.getByText("Pro racing", { exact: true }).click();
+  await expect(page.getByRole("checkbox", { name: "Pro racing" })).toBeChecked();
+  await answer.click();
   await expect(page.getByText("Is the club's account the one to trust on results?")).toBeVisible();
-  await page.getByLabel("Your answer").fill("Yes, and the results page");
+  await expect(page.getByRole("checkbox", { name: "Yes" })).not.toBeChecked();
+  await page.getByLabel("In your own words").fill("Yes, and the results page");
   await page.getByRole("button", { name: "Answer", exact: true }).click();
   await page.getByRole("button", { name: /That's enough/ }).click();
   // Example stories: a real one and a labelled hypothetical, never presented as news.
@@ -306,4 +313,27 @@ test("a failed edit keeps the owner's text, and problems say to confirm again", 
   await page.getByRole("button", { name: "Confirm and create the beat" }).click();
   await expect(page.getByText("Not ready yet: fix these, then confirm again")).toBeVisible();
   await expect(page.getByText("audience_voice: required slot is empty")).toBeVisible();
+});
+
+test("ticked lines and your own words go together, and the wait is visible", async ({ page }) => {
+  const sent = await mockProbe(page);
+  await page.route(`${API}/probes/pr_1/answers`, async (route) => {
+    sent.push({ path: "/api/probes/pr_1/answers", body: route.request().postDataJSON() });
+    await new Promise((done) => setTimeout(done, 1500)); // a model takes a while
+    await route.fulfill({ status: 502, json: { detail: "The model couldn't answer." } });
+  });
+  await page.goto("/beats/new?probe=pr_1");
+  await page.getByText("Pro racing", { exact: true }).click();
+  await page.getByText("Gear reviews", { exact: true }).click();
+  await page.getByLabel("In your own words").fill("and club politics");
+  await page.getByRole("button", { name: "Answer", exact: true }).click();
+  const working = page.getByRole("status").filter({ hasText: "writing the next question" });
+  await expect(working).toBeVisible();
+  await expect(working).toContainText(/\ds/);
+  await shoot(page, "probe-working");
+  await expect(page.getByText("The model couldn't answer.")).toBeVisible();
+  expect(sent.at(-1)?.body).toEqual({
+    question_id: "q1",
+    answer: "Pro racing; Gear reviews; and club politics",
+  });
 });

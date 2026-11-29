@@ -52,11 +52,6 @@ export function NameIt({
         <Button type="submit" variant="prominent" disabled={!ready || busy}>
           {busy ? "Reading it…" : "Start"}
         </Button>
-        {busy ? (
-          <span role="status" className="text-footnote text-muted-foreground">
-            Drafting the beat from your description.
-          </span>
-        ) : null}
       </div>
     </form>
   );

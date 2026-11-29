@@ -29,11 +29,34 @@ export function SlotSentences({ slot, serif = false }: { slot: ProbeSlot; serif?
   );
 }
 
-/** The right rail while the probe asks: the beat as understood so far, filling in live. */
-export function Understanding({ slots }: { slots: ProbeSlot[] }) {
+/** The beat as understood so far, filling in live. While a question is asked it stays folded
+ * under it, so the question is the thing to look at. */
+export function Understanding({ slots, folded = false }: { slots: ProbeSlot[]; folded?: boolean }) {
+  if (folded) {
+    const filled = slots.filter((s) => s.sentences.length > 0).length;
+    return (
+      <details className="section-rule pt-3">
+        <summary className="cursor-pointer text-section-label uppercase outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          What I understand so far{" "}
+          <span className="font-medium normal-case tracking-normal text-muted-foreground">
+            {filled} of {slots.length}
+          </span>
+        </summary>
+        <Lines slots={slots} />
+      </details>
+    );
+  }
   return (
     <section aria-labelledby="understood">
       <SectionHead id="understood" label="What I understand" />
+      <Lines slots={slots} />
+    </section>
+  );
+}
+
+function Lines({ slots }: { slots: ProbeSlot[] }) {
+  return (
+    <>
       <dl className="flex flex-col">
         {slots.map((slot) => (
           <div key={slot.name} className="hairline flex flex-col gap-1 py-3">
@@ -44,6 +67,6 @@ export function Understanding({ slots }: { slots: ProbeSlot[] }) {
           </div>
         ))}
       </dl>
-    </section>
+    </>
   );
 }

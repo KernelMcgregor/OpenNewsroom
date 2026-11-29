@@ -25,6 +25,7 @@ import os
 import threading
 from collections import Counter
 from collections.abc import Awaitable, Callable, Iterator
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -46,7 +47,7 @@ from newsroom_agents.models import (
     ModelTask,
     open_models,
 )
-from newsroom_agents.probe import REASONS, Prober
+from newsroom_agents.probe import REASONS, AskedQuestion, Prober
 from newsroom_connectors import FactSourceError
 from newsroom_core.beatpack import BeatPackError
 from newsroom_core.beats import BeatLibrary
@@ -54,7 +55,7 @@ from newsroom_core.home import Home
 from newsroom_core.probe.examples import DryRun, Example, Sweep
 from newsroom_core.probe.playback import describe
 from newsroom_core.probe.profile import MAX_QUESTIONS
-from newsroom_core.probe.session import ProbeError, ProbeSession, UnknownProbe
+from newsroom_core.probe.session import ProbeError, ProbeSession, Ready, UnknownProbe
 from newsroom_core.queue import Queue, QueueError, open_queue
 from newsroom_core.settings import (
     GROUPS,
@@ -313,6 +314,50 @@ def create_app(
                 message = f"The model couldn't answer, so nothing changed; try again. ({exc})"
                 raise HTTPException(502, message) from exc
 
+    WRITE_AHEAD_WAIT = 120.0  # seconds to wait for a question still being written
+    # The next question, written while the owner answers this one (ProbeSession.upcoming).
+    ahead = ThreadPoolExecutor(max_workers=2, thread_name_prefix="probe-ahead")
+    written: dict[str, tuple[str, str, str, Future[AskedQuestion]]] = {}
+    written_lock = threading.Lock()
+
+    def write_ahead(session: ProbeSession) -> None:
+        """Start writing the question likely to come next. A guess: if the answer changes what
+        should be asked, it's simply not used."""
+        guess, question = session.upcoming(), session.question
+        if guess is None or question is None:
+            return
+        slot, mode = guess
+        profile = session.profile.model_copy(deep=True)
+        writing = ahead.submit(prober().ask, profile, slot, mode)
+        with written_lock:
+            written[session.id] = (question.id, slot, mode, writing)
+
+    def ready_after(session: ProbeSession, answered: str) -> Ready | None:
+        """The question written ahead after `answered`, if any, waiting for it if it's still
+        being written."""
+        with written_lock:
+            entry = written.pop(session.id, None)
+        if entry is None or entry[0] != answered:
+            return None
+        _, slot, mode, writing = entry
+
+        def ready(name: str, now_mode: str) -> AskedQuestion | None:
+            if (name, now_mode) != (slot, mode):
+                writing.cancel()
+                return None
+            try:
+                return writing.result(timeout=WRITE_AHEAD_WAIT)
+            except Exception:
+                return None
+
+        return ready
+
+    def forget_ahead(probe_id: str) -> None:
+        with written_lock:
+            entry = written.pop(probe_id, None)
+        if entry is not None:
+            entry[3].cancel()
+
     def load(probe_id: str) -> ProbeSession:
         return ProbeSession.load(probes, library, prober(), probe_id, sweep=examples_sweep)
 
@@ -331,6 +376,7 @@ def create_app(
             # The draft is saved: answer with it, no question yet, so the page keeps the probe
             # and can ask again (POST /api/probes/{id}/next).
             return _probe(session, ["The model couldn't write the first question; try again."])
+        write_ahead(session)
         return _probe(session)
 
     @app.post("/api/probes/{probe_id}/next")
@@ -340,6 +386,7 @@ def create_app(
             session = load(probe_id)
             if session.status == "asking" and session.question is None:
                 session.next_question()
+        write_ahead(session)
         return _probe(session)
 
     @app.get("/api/probes/{probe_id}")
@@ -356,7 +403,8 @@ def create_app(
         with probe_step():
             session = load(probe_id)
             session.answer(request.question_id, request.answer)
-            session.next_question()
+            session.next_question(ready=ready_after(session, request.question_id))
+        write_ahead(session)
         return _probe(session)
 
     @app.post("/api/probes/{probe_id}/enough")
@@ -364,6 +412,7 @@ def create_app(
         """The owner has had enough of this step: from the questions on to the example stories,
         from the example stories on to the playback."""
         with probe_step():
+            forget_ahead(probe_id)
             session = load(probe_id)
             session.enough()
         return _probe(session)
@@ -381,6 +430,7 @@ def create_app(
     def edit_probe(probe_id: str, request: ProbeEdit) -> Probe:
         """The owner corrected one line of the playback."""
         with probe_step():
+            forget_ahead(probe_id)
             session = load(probe_id)
             session.edit(request.slot, request.text)
         return _probe(session)
@@ -389,6 +439,7 @@ def create_app(
     def confirm_probe(probe_id: str, request: NoFields) -> Probe:
         """Save the beat, or say what stops it (`problems`, still in the playback)."""
         with probe_step():
+            forget_ahead(probe_id)
             session = load(probe_id)
             session.confirm()
         return _probe(session)

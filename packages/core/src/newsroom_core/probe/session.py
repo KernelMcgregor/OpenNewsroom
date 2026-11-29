@@ -14,12 +14,14 @@ The session lives in the database (`probe_sessions`) between steps, so the web d
 can drive the same loop. A step whose model call fails changes nothing.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal
 
 from newsroom_agents.probe import (
     REASONS,
+    AskedQuestion,
     Mode,
     Prober,
     Reaction,
@@ -43,6 +45,8 @@ from newsroom_memory.probes import ProbeRow, ProbeStore
 from newsroom_schema import BeatProfile
 
 Status = Literal["asking", "reacting", "playback", "confirmed"]
+# A question written ahead of time for this slot and mode, or None (see ProbeSession.upcoming).
+Ready = Callable[[SlotName, Mode], AskedQuestion | None]
 OPEN_BELOW = 0.3  # under this confidence a guess isn't worth confirming: ask openly
 MAX_PER_SLOT = 2  # a slot is asked about twice at most; then the probe moves on
 MAX_NAME = 80
@@ -212,9 +216,37 @@ class ProbeSession:
         extra to MAX_QUESTIONS)."""
         return sum(q.answer is not None and not q.follow_up for q in self.questions)
 
-    def next_question(self, now: datetime | None = None) -> Question | None:
+    def upcoming(self) -> tuple[SlotName, Mode] | None:
+        """What would be asked next if the open question's slot were settled: so the next
+        question can be written while the owner answers this one. A guess only:
+        `next_question` uses it only if the answer leaves it the right question to ask."""
+        question = self.question
+        if self.status != "asking" or question is None:
+            return None
+        view = self.profile.model_copy(deep=True)
+        slot = getattr(view, question.slot)
+        # Settled for the guess only (this copy is thrown away): confirmed, and holding
+        # something, since an empty slot is always asked again.
+        slot.state, slot.confidence = "confirmed", 1.0
+        if not has_value(view, question.slot):
+            slot.value = "answered"
+        saved, self.profile = self.profile, view
+        try:
+            # As if answered: one more question asked, the open one settled.
+            name = self._next_slot()
+        finally:
+            self.profile = saved
+        if name is None or name == question.slot:
+            return None
+        return name, mode_for(self.profile, name)
+
+    def next_question(
+        self, now: datetime | None = None, ready: Ready | None = None
+    ) -> Question | None:
         """The open question, or a new one; None once there's nothing left to ask, which moves
-        the session on to the example stories (or, with none, the playback)."""
+        the session on to the example stories (or, with none, the playback). `ready` offers a
+        question written ahead of time for a slot and mode; it's used only when it's exactly
+        what would be asked now."""
         if self.status != "asking":
             return None
         if self.question is not None:
@@ -224,7 +256,7 @@ class ProbeSession:
             self._show_examples(now)
             return None
         mode = mode_for(self.profile, name)
-        asked = self.prober.ask(self.profile, name, mode)
+        asked = (ready(name, mode) if ready else None) or self.prober.ask(self.profile, name, mode)
         question = Question(
             f"q{len(self.questions) + 1}", name, mode, asked.text, list(asked.chips)
         )
