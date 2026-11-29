@@ -1,6 +1,6 @@
 # prompts
 
-Versioned prompts for every agent. Change one only with an eval run attached (see the `edit-prompt` skill).
+Versioned prompts for every agent. Change one only with an eval run attached (see the `edit-prompt` skill). One exception: `connection-check/`, whose answer is fixed (`{"ok": true}`, checked by its schema) and judges nothing; its live test (`uv run pytest -m live packages/agents/tests/test_connection.py`) stands in for an eval (ADR 0037).
 
 Each agent has a folder:
 
@@ -25,4 +25,5 @@ A prompt's version is the first 12 hex characters of a hash of both files. Eval 
 | `probe-classify/` | Beat probe: label example stories want, skip or unsure by the profile | small |
 | `probe-hypothetical/` | Beat probe: labelled hypothetical example stories, when the trial sweep finds too few | strong |
 | `probe-react/` | Beat probe: the slot changes an owner's reaction to an example suggests, and any contradiction | strong |
+| `connection-check/` | The Settings page's Test connection: answer `{"ok": true}` (ADR 0037; fixed answer, no eval) | small |
 | `judge-writing/` | Writing judge: readability and line scores, quoted problem sentences; never rewrites | strong |

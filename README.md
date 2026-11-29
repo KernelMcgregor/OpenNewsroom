@@ -29,6 +29,8 @@ uv run newsroom desk
 
 `newsroom desk` installs and builds the web app the first time, starts it with the desk API, and opens the desk in your browser. Ctrl-C stops it. From there you work in the browser. The desk starts empty: stories arrive after a sweep (below).
 
+Set up model access and your API keys under **Settings** (bottom of the sidebar). By default the newsroom runs on your own Claude Code login, no key needed; Test connection checks it. Keys you save there go in a private file in the newsroom's folder (`newsroom-data/settings.env`, readable only by you) and are never shown again, only their last four characters. A variable set in your environment wins over the saved file (ADR 0037). From the terminal: `uv run newsroom settings list` / `set` / `unset`.
+
 The command line is still there for scripts and power users:
 
 ```bash

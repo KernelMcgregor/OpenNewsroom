@@ -16,7 +16,7 @@ from newsroom_connectors import FactSourceError, open_fact_source
 from newsroom_core.assignments import AssignmentError, TopicSearch, research, write
 from newsroom_core.beatpack import BeatPack, BeatPackError, find_pack, load_beat
 from newsroom_core.beats import BeatLibrary
-from newsroom_core.home import DEFAULT_HOME, Home, open_home
+from newsroom_core.home import DEFAULT_HOME, Home, home_root, open_home
 from newsroom_core.probe.examples import DryRun
 from newsroom_core.probe.generate import ProfileError, save_profile
 from newsroom_core.probe.playback import describe
@@ -25,6 +25,15 @@ from newsroom_core.queue import Queue, QueueError, open_queue
 from newsroom_core.run import GATE_ON, RunReport, run_once
 from newsroom_core.safeyaml import safe_load
 from newsroom_core.scheduler import BeatLocked, Scheduler, beat_lock
+from newsroom_core.settings import (
+    GROUPS,
+    SETTINGS_FILE,
+    SettingsError,
+    apply_settings,
+    current,
+    hint,
+    save_settings,
+)
 from newsroom_core.storyfile import StoryFileError, render_story
 from newsroom_memory.assignments import Assignment, AssignmentStore
 from newsroom_memory.events import EventLog
@@ -163,7 +172,24 @@ def main(argv: list[str] | None = None) -> int:
     _home_option(desk)
     _beats_dir_option(desk)
 
+    configured = commands.add_parser(
+        "settings", help="API keys and model access, saved privately in the home (ADR 0037)"
+    )
+    settings_commands = configured.add_subparsers(dest="settings_command", required=True)
+    listed_settings = settings_commands.add_parser("list", help="every setting (secrets masked)")
+    set_setting = settings_commands.add_parser("set", help="save a setting")
+    set_setting.add_argument("key")
+    set_setting.add_argument(
+        "value", nargs="?", help="the value (leave it out to type it hidden, off your history)"
+    )
+    unset_setting = settings_commands.add_parser("unset", help="clear a saved setting")
+    unset_setting.add_argument("key")
+    for sub in (listed_settings, set_setting, unset_setting):
+        _home_option(sub)
+
     args = parser.parse_args(argv)
+    if args.command == "settings":
+        return run_settings(args)
     if args.command == "serve":
         return run_serve(args)
     if args.command == "desk":
@@ -179,6 +205,41 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "assign":
         return run_assign(args)
     return run_queue(args)
+
+
+def run_settings(args: argparse.Namespace) -> int:
+    """`newsroom settings`: the home's settings.env (ADR 0037), the same file the desk's Settings
+    page writes. Secrets show only as their last four characters. No database needed."""
+    root = home_root(args.home)
+    apply_settings(root)  # so a key the environment sets is known as the environment's
+    if args.settings_command == "list":
+        rows = {row.key: row for row in current(root)}
+        print(f"settings in {root / SETTINGS_FILE} (the environment wins over the file)")
+        for group in GROUPS:
+            print(group.label)
+            for setting in group.fields:
+                row = rows[setting.key]
+                if row.value is None:
+                    shown = "not set"
+                elif setting.secret:
+                    shown = hint(row.value, setting.key) or "set"
+                else:
+                    shown = row.value
+                where = "  (from the environment)" if row.source == "environment" else ""
+                print(f"  {setting.key:<24} {shown}{where}")
+        return 0
+    value = "" if args.settings_command == "unset" else args.value
+    if value is None:
+        value = getpass.getpass(f"{args.key}: ")
+    try:
+        save_settings(root, {args.key: value})
+    except SettingsError as exc:
+        print(f"settings: {exc}", file=sys.stderr)
+        return 2
+    print(f"{args.key} {'saved' if value.strip() else 'cleared'} in {root / SETTINGS_FILE}")
+    if any(r.key == args.key and r.source == "environment" for r in current(root)):
+        print(f"  note: {args.key} is set in your environment, which wins over the file")
+    return 0
 
 
 def run_serve(args: argparse.Namespace) -> int:

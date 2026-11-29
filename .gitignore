@@ -1,6 +1,7 @@
 # Secrets
 .env
 .env.*
+settings.env
 !.env.example
 
 # Python

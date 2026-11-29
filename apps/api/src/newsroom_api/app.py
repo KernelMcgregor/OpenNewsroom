@@ -21,6 +21,7 @@ answers 502 with a plain message, and the step changes nothing.
 """
 
 import logging
+import os
 import threading
 from collections import Counter
 from collections.abc import Awaitable, Callable, Iterator
@@ -30,11 +31,13 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, model_validator
 
+from newsroom_agents.connection import check_connection
 from newsroom_agents.models import (
     Model,
     ModelError,
@@ -53,6 +56,15 @@ from newsroom_core.probe.playback import describe
 from newsroom_core.probe.profile import MAX_QUESTIONS
 from newsroom_core.probe.session import ProbeError, ProbeSession, UnknownProbe
 from newsroom_core.queue import Queue, QueueError, open_queue
+from newsroom_core.settings import (
+    GROUPS,
+    SettingsError,
+    claude_code,
+    current,
+    hint,
+    redact,
+    save_settings,
+)
 from newsroom_core.storyfile import StoryFileError
 from newsroom_memory.events import EventLog
 from newsroom_memory.evidence import EvidenceStore
@@ -61,12 +73,18 @@ from newsroom_memory.probes import ProbeStore
 from newsroom_schema.desk_api import (
     Approval,
     Beat,
+    ClaudeCodeStatus,
+    ConnectionCheck,
     Event,
     Probe,
     ProbeExample,
     ProbeQuestion,
     ProbeSlot,
     Rejection,
+    SettingField,
+    SettingGroup,
+    SettingOption,
+    Settings,
     Source,
     StoryDetail,
     StorySummary,
@@ -123,6 +141,13 @@ class ProbeReaction(BaseModel):
         return self
 
 
+class SettingsChange(BaseModel):
+    """Settings to save, by key; "" clears one. Values are checked by newsroom_core.settings,
+    whose refusals never repeat the value (a 422 here must not echo a secret)."""
+
+    values: dict[str, str]
+
+
 class NoFields(BaseModel):
     """An action that takes nothing but its JSON body, `{}`."""
 
@@ -166,6 +191,16 @@ def create_app(
             if origin is not None and origin not in WEB_ORIGINS:
                 return JSONResponse({"detail": "not from the desk's web app"}, status_code=403)
         return await call_next(request)
+
+    @app.exception_handler(RequestValidationError)
+    async def refused_without_echo(request: Request, exc: RequestValidationError) -> Response:
+        """A malformed body is refused with where and why, never what was sent: a settings
+        save carries keys, and FastAPI's default answer repeats the input."""
+        errors = [
+            {"loc": list(e.get("loc", ())), "msg": e.get("msg", ""), "type": e.get("type", "")}
+            for e in exc.errors()
+        ]
+        return JSONResponse({"detail": errors}, status_code=422)
 
     def queue() -> Queue:
         """The queue, with its channels as this machine is set up for them now."""
@@ -358,7 +393,85 @@ def create_app(
             session.confirm()
         return _probe(session)
 
+    settings_lock = threading.Lock()  # saves one at a time; never the approvals' lock
+
+    @app.get("/api/settings")
+    def get_settings() -> Settings:
+        """Every known setting (ADR 0037). A secret's value is never sent, only a hint."""
+        return _settings(home.root)
+
+    @app.post("/api/settings")
+    def post_settings(request: SettingsChange) -> Settings:
+        """Save to the home's settings.env (0600). A key the environment sets is saved too, but
+        the environment still wins: the answer keeps its source "environment"."""
+        with settings_lock:
+            try:
+                save_settings(home.root, request.values)
+            except SettingsError as exc:
+                raise HTTPException(422, str(exc)) from exc
+            if models is None:
+                opened.clear()  # the next model call opens the models as now configured
+        return _settings(home.root)
+
+    @app.post("/api/settings/test-model")
+    def test_model(request: NoFields) -> ConnectionCheck:
+        """One tiny task on the configured small model. Never a paid call to X or Tavily."""
+        backend = os.environ.get("NEWSROOM_MODEL_BACKEND") or "claude_code"
+        if backend == "claude_code" and not claude_code().installed:
+            return ConnectionCheck(ok=False, message=NO_CLAUDE)
+        try:
+            small = models.small if models is not None else open_models().small
+            check_connection(small)
+        except (ModelError, OSError) as exc:
+            log.warning("settings: model check failed: %s", redact(str(exc)))
+            return ConnectionCheck(ok=False, message=_failed(backend, exc))
+        name = getattr(small, "model", None)
+        where = f" ({name})" if isinstance(name, str) else ""
+        if backend == "claude_code":
+            return ConnectionCheck(ok=True, message=f"Claude Code answered on your login{where}.")
+        return ConnectionCheck(ok=True, message=f"The model answered{where}.")
+
     return app
+
+
+NO_CLAUDE = (
+    "Claude Code isn't installed on this machine (no `claude` on the PATH). Install it from "
+    "https://claude.com/claude-code, run `claude` once in a terminal to log in, then restart "
+    "the desk and test again. Or choose An API key."
+)
+
+
+def _failed(backend: str, exc: Exception) -> str:
+    reason = redact(str(exc))[:400]
+    if backend == "claude_code":
+        return (
+            f"Claude Code didn't answer: {reason}. If it isn't logged in, run `claude` in a "
+            "terminal and log in, then test again."
+        )
+    return f"The model didn't answer: {reason}"
+
+
+def _settings(root: Path) -> Settings:
+    """The settings as they stand, for the page: secrets only ever as a hint."""
+    rows = {row.key: row for row in current(root)}
+    groups = []
+    for group in GROUPS:
+        fields = []
+        for setting in group.fields:
+            row = rows[setting.key]
+            fields.append(SettingField(
+                key=setting.key, label=setting.label, help=setting.help, secret=setting.secret,
+                kind=setting.kind,
+                options=[SettingOption(value=o.value, label=o.label) for o in setting.options]
+                if setting.options else None,
+                value=None if setting.secret else row.value,
+                hint=hint(row.value, setting.key) if setting.secret and row.value else None,
+                source=row.source,
+            ))  # fmt: skip
+        groups.append(SettingGroup(id=group.id, label=group.label, fields=fields))
+    found = claude_code()
+    return Settings(groups=groups, claude_code=ClaudeCodeStatus(installed=found.installed,
+                                                                path=found.path))  # fmt: skip
 
 
 class _OnFirstCall:

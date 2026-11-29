@@ -16,6 +16,8 @@ The verifier (`newsroom_agents.verifier`, ADR 0008) is plain code. It checks exa
 
 The writing judge (`newsroom_agents.judge.WritingJudge`) grades a draft for readability and editorial-line adherence (1-5) and quotes each problem sentence with a label. It never rewrites, and it sees the angle, style and draft only as untrusted data. For now only the evals use it; the editor pass will.
 
+The connection check (`newsroom_agents.connection.check_connection`, ADR 0037) runs one fixed task (`prompts/connection-check/`, answer `{"ok": true}`) on a model for the desk's Settings page. No data, nothing stored.
+
 Corroboration (`newsroom_agents.corroborate`, ADR 0030) looks for a second outlet before a one-outlet story is written: recent stored articles from the beat's other known outlets first, then one web search limited to their sites. Plain code; it reads only the beat's own outlets and never changes a stored item's kind or trust.
 
 The article reader (`newsroom_agents.articles`, ADR 0025) fetches the page behind a feed item for the scout: only on the feed's own site, only public addresses, with size and time limits. It is read-only: it returns untrusted text and never gets any write or publish ability.

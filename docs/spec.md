@@ -391,7 +391,7 @@ Top search-engine results are never used directly; copyright and wrong-subject r
 
 ## Tech stack and reused components
 
-Build the orchestration, memory, verification and publishing layers. Reuse research. Keep everything runnable from a clone with `uv sync` and one `.env` file: local runs use SQLite + sqlite-vec, so Docker and a database server are optional, not required (ADR 0002).
+Build the orchestration, memory, verification and publishing layers. Reuse research. Keep everything runnable from a clone with `uv sync` and keys set on the desk's Settings page (saved in the home's private `settings.env`; a `.env` or exported variable still works and wins, ADR 0037): local runs use SQLite + sqlite-vec, so Docker and a database server are optional, not required (ADR 0002).
 
 | Layer                     | Choice                                                                                     | Notes                                                                      |
 |---------------------------|--------------------------------------------------------------------------------------------|----------------------------------------------------------------------------|

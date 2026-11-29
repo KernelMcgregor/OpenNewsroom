@@ -19,6 +19,12 @@ ProbeQuestion?: ProbeQuestion
 ProbeSlot?: ProbeSlot
 ProbeExample?: ProbeExample
 Probe?: Probe
+SettingOption?: SettingOption
+SettingField?: SettingField
+SettingGroup?: SettingGroup
+ClaudeCodeStatus?: ClaudeCodeStatus
+Settings?: Settings
+ConnectionCheck?: ConnectionCheck
 }
 export interface Verdicts {
 pass: number
@@ -197,4 +203,72 @@ beat: (string | null)
  * Why the last step fell short: a confirm that didn't save the beat, or no example stories to show
  */
 problems: string[]
+}
+/**
+ * One choice for a setting of kind choice.
+ */
+export interface SettingOption {
+value: string
+label: string
+}
+/**
+ * One setting on the Settings page (ADR 0037). A secret's value is never sent: at most a hint of its last four characters, and where it comes from.
+ */
+export interface SettingField {
+/**
+ * The environment variable, e.g. TAVILY_API_KEY
+ */
+key: string
+label: string
+/**
+ * One plain line on what it's for
+ */
+help: string
+secret: boolean
+kind: ("text" | "secret" | "choice" | "url")
+/**
+ * The choices, for kind choice; null otherwise
+ */
+options: (SettingOption[] | null)
+/**
+ * The effective value; always null for a secret
+ */
+value: (string | null)
+/**
+ * For a secret that's set: four dots and its last four characters, or null when it's too short to show any
+ */
+hint: (string | null)
+/**
+ * Where the effective value comes from: the home's settings.env, or the environment, which wins; null when unset
+ */
+source: ("saved" | "environment" | null)
+}
+export interface SettingGroup {
+id: ("model" | "sources" | "publishing")
+label: string
+fields: SettingField[]
+}
+/**
+ * Whether the Claude Code CLI (the claude_code backend runs `claude -p`) is on this machine's PATH.
+ */
+export interface ClaudeCodeStatus {
+installed: boolean
+path: (string | null)
+}
+/**
+ * GET and POST /api/settings: every known setting, grouped, and the Claude Code status.
+ */
+export interface Settings {
+groups: SettingGroup[]
+claude_code: ClaudeCodeStatus
+}
+/**
+ * POST /api/settings/test-model: one tiny task on the configured small model.
+ */
+export interface ConnectionCheck {
+ok: boolean
+/**
+ * Plain words for the page
+ */
+message: string
 }

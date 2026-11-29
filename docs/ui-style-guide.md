@@ -102,13 +102,13 @@ Liquid glass on a flat white page looks like nothing. The app shell has one back
 
 | Screen | Glass | Solid |
 | --- | --- | --- |
-| Shell | Pane `Sidebar` (regular), full height, flush left: Today, Packages, Published; a **Beats** group (colour dot + waiting count per beat, "Add a beat"); agent status block pinned at the bottom ("3 agents working · next sweep 2:00 PM"). Floating "Research a topic…" bar (regular, ⌘K; §10) | Main content area, a white page (§10) |
+| Shell | Pane `Sidebar` (regular), full height, flush left: Today, Packages, Published; a **Beats** group (colour dot + waiting count per beat, "Add a beat"); agent status block pinned at the bottom ("3 agents working · next sweep 2:00 PM"), and under it a Settings link (gear icon) in the sidebar footer (owner decision, 2026-11-28; ADR 0037). Floating "Research a topic…" bar (regular, ⌘K; §10) | Main content area, a white page (§10) |
 | Today | The shell's glass only (§10) | The editorial front page in §10: masthead, then Needs you → Writing now → Up next, right rail Developing + Done today. No cards |
 | Approval queue | Bottom action bar (thick): Approve (prominent accent), Edit, Send back, Reject (destructive tinted) | Draft list (left) and article reader (right); claim underlines in status colours |
 | Story editor | Floating format toolbar (thin pill); inspector as Pane `Sheet` with `Tabs`: Sources, Claims, Media, Package, Publishing | Tiptap editing surface, article type scale |
 | Assign | Pane `Command` (Cmd+K, thick) for "research this topic"; pitch result card (thick); angles as `Toggle Group` pills | — |
 | Packages | Live-update timeline header (regular) | Lead story card plus connected sidebar cards |
-| Settings | Section header toolbar | iOS-style inset grouped lists (solid rows, 12px radius groups) using Pane `Switch`, `Select`, `Slider`, `Input` |
+| Settings | The shell's glass only; Pane `Input` and `Radio Group` for the controls | The editorial page of §10 (owner decision, 2026-11-28; ADR 0037): masthead, one ruled section per group (Model, Sources, Publishing), a hairline row per setting with its label, one line of help and its control, one Save per section. Replaces the earlier inset grouped lists |
 | Agent activity | Status `Badge`s | `Accordion` rows per step with status dot, duration, `Progress` |
 | Notifications | Pane `Sonner` toasts | — |
 
@@ -133,7 +133,7 @@ Done and approved (2026-11-28). The page was then removed at the owner's request
 
 The desk's home screen looks like a newspaper front page in an Apple app: newspaper structure and serif headlines on a white page, glass only for the app chrome. Reference: `docs/design-refs/today.png` and `docs/design-refs/today-mockup.html` (all data fictional). Match it; where it and this section disagree, this section wins.
 
-**Scope.** This section governs the Today screen and the beat-filtered views of it (the same page for one beat). It extends §3; it does not replace it. Other screens keep their §7 recipes, with one change: the article reader and the story editor set the headline, dek and body in the serif family at the §3 sizes (Article body 18/29).
+**Scope.** This section governs the Today screen and the beat-filtered views of it (the same page for one beat), and the desk's other editorial pages that §7 points here (Published, Add a beat, Settings). It extends §3; it does not replace it. Other screens keep their §7 recipes, with one change: the article reader and the story editor set the headline, dek and body in the serif family at the §3 sizes (Article body 18/29).
 
 **Glass on Today.** The sidebar and the floating research bar only. The main content is a white page with no cards and no drop shadows. The research bar uses `regular` glass with the thick tint (`--pane-tint-thick`) so list text passing under it reads as blur, the page keeps 140px bottom padding so the last row scrolls clear of it, and it is hidden on any screen that has its own bottom action bar (§5: one thick surface).
 

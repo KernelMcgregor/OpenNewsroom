@@ -1,6 +1,6 @@
 "use client";
 
-import { Newspaper, Plus, Send } from "lucide-react";
+import { Settings as Gear, Newspaper, Plus, Send } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
@@ -8,6 +8,7 @@ import { BeatNames } from "@/components/beat-names";
 import {
   Sidebar,
   SidebarContent,
+  SidebarFooter,
   SidebarGroup,
   SidebarGroupLabel,
   SidebarHeader,
@@ -109,6 +110,17 @@ export function DeskShell({ children, refresh = 0 }: { children: ReactNode; refr
                 </SidebarGroup>
               ) : null}
             </SidebarContent>
+            <SidebarFooter className="pb-4">
+              <SidebarMenu>
+                <SidebarMenuItem>
+                  <SidebarMenuButton asChild isActive={path.startsWith("/settings")}>
+                    <Link href="/settings">
+                      <Gear /> Settings
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              </SidebarMenu>
+            </SidebarFooter>
           </Sidebar>
           <SidebarInset className="min-h-svh min-w-0 bg-desk-surface">
             <div className="flex items-center gap-2 px-4 pt-3 md:hidden">
