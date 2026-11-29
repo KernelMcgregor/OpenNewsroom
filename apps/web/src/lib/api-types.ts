@@ -18,6 +18,7 @@ Beat?: Beat
 ProbeQuestion?: ProbeQuestion
 ProbeSlot?: ProbeSlot
 ProbeExample?: ProbeExample
+ProbeAnswered?: ProbeAnswered
 Probe?: Probe
 SettingOption?: SettingOption
 SettingField?: SettingField
@@ -174,6 +175,13 @@ reaction: ("cover" | "maybe" | "skip" | null)
 reasons: string[]
 }
 /**
+ * A question the probe asked and the owner's answer. Plain text.
+ */
+export interface ProbeAnswered {
+question: string
+answer: string
+}
+/**
  * A beat probe session (ADR 0035, ADR 0036): asking questions, reacting to example stories, then the playback, then confirmed into a beat.
  */
 export interface Probe {
@@ -190,6 +198,10 @@ max_questions: number
  * The question waiting for an answer; null outside asking
  */
 question: (ProbeQuestion | null)
+/**
+ * The questions answered so far, oldest first, with the owner's answers
+ */
+answered: ProbeAnswered[]
 /**
  * The example stories to react to; empty outside reacting
  */

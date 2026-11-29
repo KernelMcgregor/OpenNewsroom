@@ -58,6 +58,7 @@ async function mockProbe(page: Page) {
     status: "asking",
     asked: 0,
     max_questions: 8,
+    answered: [],
     question: {
       id: "q1",
       slot: "scope_out",
@@ -78,8 +79,13 @@ async function mockProbe(page: Page) {
       if (path === "/api/probes") {
         // as posted
       } else if (path.endsWith("/answers")) {
+        const said = request.postDataJSON() as { answer: string };
         probe = {
           ...probe,
+          answered: [
+            ...probe.answered,
+            { question: probe.question?.text ?? "", answer: said.answer },
+          ],
           asked: probe.asked + 1,
           question: {
             id: "q2",
@@ -149,11 +155,11 @@ test("adding a beat: name it, answer, play back, confirm", async ({ page }) => {
   await expect(page.getByText("What should this beat never cover?")).toBeVisible();
   await expect(page.getByText("Question 1", { exact: true })).toBeVisible();
   await expect(page.getByText(/of about/)).toHaveCount(0);
-  // What the beat has become so far is folded under the question; a guess is marked as one.
-  await page.getByText("What I understand so far").click();
-  await expect(page.getByText("Club races and time trials.")).toBeVisible();
-  await expect(page.getByText("(a guess)").first()).toBeAttached();
-  await page.getByText("What I understand so far").click();
+  // What the beat has become so far fills the rail beside it; a guess is marked as one.
+  const understood = page.getByRole("region", { name: "What I understand" });
+  await expect(understood).toContainText("Club races and time trials.");
+  await expect(understood.getByText("(a guess)").first()).toBeAttached();
+  await expect(page.getByText("Choose all that apply.")).toBeVisible();
   await shoot(page, "probe-question");
   const answer = page.getByRole("button", { name: "Answer", exact: true });
   await expect(answer).toBeDisabled();
@@ -162,6 +168,10 @@ test("adding a beat: name it, answer, play back, confirm", async ({ page }) => {
   await answer.click();
   await expect(page.getByText("Is the club's account the one to trust on results?")).toBeVisible();
   await expect(page.getByRole("checkbox", { name: "Yes" })).not.toBeChecked();
+  // What was asked and answered stays on the page.
+  const answers = page.getByRole("region", { name: "Your answers" });
+  await expect(answers).toContainText("What should this beat never cover?");
+  await expect(answers).toContainText("Pro racing");
   await page.getByLabel("In your own words").fill("Yes, and the results page");
   await page.getByRole("button", { name: "Answer", exact: true }).click();
   await page.getByRole("button", { name: /That's enough/ }).click();
@@ -255,6 +265,7 @@ test("a probe whose first question failed can ask again", async ({ page }) => {
     asked: 0,
     max_questions: 8,
     question: null,
+    answered: [],
     examples: [],
     slots: slots(),
     beat: null,
@@ -302,6 +313,7 @@ test("a failed edit keeps the owner's text, and problems say to confirm again", 
         asked: 1,
         max_questions: 8,
         question: null,
+        answered: [],
         examples: [],
         slots: slots(),
         beat: null,

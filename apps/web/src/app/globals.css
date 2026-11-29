@@ -340,31 +340,6 @@
   border-bottom: 0.5px solid var(--rule-hairline);
 }
 
-/* Work in progress: a short band sweeping along a hairline track (reduced motion stops it). */
-@keyframes desk-sweep {
-  from {
-    transform: translateX(-100%);
-  }
-  to {
-    transform: translateX(400%);
-  }
-}
-
-@utility desk-working-track {
-  position: relative;
-  overflow: hidden;
-  height: 2px;
-  background-color: var(--rule-hairline);
-}
-
-@utility desk-working-band {
-  position: absolute;
-  inset-block: 0;
-  width: 25%;
-  background-color: var(--status-active);
-  animation: desk-sweep 1.4s ease-in-out infinite;
-}
-
 /* Reduced motion (style guide §6): dialogs, tooltips, accordions and skeletons change at once. */
 @media (prefers-reduced-motion: reduce) {
   *,
