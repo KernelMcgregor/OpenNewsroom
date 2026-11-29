@@ -288,3 +288,27 @@ def test_an_example_link_reaches_the_page_only_as_a_web_link() -> None:
     for hostile in ("javascript:alert(1)", "data:text/html,x", "//evil.example", "ftp://x"):
         assert _web_link(hostile) is None
     assert _web_link(None) is None
+
+
+def test_the_next_question_is_written_while_the_owner_answers(home: Home) -> None:
+    two_open = {k: v for k, v in FULL.items() if k not in ("scope_out", "audience_voice")}
+
+    def ask(task: ModelTask) -> dict[str, Any]:
+        slot = task.request.split("Slot to ask about: ")[1].split(" ")[0]
+        return {"text": f"About {slot}?", "chips": ["Yes", "No"]}
+
+    answers = {
+        "probe.draft": [_guesses(two_open)],
+        "probe.ask": ask,
+        "probe.update": [_guesses({"scope_out": ["Boxing"]})],
+    }
+    client, model = _client(home, answers)
+    probe = _post(client, "/api/probes", {"name": "Cage Notes", "description": "UFC"}).json()
+    assert probe["question"]["text"] == "About scope_out?"
+    answer = {"question_id": probe["question"]["id"], "answer": "Boxing"}
+    after = _post(client, f"/api/probes/{probe['id']}/answers", answer).json()
+    assert after["question"]["text"] == "About audience_voice?"
+    # Two questions, two asks: the second was written ahead, not after the answer.
+    asked = [t.request.split("Slot to ask about: ")[1].split(" ")[0]
+             for t in model.tasks if t.name == "probe.ask"]  # fmt: skip
+    assert asked == ["scope_out", "audience_voice"]

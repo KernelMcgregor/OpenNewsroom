@@ -11,6 +11,7 @@ import { Understanding } from "@/components/probe/understanding";
 import { Problem } from "@/components/problem";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Working } from "@/components/working";
 import {
   type ApiError,
   answerProbe,
@@ -42,7 +43,9 @@ function AddBeat() {
   const id = useSearchParams().get("probe");
   const [probe, setProbe] = useState<Probe | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
-  const [busy, setBusy] = useState(false);
+  // What's being done right now, shown under the title while it runs; null when idle.
+  const [working, setWorking] = useState<string | null>(null);
+  const busy = working !== null;
   const [refresh, setRefresh] = useState(0);
 
   // A probe this page already holds isn't fetched again; `refresh` retries a failed fetch.
@@ -65,8 +68,8 @@ function AddBeat() {
   }, [id, refresh]);
 
   /** One step; true when it went through (an editor stays open with its text when not). */
-  async function act(run: () => Promise<Probe>): Promise<boolean> {
-    setBusy(true);
+  async function act(label: string, run: () => Promise<Probe>): Promise<boolean> {
+    setWorking(label);
     setError(null);
     try {
       const next = await run();
@@ -77,7 +80,7 @@ function AddBeat() {
       setError(asApiError(failure));
       return false;
     } finally {
-      setBusy(false);
+      setWorking(null);
     }
   }
 
@@ -93,6 +96,11 @@ function AddBeat() {
           ) : null}
           <h1 className="mt-2 font-serif text-lead sm:text-masthead">{title}</h1>
         </header>
+        {working ? (
+          <div className="mx-auto mt-6 w-full max-w-article">
+            <Working label={working} />
+          </div>
+        ) : null}
         {error ? (
           <div className="mt-8">
             <Problem error={error} retry={() => setRefresh((n) => n + 1)} />
@@ -110,23 +118,30 @@ function AddBeat() {
           </div>
         ) : null}
         {id === null && probe === null ? (
-          <NameIt busy={busy} onStart={(name, text) => act(() => startProbe(name, text))} />
+          <NameIt
+            busy={busy}
+            onStart={(name, text) =>
+              act("Reading your description and drafting the beat", () => startProbe(name, text))
+            }
+          />
         ) : null}
         {probe?.status === "asking" && probe.question ? (
-          <div className="mt-7 grid grid-cols-1 gap-x-10 gap-y-10 lg:grid-cols-12">
-            <div className="lg:col-span-7">
+          <div className="mx-auto mt-10 flex w-full max-w-article flex-col gap-12">
+            <div>
               <Question
                 probe={probe}
                 busy={busy}
                 onAnswer={(answer) =>
-                  act(() => answerProbe(probe.id, probe.question?.id ?? "", answer))
+                  act("Reading your answer and writing the next question", () =>
+                    answerProbe(probe.id, probe.question?.id ?? "", answer),
+                  )
                 }
-                onEnough={() => act(() => enoughProbe(probe.id))}
+                onEnough={() =>
+                  act("Finding stories for you to react to", () => enoughProbe(probe.id))
+                }
               />
             </div>
-            <aside className="lg:col-span-5">
-              <Understanding slots={probe.slots} />
-            </aside>
+            <Understanding slots={probe.slots} folded />
           </div>
         ) : null}
         {probe?.status === "asking" && !probe.question ? (
@@ -140,9 +155,9 @@ function AddBeat() {
               <Button
                 variant="prominent"
                 disabled={busy}
-                onClick={() => act(() => nextProbe(probe.id))}
+                onClick={() => act("Writing the first question", () => nextProbe(probe.id))}
               >
-                {busy ? "Thinking…" : "Ask again"}
+                Ask again
               </Button>
             </div>
           </div>
@@ -154,9 +169,13 @@ function AddBeat() {
                 probe={probe}
                 busy={busy}
                 onReact={(example, reaction, reasons) =>
-                  act(() => reactProbe(probe.id, example, reaction, reasons))
+                  act("Learning from your reaction", () =>
+                    reactProbe(probe.id, example, reaction, reasons),
+                  )
                 }
-                onEnough={() => act(() => enoughProbe(probe.id))}
+                onEnough={() =>
+                  act("Putting together what I understood", () => enoughProbe(probe.id))
+                }
               />
             </div>
             <aside className="lg:col-span-5">
@@ -168,8 +187,10 @@ function AddBeat() {
           <Playback
             probe={probe}
             busy={busy}
-            onEdit={(slot, text) => act(() => editProbe(probe.id, slot, text))}
-            onConfirm={() => act(() => confirmProbe(probe.id))}
+            onEdit={(slot, text) =>
+              act("Rewriting that line from your words", () => editProbe(probe.id, slot, text))
+            }
+            onConfirm={() => act("Creating the beat", () => confirmProbe(probe.id))}
           />
         ) : null}
         {probe?.status === "confirmed" ? <Created probe={probe} /> : null}
