@@ -77,7 +77,7 @@ def guard(draft: Draft, rewrite: Draft) -> str | None:
     added = sorted(set(after) - set(before))
     if added:
         return f"added a quote the draft didn't have: {added[0][:80]!r}"
-    new = sorted(_names_and_numbers(rewrite) - _names_and_numbers(draft))
+    new = _new_names_and_numbers(draft, rewrite)
     if new:  # a re-attributed quote, a new figure: what the verifier would have to catch
         return f"added a name or number the draft didn't have: {new[0]!r}"
     # The body's length; the schema already caps the headline and dek.
@@ -101,15 +101,99 @@ def _quoted(draft: Draft) -> list[str]:
 _NUMBER = re.compile(r"\d[\d,.:/%-]*\d|\d")
 _WORD = re.compile(r"[^\W\d_][\w'\u2019-]*")
 _SENTENCE_START = re.compile(r"(?:^|[.!?:]\s+|\n\s*[>*-]?\s*)$")
+# Words that can open a sentence and are never a name: a rewrite may always start with one.
+_FUNCTION_WORDS = frozenset(
+    [
+        "a",
+        "an",
+        "the",
+        "it",
+        "its",
+        "this",
+        "that",
+        "these",
+        "those",
+        "he",
+        "she",
+        "they",
+        "we",
+        "his",
+        "her",
+        "their",
+        "our",
+        "there",
+        "here",
+        "and",
+        "but",
+        "or",
+        "so",
+        "yet",
+        "for",
+        "nor",
+        "in",
+        "on",
+        "at",
+        "by",
+        "of",
+        "to",
+        "from",
+        "with",
+        "without",
+        "after",
+        "before",
+        "since",
+        "until",
+        "while",
+        "when",
+        "then",
+        "now",
+        "also",
+        "still",
+        "last",
+        "next",
+        "earlier",
+        "later",
+        "both",
+        "each",
+        "some",
+        "all",
+        "no",
+        "not",
+        "as",
+        "if",
+    ]
+)
 
 
-def _names_and_numbers(draft: Draft) -> set[str]:
-    """The numbers in a draft, and its capitalised words that don't open a sentence: names,
-    titles, places. A rewrite may drop some, never add one (module docstring)."""
-    text = decode(draft_copy(draft))
-    found = {m.group(0) for m in _NUMBER.finditer(text)}
+def _everything(draft: Draft) -> str:
+    """The copy and the claims' words: a claim can't bring in a name either."""
+    return decode(draft_copy(draft) + "\n" + "\n".join(c.text for c in draft.claims))
+
+
+def _tokens(draft: Draft) -> tuple[set[str], set[str]]:
+    """A draft's fixed tokens (its numbers, and capitalised words mid-sentence: names, titles,
+    places) and the capitalised words that open a sentence."""
+    text = _everything(draft)
+    fixed = {m.group(0) for m in _NUMBER.finditer(text)}
+    openers: set[str] = set()
     for m in _WORD.finditer(text):
         word = m.group(0)
-        if word[:1].isupper() and not _SENTENCE_START.search(text[: m.start()]):
-            found.add(word)
-    return found
+        if word[:1].isupper():
+            opens = _SENTENCE_START.search(text[: m.start()]) is not None
+            (openers if opens else fixed).add(word)
+    return fixed, openers
+
+
+def _new_names_and_numbers(draft: Draft, rewrite: Draft) -> list[str]:
+    """Numbers and names the rewrite has and the draft doesn't. A word that opens a sentence in
+    the rewrite is let through only if the draft has the same word, in any case ("Last week"
+    from "last week"), or it's a function word ("It", "For"); a new name opening a sentence
+    ("Governor Lee wrote") isn't."""
+    had_fixed, had_openers = _tokens(draft)
+    had = had_fixed | had_openers
+    words = {w.casefold() for w in _WORD.findall(_everything(draft))}
+    fixed, openers = _tokens(rewrite)
+    new = fixed - had
+    new |= {w for w in openers - had
+            if w.casefold() not in words and w.casefold() not in _FUNCTION_WORDS}  # fmt: skip
+    return sorted(new)

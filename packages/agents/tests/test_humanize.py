@@ -134,3 +134,26 @@ def test_a_rewrite_that_adds_a_name_or_number_is_thrown_away(body: str, added: s
     assert (
         not done.used and "name or number" in (done.reason or "") and added in (done.reason or "")
     )
+
+
+def test_a_new_name_opening_a_sentence_or_in_a_claim_is_caught_too() -> None:
+    opens = {
+        **CLEAN,
+        "body": CLEAN["body"].replace("The council moved", "Lee said the council moved"),
+    }
+    done, _ = run(opens)
+    assert not done.used and "'Lee'" in (done.reason or "")
+    claimed = {**CLEAN, "claims": [{"text": "Governor Lee moved the vote", "via": ["ev_a"]}]}
+    done, _ = run(claimed)
+    assert not done.used and "Governor" in (done.reason or "")
+
+
+def test_a_plain_word_may_open_a_sentence_it_didnt_open_before() -> None:
+    draft = Draft("Vote moves", "The vote moves.", "The council moved the vote last week.", ())
+    rewrite = replace(draft, body="Last week, the council moved the vote.")
+    assert guard(draft, rewrite) is None
+
+
+def test_a_function_word_may_open_a_sentence() -> None:
+    draft = Draft("Vote moves", "It's moving.", "The council moved the vote.", ())
+    assert guard(draft, replace(draft, body="It moved the vote, the council said.")) is None

@@ -1322,3 +1322,13 @@ def test_a_persons_story_is_never_humanized(setup) -> None:  # type: ignore[no-u
     hand.write_by_hand(waiting.story_id, NOW, "A pivotal vote", None, body, by="ed")
     assert not any(t.name == "humanize" for t in model.tasks)
     assert stored(setup[1], waiting.story_id).body.strip() == body.strip()
+
+
+def test_an_outage_while_humanizing_stops_the_run(setup) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_agents.models import ModelUnavailable
+
+    def down(task: ModelTask) -> dict[str, Any]:
+        raise ModelUnavailable("claude: not signed in")
+
+    with pytest.raises(ModelUnavailable):
+        _humanize_run(setup, down, SLOPPY_STORY)  # type: ignore[arg-type]
