@@ -21,6 +21,7 @@ from typing import Any
 import yaml
 
 from newsroom_agents.claim_judge import ClaimJudge, Passage
+from newsroom_agents.copying import copied
 from newsroom_agents.desk import Coverage, Desk
 from newsroom_agents.extractor import ClaimExtractor
 from newsroom_agents.humanize import Humanizer, draft_copy
@@ -473,6 +474,9 @@ def run_voices(
             whole = f"{draft.headline}\n{draft.dek}\n{draft.body}".casefold()
             failures += [f"banned phrasing: {b!r}" for b in banned
                          if b and b.casefold() in whole]  # fmt: skip
+            examples = style_section(style, "Example articles")  # the copy guard (ADR 0055)
+            copy = f"{draft.headline}\n{draft.dek}\n{draft.body}"
+            failures += [f"copied from the examples: {c!r}" for c in copied(copy, examples)]
             if line is not None and line < VOICE_MIN_LINE:
                 failures.append(f"line {line}, expected at least {VOICE_MIN_LINE}")
             voiced: VoiceScore | None = None

@@ -37,7 +37,7 @@ from newsroom_agents.prompts import load_prompt
 from newsroom_agents.quotes import extract_quotes, quote_in, quote_problems
 from newsroom_agents.research import Researcher, ResearchNotes
 from newsroom_agents.scout import TRUST_ORDER, Candidate
-from newsroom_agents.style import label_for, voice_fields
+from newsroom_agents.style import label_for, style_section, voice_fields
 from newsroom_agents.tells import detect
 from newsroom_agents.verifier import Verification, Verifier, count_owners
 from newsroom_agents.writer import TARGET_WORDS, Brief, Draft, Writer
@@ -148,7 +148,13 @@ class Pipeline:
                 load_prompt("writer-revise"),
                 load_prompt("writer-edit"),
             ),
-            Verifier(facts, judge=claim_judge, extractor=extractor, consistency=consistency),
+            Verifier(
+                facts,
+                judge=claim_judge,
+                extractor=extractor,
+                consistency=consistency,
+                examples=style_section(pack.style, "Example articles"),
+            ),
             WritingJudge(editor, load_prompt("judge-writing")) if editor else None,
             researcher=Researcher(notes, load_prompt("research-notes")) if notes else None,
             research=ResearchStore(engine) if notes or outline else None,

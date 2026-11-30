@@ -6,6 +6,7 @@ from types import MappingProxyType
 
 import pytest
 
+from newsroom_agents.copying import copied as copied_text
 from newsroom_agents.verifier import Verification, Verifier
 from newsroom_agents.writer import Draft, DraftClaim
 from newsroom_connectors.facts import Fact, Record
@@ -478,3 +479,102 @@ def test_a_data_row_beside_a_search_result_stands_on_the_data() -> None:
     result = verify(Draft(GOOD.headline, GOOD.dek, GOOD.body, claims),
                     evidence=[COUNCIL, MAYOR, snippet])  # fmt: skip
     assert result.claims[1].verdict == "pass" and result.outcome == "pass"
+
+
+# --- the copy guard (ADR 0055) ---
+
+EXAMPLE_ARTICLES = (
+    "The full council will meet again before the summer recess begins in June.\n\n"
+    "Residents packed the chamber and stayed long after the last vote was counted."
+)
+
+
+def test_a_story_that_copies_the_voice_examples_is_fixable_and_named() -> None:
+    copied = Draft(GOOD.headline, GOOD.dek,
+                   GOOD.body + "\n\nResidents packed the chamber and stayed long after.",
+                   GOOD.claims)  # fmt: skip
+    result = Verifier(Facts(), examples=EXAMPLE_ARTICLES).verify(
+        copied, {e.id: e for e in (COUNCIL, MAYOR)}
+    )
+    assert result.outcome == "fixable"
+    assert any("Residents packed the chamber and stayed long after" in p and "example" in p
+               for p in result.problems)  # fmt: skip
+
+
+def test_the_guard_reads_the_headline_and_dek_too() -> None:
+    copied = Draft("Residents packed the chamber and stayed long", GOOD.dek, GOOD.body,
+                   GOOD.claims)  # fmt: skip
+    result = Verifier(Facts(), examples=EXAMPLE_ARTICLES).verify(
+        copied, {e.id: e for e in (COUNCIL, MAYOR)}
+    )
+    assert result.outcome == "fixable"
+
+
+def test_words_the_evidence_says_pass_the_guard() -> None:
+    """The council's own post says 'The full council vote on the transit budget moves': if an
+    example article shares those words, the story may still report them."""
+    examples = "The full council vote on the transit budget moves fast, as a rule."
+    result = Verifier(Facts(), examples=examples).verify(GOOD, {e.id: e for e in (COUNCIL, MAYOR)})
+    assert (result.outcome, result.problems) == ("pass", ())
+
+
+def test_injected_evidence_can_t_excuse_a_copy() -> None:
+    """Adversarial: evidence the story doesn't cite (here, low-trust spam that repeats an
+    example) excuses nothing; only what the story was given and cites counts."""
+    spam = ev("ev_spam2", "Residents packed the chamber and stayed long after the vote.",
+              trust="low", source="@Random")  # fmt: skip
+    copied = Draft(GOOD.headline, GOOD.dek,
+                   GOOD.body + "\n\nResidents packed the chamber and stayed long after.",
+                   GOOD.claims)  # fmt: skip
+    result = Verifier(Facts(), examples=EXAMPLE_ARTICLES).verify(
+        copied, {e.id: e for e in (COUNCIL, MAYOR, spam)}
+    )
+    assert result.outcome == "fixable"
+
+
+def test_low_trust_evidence_can_t_excuse_a_copy_even_when_cited() -> None:
+    """Adversarial: a cited spam post repeating an example excuses nothing."""
+    spam = ev("ev_spam3", "Residents packed the chamber and stayed long after it ended.",
+              trust="low", source="@Random")  # fmt: skip
+    claims = (*GOOD.claims, DraftClaim("Residents stayed late", ("ev_council", "ev_spam3")))
+    copied = Draft(GOOD.headline, GOOD.dek,
+                   GOOD.body + "\n\nResidents packed the chamber and stayed long after.",
+                   claims)  # fmt: skip
+    result = Verifier(Facts(), examples=EXAMPLE_ARTICLES).verify(
+        copied, {e.id: e for e in (COUNCIL, MAYOR, spam)}
+    )
+    assert any("example articles" in p for p in result.problems)
+
+
+def test_a_cited_data_row_excuses_its_own_words() -> None:
+    """A long official name in the beat's data and in an example is the data's, not a copy."""
+    facts = Facts()
+    facts.rows[("people", "1301")]["title"] = "Chair of the finance and budget committee"
+    examples = "As chair of the finance and budget committee, she sets the agenda."
+    draft = Draft(GOOD.headline, GOOD.dek,
+                  GOOD.body + "\n\nDev Patel is chair of the finance and budget committee.",
+                  (*GOOD.claims, DraftClaim("Dev Patel chairs the finance and budget committee",
+                                            ("data:people/1301",))))  # fmt: skip
+    result = Verifier(facts, examples=examples).verify(draft, {e.id: e for e in (COUNCIL, MAYOR)})
+    assert not any("example articles" in p for p in result.problems)
+
+
+def test_a_run_across_two_data_fields_is_not_excused() -> None:
+    """Each field of a cited row excuses only its own words, never a run across two."""
+    facts = Facts()
+    facts.rows[("people", "1301")].update({"name": "Dev Patel", "title": "Chair of the finance"})
+    examples = "Dev Patel chair of the finance committee spoke first."
+    claims = (*GOOD.claims, DraftClaim("Dev Patel voted no", ("data:people/1301",)))
+    body = GOOD.body + "\n\nDev Patel, chair of the finance committee, voted no."
+    draft = Draft(GOOD.headline, GOOD.dek, body, claims)
+    result = Verifier(facts, examples=examples).verify(draft, {e.id: e for e in (COUNCIL, MAYOR)})
+    assert any("example articles" in p for p in result.problems)
+
+
+def test_a_run_never_spans_the_headline_and_the_dek() -> None:
+    examples = "Transit budget vote moves to March, the clerk said."
+    draft = Draft("Transit budget vote moves", "To March 12: the plan cleared committee 7-2.",
+                  GOOD.body, GOOD.claims)  # fmt: skip
+    assert copied_text(f"{draft.headline} {draft.dek}", examples)  # it would, joined
+    result = Verifier(Facts(), examples=examples).verify(draft, {e.id: e for e in (COUNCIL, MAYOR)})
+    assert not any("example articles" in p for p in result.problems)
