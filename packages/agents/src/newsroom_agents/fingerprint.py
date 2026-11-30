@@ -227,8 +227,11 @@ def profile(fingerprint: VoiceFingerprint) -> str:
     s = fp.sentence_length
     dashes = (f"{p.dashes_per_100_words} per 100 words" if p.dashes_per_100_words
               else "none: add no dashes")  # fmt: skip
-    connectors = ", ".join(list(fp.connectors_per_1000_words)[:8]) or "none in particular"
-    openers = ", ".join(list(fp.openers)[:5]) or "none in particular"
+    # By use, whatever order a voice.json lists them in (as `score` reads them).
+    by_rate = sorted(fp.connectors_per_1000_words.items(), key=lambda kv: (-kv[1], kv[0]))
+    by_count = sorted(fp.openers.items(), key=lambda kv: (-kv[1], kv[0]))
+    connectors = ", ".join(c for c, _ in by_rate[:8]) or "none in particular"
+    openers = ", ".join(o for o, _ in by_count[:5]) or "none in particular"
     return "\n".join((
         f"Measured from {fp.samples} samples, {fp.words} words.",
         f"- Sentence length: about {s.mean:g} words on average (spread {s.std:g}; half under "
