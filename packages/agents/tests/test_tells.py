@@ -105,3 +105,14 @@ def test_names_and_honest_news_words_are_not_tells() -> None:
 def test_a_stock_phrase_that_opens_a_sentence_still_counts() -> None:
     copy = "The vote was close. In today's fast-paced world, the council moved on."
     assert [h.kind for h in detect(copy).hits] == ["stock_phrase"]
+
+
+def test_not_only_is_honest_news_and_not_just_is_a_tell() -> None:
+    assert detect("Not only the mayor but the council backed the plan on Tuesday night.").hits == ()
+    framed = "It was not just a vote, but a moment for the city, the council said on Tuesday."
+    assert [h.kind for h in detect(framed).hits] == ["not_just_but"]
+
+
+def test_a_sentence_opening_list_word_is_missed_by_design() -> None:
+    """ADR 0048: a capitalised list word is taken for a name, so this tell isn't counted."""
+    assert detect("The vote was close. Pivotal to the plan, it passed 7-2 on Tuesday.").hits == ()

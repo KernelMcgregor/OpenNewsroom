@@ -8,10 +8,9 @@ it to score copy before and after. It looks for words and phrases that machine-w
 leans on, structures it repeats ("not just X, but Y", a closing "In conclusion,"), chatbot
 leftovers and knowledge-cutoff disclaimers, and em dashes crowding the copy.
 
-The approach is adapted from two MIT-licensed projects (see NOTICE): the weighted, length-
-normalised score from conorbronsdon/avoid-ai-writing, and the light / mixed / full pass by
-density from adelaidasofia/humanizer. The lists here are our own, kept short and conservative
-for news copy: a word that news uses honestly ("foster", "landscape") isn't on them.
+What's adapted: the weighted, length-normalised score (avoid-ai-writing) and the light / mixed /
+full pass by density (adelaidasofia/humanizer). The lists here are our own, kept short and
+conservative for news copy: a word that news uses honestly ("foster", "landscape") isn't on them.
 
 Quoted words are a source's, never the writer's: anything inside quotation marks, and
 blockquote lines, are left out before anything is counted.
@@ -48,7 +47,8 @@ _CUTOFF = (
     r"as of my (?:last|latest)(?: \w+)?", r"knowledge cut-?off",
     r"i (?:don't|do not) have access to real-time",
 )  # fmt: skip
-_NOT_JUST = re.compile(r"\bnot (?:just|only|merely) [^.?!]{1,80}?,? but\b", re.IGNORECASE)
+# "Not only the mayor but the council" is honest news; "not just a vote, but a moment" isn't.
+_NOT_JUST = re.compile(r"\bnot just [^.?!]{1,80}?,? but\b", re.IGNORECASE)
 # Explicit summing-up openers only: "Overall," and "Ultimately," start honest news sentences.
 _SUMMARY = re.compile(
     r"(?:^|[.!?]\s+)((?:in conclusion|in summary|to sum up),)", re.IGNORECASE | re.MULTILINE
