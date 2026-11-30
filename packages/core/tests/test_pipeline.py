@@ -1343,3 +1343,12 @@ def test_a_voice_set_to_opinion_labels_its_stories(setup) -> None:  # type: igno
     opinion = replace(base, style=style)
     result, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]}, pack=opinion)
     assert stored(engine, result.story_id).frontmatter.label == "Opinion"
+
+
+def test_a_persons_story_carries_the_beats_label_too(setup) -> None:  # type: ignore[no-untyped-def]
+    pipeline, waiting, _ = _waiting(setup, WAIT)
+    style = pipeline.pack.style.replace("## Voice\n", "## Voice\nOpinion: analysis\n")
+    model = ScriptedModel({"extract.claims": [LISTED]})
+    hand = Pipeline.open(replace(pipeline.pack, style=style), setup[1], model, model, judge=model)
+    hand.write_by_hand(waiting.story_id, NOW, "Transit vote moves", None, HAND_BODY, by="ed")
+    assert stored(setup[1], waiting.story_id).frontmatter.label == "Analysis"

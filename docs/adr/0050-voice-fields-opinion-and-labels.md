@@ -13,6 +13,7 @@ Preset voices can be first person and argue a view (Columnist, Casual blog). `do
   - A hedge never makes a fact into an opinion. "I think the vote was 7-2", "in my view, Patel lied about the audit" and "many believe the mayor resigned under pressure" still yield the checkable statement. Otherwise hedging would launder an unsupported claim, the risk that matters most for a first-person voice.
   - A fact inside an opinion becomes its own statement. A view attributed to someone, quoted or reported, is the fact "<who> says ...".
   - Pulling out a fact a phrase implies is fine: it only means more gets checked.
+  - **A backstop in code:** if the model files a sentence as opinion that hedges ("I think", "in my view", "many believe") and names someone or a number, the extractor reports a gap. The verifier then sends the story to a person, so a missed hedged claim can't publish unchecked.
 - **Evals:** six new extract cases, all checked with a new `statements_exclude`:
   - `opinion-first-person`, `opinion-with-a-fact-inside` and `first-person-fact`;
   - adversarial: `fact-dressed-as-opinion`, `attributed-view` and `hedged-accusation` (non-numeric, so only the prompt can get them right).

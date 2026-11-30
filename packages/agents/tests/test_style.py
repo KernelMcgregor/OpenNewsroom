@@ -37,3 +37,10 @@ def test_voice_fields_are_read_leniently_from_the_voice_section() -> None:
     assert voice_fields("## Voice\nPoint of view: third\nOpinion: Analysis\n").opinion == "analysis"
     assert label_for(voice_fields("## Voice\nPlain.\n")) is None
     assert voice_fields("## Voice\nPoint of view: sideways\n").point_of_view is None
+
+
+def test_an_empty_voice_field_never_takes_the_next_line() -> None:
+    from newsroom_agents.style import voice_fields
+
+    fields = voice_fields("## Voice\nPoint of view:\nOpinion: opinion\n")
+    assert fields.point_of_view is None and fields.opinion == "opinion"

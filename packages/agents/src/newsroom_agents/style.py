@@ -24,8 +24,11 @@ class VoiceFields:
     opinion: Literal["none", "analysis", "opinion"] | None
 
 
-_FIELD = re.compile(r"^\s*[-*]?\s*(point of view|formality|opinion)\s*:\s*(.+?)\s*$",
-                    re.IGNORECASE | re.MULTILINE)  # fmt: skip
+# One line each: [ \t], never \s, so a field left empty can't take the next line as its value.
+_FIELD = re.compile(
+    r"^[ \t]*[-*]?[ \t]*(point of view|formality|opinion)[ \t]*:[ \t]*(\S.*?)[ \t]*$",
+    re.IGNORECASE | re.MULTILINE,
+)
 
 
 def voice_fields(style: str) -> VoiceFields:
