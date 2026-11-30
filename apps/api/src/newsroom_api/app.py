@@ -603,6 +603,15 @@ def _example(example: Example) -> ProbeExample:
 
 
 def _research(research: ResearchStore, store: EvidenceStore, story_id: str) -> Research | None:
+    """See `_read_research`. A row it can't read is left out (logged): it never costs the story."""
+    try:
+        return _read_research(research, store, story_id)
+    except (KeyError, TypeError, AttributeError, ValueError) as exc:  # ValidationError too
+        log.warning("research for %s is unreadable: %s", story_id, exc)
+        return None
+
+
+def _read_research(research: ResearchStore, store: EvidenceStore, story_id: str) -> Research | None:
     """The story's notes and outline (ADRs 0041, 0042), with a name for every id they cite:
     the outlet for evidence, the table and key for a record. Notes kept before corroboration
     was recorded read as not knowing whether it looked."""

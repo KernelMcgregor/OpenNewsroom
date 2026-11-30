@@ -265,3 +265,21 @@ def test_show_prints_the_research_a_story_was_written_from(
     assert "dropped, not in its source: We will win." in out
     assert "outline:" in out and f"lede: {C.OUTLINE['lede']}" in out
     assert out.index("outline:") < out.index("history:")
+
+
+def test_show_survives_an_odd_research_row_and_strips_control_characters(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from newsroom_memory.research import ResearchStore
+
+    root, story_id = queue_one(tmp_path, {"desk.decide": [C.PITCH], "writer.write": [C.STORY]})
+    common = ["--home", str(root), "--beats-dir", str(REPO / "beats")]
+    home = open_home(root)
+    store = ResearchStore(home.engine)
+    store.save(story_id, NOW, notes={"sources": [], "summary": "Moved.\x1b[2J now"})
+    code, out = cli(["queue", "show", story_id, *common], capsys)
+    assert code == 0 and "summary: Moved. [2J now" in out and "\x1b" not in out
+    store.save(story_id, NOW, notes={"sources": [{"takeaways": []}], "summary": "x"})
+    code, out = cli(["queue", "show", story_id, *common], capsys)
+    assert code == 0 and "research: unreadable" in out and "history:" in out
+    home.engine.dispose()

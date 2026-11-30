@@ -449,6 +449,12 @@ QUOTE_MARKS = (
 )
 
 
+def _printable(text: object) -> str:
+    """Model or scraped text, safe for a terminal: control characters (escape sequences
+    included) become spaces."""
+    return "".join(c if c.isprintable() else " " for c in str(text))
+
+
 def _render_research(research: Research) -> str:
     """The notes and outline a story was written from (ADRs 0041, 0042), for `queue show`.
     Model output about scraped text: printed as plain text, quotes marked as checked."""
@@ -473,7 +479,7 @@ def _render_research(research: Research) -> str:
         lines.append(f"  lede: {outline['lede']}")
         lines += [f"  {n}. {p['text']} [{', '.join(p['via'])}]"
                   for n, p in enumerate(outline["points"], 1)]  # fmt: skip
-    return "\n".join(lines) + "\n"
+    return "\n".join(_printable(line) for line in lines) + "\n"
 
 
 def run_queue(args: argparse.Namespace) -> int:
@@ -497,7 +503,10 @@ def run_queue(args: argparse.Namespace) -> int:
             print(render_story(queue.story(args.story_id)))
             research = ResearchStore(home.engine).get(args.story_id)
             if research is not None:
-                print(_render_research(research), end="")
+                try:
+                    print(_render_research(research), end="")
+                except (KeyError, TypeError, AttributeError) as exc:  # an odd row: say so, go on
+                    print(f"research: unreadable ({exc!r})")
             print("history:")
             for event in EventLog(home.engine).history(args.story_id):
                 print(f"  {event.at:%Y-%m-%d %H:%M}  {event.status}")

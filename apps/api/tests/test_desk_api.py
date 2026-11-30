@@ -248,3 +248,14 @@ def test_an_odd_research_row_never_costs_the_story_page(home: Home) -> None:
     assert (
         response.status_code == 200 and response.json()["research"]["notes"]["summary"] == "Moved."
     )
+
+
+def test_a_malformed_research_row_is_left_out_not_a_500(home: Home) -> None:
+    from newsroom_memory.research import ResearchStore
+
+    client = TestClient(create_app(home, BEATS, hosts=TEST_HOSTS))
+    story_id = _only(client)["id"]
+    bad = {"sources": [{"takeaways": []}], "summary": "x"}  # a source with no id
+    ResearchStore(home.engine).save(story_id, NOW, notes=bad, outline={"points": [{"text": "x"}]})
+    response = client.get(f"/api/stories/{story_id}")
+    assert response.status_code == 200 and response.json()["research"] is None
