@@ -31,6 +31,13 @@ _ABBREVIATIONS = frozenset(
      "lt", "col", "sgt", "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct",
      "nov", "dec", "inc", "co", "corp"]
 )  # fmt: skip
+_HEDGE = re.compile(
+    r"\b(?:i think|i believe|i suspect|i'?m told|in my (?:view|opinion)|many (?:believe|say)|"
+    r"some (?:believe|say)|it seems|reportedly|allegedly)\b",
+    re.IGNORECASE,
+)
+_NAMED = re.compile(r"\s(?!I\b|I'm\b|I've\b)[A-Z][\w'\u2019-]+")  # a capital past the first word
+_DIGIT = re.compile(r"\d")
 _END = re.compile("[.!?][\"\u201d\u2019')\\]]*(?=\\s)")
 
 
@@ -64,6 +71,12 @@ class ClaimExtractor:
         normal_copy = _normal(copy)
         gaps = [f'names a sentence the copy doesn\'t have: "{n[:80]}"'
                 for n in named if _normal(n) not in normal_copy]  # fmt: skip
+        # The opinion rule's backstop (ADR 0050): a hedged sentence that names someone or a
+        # number and was filed as opinion may hide a claim, so a person checks it.
+        hedged = [n for n in out["no_facts"]
+                  if _HEDGE.search(n) and (_NAMED.search(n) or _DIGIT.search(n))]  # fmt: skip
+        gaps += [f'filed a hedged sentence that names someone or a number as opinion: "{n[:80]}"'
+                 for n in hedged]  # fmt: skip
         entries = [_normal(n) for n in named if _REAL.search(n)]
         drawn = [(_normal(st.sentence), _normal(st.text)) for st in statements]
         for sentence in sentences(copy):

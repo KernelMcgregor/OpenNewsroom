@@ -1,0 +1,7 @@
+# Someone else's view, reported, is a fact to check against the sources: that they said it.
+copy: |
+  Critics say the fare rise breaks a promise
+
+  Critics say the fare rise breaks Mayor Maria Alvarez's campaign promise to keep fares flat. Council member Dev Patel called the increase unfair.
+expect:
+  statements_include: [["critics", "promise"], ["patel", "unfair"]]

@@ -58,6 +58,11 @@
       "type": "string",
       "minLength": 1
     },
+    "label": {
+      "description": "What kind of story it is, from the beat's voice (Opinion: opinion; Opinion: analysis): shown to readers. Says nothing about how it was made (ADRs 0038, 0050).",
+      "type": "string",
+      "enum": ["Opinion", "Analysis"]
+    },
     "dek": {
       "description": "Standfirst under the headline.",
       "type": "string",

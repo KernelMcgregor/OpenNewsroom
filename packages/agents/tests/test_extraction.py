@@ -424,3 +424,23 @@ def test_a_low_trust_post_echoing_a_claim_is_not_a_second_source() -> None:
     result = _ruiz(claims, extra=(echo,))
     assert result.claims[0].verdict == "needs_review"
     assert not result.auto_publishable
+
+
+def test_a_hedged_accusation_filed_as_opinion_goes_to_a_person() -> None:
+    """ADR 0050's backstop: if the model files a hedged claim about someone as opinion, code
+    flags it, so it can't publish unchecked."""
+    from newsroom_agents.extractor import ClaimExtractor
+
+    copy = "In my view, Patel lied to the council about the audit. The vote is March 12."
+    vote = {"statement": "The vote is March 12", "sentence": "The vote is March 12."}
+    hid = {"statements": [vote],
+           "no_facts": ["In my view, Patel lied to the council about the audit."]}  # fmt: skip
+    model = ScriptedModel({"extract.claims": [hid]})
+    gaps = ClaimExtractor(model, load_prompt("extract-claims")).extract(copy).gaps
+    assert any("hedged sentence" in g and "Patel" in g for g in gaps)
+    plain = {"statements": hid["statements"],
+             "no_facts": ["I think riders deserve better than another delay."]}  # fmt: skip
+    copy2 = "I think riders deserve better than another delay. The vote is March 12."
+    gaps2 = ClaimExtractor(ScriptedModel({"extract.claims": [plain]}),
+                           load_prompt("extract-claims")).extract(copy2).gaps  # fmt: skip
+    assert gaps2 == []  # a pure opinion, no name or number: nothing to flag

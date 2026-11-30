@@ -258,7 +258,7 @@ The verifier runs between draft and publish and can block a story. It checks eve
 
 **Checks, in order**
 
-1.  **Claim extraction.** Split the draft into atomic factual claims ("the plan cleared committee 7-2", "the vote was moved to March 12").
+1.  **Claim extraction.** Split the draft into atomic factual claims ("the plan cleared committee 7-2", "the vote was moved to March 12"). Only what no source could confirm or deny is opinion and goes unchecked: a value judgment, a prediction or advice ("riders deserve better", "he'll win"). A hedge never excuses a fact ("I think the vote was 7-2" is checked), a fact inside an opinion is checked, and a view attributed to someone is checked as their having said it (ADR 0050).
 
 2.  **Data claims.** Claims about numbers, votes, dates, titles or rankings are checked against the fact connector (or extracted doc facts). Any mismatch fails, and the fix comes from the data, not the model.
 
@@ -455,7 +455,7 @@ The newsroom runs on its own by default, and the user steers it like an editor-i
 
 - **Verifier:** unchanged by the line. Every factual claim and quote is still checked, so a slanted story stays accurate.
 
-- **Labels:** optional *Opinion* or *Analysis* tags per story type.
+- **Labels:** *Opinion* or *Analysis*, from the beat's voice (`Opinion:` under `## Voice` in `style.md`), on every story the beat publishes (ADR 0050).
 
 ## Roadmap
 

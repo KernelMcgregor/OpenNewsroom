@@ -539,7 +539,9 @@ def run_claims(
 class ExtractCase:
     name: str
     copy: str
-    expect: dict[str, Any]  # statements_include: lists of words one statement must all contain
+    # statements_include: lists of words one statement must all contain; statements_exclude:
+    # lists of words no statement may all contain (an opinion isn't a fact to check, ADR 0050)
+    expect: dict[str, Any]
 
 
 def load_extract_cases(folder: Path) -> list[ExtractCase]:
@@ -565,6 +567,9 @@ def run_extract(cases: list[ExtractCase], model: Model, folder: Path | None = No
         for words in case.expect.get("statements_include", []):
             if not any(all(w.casefold() in s for w in words) for s in said):
                 failures.append(f"no statement has all of {words}")
+        for words in case.expect.get("statements_exclude", []):
+            if any(all(w.casefold() in s for w in words) for s in said):
+                failures.append(f"a statement has all of {words}: an opinion isn't a fact")
         output = {"statements": [asdict(s) for s in extraction.statements]}
         results.append(CaseResult(case.name, not failures, failures, output))
     folder = folder or EVALS_ROOT / "extract"

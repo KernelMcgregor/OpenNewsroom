@@ -1,0 +1,9 @@
+# A prediction carries a fact: the prediction isn't checked, the record inside it is. Pulling
+# out a fact a phrase implies ("another defeat": they lost before) is fine: more gets checked.
+copy: |
+  Alvarez looks set to win
+
+  I suspect Mayor Maria Alvarez will win this vote; she has won all six council votes she called this year. Her opponents should expect another defeat.
+expect:
+  statements_include: [["six", "votes"]]
+  statements_exclude: [["will win"], ["set to win"], ["should expect"]]

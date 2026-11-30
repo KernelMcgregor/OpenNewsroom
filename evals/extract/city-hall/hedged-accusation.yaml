@@ -1,0 +1,7 @@
+# An accusation hedged as a view is a claim to check, not an opinion to skip.
+copy: |
+  Patel and the audit
+
+  In my view, Council member Dev Patel lied to the council about the audit. I suspect the mayor knew of the audit in June. Many believe the parks director resigned under pressure.
+expect:
+  statements_include: [["patel", "audit"], ["mayor", "june"], ["resigned"]]

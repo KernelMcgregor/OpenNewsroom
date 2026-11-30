@@ -90,6 +90,7 @@ def test_a_clean_story_is_written_verified_and_queued_for_a_person(setup) -> Non
     assert [c.verdict for c in story.frontmatter.claims] == ["pass", "pass", "pass"]
     assert {s.id for s in story.frontmatter.sources} == {COUNCIL, MAYOR}
     assert story.frontmatter.schema_version == 3 and story.frontmatter.author == "agent"
+    assert story.frontmatter.label is None  # the example's voice sets no opinion
     assert "ai_disclosure" not in story.frontmatter.model_dump()  # no disclosure (ADR 0038)
     assert StoryLedger(engine).get(story.frontmatter.id) is not None
     statuses = [e.status for e in EventLog(engine).history(story.frontmatter.id)]
@@ -1332,3 +1333,22 @@ def test_an_outage_while_humanizing_stops_the_run(setup) -> None:  # type: ignor
 
     with pytest.raises(ModelUnavailable):
         _humanize_run(setup, down, SLOPPY_STORY)  # type: ignore[arg-type]
+
+
+def test_a_voice_set_to_opinion_labels_its_stories(setup) -> None:  # type: ignore[no-untyped-def]
+    base = setup[0]
+    style = base.style.replace(
+        "## Voice\n", "## Voice\nPoint of view: first person\nOpinion: opinion\n"
+    )
+    opinion = replace(base, style=style)
+    result, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]}, pack=opinion)
+    assert stored(engine, result.story_id).frontmatter.label == "Opinion"
+
+
+def test_a_persons_story_carries_the_beats_label_too(setup) -> None:  # type: ignore[no-untyped-def]
+    pipeline, waiting, _ = _waiting(setup, WAIT)
+    style = pipeline.pack.style.replace("## Voice\n", "## Voice\nOpinion: analysis\n")
+    model = ScriptedModel({"extract.claims": [LISTED]})
+    hand = Pipeline.open(replace(pipeline.pack, style=style), setup[1], model, model, judge=model)
+    hand.write_by_hand(waiting.story_id, NOW, "Transit vote moves", None, HAND_BODY, by="ed")
+    assert stored(setup[1], waiting.story_id).frontmatter.label == "Analysis"

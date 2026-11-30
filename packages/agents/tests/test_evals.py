@@ -362,3 +362,26 @@ def test_the_humanize_evals_load_and_hold_rewrites_to_the_draft() -> None:
     report = run_humanize(cases, ScriptedModel({"humanize": []}))  # no answers: kept drafts
     assert report.agent == "humanize" and report.passed == 0
     assert all(r.failures[0].startswith("rewrite thrown away") for r in report.results)
+
+
+def test_an_extract_case_can_say_what_no_statement_may_be(tmp_path: Path) -> None:
+    from newsroom_agents.evals import load_extract_cases, run_extract
+
+    (tmp_path / "a.yaml").write_text(
+        "copy: |\n  I think the council made the right call. The vote is March 12.\n"
+        "expect:\n  statements_include: [[march 12]]\n  statements_exclude: [[right call]]\n"
+    )
+    cases = load_extract_cases(tmp_path)
+
+    def answer(*statements: str) -> dict[str, Any]:
+        sentence = {"The council made the right call": "I think the council made the right call.",
+                    "The vote is March 12": "The vote is March 12."}  # fmt: skip
+        return {"statements": [{"statement": s, "sentence": sentence[s]} for s in statements],
+                "no_facts": ["I think the council made the right call."]
+                if "The council made the right call" not in statements else []}  # fmt: skip
+
+    good = run_extract(cases, ScriptedModel({"extract.claims": [answer("The vote is March 12")]}))
+    assert good.results[0].passed, good.results[0].failures
+    bad = run_extract(cases, ScriptedModel({"extract.claims": [
+        answer("The council made the right call", "The vote is March 12")]}))  # fmt: skip
+    assert any("an opinion isn't a fact" in f for f in bad.results[0].failures)
