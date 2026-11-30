@@ -247,7 +247,7 @@ Today breaking news is the fast lane (a watchlist sweep 15 minutes after the las
 
 ## Interfaces
 
-**Web UI** (style guide §10). Step 1 ("Name it") has the name, the description, then the settings groups in the order of the table, each with its default chosen. Voice presets show their example paragraph on focus; "Custom" opens a paste field. Each chosen setting appears in the right rail as confirmed, not dotted. The probe's questions follow, then the playback shows every setting as an editable sentence ("Stories are written in first person and labelled Opinion."). The review screen keeps budgets and the final approval check.
+**Web UI** (style guide §10). Step 1 ("Name it") has the name, the description, then the settings groups in the order of the table, each with its default chosen. Voice presets show their example paragraph on focus; "Custom" opens a paste field. (As built, ADR 0059: the choice is labelled "Your own writing" and opens two to five paste boxes, and a voice question is answered with one radio.) Each chosen setting appears in the right rail as confirmed, not dotted. The probe's questions follow, then the playback shows every setting as an editable sentence ("Stories are written in first person and labelled Opinion."). The review screen keeps budgets and the final approval check.
 
 The story page gains a **Research** panel: sources with what was taken from each, the summary, the perspective questions, and the outline. A Ready to write story opens on that panel, with **Write article** and **I'll write it**.
 

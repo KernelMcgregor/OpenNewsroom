@@ -363,18 +363,19 @@ function Samples({
   const boxes =
     samples.length >= MIN_SAMPLES ? samples : [...samples, "", ""].slice(0, MIN_SAMPLES);
   const put = (i: number, text: string) => onChange(boxes.map((s, j) => (j === i ? text : s)));
+  const id = useId();
   return (
     <div className="hairline flex flex-col gap-4 py-4">
-      <p className="text-footnote text-muted-foreground">
+      <p id={`${id}-hint`} className="text-footnote text-muted-foreground">
         Paste {MIN_SAMPLES} to {MAX_SAMPLES} pieces of writing you like: your own, or your
-        outlet&apos;s. They show the voice and are never a source; no six words in a row from them
-        will appear in a story.
+        outlet&apos;s. They show the voice and are never a source, and the fact-check stops a story
+        that copies six words in a row from them.
       </p>
       {boxes.map((text, i) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: the boxes are positions, not items
         <div key={i} className="flex flex-col gap-2">
           <div className="flex items-center justify-between">
-            <label htmlFor={`sample-${i}`} className="text-body font-medium">
+            <label htmlFor={`${id}-${i}`} className="text-body font-medium">
               Sample {i + 1}
             </label>
             {boxes.length > MIN_SAMPLES ? (
@@ -391,10 +392,10 @@ function Samples({
             ) : null}
           </div>
           <FieldTextarea
-            id={`sample-${i}`}
+            id={`${id}-${i}`}
+            aria-describedby={`${id}-hint`}
             value={text}
             rows={4}
-            maxLength={8000}
             disabled={disabled}
             onChange={(event) => put(i, event.target.value)}
           />

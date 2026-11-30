@@ -483,6 +483,10 @@ const LONG_SAMPLE =
   "I went to the hearing expecting a fight, and I got one. The council spent two hours on a " +
   "bike lane that costs less than the coffee budget. That tells you something about priorities.";
 
+const OTHER_SAMPLE =
+  "The library board will meet on Tuesday to vote on a new branch schedule, according to its " +
+  "agenda. The change would cut Sunday hours at two branches, the board said in a notice.";
+
 test("your own writing: pasted samples are sent instead of a preset", async ({ page }) => {
   test.slow(); // step 1 is a long form; tight under parallel workers
   const sent = await mockProbe(page);
@@ -497,9 +501,10 @@ test("your own writing: pasted samples are sent instead of a preset", async ({ p
   await page.getByRole("textbox", { name: "Sample 2" }).fill("A short one.");
   await expect(page.getByText(/about 60 words between them/)).toBeVisible();
   await page.getByRole("button", { name: "Add another sample" }).click();
-  await page.getByRole("textbox", { name: "Sample 3" }).fill(LONG_SAMPLE);
+  await page.getByRole("textbox", { name: "Sample 3" }).fill(OTHER_SAMPLE);
   await page.getByRole("button", { name: "Remove sample 2" }).click();
   await expect(page.getByRole("textbox", { name: "Sample 3" })).toHaveCount(0);
+  await expect(page.getByRole("textbox", { name: "Sample 2" })).toHaveValue(OTHER_SAMPLE);
   await expect(start).toBeEnabled();
   await shoot(page, "probe-name-samples");
   await start.click();
@@ -507,7 +512,7 @@ test("your own writing: pasted samples are sent instead of a preset", async ({ p
   expect(sent[0]?.body).toEqual({
     name: "Hill Club Racing",
     description: "Our cycling club's racing.",
-    settings: { voice_samples: [LONG_SAMPLE, LONG_SAMPLE] },
+    settings: { voice_samples: [LONG_SAMPLE, OTHER_SAMPLE] }, // the short one removed
   });
 });
 

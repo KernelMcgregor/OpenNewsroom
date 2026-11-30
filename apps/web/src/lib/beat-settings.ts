@@ -24,10 +24,11 @@ export interface StepSettings {
 }
 
 /** The voice choice that means "my own writing": never sent; the samples are (ADR 0057). */
-export const CUSTOM = "custom";
+export const CUSTOM = "@custom"; // never a preset's slug, which can't start with "@"
 export const MIN_SAMPLES = 2;
 export const MAX_SAMPLES = 5;
 const MAX_SAMPLE_WORDS = 800;
+const MAX_SAMPLE_CHARACTERS = 8000; // the schema's limit
 const MIN_WORDS = 60; // what a voice needs to be measured (ADR 0054); the API checks exactly
 
 const words = (text: string) => text.split(/\s+/).filter(Boolean).length;
@@ -38,8 +39,8 @@ export function samplesProblem(settings: StepSettings): string | null {
   const samples = (settings.voice_samples ?? []).map((s) => s.trim()).filter(Boolean);
   if (samples.length < MIN_SAMPLES) return `Paste at least ${MIN_SAMPLES} samples of writing.`;
   if (samples.length > MAX_SAMPLES) return `Use at most ${MAX_SAMPLES} samples.`;
-  if (samples.some((s) => words(s) > MAX_SAMPLE_WORDS))
-    return `Keep each sample under ${MAX_SAMPLE_WORDS} words.`;
+  if (samples.some((s) => words(s) > MAX_SAMPLE_WORDS || s.length > MAX_SAMPLE_CHARACTERS))
+    return `Keep each sample to at most ${MAX_SAMPLE_WORDS} words (${MAX_SAMPLE_CHARACTERS} characters).`;
   if (samples.reduce((n, s) => n + words(s), 0) < MIN_WORDS)
     return `The samples need about ${MIN_WORDS} words between them to show a voice.`;
   return null;

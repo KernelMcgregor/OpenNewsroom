@@ -75,10 +75,17 @@ export function NameIt({
         />
       </div>
       <div className="flex items-center gap-4">
-        <Button type="submit" variant="prominent" disabled={!ready || busy}>
+        <Button
+          type="submit"
+          variant="prominent"
+          disabled={!ready || busy}
+          aria-describedby={problem ? "start-problem" : undefined}
+        >
           {busy ? "Reading it…" : "Start"}
         </Button>
-        {problem ? <p className="text-footnote text-muted-foreground">{problem}</p> : null}
+        <p id="start-problem" role="status" className="text-footnote text-muted-foreground">
+          {problem}
+        </p>
       </div>
     </form>
   );
