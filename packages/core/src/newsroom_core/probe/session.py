@@ -483,11 +483,13 @@ class ProbeSession:
 
     def _settle_voice(self, text: str) -> None:
         voice = self.profile.custom_voice
-        assert voice is not None and voice.open  # a choice question is asked only then
+        if voice is None or not voice.open:  # nothing left to settle: a stale question
+            raise ProbeError("this voice question has nothing left to settle")
         about: About = voice.open[0]
         value = choice_for(about, text)
         if value is None:
-            raise ProbeError("choose one: " + ", ".join(CHOICES[about][1]))
+            raise ProbeError("choose one (a choice on its own always works): "
+                             + ", ".join(CHOICES[about][1]))  # fmt: skip
         settled = voice.model_copy(update={"style": settle(voice.style, about, value),
                                            "open": voice.open[1:]})  # fmt: skip
         self.profile = self.profile.model_copy(update={"custom_voice": settled})
