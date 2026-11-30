@@ -115,8 +115,9 @@ story_research = Table(
     "story_research",
     metadata,
     Column("story_id", String, ForeignKey("stories.id", ondelete="CASCADE"), primary_key=True),
-    Column("notes", JSON),
-    Column("outline", JSON),
+    # SQL NULL, not JSON null, when a story has no notes or no outline.
+    Column("notes", JSON(none_as_null=True)),
+    Column("outline", JSON(none_as_null=True)),
     Column("created", DateTime(timezone=True), nullable=False),
 )
 
