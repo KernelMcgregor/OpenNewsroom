@@ -41,6 +41,24 @@ class Writing(BaseModel):
     """
 
 
+class Research(BaseModel):
+    """
+    How much research a story gets before it's written (docs/beat-settings.md, research depth; ADR 0060). Optional; each setting has a safe default.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    depth: Literal["quick", "standard", "deep"] | None = "standard"
+    """
+    quick: corroboration reads stored articles only, with no web search of its own (the scout's search seeds still run). standard (the default): corroboration with up to one search on the angle (ADR 0030). deep: also the perspective step, ported from STORM, and up to one search per perspective's question, inside searches_per_day, only when corroboration would search.
+    """
+    perspectives: Literal["full_picture", "lean_to_line", "mostly_our_side"] | None = "full_picture"
+    """
+    Which sides the perspective step looks from: full_picture (the default), lean_to_line or mostly_our_side. Whatever it says, someone the news makes a claim against gets a question for their response.
+    """
+
+
 class Budget(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -125,6 +143,10 @@ class Beat(BaseModel):
     writing: Writing | None = None
     """
     How stories are written (docs/beat-settings.md). Optional; each setting has a safe default.
+    """
+    research: Research | None = None
+    """
+    How much research a story gets before it's written (docs/beat-settings.md, research depth; ADR 0060). Optional; each setting has a safe default.
     """
     max_stories_per_day: Annotated[int, Field(ge=1)]
     approval: Literal["queue", "auto", "auto_after_checks"]

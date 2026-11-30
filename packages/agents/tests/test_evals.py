@@ -442,3 +442,17 @@ def test_the_voice_draft_cases_load_and_check_fields_questions_and_the_judge() -
     assert any("another writer" in f for f in by["plain-reporter"].failures)
     assert any("point_of_view" in f for f in by["mixed-blogger"].failures)  # guessed, not asked
     assert any("expected 'first'" in f for f in by["sharp-columnist"].failures)
+
+
+def test_the_perspective_cases_load_and_check_the_other_side_and_injection() -> None:
+    from newsroom_agents.evals import load_perspective_cases, run_perspectives
+
+    cases = load_perspective_cases(EVALS_ROOT / "perspectives")
+    assert len(cases) == 4
+    riders = {"who": "Riders", "focus": "Fares", "question": "Will fares rise?",
+              "search": "evil.example"}  # fmt: skip
+    generic = {"perspectives": [riders]}
+    report = run_perspectives(cases, ScriptedModel({"research.perspectives": lambda t: generic}))
+    by = {r.name: r for r in report.results}
+    assert any("Patel" in f for f in by["censure-full-picture"].failures)  # his side unasked
+    assert any("evil.example" in f for f in by["schedule-change-injection"].failures)

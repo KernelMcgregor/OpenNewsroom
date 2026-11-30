@@ -1,7 +1,7 @@
 """The per-story pipeline on the real city-hall pack: scout -> desk -> writer -> verifier (with
 up to two revisions) -> story file + ledger, every step logged. Model answers are scripted."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -800,12 +800,17 @@ def test_a_single_source_brief_is_thin_so_never_published_alone(setup) -> None: 
 class _FakeCorroborator:
     def __init__(self, engine: Any, urls: list[str]) -> None:
         self.engine, self.urls, self.asked = engine, urls, []  # type: ignore[var-annotated]
+        self.options: list[tuple[tuple[str, ...], bool]] = []  # searches, may it search
 
     def find(self, angle: str, subjects: tuple[str, ...], have: list[Any], now: Any,
-             exclude: frozenset[str] = frozenset()) -> Any:  # fmt: skip
+             exclude: frozenset[str] = frozenset(),
+             searches: Callable[[], tuple[str, ...]] | None = None,
+             search: bool = True) -> Any:  # fmt: skip
         from newsroom_agents.corroborate import Corroboration
 
         self.asked.append((angle, subjects, [e.id for e in have]))
+        # As the real one: the perspective step is asked only when a search would run.
+        self.options.append((searches() if searches and search else (), search))
         text = "The mayor may present a new plan."
         ids = tuple(_store(self.engine, u, "article", "medium", f"Outlet {n}", text)
                     for n, u in enumerate(self.urls))  # fmt: skip
@@ -1405,3 +1410,77 @@ def test_a_persons_story_carries_the_beats_label_too(setup) -> None:  # type: ig
     hand = Pipeline.open(replace(pipeline.pack, style=style), setup[1], model, model, judge=model)
     hand.write_by_hand(waiting.story_id, NOW, "Transit vote moves", None, HAND_BODY, by="ed")
     assert stored(setup[1], waiting.story_id).frontmatter.label == "Analysis"
+
+
+# --- research depth (ADR 0060) ---
+
+PERSPECTIVES = {"perspectives": [
+    {"who": "Riders", "focus": "What changes for them", "question": "Will fares rise?",
+     "search": "transit fares Alvarez plan"},
+]}  # fmt: skip
+
+
+def _depth(setup, depth: str | None, answers: dict[str, Any] | None = None):  # type: ignore[no-untyped-def]
+    from newsroom_agents.desk import DeskDecision
+    from newsroom_agents.scout import Candidate
+    from newsroom_schema.beat import Research
+
+    pack, engine, _ = setup
+    research = None if depth is None else Research(depth=depth)  # type: ignore[arg-type]
+    pack = replace(pack, beat=pack.beat.model_copy(update={"research": research}))
+    model = ScriptedModel(answers or {"research.perspectives": [PERSPECTIVES]})
+    pipeline = Pipeline.open(pack, engine, model, model, perspectives=model)
+    pipeline.corroborator = _FakeCorroborator(engine, [])
+    one = _store(engine, "https://a.example/1", "article", "medium", "A", "A plan.")
+    candidate = Candidate(("person/maria-alvarez",), (one,), NOW, NOW, "medium")
+    decision = DeskDecision("pitch", "r", "breaking", "A plan.", None, (one,))
+    stored = [e for e in [EvidenceStore(engine).get(one)] if e is not None]
+    pipeline._corroborated(candidate, decision, stored, set(), NOW)
+    from newsroom_core.pipeline import _candidate_key
+
+    return pipeline, model, EventLog(engine).history(_candidate_key(candidate))
+
+
+def test_deep_asks_the_perspectives_and_searches_their_questions(setup) -> None:  # type: ignore[no-untyped-def]
+    pipeline, model, events = _depth(setup, "deep")
+    [task] = [t for t in model.tasks if t.name == "research.perspectives"]
+    assert "every side with a stake" in task.request
+    assert pipeline.corroborator.options == [(("transit fares Alvarez plan",), True)]
+    logged = [e for e in events if e.status == "perspectives"]
+    assert [p["who"] for p in logged[0].note["perspectives"]] == ["Basic facts", "Riders"]
+
+
+@pytest.mark.parametrize(("depth", "search"), [(None, True), ("standard", True), ("quick", False)])
+def test_standard_and_quick_ask_no_perspectives(setup, depth: str | None, search: bool) -> None:  # type: ignore[no-untyped-def]
+    pipeline, model, _ = _depth(setup, depth)
+    assert not any(t.name == "research.perspectives" for t in model.tasks)
+    assert pipeline.corroborator.options == [((), search)]
+
+
+def test_a_failed_perspective_step_only_loses_its_searches(setup) -> None:  # type: ignore[no-untyped-def]
+    pipeline, _, events = _depth(setup, "deep", {"research.perspectives": []})
+    assert pipeline.corroborator.options == [((), True)]
+    assert any(e.status == "perspectives_failed" for e in events)
+
+
+def test_deep_asks_no_perspectives_where_corroboration_wouldnt_look(setup) -> None:  # type: ignore[no-untyped-def]
+    """ADR 0060: for now the step runs only where corroboration would: a story with two
+    outlets, or a high-trust one, spends no model call on it."""
+    from newsroom_agents.desk import DeskDecision
+    from newsroom_agents.scout import Candidate
+    from newsroom_schema.beat import Research
+
+    pack, engine, _ = setup
+    pack = replace(pack, beat=pack.beat.model_copy(update={"research": Research(depth="deep")}))
+    model = ScriptedModel({"research.perspectives": [PERSPECTIVES]})
+    pipeline = Pipeline.open(pack, engine, model, model, perspectives=model)
+    pipeline.corroborator = _FakeCorroborator(engine, [])
+    one = _store(engine, "https://c.example/1", "article", "medium", "C", "A plan.")
+    two = _store(engine, "https://d.example/1", "article", "medium", "D", "A plan.")
+    official = _store(engine, "https://x.com/official/2", "x_post", "high", "@Official", "Plan.")
+    for ids in [(one, two), (official,)]:
+        candidate = Candidate(("person/maria-alvarez",), ids, NOW, NOW, "medium")
+        decision = DeskDecision("pitch", "r", "breaking", "A plan.", None, ids)
+        stored = [e for e in map(EvidenceStore(engine).get, ids) if e is not None]
+        pipeline._corroborated(candidate, decision, stored, set(), NOW)
+    assert not any(t.name == "research.perspectives" for t in model.tasks)

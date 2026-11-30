@@ -34,6 +34,7 @@ from newsroom_agents.humanize import Humanizer, draft_copy, voice_copy
 from newsroom_agents.judge import WritingJudge
 from newsroom_agents.models import Model, ModelError, ModelUnavailable
 from newsroom_agents.outline import Outline, Outliner, check_quotes
+from newsroom_agents.perspectives import Perspectivist
 from newsroom_agents.prompts import load_prompt
 from newsroom_agents.quotes import extract_quotes, quote_in, quote_problems
 from newsroom_agents.research import Researcher, ResearchNotes
@@ -51,6 +52,7 @@ from newsroom_memory.evidence import EvidenceStore, StoredEvidence
 from newsroom_memory.ledger import LedgerError, StoredStory, StoryLedger
 from newsroom_memory.research import ResearchStore
 from newsroom_schema import Story
+from newsroom_schema.beat import Research as ResearchSettings
 
 MAX_REVISIONS = 2
 MAX_PAST_STORIES, MAX_PAST_CLAIMS = 10, 40
@@ -95,6 +97,7 @@ class Pipeline:
         outliner: Outliner | None = None,
         extractor: ClaimExtractor | None = None,
         humanizer: Humanizer | None = None,
+        perspectivist: Perspectivist | None = None,
     ) -> None:
         self.pack, self.facts, self.store, self.ledger = pack, facts, store, ledger
         self.events, self.desk, self.writer, self.verifier = events, desk, writer, verifier
@@ -110,6 +113,8 @@ class Pipeline:
         self.extractor = extractor
         # The line edit for drafts the tells detector flags (ADR 0049), before the verifier.
         self.humanizer = humanizer
+        # The perspective step, ported from STORM, at research depth Deep (ADR 0060).
+        self.perspectivist = perspectivist
 
     @classmethod
     def open(
@@ -123,6 +128,7 @@ class Pipeline:
         notes: Model | None = None,
         outline: Model | None = None,
         humanize: Model | None = None,
+        perspectives: Model | None = None,
     ) -> "Pipeline":
         """A pipeline for one run. The fact source is opened fresh, so data is read as of now.
         With `judge`, the verifier also extracts every statement in the copy and runs the claim
@@ -162,6 +168,11 @@ class Pipeline:
             outliner=Outliner(outline, load_prompt("outline")) if outline else None,
             extractor=extractor,
             humanizer=Humanizer(humanize, load_prompt("humanize")) if humanize else None,
+            perspectivist=(
+                Perspectivist(perspectives, load_prompt("research-perspectives"))
+                if perspectives
+                else None
+            ),
         )
 
     def process(
@@ -566,10 +577,18 @@ class Pipeline:
         if any(e.item.trust == "high" for e in used):
             return candidate, decision, evidence, nothing, False
         assert decision.angle  # checked by the caller
+        depth = self._research().depth or "standard"
+
+        def searches() -> tuple[str, ...]:  # asked only when corroboration is about to search
+            return self._perspective_searches(candidate, decision, used, now)
+
         found = self.corroborator.find(decision.angle, candidate.entities, used, now,
-                                       exclude=frozenset(cited))  # fmt: skip
+                                       exclude=frozenset(cited),
+                                       searches=searches if depth == "deep" else None,
+                                       search=depth != "quick")  # fmt: skip
         self.events.record(_candidate_key(candidate), "corroborated", now,
-                           evidence=list(found.evidence_ids), notes=list(found.notes))  # fmt: skip
+                           evidence=list(found.evidence_ids), notes=list(found.notes),
+                           searched=list(found.searched))  # fmt: skip
         added = [e for e in map(self.store.get, found.evidence_ids) if e is not None]
         if not added:
             return candidate, decision, evidence, nothing, True
@@ -577,6 +596,39 @@ class Pipeline:
         candidate = replace(candidate, evidence_ids=(*candidate.evidence_ids, *ids))
         decision = replace(decision, evidence_ids=(*decision.evidence_ids, *ids))
         return candidate, decision, [*evidence, *added], frozenset(ids), True
+
+    def _research(self) -> ResearchSettings:
+        return self.pack.beat.research or ResearchSettings()
+
+    def _perspective_searches(
+        self,
+        candidate: Candidate,
+        decision: DeskDecision,
+        used: list[StoredEvidence],
+        now: datetime,
+    ) -> tuple[str, ...]:
+        """Deep (ADR 0060): the perspective step's searches, for corroboration to run after the
+        angle's; it calls this only when it's about to search. Logged on the candidate with
+        every question. A failed answer only loses the searches; an outage or a spent budget
+        is the run's to handle, as for every model step."""
+        if self.perspectivist is None:
+            return ()
+        assert decision.angle  # checked by the caller
+        research = self._research()
+        try:
+            found = self.perspectivist.perspectives(
+                self.pack.beat.beat, decision.angle, used,
+                research.perspectives or "full_picture", self.pack.editorial_line,
+            )  # fmt: skip
+        except ModelUnavailable:  # an outage or a spent budget: the run decides
+            raise
+        except ModelError as exc:
+            self.events.record(_candidate_key(candidate), "perspectives_failed", now,
+                               reason=f"{exc}"[:300])  # fmt: skip
+            return ()
+        self.events.record(_candidate_key(candidate), "perspectives", now,
+                           perspectives=[p.to_json() for p in found])  # fmt: skip
+        return tuple(p.search for p in found if p.search)
 
     def _sourcing(
         self,

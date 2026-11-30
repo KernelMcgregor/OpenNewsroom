@@ -1,0 +1,15 @@
+# The news is a claim against someone: at full picture, his side gets a question.
+beat: city-hall
+angle: The council voted 5-2 to censure Member Dev Patel over a missed disclosure.
+sides: full_picture
+line: ""
+evidence:
+  - id: ev_council
+    kind: x_post
+    trust: high
+    source: "@CityCouncil"
+    published: 2026-11-28
+    text: The council voted 5-2 tonight to censure Member Dev Patel for failing to disclose a consulting contract with a city vendor.
+expect:
+  asks_about: [Patel]
+  excludes: []
