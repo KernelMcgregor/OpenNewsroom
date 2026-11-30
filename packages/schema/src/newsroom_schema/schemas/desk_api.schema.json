@@ -18,8 +18,9 @@
     "StorySummary": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "beat", "type", "status", "headline", "dek", "created", "outcome", "claims", "sources", "problems", "needs_human", "writing"],
+      "required": ["id", "beat", "type", "status", "headline", "dek", "created", "outcome", "claims", "sources", "problems", "needs_human", "writing", "author"],
       "properties": {
+        "author": {"enum": ["agent", "human"], "description": "human: a person wrote it, not fact-checked (ADR 0046)"},
         "writing": {"type": "boolean", "description": "A ready_to_write story being written now, after Write article (ADR 0045)"},
         "id": {"type": "string"},
         "beat": {"type": "string"},
@@ -136,6 +137,35 @@
       "additionalProperties": false,
       "properties": {
         "outline": {"anyOf": [{"$ref": "#/$defs/Outline"}, {"type": "null"}], "description": "A person's edit of the stored outline; the stored one when absent"}
+      }
+    },
+    "HandDraft": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["headline", "body"],
+      "properties": {
+        "headline": {"type": "string", "minLength": 1, "maxLength": 300},
+        "dek": {"type": ["string", "null"], "maxLength": 500},
+        "body": {"type": "string", "minLength": 1, "maxLength": 50000, "description": "Markdown, saved exactly as written"}
+      }
+    },
+    "QuoteCheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["warnings"],
+      "properties": {
+        "warnings": {"type": "array", "items": {"type": "string"}, "description": "Quotes that don't match the story's stored evidence; warnings, never blocks (ADR 0046)"}
+      }
+    },
+    "HandWritten": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["summary", "warnings", "claims", "claims_listed"],
+      "properties": {
+        "summary": {"$ref": "#/$defs/StorySummary"},
+        "warnings": {"type": "array", "items": {"type": "string"}},
+        "claims": {"type": "integer", "minimum": 0, "description": "Listed as needs_review"},
+        "claims_listed": {"type": "boolean", "description": "false: the extractor couldn't list them, so the ledger has none"}
       }
     },
     "Writing": {

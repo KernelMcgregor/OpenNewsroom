@@ -11,6 +11,7 @@ import {
   READY,
   STALE_WAITING,
   WAITING,
+  YOURS,
 } from "./fixtures/queue";
 
 export const API = "http://127.0.0.1:8210/api";
@@ -18,6 +19,8 @@ export const API = "http://127.0.0.1:8210/api";
 export const ALL = [CLEAN, READY, BLOCKED, APPROVED, PUBLISHED];
 /** The desk with stories waiting to be written too (auto-write off, ADR 0045). */
 export const WITH_WAITING = [...ALL, WAITING, STALE_WAITING];
+/** With a person's own story queued too (ADR 0046). */
+export const WITH_YOURS = [...WITH_WAITING, YOURS];
 
 /** The desk API, answered from fixtures with the clock on the fixtures' day; records the
  * actions the page sends. */
@@ -48,6 +51,28 @@ export async function mockApi(
       if (options.slowActions) await new Promise((done) => setTimeout(done, 1500));
       if (url.pathname.endsWith("/write")) {
         return route.fulfill({ status: 202, json: { status: "writing" } });
+      }
+      if (url.pathname.endsWith("/human-draft/check")) {
+        posted.pop(); // checks run as the person types: only saves are actions
+        const { body } = request.postDataJSON() as { body: string };
+        const quotes = [...body.matchAll(/"([^"]{8,})"/g)].map((m) => m[1] ?? "");
+        const known = (DETAILS[CLEAN.id]?.sources ?? []).map((s) => s.text ?? "").join(" ");
+        const warnings = quotes
+          .filter((q) => !known.includes(q))
+          .map((q) => `quote "${q}" is not in the cited evidence`);
+        return route.fulfill({ json: { warnings } });
+      }
+      if (url.pathname.endsWith("/human-draft")) {
+        const id = url.pathname.split("/").at(-2) ?? "";
+        const summary = DETAILS[id]?.summary;
+        return route.fulfill({
+          json: {
+            summary: { ...summary, status: "queued", author: "human" },
+            warnings: [],
+            claims: 2,
+            claims_listed: true,
+          },
+        });
       }
       return route.fulfill({
         json: approve

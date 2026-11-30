@@ -19,6 +19,9 @@ Takeaway?: Takeaway
 Outline?: Outline
 OutlinePoint?: OutlinePoint
 WriteRequest?: WriteRequest
+HandDraft?: HandDraft
+QuoteCheck?: QuoteCheck
+HandWritten?: HandWritten
 Writing?: Writing
 Approval?: Approval
 Rejection?: Rejection
@@ -41,6 +44,10 @@ needs_review: number
 fail: number
 }
 export interface StorySummary {
+/**
+ * human: a person wrote it, not fact-checked (ADR 0046)
+ */
+author: ("agent" | "human")
 /**
  * A ready_to_write story being written now, after Write article (ADR 0045)
  */
@@ -156,6 +163,32 @@ export interface WriteRequest {
  * A person's edit of the stored outline; the stored one when absent
  */
 outline?: (Outline | null)
+}
+export interface HandDraft {
+headline: string
+dek?: (string | null)
+/**
+ * Markdown, saved exactly as written
+ */
+body: string
+}
+export interface QuoteCheck {
+/**
+ * Quotes that don't match the story's stored evidence; warnings, never blocks (ADR 0046)
+ */
+warnings: string[]
+}
+export interface HandWritten {
+summary: StorySummary
+warnings: string[]
+/**
+ * Listed as needs_review
+ */
+claims: number
+/**
+ * false: the extractor couldn't list them, so the ledger has none
+ */
+claims_listed: boolean
 }
 export interface Writing {
 status: "writing"

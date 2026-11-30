@@ -27,6 +27,10 @@ class StorySummary(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
+    author: Literal["agent", "human"]
+    """
+    human: a person wrote it, not fact-checked (ADR 0046)
+    """
     writing: bool
     """
     A ready_to_write story being written now, after Write article (ADR 0045)
@@ -94,6 +98,44 @@ class OutlinePoint(BaseModel):
     )
     text: str
     via: list[str]
+
+
+class HandDraft(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    headline: Annotated[str, Field(max_length=300, min_length=1)]
+    dek: Annotated[str | None, Field(max_length=500)] = None
+    body: Annotated[str, Field(max_length=50000, min_length=1)]
+    """
+    Markdown, saved exactly as written
+    """
+
+
+class QuoteCheck(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    warnings: list[str]
+    """
+    Quotes that don't match the story's stored evidence; warnings, never blocks (ADR 0046)
+    """
+
+
+class HandWritten(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    summary: StorySummary
+    warnings: list[str]
+    claims: Annotated[int, Field(ge=0)]
+    """
+    Listed as needs_review
+    """
+    claims_listed: bool
+    """
+    false: the extractor couldn't list them, so the ledger has none
+    """
 
 
 class Writing(BaseModel):

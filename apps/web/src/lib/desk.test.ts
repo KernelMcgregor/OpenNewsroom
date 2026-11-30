@@ -27,6 +27,7 @@ function story(over: Partial<StorySummary>): StorySummary {
     problems: [],
     needs_human: [],
     writing: false,
+    author: "agent",
     ...over,
   };
 }
@@ -176,5 +177,17 @@ describe("stories waiting to be written (ADR 0044, 0045)", () => {
 
   it("count toward the day's cap", () => {
     expect(dailyCount([waiting], [beat("city-hall", 6)], NOW).waiting).toBe(1);
+  });
+});
+
+describe("a person's own story (ADR 0046)", () => {
+  it("says it's theirs and not fact-checked, and is approved from its page", () => {
+    const yours = story({
+      author: "human",
+      outcome: null,
+      claims: { pass: 0, needs_review: 2, fail: 0 },
+    });
+    expect(statusOf(yours)).toEqual({ word: "Yours · not fact-checked", tone: "review" });
+    expect(canApproveHere(yours)).toBe(false);
   });
 });

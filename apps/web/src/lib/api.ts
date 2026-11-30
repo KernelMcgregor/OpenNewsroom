@@ -6,7 +6,10 @@ import type {
   Approval,
   Beat,
   ConnectionCheck,
+  HandDraft,
+  HandWritten,
   Outline,
+  QuoteCheck,
   Settings,
   StoryDetail,
   StorySummary,
@@ -87,6 +90,22 @@ export function writeStory(id: string, outline: Outline | null): Promise<{ statu
   return call(`/api/stories/${encodeURIComponent(id)}/write`, {
     method: "POST",
     body: JSON.stringify(outline ? { outline } : {}),
+  });
+}
+
+/** I'll write it (ADR 0046), while writing: quotes that don't match the stored evidence. */
+export function checkHandDraft(id: string, draft: HandDraft): Promise<QuoteCheck> {
+  return call(`/api/stories/${encodeURIComponent(id)}/human-draft/check`, {
+    method: "POST",
+    body: JSON.stringify(draft),
+  });
+}
+
+/** I'll write it (ADR 0046): saves the person's own story, as written, for approval. */
+export function saveHandDraft(id: string, draft: HandDraft): Promise<HandWritten> {
+  return call(`/api/stories/${encodeURIComponent(id)}/human-draft`, {
+    method: "POST",
+    body: JSON.stringify(draft),
   });
 }
 

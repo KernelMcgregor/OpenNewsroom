@@ -121,7 +121,7 @@ function unquoted(text: string): string {
   return text.replace(/^["'“”‘’«»„]+|["'“”‘’«»„]+$/g, "");
 }
 
-function OutlineView({ outline, name }: { outline: Outline; name: (id: string) => string }) {
+export function OutlineView({ outline, name }: { outline: Outline; name: (id: string) => string }) {
   return (
     <>
       <p className="mt-2 text-body">

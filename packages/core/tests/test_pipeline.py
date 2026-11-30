@@ -1239,3 +1239,15 @@ def test_a_persons_story_is_on_their_name(setup) -> None:  # type: ignore[no-unt
     hand, story_id = _by_hand(setup, [LISTED])
     with pytest.raises(ValueError, match="who wrote it"):
         hand.write_by_hand(story_id, NOW, "Headline", None, "Body.", by="  ")
+
+
+def test_an_outage_while_listing_claims_never_loses_a_persons_story(setup) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_agents.models import ModelUnavailable
+
+    def down(task: ModelTask) -> dict[str, Any]:
+        raise ModelUnavailable("claude: not signed in")
+
+    hand, story_id = _by_hand(setup, down)  # type: ignore[arg-type]
+    done = hand.write_by_hand(story_id, NOW, "Transit vote moves", None, HAND_BODY, by="ed")
+    assert not done.claims_listed
+    assert stored(setup[1], story_id).frontmatter.status == "queued"

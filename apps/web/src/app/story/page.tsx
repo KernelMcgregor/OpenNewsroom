@@ -109,7 +109,14 @@ function Story() {
           <ActionBar
             // A write in flight may still be publishing it through the gate: hands off.
             write={
-              isWaiting(story) ? { writing, edited: edited !== null, onWrite: write } : undefined
+              isWaiting(story)
+                ? {
+                    writing,
+                    edited: edited !== null,
+                    onWrite: write,
+                    yourselfHref: `/write?id=${encodeURIComponent(story.id)}`,
+                  }
+                : undefined
             }
             story={story}
             busy={busy || writing}

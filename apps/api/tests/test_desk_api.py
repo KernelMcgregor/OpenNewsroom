@@ -385,3 +385,42 @@ def test_an_edited_outline_with_a_bent_quote_is_refused_on_the_record(tmp_path: 
     assert detail["summary"]["status"] == "ready_to_write"
     last = detail["events"][-1]
     assert last["status"] == "write_failed" and "quote not in its sources" in last["note"]["reason"]
+
+
+# --- I'll write it (ADR 0046) ---
+
+HAND = {
+    "headline": "Transit vote moves to March 12",
+    "dek": None,
+    "body": '"We\'re not done yet," the mayor wrote. "We will win this," she added.',
+}
+
+
+def test_your_quotes_are_checked_as_you_write(tmp_path: Path) -> None:
+    home, story_id = _waiting_home(tmp_path)
+    client = TestClient(create_app(home, BEATS, hosts=TEST_HOSTS))
+    warnings = client.post(f"/api/stories/{story_id}/human-draft/check", json=HAND).json()
+    assert any("We will win this" in w for w in warnings["warnings"])
+    assert not any("not done yet" in w for w in warnings["warnings"])
+    assert client.get(f"/api/stories/{story_id}").json()["summary"]["status"] == "ready_to_write"
+    assert client.post("/api/stories/st_nope/human-draft/check", json=HAND).status_code == 404
+
+
+def test_your_story_is_saved_as_written_and_approved_by_you(tmp_path: Path) -> None:
+    home, story_id = _waiting_home(tmp_path)
+    client = _write_client(home, {"extract.claims": [C.LISTED]})
+    saved = client.post(f"/api/stories/{story_id}/human-draft", json=HAND)
+    assert saved.is_success, saved.text
+    done = saved.json()
+    assert done["summary"]["author"] == "human" and done["summary"]["status"] == "queued"
+    assert done["claims_listed"] and done["warnings"]
+    detail = client.get(f"/api/stories/{story_id}").json()
+    assert detail["body"].strip() == HAND["body"]  # exactly as written
+    again = client.post(f"/api/stories/{story_id}/human-draft", json=HAND)
+    assert again.status_code == 409 and "not ready to write" in again.json()["detail"]
+    approved = client.post(f"/api/stories/{story_id}/approve", json={})
+    assert approved.is_success and approved.json()["published"]
+
+
+def test_an_agents_story_says_so(client: TestClient) -> None:
+    assert _only(client)["author"] == "agent"
