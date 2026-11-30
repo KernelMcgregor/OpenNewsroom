@@ -17,6 +17,7 @@ story says (ADR 0027).
 """
 
 import urllib.parse
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Protocol
@@ -39,6 +40,7 @@ _FEED_LABELS = frozenset({"feeds", "feed", "rss"})  # a feed-only host in front 
 class Corroboration:
     evidence_ids: tuple[str, ...]
     notes: tuple[str, ...]  # what didn't work, for the run's log
+    searched: tuple[str, ...] = ()  # the searches that ran, in order
 
 
 class Corroborates(Protocol):
@@ -49,7 +51,7 @@ class Corroborates(Protocol):
         have: list[StoredEvidence],
         now: datetime,
         exclude: frozenset[str] = frozenset(),
-        searches: tuple[str, ...] = (),
+        searches: Callable[[], tuple[str, ...]] | None = None,
         search: bool = True,
     ) -> Corroboration: ...
 
@@ -83,13 +85,15 @@ class Corroborator:
         have: list[StoredEvidence],
         now: datetime,
         exclude: frozenset[str] = frozenset(),
-        searches: tuple[str, ...] = (),
+        searches: Callable[[], tuple[str, ...]] | None = None,
         search: bool = True,
     ) -> Corroboration:
         """At most MAX_ADDED articles from outlets the story lacks. `exclude`: evidence our
-        stories already cite, which can't corroborate a new one. `searches`: the perspective
-        step's questions as searches (Deep, ADR 0060), run after the angle's, each held to the
-        same limits, until enough is found. `search` False (Quick): stored articles only."""
+        stories already cite, which can't corroborate a new one. `searches`: gives the
+        perspective step's searches (Deep, ADR 0060), called only once a search is about to
+        run, so stored articles that suffice, or no search provider, cost no model call; they
+        run after the angle's, each held to the same limits, until enough is found. `search`
+        False (Quick): stored articles only."""
         owned = {_site(e.item.url) for e in have}
         wanted = [s for s in self._outlets if s not in owned]
         if not wanted:
@@ -103,7 +107,9 @@ class Corroborator:
             return Corroboration(tuple(found), ())
         hosts = self._hosts(wanted)
         notes: list[str] = []
-        queries = dict.fromkeys(" ".join(q.split())[:MAX_QUERY_CHARS] for q in (angle, *searches))
+        searched: list[str] = []
+        more = searches() if searches is not None else ()
+        queries = dict.fromkeys(" ".join(q.split())[:MAX_QUERY_CHARS] for q in (angle, *more))
         for query in (q for q in queries if q):
             if len(found) >= MAX_ADDED or owned >= set(wanted):
                 break  # enough, or every outlet it lacked is found: spend no more searches
@@ -112,8 +118,9 @@ class Corroborator:
             except SearchError as exc:  # out of budget, or the provider failed: stop searching
                 notes.append(f"corroboration search: {exc}")
                 break
+            searched.append(query)
             self._take(hits, hosts, owned, wanted, subjects, exclude, found, notes, now)
-        return Corroboration(tuple(found), tuple(notes))
+        return Corroboration(tuple(found), tuple(notes), tuple(searched))
 
     def _take(
         self,

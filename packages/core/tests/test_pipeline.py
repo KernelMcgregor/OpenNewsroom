@@ -1,7 +1,7 @@
 """The per-story pipeline on the real city-hall pack: scout -> desk -> writer -> verifier (with
 up to two revisions) -> story file + ledger, every step logged. Model answers are scripted."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -803,12 +803,14 @@ class _FakeCorroborator:
         self.options: list[tuple[tuple[str, ...], bool]] = []  # searches, may it search
 
     def find(self, angle: str, subjects: tuple[str, ...], have: list[Any], now: Any,
-             exclude: frozenset[str] = frozenset(), searches: tuple[str, ...] = (),
+             exclude: frozenset[str] = frozenset(),
+             searches: Callable[[], tuple[str, ...]] | None = None,
              search: bool = True) -> Any:  # fmt: skip
         from newsroom_agents.corroborate import Corroboration
 
         self.asked.append((angle, subjects, [e.id for e in have]))
-        self.options.append((searches, search))
+        # As the real one: the perspective step is asked only when a search would run.
+        self.options.append((searches() if searches and search else (), search))
         text = "The mayor may present a new plan."
         ids = tuple(_store(self.engine, u, "article", "medium", f"Outlet {n}", text)
                     for n, u in enumerate(self.urls))  # fmt: skip

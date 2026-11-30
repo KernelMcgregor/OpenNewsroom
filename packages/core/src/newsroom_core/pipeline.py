@@ -578,14 +578,17 @@ class Pipeline:
             return candidate, decision, evidence, nothing, False
         assert decision.angle  # checked by the caller
         depth = self._research().depth or "standard"
-        searches = (
-            self._perspective_searches(candidate, decision, used, now) if depth == "deep" else ()
-        )
+
+        def searches() -> tuple[str, ...]:  # asked only when corroboration is about to search
+            return self._perspective_searches(candidate, decision, used, now)
+
         found = self.corroborator.find(decision.angle, candidate.entities, used, now,
-                                       exclude=frozenset(cited), searches=searches,
+                                       exclude=frozenset(cited),
+                                       searches=searches if depth == "deep" else None,
                                        search=depth != "quick")  # fmt: skip
         self.events.record(_candidate_key(candidate), "corroborated", now,
-                           evidence=list(found.evidence_ids), notes=list(found.notes))  # fmt: skip
+                           evidence=list(found.evidence_ids), notes=list(found.notes),
+                           searched=list(found.searched))  # fmt: skip
         added = [e for e in map(self.store.get, found.evidence_ids) if e is not None]
         if not added:
             return candidate, decision, evidence, nothing, True
@@ -605,9 +608,9 @@ class Pipeline:
         now: datetime,
     ) -> tuple[str, ...]:
         """Deep (ADR 0060): the perspective step's searches, for corroboration to run after the
-        angle's, when it searches at all. Logged on the candidate with every question, whether
-        or not a search runs. A failed answer only loses the searches; an outage or a spent
-        budget is the run's to handle, as for every model step."""
+        angle's; it calls this only when it's about to search. Logged on the candidate with
+        every question. A failed answer only loses the searches; an outage or a spent budget
+        is the run's to handle, as for every model step."""
         if self.perspectivist is None:
             return ()
         assert decision.angle  # checked by the caller

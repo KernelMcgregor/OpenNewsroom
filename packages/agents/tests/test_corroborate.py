@@ -254,8 +254,9 @@ def test_deep_runs_each_perspective_search_after_the_angle_until_enough(
 ) -> None:
     search = QueriedSearch({"parks board response": ["https://www.herald.example/ruiz"]})
     c = Corroborator(search, FakeArticles(), SOURCES, INDEX, store)
+    more = ("parks board  response", "x" * 400, "never reached")
     found = c.find("Ana Ruiz is resigning", ("person/ana-ruiz",), _have(store), NOW,
-                   searches=("parks board  response", "x" * 400, "never reached"))  # fmt: skip
+                   searches=lambda: more)  # fmt: skip
     assert len(found.evidence_ids) == 1
     # The angle first, then each perspective's search, whitespace tidied; the one outlet it
     # lacked is found, so no more searches are spent.
@@ -266,7 +267,7 @@ def test_perspective_searches_are_capped(store: EvidenceStore) -> None:
     search = QueriedSearch({})
     c = Corroborator(search, FakeArticles(), SOURCES, INDEX, store)
     c.find("Ana Ruiz is resigning", ("person/ana-ruiz",), _have(store), NOW,
-           searches=("x" * 400,))  # fmt: skip
+           searches=lambda: ("x" * 400,))  # fmt: skip
     assert search.asked == ["Ana Ruiz is resigning", "x" * 300]
 
 
@@ -274,7 +275,7 @@ def test_a_spent_budget_stops_the_perspective_searches(store: EvidenceStore) -> 
     search = QueriedSearch({}, fail_after=1)
     c = Corroborator(search, FakeArticles(), SOURCES, INDEX, store)
     found = c.find("Ana Ruiz is resigning", ("person/ana-ruiz",), _have(store), NOW,
-                   searches=("one", "two", "three"))  # fmt: skip
+                   searches=lambda: ("one", "two", "three"))  # fmt: skip
     assert search.asked == ["Ana Ruiz is resigning"] and "budget" in found.notes[0]
 
 
@@ -282,5 +283,24 @@ def test_quick_never_searches(store: EvidenceStore) -> None:
     search = QueriedSearch({"Ana Ruiz is resigning": ["https://www.herald.example/ruiz"]})
     c = Corroborator(search, FakeArticles(), SOURCES, INDEX, store)
     found = c.find("Ana Ruiz is resigning", ("person/ana-ruiz",), _have(store), NOW,
-                   searches=("one",), search=False)  # fmt: skip
+                   searches=lambda: ("one",), search=False)  # fmt: skip
     assert search.asked == [] and found.evidence_ids == ()
+
+
+def test_the_perspective_step_is_asked_only_when_a_search_will_run(store: EvidenceStore) -> None:
+    """Stored articles that corroborate, or no search provider: no model call is spent."""
+    asked: list[str] = []
+
+    def perspectives() -> tuple[str, ...]:
+        asked.append("asked")
+        return ("one",)
+
+    no_search = Corroborator(None, FakeArticles(), SOURCES, INDEX, store)
+    no_search.find("Ana Ruiz is resigning", ("person/ana-ruiz",), _have(store), NOW,
+                   searches=perspectives)  # fmt: skip
+    assert asked == []
+    search = QueriedSearch({})
+    c = Corroborator(search, FakeArticles(), SOURCES, INDEX, store)
+    found = c.find("Ana Ruiz is resigning", ("person/ana-ruiz",), _have(store), NOW,
+                   searches=perspectives)  # fmt: skip
+    assert asked == ["asked"] and found.searched == ("Ana Ruiz is resigning", "one")
