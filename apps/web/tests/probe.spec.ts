@@ -478,3 +478,77 @@ test("without the voice presets, step 1 still starts", async ({ page }) => {
   await expect(page.getByRole("radio", { name: "Let the probe decide" })).toBeChecked();
   await expect(page.getByRole("radio", { name: "Wire" })).toHaveCount(0);
 });
+
+const LONG_SAMPLE =
+  "I went to the hearing expecting a fight, and I got one. The council spent two hours on a " +
+  "bike lane that costs less than the coffee budget. That tells you something about priorities.";
+
+test("your own writing: pasted samples are sent instead of a preset", async ({ page }) => {
+  test.slow(); // step 1 is a long form; tight under parallel workers
+  const sent = await mockProbe(page);
+  await page.goto("/beats/new");
+  await page.getByLabel("Name it").fill("Hill Club Racing");
+  await page.getByLabel("Describe your beat in your own words").fill("Our cycling club's racing.");
+  await page.getByRole("radio", { name: "Your own writing" }).click();
+  const start = page.getByRole("button", { name: "Start" });
+  await expect(start).toBeDisabled();
+  await expect(page.getByText("Paste at least 2 samples of writing.")).toBeVisible();
+  await page.getByRole("textbox", { name: "Sample 1" }).fill(LONG_SAMPLE);
+  await page.getByRole("textbox", { name: "Sample 2" }).fill("A short one.");
+  await expect(page.getByText(/about 60 words between them/)).toBeVisible();
+  await page.getByRole("button", { name: "Add another sample" }).click();
+  await page.getByRole("textbox", { name: "Sample 3" }).fill(LONG_SAMPLE);
+  await page.getByRole("button", { name: "Remove sample 2" }).click();
+  await expect(page.getByRole("textbox", { name: "Sample 3" })).toHaveCount(0);
+  await expect(start).toBeEnabled();
+  await shoot(page, "probe-name-samples");
+  await start.click();
+  await expect(page.getByText("What should this beat never cover?")).toBeVisible();
+  expect(sent[0]?.body).toEqual({
+    name: "Hill Club Racing",
+    description: "Our cycling club's racing.",
+    settings: { voice_samples: [LONG_SAMPLE, LONG_SAMPLE] },
+  });
+});
+
+test("a voice question takes exactly one of its choices", async ({ page }) => {
+  const sent = await mockProbe(page);
+  const choice = {
+    id: "pr_3",
+    name: "Hill Club Racing",
+    description: "Our cycling club's racing.",
+    status: "asking",
+    asked: 0,
+    max_questions: 8,
+    answered: [],
+    question: {
+      id: "q1",
+      slot: "audience_voice",
+      mode: "choice",
+      text: 'Your samples use "I" in some places and not others. Should stories be written in the first person or the third?',
+      chips: ["First person", "Third person"],
+    },
+    slots: slots(),
+    settings: SETTINGS,
+    publishes_alone: false,
+    examples: [],
+    beat: null,
+    problems: [],
+  };
+  await page.route(`${API}/probes/pr_3**`, (route) => {
+    if (route.request().method() === "POST") {
+      sent.push({ path: "/api/probes/pr_3/answers", body: route.request().postDataJSON() });
+    }
+    return route.fulfill({ json: choice });
+  });
+  await page.goto("/beats/new?probe=pr_3");
+  await expect(page.getByText("Choose one.")).toBeVisible();
+  await expect(page.getByLabel("In your own words")).toHaveCount(0);
+  await page.getByText("First person", { exact: true }).click();
+  await page.getByText("Third person", { exact: true }).click();
+  await expect(page.getByRole("radio", { name: "First person" })).not.toBeChecked();
+  await expect(page.getByRole("radio", { name: "Third person" })).toBeChecked();
+  await shoot(page, "probe-voice-choice");
+  await page.getByRole("button", { name: "Answer", exact: true }).click();
+  await expect.poll(() => sent.at(-1)?.body).toEqual({ question_id: "q1", answer: "Third person" });
+});

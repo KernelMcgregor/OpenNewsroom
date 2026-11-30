@@ -8,7 +8,9 @@
 export type Channel = "site_markdown" | "x_thread" | "webhook";
 
 export interface StepSettings {
+  /** A preset's slug, or CUSTOM while the owner pastes samples of their own (ADR 0057). */
   voice?: string;
+  voice_samples?: string[];
   audience?: string;
   editorial_line?: string;
   single_source_briefs?: boolean;
@@ -21,9 +23,32 @@ export interface StepSettings {
   publish?: Channel[];
 }
 
+/** The voice choice that means "my own writing": never sent; the samples are (ADR 0057). */
+export const CUSTOM = "custom";
+export const MIN_SAMPLES = 2;
+export const MAX_SAMPLES = 5;
+const MAX_SAMPLE_WORDS = 800;
+const MIN_WORDS = 60; // what a voice needs to be measured (ADR 0054); the API checks exactly
+
+const words = (text: string) => text.split(/\s+/).filter(Boolean).length;
+
+/** Why the pasted samples can't start a beat yet, or null. The desk API has the last word. */
+export function samplesProblem(settings: StepSettings): string | null {
+  if (settings.voice !== CUSTOM) return null;
+  const samples = (settings.voice_samples ?? []).map((s) => s.trim()).filter(Boolean);
+  if (samples.length < MIN_SAMPLES) return `Paste at least ${MIN_SAMPLES} samples of writing.`;
+  if (samples.length > MAX_SAMPLES) return `Use at most ${MAX_SAMPLES} samples.`;
+  if (samples.some((s) => words(s) > MAX_SAMPLE_WORDS))
+    return `Keep each sample under ${MAX_SAMPLE_WORDS} words.`;
+  if (samples.reduce((n, s) => n + words(s), 0) < MIN_WORDS)
+    return `The samples need about ${MIN_WORDS} words between them to show a voice.`;
+  return null;
+}
+
 /** What each setting is until the owner changes it. */
 export const DEFAULTS = {
   voice: "",
+  voice_samples: [] as string[],
   audience: "",
   editorial_line: "",
   single_source_briefs: false,
@@ -67,6 +92,13 @@ export function toSend(settings: StepSettings): StepSettings | null {
     else delete out.audience;
   }
   if (out.editorial_line !== undefined) out.editorial_line = out.editorial_line.trim();
+  if (out.voice === CUSTOM) {
+    // The owner's own writing: the samples go, never the marker (ADR 0057).
+    out.voice_samples = (out.voice_samples ?? []).map((s) => s.trim()).filter(Boolean);
+    delete out.voice;
+  } else {
+    delete out.voice_samples; // pasted, then a preset chosen after all
+  }
   if (out.voice === "") delete out.voice;
   return Object.keys(out).length > 0 ? out : null;
 }
