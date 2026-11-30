@@ -31,21 +31,54 @@ MAX_SAMPLE_WORDS = 800
 MAX_QUESTIONS = 2
 
 # A markdown heading's marks, a bare "#" line included: either would end a style section.
+_VOICE_SECTION = re.compile(r"^(## Voice[ \t]*\n)(.*?)(?=^##?\s|\Z)", re.MULTILINE | re.DOTALL)
 _HEADING = re.compile(r"^[ \t]*#+(?:[ \t]+|$)", re.MULTILINE)
 About = Literal["point_of_view", "opinion"]  # all a voice question may be about
 
-# What code asks when the samples leave a field open and the model asked nothing about it.
-_ASK: dict[About, tuple[str, tuple[str, ...]]] = {
+# The question for a field the samples leave open: its text, and each choice with the value it
+# settles. The probe asks these, and answers them in code (ADR 0057).
+CHOICES: dict[About, tuple[str, dict[str, str]]] = {
     "point_of_view": (
-        "Your samples use 'I' in some places and not others. Should stories use the first person?",
-        ("Yes, first person", "No, third person"),
+        "Your samples use \"I\" in some places and not others. Should stories be written in the "
+        "first person or the third?",
+        {"First person": "first", "Third person": "third"},
     ),
     "opinion": (
-        "Some samples argue a side and some don't. Should news stories argue a view, or only "
-        "labelled opinion pieces?",
-        ("Only labelled opinion pieces", "News stories may argue", "Neither: report only"),
+        "Some samples argue a side and some just report. What should this beat's stories do?",
+        {"Argue a view, labelled Opinion": "opinion",
+         "Explain without taking sides, labelled Analysis": "analysis",
+         "Just report the news": "none"},
     ),
-}
+}  # fmt: skip
+# Words in an answer typed in the owner's own words, and the value each points to.
+_KEYWORDS: dict[About, dict[str, str]] = {
+    "point_of_view": {"first": "first", "third": "third"},
+    "opinion": {"argue": "opinion", "opinion": "opinion", "explain": "analysis",
+                "analysis": "analysis", "report": "none", "neutral": "none"},
+}  # fmt: skip
+
+
+_NEGATION = re.compile(
+    r"\b(?:no|not|never|none|nor|without|instead|rather|don't|dont|"
+    r"doesn't|won't|isn't|shouldn't|can't|cannot)\b|n't\b"
+)
+
+
+def choice_for(about: About, answer: str) -> str | None:
+    """The value an answer to a CHOICES question settles: the one choice it names, else the one
+    value its words point to; None when it names none, or more than one, or when words outside
+    the choices negate anything ("no opinion" mustn't settle Opinion): then the owner chooses."""
+    said = answer.casefold()
+    rest = said
+    for chip in CHOICES[about][1]:
+        rest = rest.replace(chip.casefold(), " ")
+    if _NEGATION.search(rest):
+        return None
+    named = {v for chip, v in CHOICES[about][1].items() if chip.casefold() in said}
+    if not named:
+        words = re.findall(r"[a-z]+", said)
+        named = {v for w, v in _KEYWORDS[about].items() if w in words}
+    return next(iter(named)) if len(named) == 1 else None
 
 
 class VoiceDraftError(ValueError):
@@ -65,6 +98,7 @@ class VoiceDraft:
     fingerprint: VoiceFingerprint
     questions: tuple[VoiceQuestion, ...]
     dropped: tuple[str, ...]  # bullets the copy guard took out
+    open: tuple[About, ...] = ()  # the fields the samples left open, its lines left out
 
 
 def check_samples(samples: list[str]) -> list[str]:
@@ -130,7 +164,28 @@ class VoiceDrafter:
         if opinion == "unclear":
             open_fields.append("opinion")
         return VoiceDraft(style, fingerprint, _questions(out["questions"], open_fields, joined),
-                          tuple(dropped))  # fmt: skip
+                          tuple(dropped), tuple(open_fields))  # fmt: skip
+
+
+_LINES: dict[About, dict[str, str]] = {
+    "point_of_view": {v: f"- Point of view: {v} person" for v in ("first", "third")},
+    "opinion": {v: f"- Opinion: {v}" for v in ("none", "analysis", "opinion")},
+}  # fmt: skip
+
+
+def settle(style: str, about: About, value: str) -> str:
+    """The drafted style with an open field settled (the owner's answer, ADR 0057): its line put
+    first under `## Voice`, replacing any line for the same field."""
+    line = _LINES[about][value]
+    key = line.split(":")[0].casefold()
+    match = _VOICE_SECTION.search(style)
+    if match is None:
+        return f"## Voice\n{line}\n\n{style}"
+    # Only the Voice section changes: the samples under Example articles stay exactly as given.
+    kept = [ln for ln in match.group(2).split("\n")
+            if not (sets_voice_field(ln) and ln.casefold().startswith(key))]  # fmt: skip
+    body = "\n".join([line, *kept])
+    return style[: match.start(2)] + body + style[match.end(2) :]
 
 
 def _questions(
@@ -143,7 +198,8 @@ def _questions(
                                         tuple(" ".join(c.split()) for c in q["chips"]))
               for q in reversed(asked)  # the first one asked about a field wins
               if not copied(" ".join([q["text"], *q["chips"]]), samples)}  # fmt: skip
-    return tuple(theirs.get(f) or VoiceQuestion(f, *_ASK[f]) for f in open_fields)
+    return tuple(theirs.get(f) or VoiceQuestion(f, CHOICES[f][0], tuple(CHOICES[f][1]))
+                 for f in open_fields)  # fmt: skip
 
 
 _BULLET = {"type": "string", "minLength": 1, "maxLength": 200}

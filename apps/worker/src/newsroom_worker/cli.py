@@ -97,6 +97,14 @@ def main(argv: list[str] | None = None) -> int:
     # The step-1 settings (ADR 0052): each one given is yours, and never asked about.
     chosen = probe.add_argument_group("settings (each one you give is yours, never asked about)")
     chosen.add_argument("--voice", help="a voice preset (see: newsroom voices list)")
+    chosen.add_argument(
+        "--sample",
+        dest="voice_samples",
+        action="append",
+        type=Path,
+        metavar="FILE",
+        help="a custom voice instead of a preset: a file of writing you like; give 2 to 5",
+    )
     chosen.add_argument("--audience", help="who the stories are for")
     chosen.add_argument(
         "--line", dest="editorial_line", help='the editorial line in your words; "" for neutral'
@@ -767,7 +775,8 @@ def run_beat_command(args: argparse.Namespace) -> int:
         home.engine.dispose()
 
 
-SETTING_ARGS = ("voice", "audience", "editorial_line", "single_source_briefs", "auto_write",
+SETTING_ARGS = ("voice", "voice_samples", "audience", "editorial_line", "single_source_briefs",
+                "auto_write",
                 "humanize", "schedule", "max_stories_per_day", "fast_lane", "approval",
                 "publish")  # fmt: skip
 
@@ -781,6 +790,8 @@ def _probe_settings(args: argparse.Namespace) -> Settings | None:
         if not 1 <= hours <= 23:
             raise ValueError("--every takes 1 to 23 hours, or a cron")
         given["schedule"] = f"0 */{hours} * * *" if hours > 1 else "0 * * * *"
+    if "voice_samples" in given:  # files, read here: a custom voice's samples (ADR 0057)
+        given["voice_samples"] = [p.read_text("utf-8") for p in given["voice_samples"]]
     return Settings.model_validate(given) if given else None
 
 
@@ -847,8 +858,14 @@ def _ask_questions(session: ProbeSession) -> bool:
             break
         if reply.isdigit() and 1 <= int(reply) <= len(question.chips):
             reply = question.chips[int(reply) - 1]
-        if reply:
+        if not reply:
+            continue
+        try:
             session.answer(question.id, reply)
+        except ProbeError as exc:
+            if question.mode != "choice":
+                raise
+            print(exc)  # a custom voice's question takes one of its choices: ask again
     return True
 
 

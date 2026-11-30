@@ -223,3 +223,21 @@ def test_every_takes_one_to_twenty_three_hours() -> None:
         args = argparse.Namespace(**{k: (hours if k == "schedule" else None) for k in SETTING_ARGS})
         with pytest.raises(ValueError, match="1 to 23"):
             _probe_settings(args)
+
+
+def test_sample_files_become_a_custom_voice_s_samples(tmp_path: Path) -> None:
+    """ADR 0057: --sample FILE, given 2 to 5 times, reads each file as a sample."""
+    import argparse
+
+    from newsroom_worker.cli import SETTING_ARGS, _probe_settings
+
+    files = []
+    for n in (1, 2):
+        path = tmp_path / f"s{n}.txt"
+        path.write_text(f"Sample {n} text.\n", encoding="utf-8")
+        files.append(path)
+    args = argparse.Namespace(**{k: (files if k == "voice_samples" else None)
+                                 for k in SETTING_ARGS})  # fmt: skip
+    settings = _probe_settings(args)
+    assert settings is not None and settings.voice_samples == ["Sample 1 text.\n",
+                                                               "Sample 2 text.\n"]  # fmt: skip

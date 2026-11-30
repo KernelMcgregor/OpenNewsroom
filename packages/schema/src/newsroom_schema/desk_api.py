@@ -218,7 +218,10 @@ class ProbeQuestion(BaseModel):
     """
     The profile slot it asks about
     """
-    mode: Literal["open", "confirm", "edge_case"]
+    mode: Literal["open", "confirm", "edge_case", "choice"]
+    """
+    choice: pick one of the chips (a custom voice's question, ADR 0057)
+    """
     text: str
     chips: list[str]
 

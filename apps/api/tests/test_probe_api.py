@@ -350,3 +350,34 @@ def test_a_probe_starts_with_the_owners_settings(home: Home) -> None:
     gated = _post(client, "/api/probes", {"name": "Cage Notes", "description": "UFC news",
                                           "settings": gate}).json()  # fmt: skip
     assert gated["publishes_alone"] is True
+
+
+def test_a_probe_with_a_custom_voice_asks_its_choices_first(home: Home) -> None:
+    """ADR 0057: samples on step 1 are drafted into a voice; what they leave open is asked
+    first, as a choice, and a choice that names none is refused with what to choose."""
+    samples = [
+        "I went to the hearing expecting a fight, and I got one. The council spent two hours on "
+        "a bike lane that costs less than the coffee budget. That tells you about priorities.",
+        "The library board will meet on Tuesday to vote on a new branch schedule, according to "
+        "its agenda. The change would cut Sunday hours at two branches, the board said.",
+    ]
+    voice = {"point_of_view": "mixed", "formality": "plain", "opinion": "none",
+             "voice": ["Short sentences.", "Plain words."],
+             "rules": ["Attribute every fact.", "One idea per sentence."],
+             "questions": []}  # fmt: skip
+    client, _ = _client(home, {"probe.draft": [_guesses(NO_SCOPE_OUT)], "voice.draft": [voice],
+                               "probe.ask": _question})  # fmt: skip
+    start = {"name": "Branch Lines", "description": "Libraries",
+             "settings": {"voice_samples": samples}}  # fmt: skip
+    probe = _post(client, "/api/probes", start).json()
+    question = probe["question"]
+    assert (question["mode"], question["chips"]) == ("choice", ["First person", "Third person"])
+    voice_line = next(s for s in probe["settings"] if s["name"] == "voice")
+    assert "your own voice" in voice_line["sentence"] and "still open" in voice_line["sentence"]
+    path = f"/api/probes/{probe['id']}/answers"
+    bad = _post(client, path, {"question_id": question["id"], "answer": "both"})
+    assert bad.status_code in (409, 422) and "choose one" in bad.json()["detail"]
+    after = _post(client, path, {"question_id": question["id"], "answer": "Third person"}).json()
+    assert after["question"]["mode"] != "choice"
+    one = _post(client, "/api/probes", {"name": "X", "settings": {"voice_samples": samples[:1]}})
+    assert one.status_code == 422

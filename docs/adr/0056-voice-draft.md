@@ -3,7 +3,7 @@
 Date: 2026-11-30
 
 ## Status
-Accepted. Step 9 of `docs/beat-settings.md`, third part: the `voice-draft` task and its evals. The probe's use of it (custom samples on step 1, the fingerprint on the beat, the questions), humanize anchored to the fingerprint, and the paste field follow in their own changes.
+Accepted; narrowed by ADR 0057 (the probe asks its own fixed choices, not `VoiceDraft.questions`). Step 9 of `docs/beat-settings.md`, third part: the `voice-draft` task and its evals. The probe's use of it (custom samples on step 1, the fingerprint on the beat, the questions), humanize anchored to the fingerprint, and the paste field follow in their own changes.
 
 ## Context
 A custom voice is built from two to five samples of writing the owner likes. Its fingerprint is measured in code (ADR 0054) and its words are kept out of stories by the copy guard (ADR 0055). Something still has to say, in words a writer can follow, how the samples sound: their point of view, formality and stance, and the rules that keep a writer in that voice. And when the samples disagree, someone has to ask rather than guess.
