@@ -26,8 +26,21 @@ def test_case_punctuation_and_entities_dont_hide_a_copy() -> None:
         "The bus-plan passed... but only just!",
         "The&#32;bus plan passed, but&nbsp;only just.",
         "The bus plan passed, but only\njust.",
+        "The bus pl\u200ban passed, but on\u00adly just.",  # zero-width space, soft hyphen
+        "The bus plan passed, but \uff4fnly just.",  # a full-width letter
+        "'The bus plan passed, but only just'",  # single quote marks around it
     ):
         assert copied(disguised, EXAMPLES), disguised
+
+
+def test_curly_and_straight_apostrophes_are_one_mark() -> None:
+    """Adversarial: models often write a curly apostrophe; examples may have either."""
+    straight = "The council's own vote went against the mayor that night."
+    curly = "The council\u2019s own vote went against the mayor that night."
+    assert copied(curly, straight) == [
+        "The council\u2019s own vote went against the mayor that night"
+    ]
+    assert copied(straight, curly) == ["The council's own vote went against the mayor that night"]
 
 
 def test_words_the_evidence_also_says_are_the_evidence_s() -> None:
