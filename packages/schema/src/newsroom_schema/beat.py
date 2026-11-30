@@ -51,7 +51,7 @@ class Research(BaseModel):
     )
     depth: Literal["quick", "standard", "deep"] | None = "standard"
     """
-    quick: stored articles only, no web search. standard (the default): corroboration with up to one search on the angle (ADR 0030). deep: also the perspective step, ported from STORM, and up to one search per perspective's question, inside searches_per_day, only when corroboration would search.
+    quick: corroboration reads stored articles only, with no web search of its own (the scout's search seeds still run). standard (the default): corroboration with up to one search on the angle (ADR 0030). deep: also the perspective step, ported from STORM, and up to one search per perspective's question, inside searches_per_day, only when corroboration would search.
     """
     perspectives: Literal["full_picture", "lean_to_line", "mostly_our_side"] | None = "full_picture"
     """

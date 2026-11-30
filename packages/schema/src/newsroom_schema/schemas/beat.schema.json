@@ -92,7 +92,7 @@
       "additionalProperties": false,
       "properties": {
         "depth": {
-          "description": "quick: stored articles only, no web search. standard (the default): corroboration with up to one search on the angle (ADR 0030). deep: also the perspective step, ported from STORM, and up to one search per perspective's question, inside searches_per_day, only when corroboration would search.",
+          "description": "quick: corroboration reads stored articles only, with no web search of its own (the scout's search seeds still run). standard (the default): corroboration with up to one search on the angle (ADR 0030). deep: also the perspective step, ported from STORM, and up to one search per perspective's question, inside searches_per_day, only when corroboration would search.",
           "enum": ["quick", "standard", "deep"],
           "default": "standard"
         },
