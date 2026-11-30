@@ -1,0 +1,42 @@
+Open Newsroom
+Copyright the Open Newsroom contributors. Licensed under the terms in LICENSE.
+
+This project adapts ideas, methods and text from the following MIT-licensed projects. Each file
+that adapts one names it, with its copyright line, in its header. Their notices:
+
+----------------------------------------------------------------------------------------------
+blader/humanizer — https://github.com/blader/humanizer
+Copyright (c) 2025 Siqi Chen
+Used for: the humanize step's procedure (docs/beat-settings.md; prompts/humanize/).
+
+adelaidasofia/humanizer — https://github.com/adelaidasofia/humanizer (a fork of the above)
+Copyright (c) 2025 Siqi Chen (the fork's licence carries the original notice)
+Used for: the density pre-check that picks a light, mixed or full pass, and the voice
+fingerprint's features (packages/agents/src/newsroom_agents/tells.py; later, fingerprint.py).
+
+conorbronsdon/avoid-ai-writing — https://github.com/conorbronsdon/avoid-ai-writing
+Copyright (c) 2026 Conor Bronsdon
+Used for: the weighted, length-normalised tells score (packages/agents/src/newsroom_agents/
+tells.py).
+
+Each is distributed under the MIT License:
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy of this
+  software and associated documentation files (the "Software"), to deal in the Software
+  without restriction, including without limitation the rights to use, copy, modify, merge,
+  publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons
+  to whom the Software is furnished to do so, subject to the following conditions:
+
+  The above copyright notice and this permission notice shall be included in all copies or
+  substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+  INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR
+  PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE
+  FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+  OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+  DEALINGS IN THE SOFTWARE.
+
+Wikipedia's "Signs of AI writing" (https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing)
+is CC BY-SA and is cited, never copied: pattern descriptions here are written in our own words.
+----------------------------------------------------------------------------------------------

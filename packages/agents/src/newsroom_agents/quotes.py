@@ -69,6 +69,15 @@ def decode(text: str) -> str:
     return unicodedata.normalize("NFKC", html.unescape(text).replace(chr(0xB4), "'"))
 
 
+def quote_spans(text: str) -> list[tuple[int, int]]:
+    """Where a source's words are in some decoded text (after `decode`): every quoted span,
+    marks included, and every blockquote line, as (start, end) offsets. By position, so the
+    same words outside the quote are never mistaken for it."""
+    spans = [m.span() for m in _QUOTES.finditer(text)]
+    spans += [m.span() for m in _BLOCKQUOTE.finditer(text)]
+    return sorted(spans)
+
+
 def extract_quotes(text: str) -> list[str]:
     """Every quoted span, in order, exactly as written (after `decode`)."""
     return [_group(m) for m in _QUOTES.finditer(decode(text))]
