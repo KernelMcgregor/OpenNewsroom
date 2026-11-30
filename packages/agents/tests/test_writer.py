@@ -169,3 +169,18 @@ def test_only_a_first_draft_carries_an_outline() -> None:
     write, revise = model.tasks
     assert "outline" in write.schema["properties"]
     assert "outline" not in revise.schema["properties"]
+
+
+def test_with_a_stored_outline_the_writer_follows_it_as_data() -> None:
+    """The outline and notes are model output about the material: data blocks, never
+    instructions, and never citable. The draft no longer writes its own outline (ADR 0042)."""
+    from dataclasses import replace
+
+    w, model = writer({"writer.write": [ANSWER]})
+    w.write(replace(BRIEF, notes="From ev_a:\n- Moved.", outline="Lede: Moved.\n1. Date [ev_a]"))
+    [task] = model.tasks
+    assert [u.id for u in task.data][:3] == ["angle", "notes", "outline"]
+    assert "outline" not in task.schema["properties"]
+    assert "Lede: Moved." not in task.system + task.request
+    via = task.schema["properties"]["claims"]["items"]["properties"]["via"]["items"]["enum"]
+    assert "outline" not in via and "notes" not in via

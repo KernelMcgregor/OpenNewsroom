@@ -3,7 +3,7 @@
 Date: 2026-11-27
 
 ## Status
-Accepted
+Accepted. The outline's place is superseded by ADR 0042: it's now its own step, kept with the story, and this first-field outline is the fallback when that step fails.
 
 ## Context
 The spec's writing-quality section calls for story-type templates that live in the beat pack ("for breaking news, an inverted pyramid with the key fact in the first sentence; for previews, matchup stakes and data") and an outline step, in which the writer proposes a lede and structure before drafting.

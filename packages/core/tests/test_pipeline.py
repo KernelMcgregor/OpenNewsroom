@@ -890,7 +890,7 @@ NOTES = {
 }  # fmt: skip
 
 
-def _researched(setup, notes: list[dict[str, Any]]):  # type: ignore[no-untyped-def]
+def _researched(setup, notes: list[dict[str, Any]], outline: list[dict[str, Any]] | None = None):  # type: ignore[no-untyped-def]
     pack, engine, _ = setup
     store = EvidenceStore(engine)
     assert pack.sources.x_fixture
@@ -900,19 +900,21 @@ def _researched(setup, notes: list[dict[str, Any]]):  # type: ignore[no-untyped-
         .sweep(datetime(2026, 11, 24, tzinfo=UTC), NOW)
         .candidates
     )
-    model = ScriptedModel(
-        {"desk.decide": [PITCH], "writer.write": [STORY], "research.notes": notes}
-    )
-    pipeline = Pipeline.open(pack, engine, model, model, notes=model)
-    return pipeline.process(candidate, NOW), engine
+    answers = {"desk.decide": [PITCH], "writer.write": [STORY], "research.notes": notes}
+    model = ScriptedModel({**answers, "outline": outline or []})
+    planner = model if outline is not None else None
+    pipeline = Pipeline.open(pack, engine, model, model, notes=model, outline=planner)
+    return pipeline.process(candidate, NOW), engine, model
 
 
 def test_every_story_keeps_its_research_notes_beside_its_row(setup) -> None:  # type: ignore[no-untyped-def]
     from newsroom_memory.research import ResearchStore
 
-    result, engine = _researched(setup, [NOTES])
+    result, engine, _ = _researched(setup, [NOTES])
     assert result.action == "queued"
-    kept = ResearchStore(engine).get(result.story_id)
+    research = ResearchStore(engine).get(result.story_id)
+    assert research is not None and research.outline is None
+    kept = research.notes
     assert kept is not None
     assert [s["id"] for s in kept["sources"]] == [COUNCIL, MAYOR]
     # A quote its source doesn't hold is dropped, and said so.
@@ -928,7 +930,7 @@ def test_every_story_keeps_its_research_notes_beside_its_row(setup) -> None:  # 
 def test_unusable_notes_never_cost_the_story(setup) -> None:  # type: ignore[no-untyped-def]
     from newsroom_memory.research import ResearchStore
 
-    result, engine = _researched(setup, [])  # no answer: a model error
+    result, engine, _ = _researched(setup, [])  # no answer: a model error
     assert result.action == "queued"
     assert ResearchStore(engine).get(result.story_id) is None
     history = EventLog(engine).history(result.story_id)
@@ -938,13 +940,64 @@ def test_unusable_notes_never_cost_the_story(setup) -> None:  # type: ignore[no-
 def test_notes_that_cant_be_saved_never_cost_the_story(setup, monkeypatch) -> None:  # type: ignore[no-untyped-def]
     from newsroom_memory.research import ResearchStore
 
-    def broken(*args: Any) -> None:
+    def broken(*args: Any, **kwargs: Any) -> None:
         raise RuntimeError("disk full")
 
     monkeypatch.setattr(ResearchStore, "save", broken)
-    result, engine = _researched(setup, [NOTES])
+    result, engine, _ = _researched(setup, [NOTES])
     assert result.action == "queued"
     assert stored(engine, result.story_id).frontmatter.status == "queued"
     history = EventLog(engine).history(result.story_id)
-    assert [e.status for e in history][-2:] == ["notes_skipped", "queued"]
+    assert [e.status for e in history][-2:] == ["research_not_saved", "queued"]
     assert "disk full" in history[-2].note["reason"]
+
+
+OUTLINE = {
+    "lede": "The full council vote on the transit budget moves to March 12.",
+    "points": [
+        {"text": "The new date, from the council.", "via": [COUNCIL]},
+        {"text": "The committee vote, 7-2.", "via": ["data:votes/5521"]},
+    ],
+}
+
+
+def test_the_outline_is_its_own_step_kept_with_the_story_and_written_from(setup) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_memory.research import ResearchStore
+
+    result, engine, model = _researched(setup, [NOTES], [OUTLINE])
+    assert result.action == "queued"
+    research = ResearchStore(engine).get(result.story_id)
+    assert research is not None and research.notes is not None
+    assert research.outline == OUTLINE
+    plan = next(t for t in model.tasks if t.name == "outline")
+    assert "notes" in [u.id for u in plan.data]  # the notes guide the outline
+    write = next(t for t in model.tasks if t.name == "writer.write")
+    assert [u.id for u in write.data][:3] == ["angle", "notes", "outline"]
+    assert "outline" not in write.schema["properties"]  # no second outline in the draft
+    statuses = [e.status for e in EventLog(engine).history(result.story_id)]
+    assert statuses[:5] == ["planned", "researched", "noted", "outlined", "drafted"]
+
+
+def test_an_unusable_outline_leaves_the_writer_to_outline_its_own(setup) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_memory.research import ResearchStore
+
+    result, engine, model = _researched(setup, [NOTES], [])  # no answer: a model error
+    assert result.action == "queued"
+    research = ResearchStore(engine).get(result.story_id)
+    assert research is not None and research.outline is None
+    write = next(t for t in model.tasks if t.name == "writer.write")
+    assert "outline" in write.schema["properties"]  # drafts its own, as before (ADR 0024)
+    statuses = [e.status for e in EventLog(engine).history(result.story_id)]
+    assert "outline_skipped" in statuses
+
+
+def test_an_outline_with_a_bent_quote_falls_back_to_the_writers_own(setup) -> None:  # type: ignore[no-untyped-def]
+    bent = {**OUTLINE, "lede": '"We will win this vote," the mayor said.'}
+    result, engine, model = _researched(setup, [NOTES], [bent])
+    assert result.action == "queued"
+    write = next(t for t in model.tasks if t.name == "writer.write")
+    assert "outline" in write.schema["properties"]
+    skipped = [
+        e for e in EventLog(engine).history(result.story_id) if e.status == "outline_skipped"
+    ]
+    assert "quote not in its sources" in skipped[0].note["reason"]

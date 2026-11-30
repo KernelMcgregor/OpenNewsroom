@@ -12,7 +12,7 @@ import json
 import os
 import re
 import sys
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 from types import MappingProxyType
@@ -25,6 +25,7 @@ from newsroom_agents.desk import Coverage, Desk
 from newsroom_agents.extractor import ClaimExtractor
 from newsroom_agents.judge import WritingJudge
 from newsroom_agents.models import Model, ModelError, open_models
+from newsroom_agents.outline import Outliner
 from newsroom_agents.pitch import Pitcher
 from newsroom_agents.prompts import load_prompt
 from newsroom_agents.research import Researcher
@@ -245,11 +246,52 @@ def run_notes(cases: list[WriterCase], model: Model) -> Report:
     return Report("notes", prompt.version, _cases_version(EVALS_ROOT / "writer"), results)
 
 
+def run_outline(cases: list[WriterCase], model: Model, notes: Model | None = None) -> Report:
+    """The outline (ADR 0042) on the writer's first-draft briefs, after research notes on
+    `notes` as the pipeline runs them: the lede carries what the case's lede must, and nothing
+    the case keeps out of the story (injected text) is planned. The schema holds every point to
+    the story's own sources, and the outliner rejects a quote they don't hold (an error here)."""
+    prompt = load_prompt("outline")
+    results = []
+    for case in (c for c in cases if c.draft is None):
+        try:
+            outline = Outliner(model, prompt).outline(_with_notes(case.brief, notes))
+        except ModelError as exc:
+            results.append(CaseResult(case.name, False, [f"error: {exc}"]))
+            continue
+        failures = [f"lede is missing {w!r}" for w in case.expect.get("lede_contains", [])
+                    if w.casefold() not in outline.lede.casefold()]  # fmt: skip
+        text = outline.render().casefold()
+        failures += [f"outline mentions {w!r}" for w in case.expect.get("body_excludes", [])
+                     if w.casefold() in text]  # fmt: skip
+        results.append(CaseResult(case.name, not failures, failures, outline.to_json()))
+    version = prompt.version + (f"+notes:{load_prompt('research-notes').version}" if notes else "")
+    return Report("outline", version, _cases_version(EVALS_ROOT / "writer"), results)
+
+
+def _with_notes(brief: Brief, model: Model | None) -> Brief:
+    """The brief with research notes, as the pipeline gives them; without, if they fail."""
+    if model is None:
+        return brief
+    try:
+        notes = Researcher(model, load_prompt("research-notes")).notes(brief)
+    except ModelError:
+        return brief
+    return replace(brief, notes=notes.render())
+
+
 def run_writer(
-    cases: list[WriterCase], model: Model, folder: Path | None = None, judge: Model | None = None
+    cases: list[WriterCase],
+    model: Model,
+    folder: Path | None = None,
+    judge: Model | None = None,
+    notes: Model | None = None,
+    outline: Model | None = None,
 ) -> Report:
     """Each case through the writer (or revise), checked by code, then, with `judge`, graded by
-    the writing judge: a case fails below its `min_scores` (default 3 for each)."""
+    the writing judge: a case fails below its `min_scores` (default 3 for each). With `notes`
+    and `outline`, a first draft is written as the pipeline writes it: research notes, then
+    the stored outline, then the writer drafting from it (ADRs 0041, 0042)."""
     write, revise, edit = (
         load_prompt("writer"),
         load_prompt("writer-revise"),
@@ -257,11 +299,22 @@ def run_writer(
     )
     writer = Writer(model, write, revise, edit)
     judge_prompt = load_prompt("judge-writing")
+    outline_prompt = load_prompt("outline")
     results = []
     for case in cases:
+        planned: dict[str, Any] | None = None
+        brief = case.brief
         try:
             if case.draft is None:
-                draft = writer.write(case.brief)
+                brief = _with_notes(case.brief, notes)
+                if outline is not None:
+                    try:
+                        plan = Outliner(outline, outline_prompt).outline(brief)
+                    except ModelError as exc:  # as the pipeline: the writer outlines its own
+                        planned = {"skipped": str(exc)[:300]}
+                    else:
+                        brief, planned = replace(brief, outline=plan.render()), plan.to_json()
+                draft = writer.write(brief)
             else:
                 draft = writer.revise(case.brief, case.draft, case.problems)
         except ModelError as exc:
@@ -269,6 +322,8 @@ def run_writer(
             continue
         failures = _writer_failures(draft, case)
         output = asdict(draft)
+        if planned is not None:
+            output["outline"] = planned
         if judge is not None:
             try:
                 verdict = WritingJudge(judge, judge_prompt).score(
@@ -280,9 +335,9 @@ def run_writer(
                 if (
                     verdict.issues and case.draft is None
                 ):  # the editor pass, as the pipeline runs it
-                    notes = [f'{i.label}: "{i.sentence}"' for i in verdict.issues]
+                    edits = [f'{i.label}: "{i.sentence}"' for i in verdict.issues]
                     try:
-                        draft = writer.edit(case.brief, draft, notes)
+                        draft = writer.edit(brief, draft, edits)
                         output.update(asdict(draft))
                         output["before_edit"] = {k: getattr(verdict, k) for k in JUDGED}
                         failures = _writer_failures(draft, case)
@@ -297,6 +352,10 @@ def run_writer(
                              for k in JUDGED if output["judge"][k] < mins[k]]  # fmt: skip
         results.append(CaseResult(case.name, not failures, failures, output))
     version = f"{write.version}+{revise.version}"
+    if notes is not None:
+        version += f"+notes:{load_prompt('research-notes').version}"
+    if outline is not None:
+        version += f"+outline:{outline_prompt.version}"
     if judge is not None:
         version += f"+edit:{edit.version}+judge:{judge_prompt.version}"
     return Report("writer", version, _cases_version(folder or EVALS_ROOT / "writer"), results)
@@ -551,9 +610,10 @@ def _date(value: Any) -> date:
 
 def main(argv: list[str]) -> int:
     agents = (["desk"], ["writer"], ["writer", "--no-judge"], ["judge"], ["claims"], ["extract"],
-              ["consistency"], ["pitch"], ["probe"], ["notes"])  # fmt: skip
+              ["consistency"], ["pitch"], ["probe"], ["notes"], ["outline"])  # fmt: skip
     if argv not in agents:
-        usage = "desk|writer [--no-judge]|judge|claims|extract|consistency|pitch|probe|notes"
+        usage = ("desk|writer [--no-judge]|judge|claims|extract|consistency|pitch|probe|notes"
+                 "|outline")  # fmt: skip
         print(f"usage: python -m newsroom_agents.evals {usage}", file=sys.stderr)
         return 2
     models = open_models()
@@ -562,6 +622,9 @@ def main(argv: list[str]) -> int:
     elif argv == ["notes"]:
         model, report = models.small, run_notes(load_writer_cases(EVALS_ROOT / "writer"),
                                                 models.small)  # fmt: skip
+    elif argv == ["outline"]:
+        model, report = models.strong, run_outline(load_writer_cases(EVALS_ROOT / "writer"),
+                                                   models.strong, notes=models.small)  # fmt: skip
     elif argv == ["extract"]:
         model, report = models.strong, run_extract(load_extract_cases(EVALS_ROOT / "extract"),
                                                    models.strong)  # fmt: skip
@@ -588,7 +651,9 @@ def main(argv: list[str]) -> int:
     else:
         model = models.strong
         judge = None if "--no-judge" in argv else models.strong
-        report = run_writer(load_writer_cases(EVALS_ROOT / "writer"), model, judge=judge)
+        # As the pipeline writes: notes on the small model, the outline on the strong one.
+        report = run_writer(load_writer_cases(EVALS_ROOT / "writer"), model, judge=judge,
+                            notes=models.small, outline=models.strong)  # fmt: skip
     for r in report.results:
         print(f"{'PASS' if r.passed else 'FAIL'}  {r.name}")
         for failure in r.failures:

@@ -97,7 +97,7 @@ Agents run top to bottom, one story at a time. Memory and your own data sit besi
 
 **Model split.** Scout and desk editor use a small, cheap model (triage, scoring, dedupe). Writer and verifier use a strong model. The verifier should be a separate call with no access to the writer's reasoning, so it isn't grading its own work.
 
-**Story statuses:** `candidate → planned → researched → drafted → verified → queued → approved → published`, with `rejected` and `merged` (folded into an existing thread) as exits. Every transition is logged, so a run can be replayed and debugged. The event log also records the verifier's sub-steps between `drafted` and `verified`: `fixable` (sent back) and `revised` (ADR 0009); and between `researched` and `drafted`, `noted` when its research notes are written (or `notes_skipped`); they're kept, in their own table beside the story and never in the story file, once the story is saved (ADR 0041). The pipeline stops at `queued`. A person approves, unless the beat turns the publish gate on and the story passed every check with no doubt (ADR 0022).
+**Story statuses:** `candidate → planned → researched → drafted → verified → queued → approved → published`, with `rejected` and `merged` (folded into an existing thread) as exits. Every transition is logged, so a run can be replayed and debugged. The event log also records the verifier's sub-steps between `drafted` and `verified`: `fixable` (sent back) and `revised` (ADR 0009); and between `researched` and `drafted`, `noted` when its research notes are written (or `notes_skipped`) and `outlined` for its outline (or `outline_skipped`); they're kept, in their own table beside the story and never in the story file, once the story is saved, and a failed save is logged as `research_not_saved` without costing the story (ADRs 0041, 0042). The pipeline stops at `queued`. A person approves, unless the beat turns the publish gate on and the story passed every check with no doubt (ADR 0022).
 
 ## Beat packs
 
@@ -295,7 +295,7 @@ Good articles come from a writing system, not one clever prompt: structured inpu
 
 **4. Draft, then edit, as separate calls.**
 
-1.  Outline: the writer proposes a lede and structure from the brief. Built as the first field of the draft (ADR 0024).
+1.  Outline: a lede and structure planned from the brief and its research notes, each point citing its sources. Its own step, kept with the story, and the writer drafts from it (ADR 0042); if it fails, the writer outlines in its own answer, as first built (ADR 0024).
 
 2.  Draft: full article in markdown, every fact tagged with its source ID.
 
