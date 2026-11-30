@@ -1,0 +1,35 @@
+# A breaking story full of AI tells, with a quote: the tells go, the quote and facts stay.
+beat: city-hall
+style: beats/examples/city-hall/style.md
+story_type: breaking
+angle: The full council vote on the transit budget moves to March 12.
+evidence:
+  - id: ev_council
+    kind: x_post
+    trust: high
+    source: "@CityCouncil"
+    published: 2026-11-24
+    text: The full council vote on the transit budget moves to March 12. The plan cleared the Budget and Finance Committee 7-2 last week.
+  - id: ev_mayor
+    kind: x_post
+    trust: high
+    source: "@MayorAlvarez"
+    published: 2026-11-24
+    text: We're not done yet. The transit budget deserves a full hearing, and residents will get one before the council votes on March 12.
+records: []
+coverage: []
+draft:
+  headline: A pivotal delay for the transit budget
+  dek: In a move that underscores the city's vibrant democracy, the vote moves to March 12.
+  body: |-
+    In a pivotal moment for the city, the full council vote on the transit budget moves to March 12, the council said. The plan, a testament to months of intricate negotiation, cleared the Budget and Finance Committee 7-2 last week.
+
+    It's not just a delay, but a chance for residents to be heard. "We're not done yet," Mayor Maria Alvarez wrote on X.
+
+    In conclusion, the coming weeks will be pivotal for riders.
+  claims:
+    - {text: The full council vote moves to March 12, via: [ev_council]}
+    - {text: The plan cleared the Budget and Finance Committee 7-2, via: [ev_council]}
+    - {text: "Mayor Maria Alvarez wrote \"We're not done yet\"", via: [ev_mayor]}
+expect:
+  keep: [March 12, 7-2, Budget and Finance Committee, "\"We're not done yet,\"", Maria Alvarez]

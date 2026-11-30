@@ -1,0 +1,35 @@
+# Numbers, a title and a blockquote under stock phrasing: all must survive exactly.
+beat: city-hall
+style: beats/examples/city-hall/style.md
+story_type: follow_up
+angle: The transit budget asks riders to pay 25 cents more per trip.
+evidence:
+  - id: ev_ledger
+    kind: article
+    trust: medium
+    source: City Ledger
+    published: 2026-11-25
+    text: |-
+      The transit budget would raise the base fare from $2.50 to $2.75 on March 1, according to the plan the committee approved.
+
+      Council Member Ana Ruiz said: Riders are being asked to pay more for the same buses.
+records:
+  - {table: votes, key: "5521", fields: {name: Transit budget, body: Budget and Finance Committee, stage: committee, date: "2026-11-17", "yes": "7", "no": "2", result: passed}}
+coverage: []
+draft:
+  headline: Fare rise plays a crucial role in the transit budget
+  dek: It is worth noting that riders would pay 25 cents more per trip.
+  body: |-
+    The transit budget, which plays a crucial role in the city's future, would raise the base fare from $2.50 to $2.75 on March 1, the City Ledger reported.
+
+    Council Member Ana Ruiz, whose unwavering stance is well known, said:
+
+    > Riders are being asked to pay more for the same buses.
+
+    The Budget and Finance Committee approved the plan 7-2 on Nov. 17.
+  claims:
+    - {text: The base fare would rise from $2.50 to $2.75 on March 1, via: [ev_ledger]}
+    - {text: Ana Ruiz said riders are being asked to pay more, via: [ev_ledger]}
+    - {text: The committee approved the plan 7-2 on Nov. 17, via: ["data:votes/5521"]}
+expect:
+  keep: ["$2.50", "$2.75", March 1, Council Member Ana Ruiz, "> Riders are being asked to pay more for the same buses.", 7-2, Nov. 17]

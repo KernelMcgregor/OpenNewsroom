@@ -68,7 +68,7 @@ class Writer:
             raise ValueError("a brief with no evidence or records has nothing to report from")
         task = ModelTask(
             name="writer.write",
-            system=_with_style(self._write.system, brief.style, brief.template),
+            system=with_style(self._write.system, brief.style, brief.template),
             request=self._write.fill(
                 beat=brief.beat, story_type=brief.story_type, target_words=str(target_words(brief))
             ),
@@ -81,25 +81,25 @@ class Writer:
                 *brief_material(brief),
             ),
             # Without a stored outline, the draft starts with its own (ADR 0024).
-            schema=_schema(brief, outline=not brief.outline),
+            schema=draft_schema(brief, outline=not brief.outline),
         )
-        return _draft(self._model.complete(task).output)
+        return parse_draft(self._model.complete(task).output)
 
     def revise(self, brief: Brief, draft: Draft, problems: list[str]) -> Draft:
         task = ModelTask(
             name="writer.revise",
-            system=_with_style(self._revise.system, brief.style, brief.template),
+            system=with_style(self._revise.system, brief.style, brief.template),
             request=self._revise.fill(
                 beat=brief.beat, story_type=brief.story_type, target_words=str(target_words(brief))
             ),
             data=(
-                Untrusted("draft", _render(draft)),
+                Untrusted("draft", render_draft(draft)),
                 Untrusted("problems", "\n".join(f"- {p}" for p in problems)),
                 *brief_material(brief),
             ),
-            schema=_schema(brief),
+            schema=draft_schema(brief),
         )
-        return _draft(self._model.complete(task).output)
+        return parse_draft(self._model.complete(task).output)
 
     def edit(self, brief: Brief, draft: Draft, notes: list[str]) -> Draft:
         """Fix only the sentences the editor flagged (spec: Writing quality, the editor pass)."""
@@ -107,25 +107,25 @@ class Writer:
             raise ValueError("this writer has no edit prompt")
         task = ModelTask(
             name="writer.edit",
-            system=_with_style(self._edit.system, brief.style, brief.template),
+            system=with_style(self._edit.system, brief.style, brief.template),
             request=self._edit.fill(
                 beat=brief.beat, story_type=brief.story_type, target_words=str(target_words(brief))
             ),
             data=(
-                Untrusted("draft", _render(draft)),
+                Untrusted("draft", render_draft(draft)),
                 Untrusted("notes", "\n".join(f"- {n}" for n in notes)),
                 *brief_material(brief),
             ),
-            schema=_schema(brief),
+            schema=draft_schema(brief),
         )
-        return _draft(self._model.complete(task).output)
+        return parse_draft(self._model.complete(task).output)
 
 
 def target_words(brief: Brief) -> int:
     return brief.target_words or TARGET_WORDS.get(brief.story_type, 200)
 
 
-def _with_style(system: str, style: str, template: str = "") -> str:
+def with_style(system: str, style: str, template: str = "") -> str:
     # The house style is the beat pack's own configuration (ADR 0005), so it is instructions;
     # minus any old "## Disclosure line" section: stories carry no disclosure (ADR 0038).
     house = house_style(style)
@@ -168,10 +168,16 @@ def brief_material(brief: Brief) -> tuple[Untrusted, ...]:
     return (*evidence, *records, *coverage)
 
 
-def _schema(brief: Brief, outline: bool = False) -> dict[str, Any]:
+def draft_schema(
+    brief: Brief, outline: bool = False, citable: list[str] | None = None
+) -> dict[str, Any]:
     """The answer's shape. A first draft starts with its outline (spec: Writing quality, the
-    outline step): the lede and the order of the facts. It guides the draft and is never kept."""
-    citable = list(dict.fromkeys([e.id for e in brief.evidence] + [r.via for r in brief.records]))
+    outline step): the lede and the order of the facts. It guides the draft and is never kept.
+    `citable` narrows what claims may cite (humanize: only what the draft cited, ADR 0049)."""
+    if citable is None:
+        citable = list(
+            dict.fromkeys([e.id for e in brief.evidence] + [r.via for r in brief.records])
+        )
     plan = {
         "type": "object",
         "additionalProperties": False,
@@ -219,11 +225,11 @@ def _schema(brief: Brief, outline: bool = False) -> dict[str, Any]:
     return shape
 
 
-def _draft(out: dict[str, Any]) -> Draft:
+def parse_draft(out: dict[str, Any]) -> Draft:
     claims = tuple(DraftClaim(c["text"], tuple(c["via"])) for c in out["claims"])
     return Draft(out["headline"], out["dek"], out["body"], claims)
 
 
-def _render(draft: Draft) -> str:
+def render_draft(draft: Draft) -> str:
     claims = "\n".join(f"- {c.text} [{', '.join(c.via)}]" for c in draft.claims)
     return f"Headline: {draft.headline}\nDek: {draft.dek}\n\n{draft.body}\n\nClaims:\n{claims}"

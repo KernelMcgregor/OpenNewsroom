@@ -307,7 +307,9 @@ Good articles come from a writing system, not one clever prompt: structured inpu
 
 4.  Revise: the writer fixes only the flagged sentences.
 
-5.  Verifier: the factual checks above.
+5.  Humanize: only when the AI-tells detector (code, ADR 0048) flags the draft beyond a light pass, a line edit takes the tells out in the beat's voice. Its rewrite is used only if every quote is unchanged, no quote is added, its claims cite only what the draft cited and its length stays close; otherwise the draft goes on as it was. The beat can turn it off (`writing.humanize`), and a person's own story never goes through it (ADR 0049).
+
+6.  Verifier: the factual checks above, on whatever comes out.
 
 **5. Skills, prompts and functions: which is which.** Prompts and templates set voice and structure, and are versioned in `prompts/`. Functions (tools) give the writer facts, never memory: `get_fact`, `search_memory`, `get_quote(evidence_id)`. Skills package a whole procedure (for example, "write a vote preview") with its template, examples and checklist, so a beat pack can ship its own writing skills.
 

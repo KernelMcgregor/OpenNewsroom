@@ -29,6 +29,7 @@ from newsroom_agents.claim_judge import ClaimJudge, Passage
 from newsroom_agents.corroborate import Corroborates
 from newsroom_agents.desk import Coverage, Desk, DeskDecision, check_decision
 from newsroom_agents.extractor import ClaimExtractor
+from newsroom_agents.humanize import Humanizer, draft_copy
 from newsroom_agents.judge import WritingJudge
 from newsroom_agents.models import Model, ModelError, ModelUnavailable
 from newsroom_agents.outline import Outline, Outliner, check_quotes
@@ -36,6 +37,7 @@ from newsroom_agents.prompts import load_prompt
 from newsroom_agents.quotes import extract_quotes, quote_in, quote_problems
 from newsroom_agents.research import Researcher, ResearchNotes
 from newsroom_agents.scout import TRUST_ORDER, Candidate
+from newsroom_agents.tells import detect
 from newsroom_agents.verifier import Verification, Verifier, count_owners
 from newsroom_agents.writer import TARGET_WORDS, Brief, Draft, Writer
 from newsroom_connectors import FactSource, open_fact_source
@@ -90,6 +92,7 @@ class Pipeline:
         research: ResearchStore | None = None,
         outliner: Outliner | None = None,
         extractor: ClaimExtractor | None = None,
+        humanizer: Humanizer | None = None,
     ) -> None:
         self.pack, self.facts, self.store, self.ledger = pack, facts, store, ledger
         self.events, self.desk, self.writer, self.verifier = events, desk, writer, verifier
@@ -103,6 +106,8 @@ class Pipeline:
         self.researcher, self.research, self.outliner = researcher, research, outliner
         # Lists a person's claims, unjudged (ADR 0046); the verifier has its own.
         self.extractor = extractor
+        # The line edit for drafts the tells detector flags (ADR 0049), before the verifier.
+        self.humanizer = humanizer
 
     @classmethod
     def open(
@@ -115,6 +120,7 @@ class Pipeline:
         editor: Model | None = None,
         notes: Model | None = None,
         outline: Model | None = None,
+        humanize: Model | None = None,
     ) -> "Pipeline":
         """A pipeline for one run. The fact source is opened fresh, so data is read as of now.
         With `judge`, the verifier also extracts every statement in the copy and runs the claim
@@ -147,6 +153,7 @@ class Pipeline:
             research=ResearchStore(engine) if notes or outline else None,
             outliner=Outliner(outline, load_prompt("outline")) if outline else None,
             extractor=extractor,
+            humanizer=Humanizer(humanize, load_prompt("humanize")) if humanize else None,
         )
 
     def process(
@@ -352,6 +359,29 @@ class Pipeline:
     def quote_warnings(self, story_id: str, copy: str) -> list[str]:
         return quote_warnings(self.ledger, self.store, story_id, copy)
 
+    def _humanized(self, story_id: str, now: datetime, brief: Brief, draft: Draft) -> Draft:
+        """Humanize (ADR 0049): only a draft the tells detector flags beyond a light pass, and
+        only on a beat that leaves it on. The rewrite is used only if it held to the draft in
+        code; otherwise the draft goes on as it was, and the log says why. Never a person's
+        story: it doesn't come this way. The verifier checks whatever comes out."""
+        writing = self.pack.beat.writing
+        if self.humanizer is None or (writing is not None and writing.humanize is False):
+            return draft
+        tells = detect(draft_copy(draft))
+        if tells.pass_ == "light":
+            return draft
+        done = self.humanizer.humanize(brief, draft, tells)
+        if not done.used:
+            self.events.record(story_id, "humanize_kept_draft", now, reason=done.reason,
+                               before=tells.score)  # fmt: skip
+            return draft
+        after = detect(draft_copy(done.draft))
+        # The draft as it was stays on the record, so what humanize changed can be seen.
+        self.events.record(story_id, "humanized", now, level=tells.pass_, before=tells.score,
+                           after=after.score, headline=done.draft.headline,
+                           draft_before=draft_copy(draft))  # fmt: skip
+        return done.draft
+
     def _auto_write(self) -> bool:
         writing = self.pack.beat.writing
         return writing is None or writing.auto_write is not False
@@ -461,6 +491,7 @@ class Pipeline:
         log(story_id, "drafted", now, headline=draft.headline)
         if self.editor is not None:  # the editor pass: one round of fixes to flagged sentences
             draft = self._edited(story_id, now, brief, draft)
+        draft = self._humanized(story_id, now, brief, draft)
         by_id = {e.id: e for e in material}
         verification = self.verifier.verify(draft, by_id, given, past)
         for _ in range(MAX_REVISIONS):

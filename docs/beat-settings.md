@@ -138,6 +138,8 @@ Step 1 sets the beat up; the probe fills in the rest.
 
 ### Humanize
 
+As built (ADR 0049, owner's decision 2026-11-30): humanize runs only on a draft the tells detector flags beyond a light pass (a clean or light draft skips it); its length check is the draft's own length, give or take 30% and 15 words; it also refuses a rewrite that adds a name or number; and the voice fingerprint joins its inputs with the custom voice (step 9). Where the text below differs, ADR 0049 is what's built.
+
 A new step, after the editor pass and before the verifier. It is a prompt (`prompts/humanize/`), not an agent skill, because the engine is provider-agnostic and runs no skill runtime: the procedure from blader/humanizer is adapted into the prompt with its MIT notice.
 
 **What it gets:** the draft, the beat's `style.md` (voice, rules, banned phrasings, examples), the fingerprint if the beat has one, and the draft's claims list.
