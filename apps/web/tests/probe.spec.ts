@@ -420,6 +420,14 @@ test("step 1's settings start at their defaults, and only what you change is sen
   await form.getByRole("radio", { name: "Wire" }).click();
   await expect(form).toContainText("the secretary said");
   await page.getByLabel("Who it's for").fill("  Club members  ");
+  // The number can be typed over a digit at a time; out of range, the last good one stands.
+  const perDay = page.getByLabel("Stories a day");
+  await perDay.press("Backspace");
+  await expect(perDay).toHaveValue("");
+  await perDay.pressSequentially("12");
+  await perDay.press("0");
+  await perDay.blur();
+  await expect(perDay).toHaveValue("12");
   await page.getByRole("checkbox", { name: "Write stories on their own" }).click();
   await page.getByRole("radio", { name: "Publish clean stories, I approve the rest" }).click();
   await page.getByRole("checkbox", { name: "An X thread" }).click();
@@ -433,6 +441,7 @@ test("step 1's settings start at their defaults, and only what you change is sen
       voice: "wire",
       audience: "Club members",
       auto_write: false,
+      max_stories_per_day: 12,
       approval: "auto_after_checks",
       publish: ["site_markdown", "x_thread"],
     },

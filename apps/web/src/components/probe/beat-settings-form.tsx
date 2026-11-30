@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { SectionHead } from "@/components/editorial";
 import { FieldTextarea } from "@/components/field";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -131,17 +131,11 @@ export function BeatSettingsForm({
         </Row>
         <Row label="Stories a day" help="The most the desk writes in a day, 1 to 50.">
           {(id) => (
-            <Input
+            <StoriesPerDay
               id={id}
-              type="number"
-              min={1}
-              max={50}
               value={shown(settings, "max_stories_per_day")}
-              onChange={(event) => {
-                const n = Number(event.target.value);
-                if (Number.isInteger(n) && n >= 1 && n <= 50) set("max_stories_per_day", n);
-              }}
               disabled={disabled}
+              onChange={(n) => set("max_stories_per_day", n)}
             />
           )}
         </Row>
@@ -276,5 +270,38 @@ function Choice({ id, value, label }: { id: string; value: string; label: string
         {label}
       </label>
     </div>
+  );
+}
+
+/** A number box that keeps whatever is typed, so a digit can be deleted or added; a whole number
+ * from 1 to 50 becomes the setting, and leaving the box shows the setting again. */
+function StoriesPerDay({
+  id,
+  value,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  value: number;
+  disabled: boolean;
+  onChange: (n: number) => void;
+}) {
+  const [text, setText] = useState(String(value));
+  return (
+    <Input
+      id={id}
+      type="number"
+      inputMode="numeric"
+      min={1}
+      max={50}
+      value={text}
+      onChange={(event) => {
+        setText(event.target.value);
+        const n = Number(event.target.value);
+        if (event.target.value !== "" && Number.isInteger(n) && n >= 1 && n <= 50) onChange(n);
+      }}
+      onBlur={() => setText(String(value))}
+      disabled={disabled}
+    />
   );
 }
