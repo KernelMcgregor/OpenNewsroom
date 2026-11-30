@@ -135,17 +135,11 @@ class Verifier:
         # The raw text, exactly as it will be displayed: quote_problems refuses anything whose
         # display differs from what's checked. Decoding is only for reading numbers and titles.
         problems = quote_problems(f"{raw_copy}\n\n{raw_claims}", texts)
-        # The copy guard: only evidence a claim cites can excuse a run of the examples' words.
-        cited = [evidence[r].item.text for c in draft.claims for r in c.via if r in evidence]
-        problems.extend(
-            f"the copy repeats \"{s}\" from the voice's example articles: say it in the story's"
-            " own words"
-            for s in copied(f"{raw_copy}\n\n{raw_claims}", self._examples, cited)
-        )
         copy, claim_texts = decode(raw_copy), decode(raw_claims)
         if not draft.claims:
             problems.append("the story lists no claims")
         rows = self._read_rows(draft.claims)
+        problems.extend(self._copied(draft, evidence, rows))
         people = self._people()  # everyone the data knows, cited or not
         titles = {p.fields["title"] for p in people}
         blocked = False
@@ -201,6 +195,26 @@ class Verifier:
         full = None not in (self._judge, self._extractor, self._consistency)
         backed = _backed(checks, evidence, rows)
         return Verification(outcome, tuple(checks), tuple(problems), tuple(reasons), full, backed)
+
+    def _copied(
+        self,
+        draft: Draft,
+        evidence: Mapping[str, StoredEvidence],
+        rows: Mapping[str, Record | None],
+    ) -> list[str]:
+        """The copy guard (ADR 0055): no run of the voice's example articles in the copy or its
+        claims. What a claim cites can excuse a run, as the source's own words: evidence above
+        low trust, and data rows. Each part is checked alone, so no run spans two of them."""
+        if not self._examples.strip():
+            return []
+        refs = {r for c in draft.claims for r in c.via}
+        cited = [e.item.text for r, e in evidence.items() if r in refs and e.item.trust != "low"]
+        cited += [" ".join(map(str, row.fields.values())) for r, row in rows.items()
+                  if r in refs and row is not None]  # fmt: skip
+        parts = [draft.headline, draft.dek, draft.body, *(c.text for c in draft.claims)]
+        found = dict.fromkeys(s for part in parts for s in copied(part, self._examples, cited))
+        return [f'the copy repeats "{s}" from the voice\'s example articles: say it in the'
+                " story's own words" for s in found]  # fmt: skip
 
     def _read_rows(self, claims: tuple[DraftClaim, ...]) -> dict[str, Record | None]:
         return self._read_refs([ref for c in claims for ref in c.via])

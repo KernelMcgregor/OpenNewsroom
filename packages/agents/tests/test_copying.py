@@ -29,6 +29,11 @@ def test_case_punctuation_and_entities_dont_hide_a_copy() -> None:
         "The bus pl\u200ban passed, but on\u00adly just.",  # zero-width space, soft hyphen
         "The bus plan passed, but \uff4fnly just.",  # a full-width letter
         "'The bus plan passed, but only just'",  # single quote marks around it
+        "_The bus plan passed_, but only just.",  # underscore emphasis
+        "The __bus plan__ passed, but only just.",
+        "The bus [plan passed](https://example.org/x), but only just.",  # a link
+        "The bus plan ![x](a.png) passed, but only just.",  # an image
+        "The bus plan passe\u0301d, but only just.",  # a combining accent
     ):
         assert copied(disguised, EXAMPLES), disguised
 
@@ -64,3 +69,8 @@ def test_overlapping_runs_are_reported_as_one_stretch() -> None:
 
 def test_no_examples_means_nothing_is_copied() -> None:
     assert copied("The bus plan passed, but only just.", "") == []
+
+
+def test_reported_stretches_read_as_the_copy_wrote_them() -> None:
+    copy = "Then [the bus plan passed](https://example.org), but only just."
+    assert copied(copy, EXAMPLES) == ["the bus plan passed](https://example.org), but only just"]

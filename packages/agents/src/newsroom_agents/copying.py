@@ -18,8 +18,13 @@ COPIED_WORDS = 6  # as the beat probe's guard on example stories (ADR 0036)
 
 _APOSTROPHES = "'\u2018\u2019\u02bc\u2032"  # straight, curly and look-alike apostrophes
 _INVISIBLE = "\u00ad\u200b\u200c\u200d\u2060\ufeff"  # soft hyphen and zero-width marks
-# A word, with any apostrophe or invisible mark inside it kept as part of it (then normalised).
-_WORD = re.compile(rf"[\w{_APOSTROPHES}{_INVISIBLE}]+")
+_COMBINING = "\u0300-\u036f"  # accents written as a separate mark
+# A word: letters and digits (not "_", which is markdown's emphasis), with any apostrophe,
+# invisible or combining mark inside it kept as part of it, then normalised.
+_WORD = re.compile(rf"(?:[^\W_]|[{_APOSTROPHES}{_INVISIBLE}{_COMBINING}])+")
+# Markdown: an image is blanked whole; a link's brackets and target are, so its text reads in
+# line with the words around it.
+_LINK = re.compile(r"!\[[^\]]*\]\([^)\s]*\)|\[|\]\([^)\s]*\)")
 _FOLD = str.maketrans({**{c: "'" for c in _APOSTROPHES}, **{c: None for c in _INVISIBLE}})
 
 
@@ -29,7 +34,8 @@ def copied(copy: str, examples: str, evidence: list[str] | None = None) -> list[
     if not examples.strip():
         return []
     text = decode(copy)
-    words = [(w, m.start(), m.end()) for m in _WORD.finditer(text) if (w := _norm(m.group()))]
+    plain = _LINK.sub(lambda m: " " * len(m.group()), text)  # same length: offsets hold
+    words = [(w, m.start(), m.end()) for m in _WORD.finditer(plain) if (w := _norm(m.group()))]
     taken = _runs(examples) - set().union(*(_runs(e) for e in evidence or []))
     marked = [False] * len(words)
     for i in range(len(words) - COPIED_WORDS + 1):
@@ -50,11 +56,15 @@ def copied(copy: str, examples: str, evidence: list[str] | None = None) -> list[
 
 
 def _norm(word: str) -> str:
-    """One spelling per word: apostrophes made straight, invisible marks dropped, look-alike
-    forms (full-width letters) folded, casefolded, and quote marks at its ends trimmed."""
-    return unicodedata.normalize("NFKC", word.translate(_FOLD)).casefold().strip("'")
+    """One spelling per word: apostrophes made straight, invisible marks dropped, compatibility
+    forms (full-width letters) folded, accents dropped, casefolded, and quote marks at its ends
+    trimmed."""
+    decomposed = unicodedata.normalize("NFKD", word.translate(_FOLD))
+    bare = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return bare.casefold().strip("'")
 
 
 def _runs(text: str) -> set[tuple[str, ...]]:
-    words = [w for m in _WORD.finditer(decode(text)) if (w := _norm(m.group()))]
+    plain = _LINK.sub(" ", decode(text))
+    words = [w for m in _WORD.finditer(plain) if (w := _norm(m.group()))]
     return {tuple(words[i : i + COPIED_WORDS]) for i in range(len(words) - COPIED_WORDS + 1)}
