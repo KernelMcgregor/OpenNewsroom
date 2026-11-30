@@ -5,8 +5,8 @@ fingerprint-diff mode (Copyright (c) 2025 Siqi Chen, MIT; see NOTICE).
 
 A custom voice is built from two to five samples of writing the owner likes. The fingerprint
 keeps how they're written, not what they say: sentence and paragraph lengths, punctuation
-habits, the connectors they lean on, the words their paragraphs start with, and how varied the
-vocabulary is. Humanize anchors a rewrite to it, and the evals score copy against it.
+habits, the connectors they lean on, the function words their paragraphs start with, and how
+varied the vocabulary is. Humanize anchors a rewrite to it, and the evals score copy against it.
 
 What's adapted: the features and the 0 to 100 diff score's weighting (sentence length,
 connectors, punctuation). What isn't: the Spanish-ratio feature (a newsroom beat writes in one
@@ -43,16 +43,25 @@ CONNECTORS = (
     "only", "both", "either", "neither", "whether", "until", "unless", "since", "once", "if",
     "like",
 )  # fmt: skip
+# Words a paragraph may open with that say how it's written, not what about: a closed list, so a
+# name or a subject ("Mayor", "Budget") never reaches the fingerprint.
+OPENERS = frozenset((*CONNECTORS, "the", "a", "an", "this", "that", "these", "those", "it",
+    "its", "i", "we", "you", "he", "she", "they", "there", "here", "in", "on", "at", "for",
+    "with", "after", "before", "as", "what", "who", "why", "how", "one", "some", "most", "many",
+    "few", "no", "not", "nobody", "everyone", "nothing", "everything", "first", "last", "next",
+    "for", "of", "to", "by", "from", "my", "our", "your", "his", "her", "their"))  # fmt: skip
 _TOP = 20  # connectors and openers kept
 _SCORED_CONNECTORS = 10  # the fingerprint's most used connectors a score compares
-# The diff score's weights, as the fork has them with its Spanish-ratio share spread evenly.
+# The diff score's weights: the fork's 30:30:20 for these three, with its Spanish-ratio share
+# dropped and the rest rescaled.
 _WEIGHTS = {"sentence_length": 3, "connectors": 3, "punctuation": 2}
 
 _WORD = re.compile(r"\b[\w']+\b")
 _SENTENCE_END = re.compile(r"(?<=[.!?])[\"')\]]*\s+(?=[\"'(\[]?[A-Z0-9])")
 _PARAGRAPH = re.compile(r"\n\s*\n")
 _QUOTE_ENDING = re.compile(r"([.!?])\W*$")  # a quoted span's own sentence end
-_DASH = re.compile(r"\u2014|(?<!-)--(?!-)")  # an em dash, or two hyphens for one; not a rule
+# An em dash, two hyphens standing in for one (not a rule), or a spaced en dash used as one.
+_DASH = re.compile(r"\u2014|(?<!-)--(?!-)| \u2013 ")
 
 
 class FingerprintError(ValueError):
@@ -135,7 +144,8 @@ def score(copy: str, fingerprint: VoiceFingerprint) -> VoiceScore:
     # no room for, and still counts it against a long one.
     rates = _connector_rates(m.words)
     one_use = 1000 / len(m.words)
-    scored = list(fp.connectors_per_1000_words.items())[:_SCORED_CONNECTORS]
+    by_rate = sorted(fp.connectors_per_1000_words.items(), key=lambda kv: (-kv[1], kv[0]))
+    scored = by_rate[:_SCORED_CONNECTORS]  # by rate, whatever order a voice.json lists them in
     connectors = (
         statistics.mean(
             (min(rates[c], r) + one_use) / (max(rates[c], r) + one_use) for c, r in scored
@@ -167,7 +177,8 @@ def _measure(copy: str) -> _Measured:
         if not words:
             continue
         paragraphs.append(len(words))
-        openers.append(words[0].casefold())
+        if words[0].casefold() in OPENERS:
+            openers.append(words[0].casefold())
         for sentence in _SENTENCE_END.split(paragraph.strip()):
             count = len(_WORD.findall(sentence))
             if count:
@@ -193,7 +204,7 @@ def _unquoted(copy: str) -> str:
 def _plain(text: str) -> str:
     """Markdown's marks taken out, so only the prose is measured."""
     text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)  # links keep their words
-    text = re.sub(r"^\s{0,3}#{1,6}\s+", "", text, flags=re.MULTILINE)  # headings
+    text = re.sub(r"^\s{0,3}#{1,6}\s.*$", "", text, flags=re.MULTILINE)  # headings, dropped
     text = re.sub(r"^\s{0,3}([-*_])(?:\s*\1){2,}\s*$", "", text, flags=re.MULTILINE)  # rules
     text = re.sub(r"^\s*(?:[-*+]|\d+\.)\s+", "", text, flags=re.MULTILINE)  # list marks
     return re.sub(r"(\*\*|__|\*|_)(?=\S)(.+?)(?<=\S)\1", r"\2", text)  # bold, italics

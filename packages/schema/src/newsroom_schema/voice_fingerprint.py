@@ -45,7 +45,7 @@ class Punctuation(BaseModel):
     parentheticals_per_100_words: Annotated[float, Field(ge=0.0)]
     dashes_per_100_words: Annotated[float, Field(ge=0.0)]
     """
-    Em dashes, and a double hyphen standing in for one
+    Em dashes, a double hyphen standing in for one, and spaced en dashes
     """
     questions_per_100_words: Annotated[float, Field(ge=0.0)]
 
@@ -92,7 +92,7 @@ class VoiceFingerprint(BaseModel):
     """
     openers: Annotated[dict[str, OpenersAdditionalProperty], Field(max_length=20)]
     """
-    The words the samples' paragraphs most often start with, at most 20, by count
+    The words the samples' paragraphs most often start with, at most 20, by count: function words and connectors only, never a name or subject
     """
     ttr: Annotated[float | None, Field(ge=0.0, le=1.0)]
     """

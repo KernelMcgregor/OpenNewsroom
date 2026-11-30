@@ -50,8 +50,18 @@ def test_a_fingerprint_measures_the_samples() -> None:
 
 
 def test_a_fingerprint_keeps_no_sample_text() -> None:
-    data = str(build_fingerprint(PLAIN).model_dump(mode="json"))
-    assert "council" not in data and "parks" not in data and "buses" not in data
+    named = [f"Mayor Lurie spoke first.\n\nSan Francisco listened.\n\n{s}" for s in PLAIN]
+    data = str(build_fingerprint(named).model_dump(mode="json")).casefold()
+    for word in ("council", "parks", "buses", "mayor", "lurie", "san", "francisco"):
+        assert word not in data
+
+
+def test_the_connectors_scored_are_the_most_used_whatever_the_file_order() -> None:
+    fp = build_fingerprint(PLAIN)
+    shuffled = fp.model_copy(update={"connectors_per_1000_words": dict(
+        sorted(fp.connectors_per_1000_words.items()))})  # fmt: skip
+    copy = "The vote was close, but it passed. So the buses run later. Riders wanted it."
+    assert score(copy, shuffled) == score(copy, fp)
 
 
 def test_quotes_and_markdown_are_not_the_voice() -> None:
@@ -63,7 +73,7 @@ def test_quotes_and_markdown_are_not_the_voice() -> None:
     marked = ["# A heading\n\n**" + s.replace(". ", ".** ", 1) for s in PLAIN]
     plain = build_fingerprint(PLAIN)
     assert build_fingerprint(quoted).sentence_length.mean <= plain.sentence_length.mean + 1.5
-    assert build_fingerprint(marked).words == plain.words + 2 * 3  # "A heading" each, no **
+    assert build_fingerprint(marked) == plain  # the headings dropped, the asterisks gone
 
 
 def test_a_quote_that_ends_a_sentence_still_ends_it() -> None:
@@ -76,8 +86,9 @@ def test_a_quote_that_ends_a_sentence_still_ends_it() -> None:
 def test_a_section_break_is_not_a_dash() -> None:
     fp = build_fingerprint(["Plain words here. " * 10 + "\n\n---\n\n" + "More plain words. " * 10])
     assert fp.punctuation.dashes_per_100_words == 0
-    two = build_fingerprint(["It passed -- just. " * 10 + "It passed \u2014 just. " * 10])
-    assert two.punctuation.dashes_per_100_words == round(20 * 100 / two.words, 3)  # each one
+    dashes = "It passed -- just. " * 10 + "It passed \u2014 just. " * 10 + "So \u2013 fine. " * 10
+    two = build_fingerprint([dashes])
+    assert two.punctuation.dashes_per_100_words == round(30 * 100 / two.words, 3)  # each one
 
 
 def test_too_little_writing_makes_no_fingerprint() -> None:

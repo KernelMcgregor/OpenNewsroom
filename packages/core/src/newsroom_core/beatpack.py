@@ -212,12 +212,17 @@ def _voice(root: Path, problems: list[str]) -> Any:
     if not path.is_file():
         return None
     try:
-        return json.loads(path.read_text("utf-8"))
+        return json.loads(path.read_text("utf-8"), parse_constant=_no_constant)
     except UnicodeDecodeError:
         problems.append("voice.json: not valid UTF-8")
     except json.JSONDecodeError as exc:
         problems.append(f"voice.json: not valid JSON: {exc}")
     return None
+
+
+def _no_constant(name: str) -> Any:
+    """NaN and Infinity aren't JSON: refused, so they never reach a database that rejects them."""
+    raise json.JSONDecodeError(f"{name} is not a number JSON allows", name, 0)
 
 
 def _templates(root: Path, problems: list[str]) -> dict[str, str]:

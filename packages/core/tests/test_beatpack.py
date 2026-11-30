@@ -216,3 +216,9 @@ def test_a_voice_fingerprint_is_optional_and_read_from_voice_json(pack: Path) ->
 def test_a_bad_voice_file_is_a_problem(pack: Path, content: bytes, problem: str) -> None:
     (pack / "voice.json").write_bytes(content)
     assert any(p.startswith(problem) for p in _problems(pack))
+
+
+def test_a_voice_file_with_nan_or_infinity_is_a_problem(pack: Path) -> None:
+    good = _fingerprint_json()
+    (pack / "voice.json").write_text(good.replace('"std":', '"std":NaN,"_":', 1))
+    assert any("NaN is not a number JSON allows" in p for p in _problems(pack))

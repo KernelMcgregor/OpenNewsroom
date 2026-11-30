@@ -42,7 +42,7 @@
         "colons_per_100_words": {"type": "number", "minimum": 0},
         "semicolons_per_100_words": {"type": "number", "minimum": 0},
         "parentheticals_per_100_words": {"type": "number", "minimum": 0},
-        "dashes_per_100_words": {"type": "number", "minimum": 0, "description": "Em dashes, and a double hyphen standing in for one"},
+        "dashes_per_100_words": {"type": "number", "minimum": 0, "description": "Em dashes, a double hyphen standing in for one, and spaced en dashes"},
         "questions_per_100_words": {"type": "number", "minimum": 0}
       }
     },
@@ -54,7 +54,7 @@
     },
     "openers": {
       "type": "object",
-      "description": "The words the samples' paragraphs most often start with, at most 20, by count",
+      "description": "The words the samples' paragraphs most often start with, at most 20, by count: function words and connectors only, never a name or subject",
       "maxProperties": 20,
       "additionalProperties": {"type": "integer", "minimum": 1}
     },
