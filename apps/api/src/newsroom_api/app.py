@@ -243,7 +243,8 @@ def create_app(
     ) -> list[StorySummary]:
         statuses = STATUSES if status == "all" else (status,)
         rows = ledger.recent(statuses, beat=beat, limit=max(1, min(limit, 500)))
-        return [_summary(row, row.frontmatter.id in in_flight()) for row in rows]
+        writing = in_flight()
+        return [_summary(row, row.frontmatter.id in writing) for row in rows]
 
     @app.get("/api/stories/{story_id}")
     def story(story_id: str) -> StoryDetail:
@@ -273,8 +274,8 @@ def create_app(
 
     @app.post("/api/stories/{story_id}/approve")
     def approve(story_id: str, request: ApproveRequest) -> Approval:
-        not_while_writing(story_id)
-        with one_at_a_time:
+        with one_at_a_time:  # a write starts under this lock too, so the check can't race it
+            not_while_writing(story_id)
             desk = queue()
             try:
                 # The beat comes from the story's row, the source of truth (ADR 0033).
@@ -288,8 +289,8 @@ def create_app(
 
     @app.post("/api/stories/{story_id}/reject")
     def reject(story_id: str, request: RejectRequest) -> Rejection:
-        not_while_writing(story_id)
         with one_at_a_time:
+            not_while_writing(story_id)
             try:
                 queue().reject(story_id, datetime.now(UTC), by=editor, reason=request.reason)
             except ACTION_ERRORS as exc:
@@ -304,8 +305,11 @@ def create_app(
     app.state.writes = writes  # for tests: wait for a write to finish
 
     def in_flight() -> set[str]:
+        """Stories being written now; finished writes are forgotten."""
         with writes_lock:
-            return {story_id for story_id, job in writes.items() if not job.done()}
+            for story_id in [s for s, job in writes.items() if job.done()]:
+                del writes[story_id]
+            return set(writes)
 
     def not_while_writing(story_id: str) -> None:
         """A story being written can't be approved or rejected until it's done: the write

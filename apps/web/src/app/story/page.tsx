@@ -26,6 +26,9 @@ function Story() {
   const [poll, setPoll] = useState(0); // reads it again quietly, keeping the page on screen
   const detail = useLoad(() => (id ? getStory(id) : Promise.resolve(null)), [id, reload], poll);
   const [edited, setEdited] = useState<Outline | null>(null);
+  // An edit belongs to its story: a different one starts from its own stored outline.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset whenever the id changes
+  useEffect(() => setEdited(null), [id]);
 
   async function act(run: () => Promise<void>) {
     setBusy(true);

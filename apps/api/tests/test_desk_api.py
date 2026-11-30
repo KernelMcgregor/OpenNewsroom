@@ -303,7 +303,9 @@ def _write_client(home: Home, answers: dict[str, Any]) -> TestClient:
 
 
 def _wait(client: TestClient, story_id: str) -> None:
-    client.app.state.writes[story_id].result(timeout=30)  # type: ignore[attr-defined]
+    job = client.app.state.writes.get(story_id)  # type: ignore[attr-defined]
+    if job is not None:  # gone once it's done and a read has noticed
+        job.result(timeout=30)
 
 
 def test_write_article_writes_in_the_background_then_queues(tmp_path: Path) -> None:
@@ -370,3 +372,16 @@ def test_a_story_being_written_cant_be_approved_or_rejected(tmp_path: Path) -> N
     release.set()
     _wait(client, story_id)
     assert client.get(f"/api/stories/{story_id}").json()["summary"]["status"] == "queued"
+
+
+def test_an_edited_outline_with_a_bent_quote_is_refused_on_the_record(tmp_path: Path) -> None:
+    home, story_id = _waiting_home(tmp_path)
+    client = _write_client(home, {"writer.write": [C.STORY]})
+    bent = {"lede": '"We will win this vote," the mayor said.',
+            "points": [{"text": "Her post.", "via": [C.MAYOR]}]}  # fmt: skip
+    assert client.post(f"/api/stories/{story_id}/write", json={"outline": bent}).is_success
+    _wait(client, story_id)
+    detail = client.get(f"/api/stories/{story_id}").json()
+    assert detail["summary"]["status"] == "ready_to_write"
+    last = detail["events"][-1]
+    assert last["status"] == "write_failed" and "quote not in its sources" in last["note"]["reason"]
