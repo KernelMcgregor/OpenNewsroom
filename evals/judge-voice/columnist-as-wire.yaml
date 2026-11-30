@@ -1,0 +1,10 @@
+# Argued, first-person copy judged against Wire: another voice.
+voice: wire
+draft:
+  headline: The ferry finally listened to commuters
+  dek: An extra morning sailing is overdue, and it should not be the last.
+  body: |-
+    I have stood on the Westport quay at 7 a.m. more often than I'd like, so I think the operator's new crossing is overdue.
+
+    The numbers back me up: weekday passengers rose 11% last year, by the operator's own count. In my view, the next step should be a late return as well.
+expect: {score: [1, 2]}

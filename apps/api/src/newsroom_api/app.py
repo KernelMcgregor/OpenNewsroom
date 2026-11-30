@@ -49,6 +49,7 @@ from newsroom_agents.models import (
 )
 from newsroom_agents.outline import Outline
 from newsroom_agents.probe import REASONS, AskedQuestion, Prober
+from newsroom_agents.voices import list_voices
 from newsroom_connectors import FactSourceError
 from newsroom_core.beatpack import BeatPackError
 from newsroom_core.beats import BeatLibrary
@@ -100,6 +101,7 @@ from newsroom_schema.desk_api import (
     StoryDetail,
     StorySummary,
     Verdicts,
+    Voice,
     WriteRequest,
     Writing,
 )
@@ -249,6 +251,13 @@ def create_app(
         rows = ledger.recent(statuses, beat=beat, limit=max(1, min(limit, 500)))
         writing = in_flight()
         return [_summary(row, row.frontmatter.id in writing) for row in rows]
+
+    @app.get("/api/voices")
+    def voices() -> list[Voice]:
+        """The voice presets a beat can start from (ADR 0051)."""
+        return [Voice(slug=v.slug, name=v.name, summary=v.summary,
+                      point_of_view=v.fields.point_of_view, opinion=v.fields.opinion,
+                      example=v.example, version=v.version) for v in list_voices()]  # fmt: skip
 
     @app.get("/api/stories/{story_id}")
     def story(story_id: str) -> StoryDetail:

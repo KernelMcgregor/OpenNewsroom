@@ -1,0 +1,10 @@
+# Data-first copy judged against Analyst: the voice itself.
+voice: analyst
+draft:
+  headline: Ferry demand is outgrowing the timetable
+  dek: Weekday traffic rose 11% last year; the new sailing adds 8% more capacity.
+  body: |-
+    Weekday ferry traffic at Westport grew faster than capacity last year: passengers rose 11%, according to the operator's annual report, while the timetable stayed the same.
+
+    The 7 a.m. crossing starting May 4 adds about 8% more weekday seats, by the operator's figures. That suggests the new sailing closes most, but not all, of the gap.
+expect: {score: [4, 5]}

@@ -67,11 +67,12 @@ X_BEARER_TOKEN=... uv run newsroom run city-hall --once   # live X, inside the b
 uv run newsroom run city-hall    # keep sweeping on the beat's schedule + fast lane (Ctrl-C stops)
 uv run newsroom queue list       # stories waiting for a person (also: show, approve, reject)
 uv run newsroom settings list    # saved settings, secrets masked (also: set KEY [VALUE], unset KEY; the desk's Settings page; ADR 0037)
+uv run newsroom voices list      # the voice presets a beat can start from (ADR 0051)
 uv run newsroom desk             # the web desk: builds and starts the web app and API, opens the browser
 uv run newsroom desk --dev       # the same with the web app's dev server (also: pnpm dev)
 uv run newsroom assign new city-hall "the transit budget" --offline   # research a topic into a pitch
 uv run newsroom assign pick <id> 1   # write a pitched angle through the pipeline
-uv run python -m newsroom_agents.evals desk   # prompt evals, live; attach to prompt PRs
+uv run python -m newsroom_agents.evals desk   # prompt evals, live; attach to prompt PRs (also: writer, notes, outline, humanize, voices, judge-voice, ...)
 uv run python packages/schema/scripts/generate.py   # regenerate models after a schema change
 (cd packages/memory && uv run alembic revision --autogenerate -m "...")  # new DB migration
 ```

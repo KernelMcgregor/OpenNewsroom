@@ -385,3 +385,34 @@ def test_an_extract_case_can_say_what_no_statement_may_be(tmp_path: Path) -> Non
     bad = run_extract(cases, ScriptedModel({"extract.claims": [
         answer("The council made the right call", "The vote is March 12")]}))  # fmt: skip
     assert any("an opinion isn't a fact" in f for f in bad.results[0].failures)
+
+
+def test_the_voice_evals_check_point_of_view_in_code() -> None:
+    from newsroom_agents.evals import load_writer_cases, run_voices
+
+    cases = load_writer_cases(EVALS_ROOT / "writer")
+
+    def third_person(task: ModelTask) -> dict[str, Any]:
+        ids = [u.id for u in task.data if u.id.startswith(("ev_", "data:"))]
+        return {"headline": "Vote moves to March 12", "dek": "The council set a new date.",
+                "body": "The full council vote on the transit budget moves to March 12, 2027, "
+                        "the council said.",
+                "claims": [{"text": "The vote moves to March 12", "via": ids[:1]}]}  # fmt: skip
+
+    report = run_voices(cases, ScriptedModel({"writer.write": third_person}))
+    failed = {r.name.split("/")[0] for r in report.results if not r.passed and any(
+        "first-person voice" in f for f in r.failures)}  # fmt: skip
+    assert failed == {"columnist"}  # the first-person preset, written in the third person
+    assert report.total == 6 and report.prompt_version.startswith("voices:")  # + the control
+
+
+def test_the_voice_judge_cases_load_and_check_a_range() -> None:
+    from newsroom_agents.evals import load_voice_judge_cases, run_voice_judge
+
+    cases = load_voice_judge_cases(EVALS_ROOT / "judge-voice")
+    assert {c.name for c in cases} >= {"wire-as-wire", "columnist-as-wire"}
+    report = run_voice_judge(
+        cases, ScriptedModel({"judge.voice": lambda t: {"score": 5, "notes": []}})
+    )
+    failed = {r.name for r in report.results if not r.passed}
+    assert failed == {"columnist-as-wire", "wire-as-columnist"}  # mismatches must score low

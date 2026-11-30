@@ -9,6 +9,8 @@ Each agent has a folder:
 
 A prompt's version is the first 12 hex characters of a hash of both files. Eval results record it, so a score always points at the exact prompt that earned it.
 
+Voice presets live in `voices/<slug>/style.md` (ADR 0051): one file each, versioned the same way (a hash of the file), and a change needs a `voices` eval run.
+
 | Prompt | Agent | Model |
 | --- | --- | --- |
 | `desk/` | Desk editor: pitch, follow_up or skip a candidate | small |
@@ -16,6 +18,7 @@ A prompt's version is the first 12 hex characters of a hash of both files. Eval 
 | `research-notes/` | Researcher: per source, the facts it states and exact quotes, and a summary, kept with the story (ADR 0041) | small |
 | `outline/` | Outline: the lede and points in order, each citing its sources, kept with the story and written from (ADR 0042) | strong |
 | `humanize/` | Humanize: take the AI tells out of a flagged draft in the beat's voice, quotes and claims unchanged (ADR 0049) | strong |
+| `judge-voice/` | Voice judge: how closely a story reads in a given voice, 1-5, and nothing else (ADR 0051) | strong |
 | `writer/` | Writer: a story from a structured brief, every claim citing its evidence or data | strong |
 | `writer-revise/` | Writer: fix exactly what the verifier flagged | strong |
 | `extract-claims/` | Claim extractor: every factual statement in the copy, with its exact sentence, and each quote's speaker | strong |

@@ -122,6 +122,8 @@ Step 1 sets the beat up; the probe fills in the rest.
 
 ### Voice
 
+As built (ADR 0051, owner's decision 2026-11-30): only Wire and Columnist ship in `prompts/voices/`; Analyst, Casual blog and Fan wait in `docs/voice-drafts/` until they meet the target. Voice adherence is scored by a separate voice judge (`judge-voice`), not the writing judge, at a mean of 4 or more per preset.
+
 **Presets** live in `prompts/voices/<preset>/style.md`, a folder per preset like every other prompt, hashed for its version the same way (`prompts/README.md`), so a change to one needs an eval run like any prompt. Each is a `style.md` fragment: `## Voice` (point of view, formality and opinion), `## Rules`, `## Banned phrasings` and `## Example articles` with 3 example paragraphs written for this project on neutral, made-up subjects. They're topic-agnostic, as the engine must be; a beat pack can still ship its own.
 
 | Preset | Sounds like | Point of view | Opinion |

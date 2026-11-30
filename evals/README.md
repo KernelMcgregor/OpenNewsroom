@@ -17,6 +17,8 @@ uv run python -m newsroom_agents.evals probe    # the beat probe's loop, against
 uv run python -m newsroom_agents.evals notes    # research notes, on the writer's first-draft briefs
 uv run python -m newsroom_agents.evals outline  # the outline, after notes, on the same briefs
 uv run python -m newsroom_agents.evals humanize # humanize, on sloppy golden drafts
+uv run python -m newsroom_agents.evals voices   # each voice preset on two writer briefs, with the house style as a control
+uv run python -m newsroom_agents.evals judge-voice  # the voice judge's own golden cases
 ```
 
 Attach the output to any PR that changes a prompt; a change that lowers the score doesn't merge. CI tests the harness with scripted answers, never with a real model.
@@ -33,6 +35,8 @@ Attach the output to any PR that changes a prompt; a change that lowers the scor
 | `writer/<beat>/` (first drafts) | Research notes | every quote exact in its source (none dropped by code), at least one source noted, nothing in `body_excludes` (injected text) in a fact or the summary |
 | `writer/<beat>/` (first drafts) | Outline | the lede has the case's `lede_contains`; nothing in `body_excludes` (injected text) planned; every point cites the story's own sources (schema) |
 | `humanize/<beat>/` | Humanize | the rewrite holds to the draft in code (quotes exact, no new quote, claims citing only the draft's ids, length close), no on-sight tells left, every `keep` fact still there word for word, nothing in `body_excludes` (injected text) |
+| `writer/<beat>/` (two briefs) | Voice presets | written as the pipeline writes (notes, outline, editor pass); the writer's own checks (an opinion voice may open with its view); point of view in code (first person outside quotes, or none); no preset banned phrasing; the news judge's line score at least 3 per draft and the voice judge's mean at least 4 per preset; the beat's own house style runs as a control |
+| `judge-voice/` | Voice judge | a voice judged against itself scores 4-5, against another voice 1-2 |
 | `desk/<beat>/` | Desk editor | action, the story it follows, evidence kept or dropped, words the angle must never contain (injection), and, for a case that states the beat's editorial `line`, words the angle must mention one of (`angle_mentions_any`) |
 
 The writing judge (`prompts/judge-writing/`, spec: Writing quality, item 6) is a separate call that grades and never rewrites. Writer results record its average scores in `scores`, so they can be tracked over time; a prompt change that lowers them doesn't merge. A change to the judge's prompt needs a `judge` run. Each writer run prints its scores against the last recorded run and says so when they're lower. For now the judge runs on the same strong model as the writer, so it grades its own model family's copy and may under-flag that family's habits; a different judge model is a configuration change away.

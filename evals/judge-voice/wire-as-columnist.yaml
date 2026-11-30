@@ -1,0 +1,10 @@
+# Plain wire copy judged against Columnist: no view, no first person.
+voice: columnist
+draft:
+  headline: Westport ferry adds a 7 a.m. crossing from May
+  dek: The operator says the extra sailing follows a rise in commuter traffic.
+  body: |-
+    The Westport ferry will add a 7 a.m. crossing on weekdays from May 4, the operator said on Tuesday.
+
+    Weekday passenger numbers rose 11% last year, according to the operator's annual report. The new sailing costs the same as existing ones, $4.50 each way.
+expect: {score: [1, 2]}

@@ -1,0 +1,10 @@
+# Argued, first-person copy judged against Columnist: the voice itself.
+voice: columnist
+draft:
+  headline: The ferry finally listened to commuters
+  dek: An extra morning sailing is overdue, and it should not be the last.
+  body: |-
+    I have stood on the Westport quay at 7 a.m. more often than I'd like, so I think the operator's new crossing is overdue.
+
+    The best case against it is cost: another sailing means another crew. But weekday passengers rose 11% last year, by the operator's own count, and in my view that pays for it.
+expect: {score: [4, 5]}

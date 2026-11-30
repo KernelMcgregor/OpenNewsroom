@@ -138,6 +138,28 @@ class HandWritten(BaseModel):
     """
 
 
+class Voice(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    slug: str
+    name: str
+    summary: str
+    """
+    One line: what it sounds like
+    """
+    point_of_view: Literal["first", "third"] | None
+    opinion: Literal["none", "analysis", "opinion"] | None
+    """
+    analysis or opinion labels the beat's stories (ADR 0050)
+    """
+    example: str
+    """
+    Its first example paragraph: made up, for showing the voice
+    """
+    version: str
+
+
 class Writing(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
