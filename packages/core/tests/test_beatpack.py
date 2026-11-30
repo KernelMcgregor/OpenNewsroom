@@ -182,3 +182,43 @@ def test_the_editorial_line_is_read_from_the_house_style(pack: Path) -> None:
     style = pack / "style.md"
     style.write_text(style.read_text() + "\n## Editorial line\n- Transit-first.\n")
     assert load_beat(pack).editorial_line == "- Transit-first."
+
+
+def _fingerprint_json() -> str:
+    from newsroom_agents.fingerprint import build_fingerprint
+
+    samples = [
+        "The council met on Tuesday. It voted on the bus plan. The vote was close, but it passed."
+        " So the buses run later now. Riders asked for this for years. But the money is tight.",
+        "Nobody likes a cut. But this one was coming. The mayor said so in March, and again in "
+        "May. So nobody should be surprised. Still, the parks crowd is angry.",
+    ]
+    return build_fingerprint(samples).model_dump_json()
+
+
+def test_a_voice_fingerprint_is_optional_and_read_from_voice_json(pack: Path) -> None:
+    """ADR 0054: a custom voice's fingerprint ships with its pack as voice.json."""
+    assert load_beat(pack).voice is None
+    (pack / "voice.json").write_text(_fingerprint_json())
+    voice = load_beat(pack).voice
+    assert voice is not None and voice.samples == 2
+
+
+@pytest.mark.parametrize(
+    ("content", "problem"),
+    [
+        (b"{not json", "voice.json: not valid JSON"),
+        (b"\xff\xfe", "voice.json: not valid UTF-8"),
+        (b'{"version": 1}', "voice.json: <root>: 'samples' is a required property"),
+        (b"[]", "voice.json: <root>: [] is not of type 'object'"),
+    ],
+)
+def test_a_bad_voice_file_is_a_problem(pack: Path, content: bytes, problem: str) -> None:
+    (pack / "voice.json").write_bytes(content)
+    assert any(p.startswith(problem) for p in _problems(pack))
+
+
+def test_a_voice_file_with_nan_or_infinity_is_a_problem(pack: Path) -> None:
+    good = _fingerprint_json()
+    (pack / "voice.json").write_text(good.replace('"std":', '"std":NaN,"_":', 1))
+    assert any("NaN is not a number JSON allows" in p for p in _problems(pack))

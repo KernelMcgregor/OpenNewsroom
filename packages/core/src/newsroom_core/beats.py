@@ -5,6 +5,7 @@ data files (the fact source's CSVs, recorded posts, documents) live in the home,
 `beats/<slug>/`, which is the pack's root for everything that reads files.
 """
 
+import json
 import os
 import re
 import shutil
@@ -147,6 +148,9 @@ class BeatLibrary:
         (target / beat["style"]).write_text(row.style, encoding="utf-8")
         if row.news.strip():
             (target / "news.md").write_text(row.news.strip() + "\n", encoding="utf-8")
+        if row.voice is not None:
+            text = json.dumps(row.voice, indent=2, ensure_ascii=False)
+            (target / "voice.json").write_text(text + "\n", encoding="utf-8")
         for kind, text in sorted(row.templates.items()):
             (target / "story_types").mkdir(exist_ok=True)
             (target / "story_types" / f"{kind}.md").write_text(text.strip() + "\n", "utf-8")
@@ -194,11 +198,12 @@ def _standard(source: PackSource) -> PackSource:
     """The source with the standard file names: in a row, the parts are columns."""
     beat = {**source.beat, **FILE_NAMES} if isinstance(source.beat, dict) else source.beat
     return PackSource(beat, source.sources, source.entities, source.style, source.news,
-                      source.templates)  # fmt: skip
+                      source.templates, source.voice)  # fmt: skip
 
 
 def _source(row: BeatRow) -> PackSource:
-    return PackSource(row.beat, row.sources, row.entities, row.style, row.news, row.templates)
+    return PackSource(row.beat, row.sources, row.entities, row.style, row.news, row.templates,
+                      row.voice)  # fmt: skip
 
 
 def _row(
@@ -206,7 +211,7 @@ def _row(
 ) -> BeatRow:
     return BeatRow(slug, dict(source.beat), dict(source.sources), list(source.entities),
                    source.style, source.news, dict(source.templates), profile,
-                   imported_from)  # fmt: skip
+                   imported_from, source.voice)  # fmt: skip
 
 
 def _write_yaml(path: Path, data: Any) -> None:

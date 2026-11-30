@@ -78,6 +78,24 @@ def quote_spans(text: str) -> list[tuple[int, int]]:
     return sorted(spans)
 
 
+def without_quotes(copy: str, keep_ends: bool = False) -> str:
+    """The decoded copy with every quoted span and blockquote line blanked out, by position, so
+    a source's own words are never counted as the writer's, and the writer's are. With
+    `keep_ends`, a quote that ends its sentence ("...a disaster.") leaves that end behind, so
+    the sentence around it still reads as one."""
+    text = decode(copy)
+    chars = list(text)
+    for start, end in quote_spans(text):
+        ending = _QUOTE_ENDING.search(text, start, end) if keep_ends else None
+        chars[start:end] = " " * (end - start)
+        if ending is not None:
+            chars[end - 1] = ending.group(1)
+    return "".join(chars)
+
+
+_QUOTE_ENDING = re.compile(r"([.!?])\W*$")  # a quoted span's own sentence end
+
+
 def extract_quotes(text: str) -> list[str]:
     """Every quoted span, in order, exactly as written (after `decode`)."""
     return [_group(m) for m in _QUOTES.finditer(decode(text))]

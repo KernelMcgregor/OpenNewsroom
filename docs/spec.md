@@ -114,6 +114,7 @@ A pack contains:
 | `style.md`      | House style, story types, banned phrasings                   |
 | `story_types/`  | Templates: breaking, follow-up, preview, recap, stat feature |
 | `news.md`       | Optional: what counts as news on this beat (opinion, feuds, trash talk...), for the desk editor (ADR 0026) |
+| `voice.json`    | Optional: a custom voice's fingerprint, measured in code from its writing samples: rates and counts, never their text (ADR 0054) |
 
 Example `beat.yaml` for the city-hall example pack:
 

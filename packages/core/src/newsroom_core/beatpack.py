@@ -3,6 +3,7 @@ row is the source of truth (ADR 0034); a pack folder is how a beat is shared, im
 exported. Both go through `build_pack`, so they're held to the same rules. Every problem is
 collected and reported together, each with its file and field."""
 
+import json
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -21,6 +22,7 @@ from newsroom_schema import load_schema
 from newsroom_schema.beat import Beat
 from newsroom_schema.entities import Entities, Entity
 from newsroom_schema.sources import Sources
+from newsroom_schema.voice_fingerprint import VoiceFingerprint
 
 
 class BeatPackError(ValueError):
@@ -39,6 +41,7 @@ class BeatPack:
     index: EntityIndex
     templates: dict[str, str] = field(default_factory=dict)  # story_types/<type>.md
     news: str = ""  # news.md: what counts as news on this beat, for the desk (ADR 0026)
+    voice: VoiceFingerprint | None = None  # voice.json: a custom voice's fingerprint (ADR 0054)
 
     @property
     def editorial_line(self) -> str:
@@ -65,6 +68,7 @@ class PackSource:
     style: str  # style.md
     news: str = ""  # news.md
     templates: dict[str, str] = field(default_factory=dict)  # story_types/<type>.md
+    voice: Any = None  # voice.json, parsed; None when the beat has none
 
 
 def load_beat(root: Path) -> BeatPack:
@@ -109,7 +113,7 @@ def read_pack(root: Path, problems: list[str]) -> PackSource:
         except UnicodeDecodeError:
             problems.append(f"{style_path.relative_to(root).as_posix()}: not valid UTF-8")
     return PackSource(raw, sources, entities, style, _news(root, problems),
-                      _templates(root, problems))  # fmt: skip
+                      _templates(root, problems), _voice(root, problems))  # fmt: skip
 
 
 def build_pack(root: Path, source: PackSource, problems: list[str] | None = None) -> BeatPack:
@@ -165,11 +169,15 @@ def build_pack(root: Path, source: PackSource, problems: list[str] | None = None
             problems.append(f"story_types/{kind}.md: not a story type ({', '.join(STORY_TYPES)})")
         elif not text.strip():
             problems.append(f"story_types/{kind}.md: is empty")
+    voice = None
+    if source.voice is not None:
+        voice = _validate("voice.json", "voice_fingerprint", VoiceFingerprint, source.voice,
+                          problems)  # fmt: skip
     if problems or beat is None or sources is None or entities is None:
         raise BeatPackError(problems)
     templates = {k: v.strip() for k, v in source.templates.items()}
     return BeatPack(root, beat, sources, entities, source.style, EntityIndex(entities), templates,
-                    source.news.strip())  # fmt: skip
+                    source.news.strip(), voice)  # fmt: skip
 
 
 def display_name(beat: Beat) -> str:
@@ -195,6 +203,26 @@ def _news(root: Path, problems: list[str]) -> str:
     if not text:
         problems.append("news.md: is empty")
     return text
+
+
+def _voice(root: Path, problems: list[str]) -> Any:
+    """voice.json, optional: a custom voice's fingerprint (ADR 0054), measured from its samples
+    in code. Numbers about how the samples are written; never their text."""
+    path = root / "voice.json"
+    if not path.is_file():
+        return None
+    try:
+        return json.loads(path.read_text("utf-8"), parse_constant=_no_constant)
+    except UnicodeDecodeError:
+        problems.append("voice.json: not valid UTF-8")
+    except json.JSONDecodeError as exc:
+        problems.append(f"voice.json: not valid JSON: {exc}")
+    return None
+
+
+def _no_constant(name: str) -> Any:
+    """NaN and Infinity aren't JSON: refused, so they never reach a database that rejects them."""
+    raise json.JSONDecodeError(f"{name} is not a number JSON allows", name, 0)
 
 
 def _templates(root: Path, problems: list[str]) -> dict[str, str]:

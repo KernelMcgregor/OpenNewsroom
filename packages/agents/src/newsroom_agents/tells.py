@@ -21,7 +21,7 @@ import re
 from dataclasses import dataclass
 from typing import Literal
 
-from newsroom_agents.quotes import decode, quote_spans
+from newsroom_agents.quotes import without_quotes
 
 Pass = Literal["light", "mixed", "full"]
 
@@ -89,7 +89,7 @@ _PATTERNS = (("ai_word", _words(_AI_WORDS)), ("stock_phrase", _words(_STOCK)),
 
 def detect(copy: str) -> Tells:
     """The tells in some copy, with its score and the pass it needs."""
-    text = _unquoted(copy)
+    text = without_quotes(copy)
     words = len(text.split())  # the writer's own words: quotes are a source's
     found: list[tuple[int, Hit]] = []
     for kind, pattern in _PATTERNS:
@@ -112,16 +112,6 @@ def detect(copy: str) -> Tells:
     density = sum(h.kind in _ON_SIGHT for h in hits) * 100 / words
     pass_: Pass = "light" if density < 1 else "full" if density >= 3 else "mixed"
     return Tells(score, hits, words, round(density, 2), pass_)
-
-
-def _unquoted(copy: str) -> str:
-    """The decoded copy with every quoted span and blockquote line blanked out, by position, so
-    a source's own words are never counted against the writer, and the writer's are."""
-    text = decode(copy)
-    chars = list(text)
-    for start, end in quote_spans(text):
-        chars[start:end] = " " * (end - start)
-    return "".join(chars)
 
 
 def _a_name(match: re.Match[str]) -> bool:
