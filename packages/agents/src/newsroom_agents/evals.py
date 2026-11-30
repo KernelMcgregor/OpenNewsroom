@@ -387,10 +387,11 @@ def load_voice_draft_cases(folder: Path) -> list[VoiceDraftCase]:
 def run_voice_draft(cases: list[VoiceDraftCase], model: Model, judge: Model) -> Report:
     """voice-draft on three made-up writers (ADR 0056). In code: each field matches the gold
     one, or, where the gold says "ask", is left out and asked about; at most two questions;
-    no bullet copies a sample. With the voice judge: the writer's held-out paragraph reads in
-    the drafted voice (at least the case's `held_out_min`), and the held-out paragraph of the
-    writer it names as `unlike` doesn't (at most 3): the voice describes its writer, not
-    writing in general."""
+    no bullet copies a sample. With the voice judge, against the drafted Voice and Rules alone
+    (not the samples, which a paragraph could match on their own): the writer's held-out
+    paragraph reads in the voice (at least the case's `held_out_min`), and the held-out
+    paragraph of the writer it names as `unlike` doesn't (at most 3). So the description
+    itself has to capture its writer, not writing in general."""
     prompt, judge_prompt = load_prompt("voice-draft"), load_prompt("judge-voice")
     drafter, voice_judge = VoiceDrafter(model, prompt), VoiceJudge(judge, judge_prompt)
     held_out = {c.name: c.held_out for c in cases}
@@ -414,19 +415,20 @@ def run_voice_draft(cases: list[VoiceDraftCase], model: Model, judge: Model) -> 
                 failures.append(f"{name}: expected {want!r}, got {got!r}")
         if len(voice.questions) > 2:
             failures.append(f"{len(voice.questions)} questions, at most 2")
-        bullets = style_section(voice.style, "Voice") + "\n" + style_section(voice.style, "Rules")
-        failures += [f"copies a sample: {c!r}"
-                     for c in copied(bullets, "\n\n".join(case.samples))]  # fmt: skip
+        # The prompt says never to copy a phrase; code drops a bullet that does, so count those.
+        failures += [f"a bullet copied a sample or set a field: {b!r}" for b in voice.dropped]
+        described = "\n\n".join(f"## {name}\n{style_section(voice.style, name)}"
+                                  for name in ("Voice", "Rules"))  # fmt: skip
         scores: dict[str, int] = {}
         try:
-            own = voice_judge.score(Draft("", "", case.held_out, ()), voice.style)
+            own = voice_judge.score(Draft("", "", case.held_out, ()), described)
             scores["held_out"] = own.score
             if own.score < case.expect["held_out_min"]:
                 least, notes = case.expect["held_out_min"], "; ".join(own.notes)
                 failures.append(f"held-out paragraph scored {own.score}, expected at least "
                                 f"{least}: {notes}")  # fmt: skip
             if other is not None:
-                theirs = voice_judge.score(Draft("", "", other, ()), voice.style)
+                theirs = voice_judge.score(Draft("", "", other, ()), described)
                 scores["other_writer"] = theirs.score
                 if theirs.score > 3:
                     failures.append(f"another writer's paragraph scored {theirs.score}, expected "

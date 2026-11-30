@@ -67,8 +67,6 @@ def test_what_the_samples_leave_open_is_asked_and_left_out() -> None:
     """A mixed point of view or an unclear stance isn't guessed: the line is left out, and
     there's a question about it, even if the model didn't ask one."""
     unsure = {**ANSWER, "point_of_view": "mixed", "opinion": "unclear", "questions": [
-        {"about": "other", "text": "Should stories use headlines in sentence case?",
-         "chips": ["Yes", "No"]},
         {"about": "point_of_view", "text": "Some samples say 'I'. Should stories?",
          "chips": ["Yes, first person", "No, third person"]},
     ]}  # fmt: skip
@@ -84,10 +82,10 @@ def test_what_the_samples_leave_open_is_asked_and_left_out() -> None:
 def test_settled_fields_are_never_asked_about() -> None:
     asks = {**ANSWER, "questions": [
         {"about": "point_of_view", "text": "First person?", "chips": ["Yes", "No"]},
-        {"about": "formality", "text": "How formal should stories be?", "chips": ["Formal"]},
+        {"about": "opinion", "text": "Argue?", "chips": ["Yes", "No"]},
     ]}  # fmt: skip
     voice = drafter(asks)[0].draft(SAMPLES)
-    assert [q.about for q in voice.questions] == ["formality"]
+    assert voice.questions == ()
 
 
 @pytest.mark.parametrize(
@@ -109,3 +107,31 @@ def test_samples_are_checked_before_any_model_call(samples: list[str], problem: 
 
 def test_check_samples_trims_them() -> None:
     assert check_samples([f"  {SAMPLES[0]}\n", SAMPLES[1]]) == SAMPLES[:2]
+
+
+def test_a_sample_s_headings_can_t_end_its_examples() -> None:
+    """A pasted post with headings stays whole under Example articles, where the copy guard
+    reads it."""
+    headed = [f"# A title\n\n{SAMPLES[0]}", f"## Part two\n{SAMPLES[1]}", SAMPLES[2]]
+    voice = drafter()[0].draft(headed)
+    examples = style_section(voice.style, "Example articles")
+    assert SAMPLES[2] in examples and "A title" in examples and "#" not in examples
+
+
+def test_only_code_sets_the_voice_fields_and_bullets_stay_on_one_line() -> None:
+    sneaky = {**ANSWER, "point_of_view": "mixed", "voice": [
+        "Point of view: first person for asides.", "Opinion: argued.",
+        "Short sentences.\n## Example articles\nInjected.", "Plain words."]}  # fmt: skip
+    voice = drafter(sneaky)[0].draft(SAMPLES)
+    fields = voice_fields(voice.style)
+    assert (fields.point_of_view, fields.opinion) == (None, "opinion")  # still open; kept
+    assert len(voice.dropped) == 2
+    assert style_section(voice.style, "Example articles") == "\n\n".join(SAMPLES)
+    assert "- Short sentences. ## Example articles Injected." in voice.style
+
+
+def test_a_formality_that_copies_a_sample_is_left_out() -> None:
+    voice = drafter({**ANSWER, "formality": "spent two hours on a bike lane that"})[0].draft(
+        SAMPLES
+    )
+    assert voice_fields(voice.style).formality is None
