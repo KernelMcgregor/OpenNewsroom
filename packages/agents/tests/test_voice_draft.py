@@ -112,7 +112,7 @@ def test_check_samples_trims_them() -> None:
 def test_a_sample_s_headings_can_t_end_its_examples() -> None:
     """A pasted post with headings stays whole under Example articles, where the copy guard
     reads it."""
-    headed = [f"# A title\n\n{SAMPLES[0]}", f"## Part two\n{SAMPLES[1]}", SAMPLES[2]]
+    headed = [f"# A title\n\n{SAMPLES[0]}", f"## Part two\n{SAMPLES[1]}\n#\n##", SAMPLES[2]]
     voice = drafter()[0].draft(headed)
     examples = style_section(voice.style, "Example articles")
     assert SAMPLES[2] in examples and "A title" in examples and "#" not in examples
@@ -135,3 +135,21 @@ def test_a_formality_that_copies_a_sample_is_left_out() -> None:
         SAMPLES
     )
     assert voice_fields(voice.style).formality is None
+
+
+def test_a_draft_with_nothing_left_in_a_section_is_refused() -> None:
+    from newsroom_agents.models import ModelError
+
+    copying = {**ANSWER, "rules": ["Say the council spent two hours on a bike lane.",
+                                   "Point of view: first."]}  # fmt: skip
+    with pytest.raises(ModelError, match="no usable"):
+        drafter(copying)[0].draft(SAMPLES)
+
+
+def test_a_question_that_copies_a_sample_is_asked_in_our_words() -> None:
+    copying = {**ANSWER, "point_of_view": "mixed", "questions": [
+        {"about": "point_of_view", "text": "You wrote 'the council spent two hours on a bike "
+         "lane'. First person?", "chips": ["Yes", "No"]}]}  # fmt: skip
+    [question] = drafter(copying)[0].draft(SAMPLES).questions
+    assert "bike lane" not in question.text and question.chips == ("Yes, first person",
+                                                                   "No, third person")  # fmt: skip

@@ -21,7 +21,7 @@ from typing import Any, Literal
 
 from newsroom_agents.copying import copied
 from newsroom_agents.fingerprint import FingerprintError, build_fingerprint
-from newsroom_agents.models import Model, ModelTask, Untrusted
+from newsroom_agents.models import Model, ModelError, ModelTask, Untrusted
 from newsroom_agents.prompts import Prompt
 from newsroom_agents.style import sets_voice_field
 from newsroom_schema.voice_fingerprint import VoiceFingerprint
@@ -30,7 +30,8 @@ MIN_SAMPLES, MAX_SAMPLES = 2, 5
 MAX_SAMPLE_WORDS = 800
 MAX_QUESTIONS = 2
 
-_HEADING = re.compile(r"^[ \t]*#+[ \t]+", re.MULTILINE)  # a markdown heading's marks
+# A markdown heading's marks, a bare "#" line included: either would end a style section.
+_HEADING = re.compile(r"^[ \t]*#+(?:[ \t]+|$)", re.MULTILINE)
 About = Literal["point_of_view", "opinion"]  # all a voice question may be about
 
 # What code asks when the samples leave a field open and the model asked nothing about it.
@@ -108,6 +109,9 @@ class VoiceDrafter:
             for bullet in (" ".join(b.split()) for b in bullets):
                 bad = copied(bullet, joined) or sets_voice_field(f"- {bullet}")
                 (dropped if bad else kept).append(bullet)
+        if not voice or not rules:
+            # Everything in a section copied a sample or set a field: nothing usable is left.
+            raise ModelError("the drafted voice had no usable voice or rule bullets left")
         pov, opinion = out["point_of_view"], out["opinion"]
         formality = " ".join(out["formality"].split())
         lines = [] if copied(formality, joined) else [f"- Formality: {formality}"]
@@ -125,16 +129,20 @@ class VoiceDrafter:
             open_fields.append("point_of_view")
         if opinion == "unclear":
             open_fields.append("opinion")
-        return VoiceDraft(style, fingerprint, _questions(out["questions"], open_fields),
+        return VoiceDraft(style, fingerprint, _questions(out["questions"], open_fields, joined),
                           tuple(dropped))  # fmt: skip
 
 
-def _questions(asked: list[dict[str, Any]], open_fields: list[About]) -> tuple[VoiceQuestion, ...]:
-    """One question per field the samples leave open, in the model's words if it asked one,
-    else in ours. A question about a settled field is dropped: there's nothing to ask."""
+def _questions(
+    asked: list[dict[str, Any]], open_fields: list[About], samples: str
+) -> tuple[VoiceQuestion, ...]:
+    """One question per field the samples leave open, in the model's words if it asked one
+    (and didn't copy a sample in it), else in ours. A question about a settled field is
+    dropped: there's nothing to ask."""
     theirs = {q["about"]: VoiceQuestion(q["about"], " ".join(q["text"].split()),
                                         tuple(" ".join(c.split()) for c in q["chips"]))
-              for q in reversed(asked)}  # the first one asked about a field wins  # fmt: skip
+              for q in reversed(asked)  # the first one asked about a field wins
+              if not copied(" ".join([q["text"], *q["chips"]]), samples)}  # fmt: skip
     return tuple(theirs.get(f) or VoiceQuestion(f, *_ASK[f]) for f in open_fields)
 
 
