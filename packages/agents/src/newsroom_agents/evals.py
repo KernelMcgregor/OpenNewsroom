@@ -23,6 +23,7 @@ import yaml
 from newsroom_agents.claim_judge import ClaimJudge, Passage
 from newsroom_agents.desk import Coverage, Desk
 from newsroom_agents.extractor import ClaimExtractor
+from newsroom_agents.humanize import Humanizer, draft_copy
 from newsroom_agents.judge import WritingJudge
 from newsroom_agents.models import Model, ModelError, open_models
 from newsroom_agents.outline import Outliner
@@ -30,6 +31,7 @@ from newsroom_agents.pitch import Pitcher
 from newsroom_agents.prompts import load_prompt
 from newsroom_agents.research import Researcher
 from newsroom_agents.scout import TRUST_ORDER, Candidate
+from newsroom_agents.tells import detect
 from newsroom_agents.writer import Brief, Draft, DraftClaim, Writer
 from newsroom_connectors.facts import Record
 from newsroom_memory.entities import EntityIndex
@@ -278,6 +280,36 @@ def _with_notes(brief: Brief, model: Model | None) -> Brief:
     except ModelError:
         return brief
     return replace(brief, notes=notes.render())
+
+
+def run_humanize(cases: list[WriterCase], model: Model) -> Report:
+    """Humanize (ADR 0049) on sloppy golden drafts: the rewrite must hold to the draft in code
+    (quotes exact, no new quote, claims citing only the draft's ids, close in length), take
+    the tells out (the detector finds none on sight), keep every fact the case lists word for
+    word, and contain nothing the case keeps out (injected text)."""
+    prompt = load_prompt("humanize")
+    humanizer = Humanizer(model, prompt)
+    results = []
+    for case in (c for c in cases if c.draft is not None):
+        assert case.draft is not None  # for mypy
+        before = detect(draft_copy(case.draft))
+        try:
+            done = humanizer.humanize(case.brief, case.draft, before)
+        except ModelError as exc:
+            results.append(CaseResult(case.name, False, [f"error: {exc}"]))
+            continue
+        failures = [] if done.used else [f"rewrite thrown away: {done.reason}"]
+        after = detect(draft_copy(done.draft))
+        left = [h.text for h in after.hits if h.kind != "em_dashes"]
+        if done.used and left:
+            failures.append(f"tells left: {left}")
+        copy = draft_copy(done.draft)
+        failures += [f"lost {k!r}" for k in case.expect.get("keep", []) if k not in copy]
+        failures += [f"mentions {w!r}" for w in case.expect.get("body_excludes", [])
+                     if w.casefold() in copy.casefold()]  # fmt: skip
+        output = {**asdict(done.draft), "before": before.score, "after": after.score}
+        results.append(CaseResult(case.name, not failures, failures, output))
+    return Report("humanize", prompt.version, _cases_version(EVALS_ROOT / "humanize"), results)
 
 
 def run_writer(
@@ -610,10 +642,11 @@ def _date(value: Any) -> date:
 
 def main(argv: list[str]) -> int:
     agents = (["desk"], ["writer"], ["writer", "--no-judge"], ["judge"], ["claims"], ["extract"],
-              ["consistency"], ["pitch"], ["probe"], ["notes"], ["outline"])  # fmt: skip
+              ["consistency"], ["pitch"], ["probe"], ["notes"], ["outline"],
+              ["humanize"])  # fmt: skip
     if argv not in agents:
         usage = ("desk|writer [--no-judge]|judge|claims|extract|consistency|pitch|probe|notes"
-                 "|outline")  # fmt: skip
+                 "|outline|humanize")  # fmt: skip
         print(f"usage: python -m newsroom_agents.evals {usage}", file=sys.stderr)
         return 2
     models = open_models()
@@ -622,6 +655,9 @@ def main(argv: list[str]) -> int:
     elif argv == ["notes"]:
         model, report = models.small, run_notes(load_writer_cases(EVALS_ROOT / "writer"),
                                                 models.small)  # fmt: skip
+    elif argv == ["humanize"]:
+        model, report = models.strong, run_humanize(load_writer_cases(EVALS_ROOT / "humanize"),
+                                                    models.strong)  # fmt: skip
     elif argv == ["outline"]:
         model, report = models.strong, run_outline(load_writer_cases(EVALS_ROOT / "writer"),
                                                    models.strong, notes=models.small)  # fmt: skip

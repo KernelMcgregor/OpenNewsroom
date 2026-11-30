@@ -1251,3 +1251,74 @@ def test_an_outage_while_listing_claims_never_loses_a_persons_story(setup) -> No
     done = hand.write_by_hand(story_id, NOW, "Transit vote moves", None, HAND_BODY, by="ed")
     assert not done.claims_listed
     assert stored(setup[1], story_id).frontmatter.status == "queued"
+
+
+# --- humanize: a line edit for drafts with AI tells (ADR 0049) ---
+
+SLOP = " It was a pivotal moment that underscores a vibrant, intricate democracy."
+SLOPPY_STORY = {**STORY, "body": STORY["body"].replace("Nov. 17.", "Nov. 17." + SLOP)}
+HUMANIZED = {k: v for k, v in STORY.items()}  # the plain story: quotes and claims as drafted
+
+
+def _humanize_run(setup, humanize: list[dict[str, Any]], story: dict[str, Any], pack=None):  # type: ignore[no-untyped-def]
+    base, engine, _ = setup
+    pack = pack or base
+    store = EvidenceStore(engine)
+    assert pack.sources.x_fixture
+    x = FixtureXSource(pack.root / pack.sources.x_fixture)
+    [candidate] = (
+        Scout(pack.sources, pack.index, store, x=x)
+        .sweep(datetime(2026, 11, 24, tzinfo=UTC), NOW)
+        .candidates
+    )
+    model = ScriptedModel({"desk.decide": [PITCH], "writer.write": [story], "humanize": humanize})
+    pipeline = Pipeline.open(pack, engine, model, model, humanize=model)
+    return pipeline.process(candidate, NOW), engine, model
+
+
+def test_a_draft_with_tells_is_humanized_before_the_verifier(setup) -> None:  # type: ignore[no-untyped-def]
+    result, engine, _ = _humanize_run(setup, [HUMANIZED], SLOPPY_STORY)
+    assert result.action == "queued"
+    body = stored(engine, result.story_id).body
+    assert "pivotal" not in body and "We're not done yet" in body
+    note = next(
+        e.note for e in EventLog(engine).history(result.story_id) if e.status == "humanized"
+    )
+    assert note["before"] > 0 and note["after"] == 0
+    statuses = [e.status for e in EventLog(engine).history(result.story_id)]
+    assert statuses.index("humanized") < statuses.index("verified")
+
+
+def test_a_clean_draft_is_never_sent_to_humanize(setup) -> None:  # type: ignore[no-untyped-def]
+    result, _, model = _humanize_run(setup, [HUMANIZED], STORY)
+    assert result.action == "queued" and not any(t.name == "humanize" for t in model.tasks)
+
+
+def test_a_beat_can_turn_humanize_off(setup) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_schema.beat import Writing
+
+    base = setup[0]
+    off = replace(base, beat=base.beat.model_copy(update={"writing": Writing(humanize=False)}))
+    _, _, model = _humanize_run(setup, [HUMANIZED], SLOPPY_STORY, pack=off)
+    assert not any(t.name == "humanize" for t in model.tasks)
+
+
+def test_a_rewrite_that_invents_a_quote_never_reaches_the_verifier(setup) -> None:  # type: ignore[no-untyped-def]
+    invented = {**STORY, "body": STORY["body"] + '\n\n"We will win this vote," she added.'}
+    result, engine, _ = _humanize_run(setup, [invented], SLOPPY_STORY)
+    body = stored(engine, result.story_id).body
+    assert "We will win this vote" not in body and "pivotal" in body  # the draft, as it was
+    kept = next(e.note for e in EventLog(engine).history(result.story_id)
+                if e.status == "humanize_kept_draft")  # fmt: skip
+    assert "added a quote" in kept["reason"]
+
+
+def test_a_persons_story_is_never_humanized(setup) -> None:  # type: ignore[no-untyped-def]
+    """ADR 0046, 0049: tells and all, a person's words go as they wrote them."""
+    pipeline, waiting, _ = _waiting(setup, WAIT)
+    model = ScriptedModel({"extract.claims": [LISTED], "humanize": [HUMANIZED]})
+    hand = Pipeline.open(pipeline.pack, setup[1], model, model, judge=model, humanize=model)
+    body = HAND_BODY + SLOP
+    hand.write_by_hand(waiting.story_id, NOW, "A pivotal vote", None, body, by="ed")
+    assert not any(t.name == "humanize" for t in model.tasks)
+    assert stored(setup[1], waiting.story_id).body.strip() == body.strip()

@@ -203,10 +203,11 @@ def _pipeline(
         BudgetedModel(m, usage, pack.beat.beat, pack.beat.budget.llm_usd_per_day, now=lambda: now)
         for m in (models.small, models.strong)
     )
-    # The strong model also judges claims (ADR 0016) and outlines each story (ADR 0042),
-    # inside the same budget; the small one writes its research notes (ADR 0041).
+    # The strong model also judges claims (ADR 0016), outlines each story (ADR 0042) and
+    # humanizes a draft with tells (ADR 0049), inside the same budget; the small one writes
+    # the research notes (ADR 0041).
     return Pipeline.open(pack, home.engine, small, strong, judge=strong, editor=strong,
-                         notes=small, outline=strong)  # fmt: skip
+                         notes=small, outline=strong, humanize=strong)  # fmt: skip
 
 
 def write_ready(

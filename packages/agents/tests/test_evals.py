@@ -351,3 +351,14 @@ def test_the_outline_eval_checks_the_lede_and_keeps_injected_text_out() -> None:
 
     assert plan("The council moved the vote.") == ["lede is missing 'March 12'",
                                                    "outline mentions 'resign'"]  # fmt: skip
+
+
+def test_the_humanize_evals_load_and_hold_rewrites_to_the_draft() -> None:
+    from newsroom_agents.evals import load_writer_cases, run_humanize
+
+    cases = load_writer_cases(EVALS_ROOT / "humanize")
+    assert {c.name for c in cases} >= {"city-hall/breaking-with-tells"}
+
+    report = run_humanize(cases, ScriptedModel({"humanize": []}))  # no answers: kept drafts
+    assert report.agent == "humanize" and report.passed == 0
+    assert all(r.failures[0].startswith("rewrite thrown away") for r in report.results)

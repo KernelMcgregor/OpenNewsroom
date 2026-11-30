@@ -15,6 +15,7 @@ A prompt's version is the first 12 hex characters of a hash of both files. Eval 
 | `pitch/` | Assignment pitch: findings, angles and sourcing strength for a topic a person assigned | strong |
 | `research-notes/` | Researcher: per source, the facts it states and exact quotes, and a summary, kept with the story (ADR 0041) | small |
 | `outline/` | Outline: the lede and points in order, each citing its sources, kept with the story and written from (ADR 0042) | strong |
+| `humanize/` | Humanize: take the AI tells out of a flagged draft in the beat's voice, quotes and claims unchanged (ADR 0049) | strong |
 | `writer/` | Writer: a story from a structured brief, every claim citing its evidence or data | strong |
 | `writer-revise/` | Writer: fix exactly what the verifier flagged | strong |
 | `extract-claims/` | Claim extractor: every factual statement in the copy, with its exact sentence, and each quote's speaker | strong |

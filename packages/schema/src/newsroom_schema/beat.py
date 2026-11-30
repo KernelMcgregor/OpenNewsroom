@@ -35,6 +35,10 @@ class Writing(BaseModel):
     """
     On (the default): a story is researched, outlined and written in one go. Off: it stops after the research notes and outline, as ready_to_write, until a person says Write article (ADR 0044). Never inferred by the beat probe.
     """
+    humanize: bool | None = True
+    """
+    On (the default): a draft the tells detector flags gets a line edit that takes the AI tells out, in the beat's voice, before the verifier checks it; quotes and claims are held to the draft in code (ADR 0049). Off: drafts go to the verifier as written. Never inferred by the beat probe.
+    """
 
 
 class Budget(BaseModel):
