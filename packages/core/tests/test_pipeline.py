@@ -877,3 +877,74 @@ def test_the_beats_editorial_line_and_news_judgment_reach_the_desk(setup) -> Non
     _, _, model = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]}, pack=styled)
     desk = next(t for t in model.tasks if t.name == "desk.decide")
     assert desk.system.rstrip().endswith(line) and "Votes." in desk.system
+
+
+NOTES = {
+    "sources": [
+        {"id": COUNCIL, "takeaways": [{"fact": "The council says the vote moves to March 12.",
+                                       "quotes": []}]},
+        {"id": MAYOR, "takeaways": [{"fact": "The mayor posted that she isn't done.",
+                                     "quotes": ["We're not done yet.", "We will win."]}]},
+    ],
+    "summary": "The vote moves to March 12; the mayor says she isn't done.",
+}  # fmt: skip
+
+
+def _researched(setup, notes: list[dict[str, Any]]):  # type: ignore[no-untyped-def]
+    pack, engine, _ = setup
+    store = EvidenceStore(engine)
+    assert pack.sources.x_fixture
+    x = FixtureXSource(pack.root / pack.sources.x_fixture)
+    [candidate] = (
+        Scout(pack.sources, pack.index, store, x=x)
+        .sweep(datetime(2026, 11, 24, tzinfo=UTC), NOW)
+        .candidates
+    )
+    model = ScriptedModel(
+        {"desk.decide": [PITCH], "writer.write": [STORY], "research.notes": notes}
+    )
+    pipeline = Pipeline.open(pack, engine, model, model, notes=model)
+    return pipeline.process(candidate, NOW), engine
+
+
+def test_every_story_keeps_its_research_notes_beside_its_row(setup) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_memory.research import ResearchStore
+
+    result, engine = _researched(setup, [NOTES])
+    assert result.action == "queued"
+    kept = ResearchStore(engine).get(result.story_id)
+    assert kept is not None
+    assert [s["id"] for s in kept["sources"]] == [COUNCIL, MAYOR]
+    # A quote its source doesn't hold is dropped, and said so.
+    assert kept["sources"][1]["takeaways"][0]["quotes"] == ["We're not done yet."]
+    assert kept["dropped_quotes"] == ["We will win."]
+    assert kept["corroborated"] == []
+    story = stored(engine, result.story_id)
+    assert "research" not in story.frontmatter.model_dump()  # never part of the story file
+    statuses = [e.status for e in EventLog(engine).history(result.story_id)]
+    assert statuses == ["planned", "researched", "noted", "drafted", "verified", "queued"]
+
+
+def test_unusable_notes_never_cost_the_story(setup) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_memory.research import ResearchStore
+
+    result, engine = _researched(setup, [])  # no answer: a model error
+    assert result.action == "queued"
+    assert ResearchStore(engine).get(result.story_id) is None
+    history = EventLog(engine).history(result.story_id)
+    assert [e.status for e in history][:3] == ["planned", "researched", "notes_skipped"]
+
+
+def test_notes_that_cant_be_saved_never_cost_the_story(setup, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_memory.research import ResearchStore
+
+    def broken(*args: Any) -> None:
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(ResearchStore, "save", broken)
+    result, engine = _researched(setup, [NOTES])
+    assert result.action == "queued"
+    assert stored(engine, result.story_id).frontmatter.status == "queued"
+    history = EventLog(engine).history(result.story_id)
+    assert [e.status for e in history][-2:] == ["notes_skipped", "queued"]
+    assert "disk full" in history[-2].note["reason"]

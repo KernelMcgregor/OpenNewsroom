@@ -25,6 +25,7 @@ from newsroom_memory.tables import (
     stories,
     story_entities,
     story_related,
+    story_research,
     story_sources,
     threads,
 )
@@ -79,7 +80,7 @@ class StoryLedger:
     def delete(self, story_id: str) -> None:
         """Remove a story and its link rows (to undo a save that couldn't complete)."""
         with self._engine.begin() as conn:
-            for table in (story_entities, story_sources, claims, story_related):
+            for table in (story_entities, story_sources, claims, story_related, story_research):
                 conn.execute(delete(table).where(table.c.story_id == story_id))
             conn.execute(delete(stories).where(stories.c.id == story_id))
 

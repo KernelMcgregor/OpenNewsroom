@@ -552,3 +552,14 @@ def test_an_auto_approval_that_reached_no_channel_is_an_error(
     report, _ = _gate(tmp_path, monkeypatch, "auto_after_checks", clean=True)
     assert report.published == 0
     assert any("disk full" in e and "queue approve" in e for e in report.errors)
+
+
+def test_a_sweeps_stories_keep_research_notes(tmp_path: Path) -> None:
+    from newsroom_memory.research import ResearchStore
+
+    home = open_home(tmp_path / "home")
+    answers = {"desk.decide": [C.PITCH], "writer.write": [C.STORY], "research.notes": [C.NOTES]}
+    run_once(load_beat(CITY_HALL), home, models(answers), NOW, offline=True)
+    [story] = StoryLedger(home.engine).recent()
+    kept = ResearchStore(home.engine).get(story.frontmatter.id)
+    assert kept is not None and kept["summary"] == C.NOTES["summary"]

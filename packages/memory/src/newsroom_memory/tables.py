@@ -108,6 +108,17 @@ story_related = Table(
     Column("position", Integer, nullable=False),
 )
 
+# What a story's research found, kept with it for the desk (ADR 0041): per-source notes now, the
+# outline next. Internal working material, never part of the story file, so never exported or
+# published (ADR 0033).
+story_research = Table(
+    "story_research",
+    metadata,
+    Column("story_id", String, ForeignKey("stories.id", ondelete="CASCADE"), primary_key=True),
+    Column("notes", JSON, nullable=False),
+    Column("created", DateTime(timezone=True), nullable=False),
+)
+
 # Every state change of every story, in order (spec: Architecture: "every transition is logged, so
 # a run can be replayed and debugged"). The note holds the reason, or the verifier's report.
 story_events = Table(

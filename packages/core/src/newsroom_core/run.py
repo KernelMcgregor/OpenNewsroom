@@ -128,9 +128,10 @@ def run_once(
             BudgetedModel(m, usage, pack.beat.beat, budget.llm_usd_per_day, now=lambda: now)
             for m in (models.small, models.strong)
         )
-        # The strong model also judges claims (ADR 0016), inside the same budget.
+        # The strong model also judges claims (ADR 0016), inside the same budget; the small one
+        # writes each story's research notes (ADR 0041).
         pipeline = Pipeline.open(pack, home.engine, small, strong, judge=strong,
-                                 editor=strong)  # fmt: skip
+                                 editor=strong, notes=small)  # fmt: skip
         feeds = None if offline else HttpFeedFetcher()
         search_key = os.environ.get("TAVILY_API_KEY")
         search = None

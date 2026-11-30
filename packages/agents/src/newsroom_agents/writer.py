@@ -69,7 +69,7 @@ class Writer:
                 beat=brief.beat, story_type=brief.story_type, target_words=str(_target(brief))
             ),
             # The desk model wrote the angle after reading untrusted posts, so it's data too.
-            data=(Untrusted("angle", brief.angle), *_material(brief)),
+            data=(Untrusted("angle", brief.angle), *brief_material(brief)),
             schema=_schema(brief, outline=True),
         )
         return _draft(self._model.complete(task).output)
@@ -84,7 +84,7 @@ class Writer:
             data=(
                 Untrusted("draft", _render(draft)),
                 Untrusted("problems", "\n".join(f"- {p}" for p in problems)),
-                *_material(brief),
+                *brief_material(brief),
             ),
             schema=_schema(brief),
         )
@@ -103,7 +103,7 @@ class Writer:
             data=(
                 Untrusted("draft", _render(draft)),
                 Untrusted("notes", "\n".join(f"- {n}" for n in notes)),
-                *_material(brief),
+                *brief_material(brief),
             ),
             schema=_schema(brief),
         )
@@ -137,7 +137,8 @@ def house_style(style: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", house)
 
 
-def _material(brief: Brief) -> tuple[Untrusted, ...]:
+def brief_material(brief: Brief) -> tuple[Untrusted, ...]:
+    """The brief's evidence, records and coverage as untrusted data blocks, one per id."""
     evidence = [
         Untrusted(
             e.id,

@@ -98,6 +98,7 @@ def test_the_picked_angle_goes_through_the_normal_pipeline(tmp_path: Path) -> No
     story = stored(home.engine, result.story_id).frontmatter
     assert story.status == "queued" and story.type == "breaking"
     assert not any(t.name == "desk.decide" for t in model.tasks)  # the person was the desk
+    assert any(t.name == "research.notes" for t in model.tasks)  # notes, like any story
     after = AssignmentStore(home.engine).get(assignment.id)
     assert after is not None and (after.status, after.story_id) == ("written", result.story_id)
 

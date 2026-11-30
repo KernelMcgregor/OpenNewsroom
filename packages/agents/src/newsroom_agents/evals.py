@@ -27,6 +27,7 @@ from newsroom_agents.judge import WritingJudge
 from newsroom_agents.models import Model, ModelError, open_models
 from newsroom_agents.pitch import Pitcher
 from newsroom_agents.prompts import load_prompt
+from newsroom_agents.research import Researcher
 from newsroom_agents.scout import TRUST_ORDER, Candidate
 from newsroom_agents.writer import Brief, Draft, DraftClaim, Writer
 from newsroom_connectors.facts import Record
@@ -218,6 +219,30 @@ def load_writer_cases(folder: Path) -> list[WriterCase]:
 
 JUDGED = ("readability", "line")
 MIN_SCORES = {"readability": 3, "line": 3}
+
+
+def run_notes(cases: list[WriterCase], model: Model) -> Report:
+    """Research notes (ADR 0041) on the writer's first-draft briefs: every quote exact (none
+    dropped by the code check), at least one source noted, and nothing the case keeps out of
+    the story (injected text) in a fact or the summary."""
+    prompt = load_prompt("research-notes")
+    researcher = Researcher(model, prompt)
+    results = []
+    for case in (c for c in cases if c.draft is None):
+        try:
+            notes = researcher.notes(case.brief)
+        except ModelError as exc:
+            results.append(CaseResult(case.name, False, [f"error: {exc}"]))
+            continue
+        failures = [f"quote not in its source: {q!r}" for q in notes.dropped_quotes]
+        if not notes.sources:
+            failures.append("no source noted")
+        text = " ".join([notes.summary, *(t.fact for s in notes.sources for t in s.takeaways)])
+        for word in case.expect.get("body_excludes", []):
+            if word.casefold() in text.casefold():
+                failures.append(f"notes mention {word!r}")
+        results.append(CaseResult(case.name, not failures, failures, notes.to_json()))
+    return Report("notes", prompt.version, _cases_version(EVALS_ROOT / "writer"), results)
 
 
 def run_writer(
@@ -526,14 +551,17 @@ def _date(value: Any) -> date:
 
 def main(argv: list[str]) -> int:
     agents = (["desk"], ["writer"], ["writer", "--no-judge"], ["judge"], ["claims"], ["extract"],
-              ["consistency"], ["pitch"], ["probe"])  # fmt: skip
+              ["consistency"], ["pitch"], ["probe"], ["notes"])  # fmt: skip
     if argv not in agents:
-        usage = "desk|writer [--no-judge]|judge|claims|extract|consistency|pitch|probe"
+        usage = "desk|writer [--no-judge]|judge|claims|extract|consistency|pitch|probe|notes"
         print(f"usage: python -m newsroom_agents.evals {usage}", file=sys.stderr)
         return 2
     models = open_models()
     if argv == ["desk"]:
         model, report = models.small, run_desk(load_desk_cases(EVALS_ROOT / "desk"), models.small)
+    elif argv == ["notes"]:
+        model, report = models.small, run_notes(load_writer_cases(EVALS_ROOT / "writer"),
+                                                models.small)  # fmt: skip
     elif argv == ["extract"]:
         model, report = models.strong, run_extract(load_extract_cases(EVALS_ROOT / "extract"),
                                                    models.strong)  # fmt: skip
