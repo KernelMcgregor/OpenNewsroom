@@ -90,7 +90,7 @@ First, because they change the pipeline every story goes through:
 
 After the probe's web flow (the web UI's item 6):
 
-7. Voice fields and presets.
+7. Voice fields and presets. Ships as two PRs: opinions out of the claim extractor, the voice fields and labels (ADR 0050), then the presets.
 8. Settings on step 1 of "Add a beat".
 9. Custom voice: `voice-draft` and the voice fingerprint.
 10. Research depth and the perspective step.

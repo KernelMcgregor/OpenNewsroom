@@ -11,7 +11,7 @@ Four decisions shape the rest:
 - **A voice is a `style.md`, not a new kind of file.** Presets are ready-made `style.md` sections the owner picks and edits. The writer already reads `style.md`.
 - **Humanizer is a real step in the pipeline.** After the draft and the editor pass, a humanize step rewrites the story to remove AI tells and match the beat's voice, adapted from the MIT-licensed [blader/humanizer](https://github.com/blader/humanizer). The verifier runs **after** it, so the final wording is what gets fact-checked.
 - **Research is always visible.** Every story keeps its research: the outline, the sources, what was taken from each, and a summary. With **auto-write** off, the pipeline stops there and the story waits for "Write article".
-- **A story the owner writes themselves is the owner's.** It skips the verifier, publishes on the owner's say-so, and is recorded as human-written (internally; no label, ADR 0038).
+- **A story the owner writes themselves is the owner's.** It skips the verifier, publishes on the owner's say-so, and is recorded as human-written (internally; no authorship label, ADR 0038; an Opinion or Analysis label from the beat's voice still applies, ADR 0050).
 
 ## Goals and non-goals
 

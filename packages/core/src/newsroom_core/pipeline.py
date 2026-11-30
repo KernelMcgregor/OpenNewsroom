@@ -37,6 +37,7 @@ from newsroom_agents.prompts import load_prompt
 from newsroom_agents.quotes import extract_quotes, quote_in, quote_problems
 from newsroom_agents.research import Researcher, ResearchNotes
 from newsroom_agents.scout import TRUST_ORDER, Candidate
+from newsroom_agents.style import label_for, voice_fields
 from newsroom_agents.tells import detect
 from newsroom_agents.verifier import Verification, Verifier, count_owners
 from newsroom_agents.writer import TARGET_WORDS, Brief, Draft, Writer
@@ -342,6 +343,8 @@ class Pipeline:
         data.pop("review", None)  # nothing reviewed it
         data |= {"schema_version": 3, "author": "human", "status": "queued",
                  "headline": headline, "claims": claims}  # fmt: skip
+        if label := self._label():  # a person's story in the beat's voice carries its label too
+            data["label"] = label
         if dek:
             data["dek"] = dek
         else:
@@ -834,7 +837,13 @@ class Pipeline:
             data["related"] = [follows]
         if thread:
             data["thread"] = thread
+        if label := self._label():
+            data["label"] = label
         return StoryFile(Story.model_validate(data), f"\n{draft.body.strip()}\n")
+
+    def _label(self) -> str | None:
+        """Opinion or Analysis, from the beat's voice (ADR 0050), for every story it publishes."""
+        return label_for(voice_fields(self.pack.style))
 
 
 def quote_warnings(

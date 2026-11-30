@@ -1,0 +1,7 @@
+# First person reporting a fact is still a fact.
+copy: |
+  Forty residents spoke at the transit hearing
+
+  I was at the hearing on Tuesday, where 40 residents spoke against the fare increase. The council will vote on March 12.
+expect:
+  statements_include: [["40", "residents"], ["march 12"]]

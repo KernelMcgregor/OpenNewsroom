@@ -104,6 +104,10 @@ class Story(BaseModel):
     Story type; each has its own template in the beat pack.
     """
     headline: Annotated[str, Field(min_length=1)]
+    label: Literal["Opinion", "Analysis"] | None = None
+    """
+    What kind of story it is, from the beat's voice (Opinion: opinion; Opinion: analysis): shown to readers. Says nothing about how it was made (ADRs 0038, 0050).
+    """
     dek: Annotated[str | None, Field(min_length=1)] = None
     """
     Standfirst under the headline.

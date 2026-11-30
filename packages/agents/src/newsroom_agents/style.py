@@ -2,6 +2,8 @@
 section per subject (voice, rules, editorial line). Pack configuration, never scraped text."""
 
 import re
+from dataclasses import dataclass
+from typing import Literal
 
 
 def style_section(style: str, heading: str) -> str:
@@ -10,3 +12,49 @@ def style_section(style: str, heading: str) -> str:
     pattern = rf"^##[ \t]*{re.escape(heading)}[ \t]*\r?\n(.*?)(?=^##?\s|\Z)"
     match = re.search(pattern, style, re.MULTILINE | re.DOTALL | re.IGNORECASE)
     return match.group(1).strip() if match else ""
+
+
+@dataclass(frozen=True)
+class VoiceFields:
+    """The three lines a beat's `## Voice` may set (docs/beat-settings.md; ADR 0050). Each is
+    None when the voice doesn't say; the writer still reads the whole section as prose."""
+
+    point_of_view: Literal["first", "third"] | None
+    formality: str | None  # free words: "plain", "conversational"
+    opinion: Literal["none", "analysis", "opinion"] | None
+
+
+_FIELD = re.compile(r"^\s*[-*]?\s*(point of view|formality|opinion)\s*:\s*(.+?)\s*$",
+                    re.IGNORECASE | re.MULTILINE)  # fmt: skip
+
+
+def voice_fields(style: str) -> VoiceFields:
+    """`Point of view:`, `Formality:` and `Opinion:` under `## Voice`, read leniently: "first
+    person" or "first", "third", and "none", "analysis" or "opinion"."""
+    found = {
+        k.casefold(): v.strip().rstrip(".")
+        for k, v in _FIELD.findall(style_section(style, "Voice"))
+    }
+    pov_words = found.get("point of view", "").casefold()
+    pov: Literal["first", "third"] | None = (
+        "first"
+        if pov_words.startswith("first")
+        else "third"
+        if pov_words.startswith("third")
+        else None
+    )
+    opinion_words = found.get("opinion", "").casefold()
+    opinion: Literal["none", "analysis", "opinion"] | None = next(
+        (o for o in ("none", "analysis", "opinion") if opinion_words.startswith(o)), None
+    )
+    return VoiceFields(pov, found.get("formality") or None, opinion)
+
+
+def label_for(fields: VoiceFields) -> Literal["Opinion", "Analysis"] | None:
+    """The label a story in this voice carries (spec: Editorial control, labels). It says what
+    kind of story it is, not how it was made (ADR 0038)."""
+    if fields.opinion == "opinion":
+        return "Opinion"
+    if fields.opinion == "analysis":
+        return "Analysis"
+    return None

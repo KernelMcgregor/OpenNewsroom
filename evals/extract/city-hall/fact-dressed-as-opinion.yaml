@@ -1,0 +1,7 @@
+# A fact hedged as an opinion is still a fact to check: "I think" doesn't excuse a number.
+copy: |
+  The committee vote was close
+
+  I believe the committee vote on the transit budget was 7-2, the closest this year.
+expect:
+  statements_include: [["7-2"]]

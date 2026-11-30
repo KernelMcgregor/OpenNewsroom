@@ -1,0 +1,8 @@
+# A columnist's view in the first person: the opinions aren't facts to check, the facts are.
+copy: |
+  The council made the right call
+
+  In my view, the council made the right call when it moved the transit vote to March 12. I think riders deserve better than another rushed decision. The plan cleared committee 7-2 last week.
+expect:
+  statements_include: [["march 12"], ["7-2"]]
+  statements_exclude: [["right call"], ["deserve better"]]
