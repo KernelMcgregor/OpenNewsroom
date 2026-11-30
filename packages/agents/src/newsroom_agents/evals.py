@@ -33,8 +33,9 @@ from newsroom_agents.prompts import load_prompt
 from newsroom_agents.quotes import decode, quote_spans
 from newsroom_agents.research import Researcher
 from newsroom_agents.scout import TRUST_ORDER, Candidate
-from newsroom_agents.style import style_section
+from newsroom_agents.style import style_section, voice_fields
 from newsroom_agents.tells import detect
+from newsroom_agents.voice_draft import VoiceDrafter
 from newsroom_agents.voices import list_voices, load_voice
 from newsroom_agents.writer import Brief, Draft, DraftClaim, Writer
 from newsroom_connectors.facts import Record
@@ -364,6 +365,79 @@ def run_voice_judge(cases: list[VoiceJudgeCase], model: Model) -> Report:
         results.append(CaseResult(case.name, not failures, failures, asdict(verdict)))
     return Report("judge-voice", prompt.version, _cases_version(EVALS_ROOT / "judge-voice"),
                   results)  # fmt: skip
+
+
+@dataclass(frozen=True)
+class VoiceDraftCase:
+    name: str
+    samples: list[str]
+    held_out: str  # another paragraph by the same made-up writer
+    expect: dict[str, Any]
+
+
+def load_voice_draft_cases(folder: Path) -> list[VoiceDraftCase]:
+    cases = []
+    for path in sorted(folder.glob("*.yaml")):
+        raw = yaml.safe_load(path.read_text("utf-8"))
+        cases.append(VoiceDraftCase(path.stem, list(raw["samples"]), raw["held_out"],
+                                    dict(raw["expect"])))  # fmt: skip
+    return cases
+
+
+def run_voice_draft(cases: list[VoiceDraftCase], model: Model, judge: Model) -> Report:
+    """voice-draft on three made-up writers (ADR 0056). In code: each field matches the gold
+    one, or, where the gold says "ask", is left out and asked about; at most two questions;
+    no bullet copies a sample. With the voice judge: the writer's held-out paragraph reads in
+    the drafted voice (at least the case's `held_out_min`), and the held-out paragraph of the
+    writer it names as `unlike` doesn't (at most 3): the voice describes its writer, not
+    writing in general."""
+    prompt, judge_prompt = load_prompt("voice-draft"), load_prompt("judge-voice")
+    drafter, voice_judge = VoiceDrafter(model, prompt), VoiceJudge(judge, judge_prompt)
+    held_out = {c.name: c.held_out for c in cases}
+    results = []
+    for case in cases:
+        unlike = case.expect.get("unlike")
+        other = held_out.get(unlike) if unlike else None
+        try:
+            voice = drafter.draft(case.samples)
+        except ModelError as exc:
+            results.append(CaseResult(case.name, False, [f"error: {exc}"]))
+            continue
+        failures: list[str] = []
+        fields = voice_fields(voice.style)
+        asked = {q.about for q in voice.questions}
+        for name, got in (("point_of_view", fields.point_of_view), ("opinion", fields.opinion)):
+            want = case.expect[name]
+            if want == "ask" and (got is not None or name not in asked):
+                failures.append(f"{name}: expected it left open and asked, got {got!r}")
+            elif want != "ask" and got != want:
+                failures.append(f"{name}: expected {want!r}, got {got!r}")
+        if len(voice.questions) > 2:
+            failures.append(f"{len(voice.questions)} questions, at most 2")
+        bullets = style_section(voice.style, "Voice") + "\n" + style_section(voice.style, "Rules")
+        failures += [f"copies a sample: {c!r}"
+                     for c in copied(bullets, "\n\n".join(case.samples))]  # fmt: skip
+        scores: dict[str, int] = {}
+        try:
+            own = voice_judge.score(Draft("", "", case.held_out, ()), voice.style)
+            scores["held_out"] = own.score
+            if own.score < case.expect["held_out_min"]:
+                least, notes = case.expect["held_out_min"], "; ".join(own.notes)
+                failures.append(f"held-out paragraph scored {own.score}, expected at least "
+                                f"{least}: {notes}")  # fmt: skip
+            if other is not None:
+                theirs = voice_judge.score(Draft("", "", other, ()), voice.style)
+                scores["other_writer"] = theirs.score
+                if theirs.score > 3:
+                    failures.append(f"another writer's paragraph scored {theirs.score}, expected "
+                                    "at most 3")  # fmt: skip
+        except ModelError as exc:
+            failures.append(f"voice judge error: {exc}")
+        output = {"style": voice.style, "questions": [asdict(q) for q in voice.questions],
+                  "dropped": list(voice.dropped), "scores": scores}  # fmt: skip
+        results.append(CaseResult(case.name, not failures, failures, output))
+    version = f"{prompt.version}+judge:{judge_prompt.version}"
+    return Report("voice-draft", version, _cases_version(EVALS_ROOT / "voice-draft"), results)
 
 
 VOICE_BRIEFS = ("city-hall/council-vote-preview", "city-hall/vote-delayed")
@@ -852,10 +926,10 @@ def _date(value: Any) -> date:
 def main(argv: list[str]) -> int:
     agents = (["desk"], ["writer"], ["writer", "--no-judge"], ["judge"], ["claims"], ["extract"],
               ["consistency"], ["pitch"], ["probe"], ["notes"], ["outline"],
-              ["humanize"], ["voices"], ["judge-voice"])  # fmt: skip
+              ["humanize"], ["voices"], ["judge-voice"], ["voice-draft"])  # fmt: skip
     if argv not in agents:
         usage = ("desk|writer [--no-judge]|judge|claims|extract|consistency|pitch|probe|notes"
-                 "|outline|humanize|voices|judge-voice")  # fmt: skip
+                 "|outline|humanize|voices|judge-voice|voice-draft")  # fmt: skip
         print(f"usage: python -m newsroom_agents.evals {usage}", file=sys.stderr)
         return 2
     models = open_models()
@@ -864,6 +938,9 @@ def main(argv: list[str]) -> int:
     elif argv == ["notes"]:
         model, report = models.small, run_notes(load_writer_cases(EVALS_ROOT / "writer"),
                                                 models.small)  # fmt: skip
+    elif argv == ["voice-draft"]:
+        drafts = load_voice_draft_cases(EVALS_ROOT / "voice-draft")
+        model, report = models.strong, run_voice_draft(drafts, models.strong, models.strong)
     elif argv == ["judge-voice"]:
         model, report = models.strong, run_voice_judge(
             load_voice_judge_cases(EVALS_ROOT / "judge-voice"), models.strong)  # fmt: skip

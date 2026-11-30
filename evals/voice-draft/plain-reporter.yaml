@@ -1,0 +1,29 @@
+# A made-up local reporter: third person, short, neutral, numbers early, every fact attributed.
+samples:
+  - |-
+    The Eastvale transit board approved a 25-cent fare increase on Wednesday, the first since 2019.
+
+    The vote was 5-2. Single rides will cost $2.25 from March 1. Monthly passes stay at $70, the board said.
+
+    Board chair Ruth Lin said the increase would raise about $1.4 million a year for maintenance.
+  - |-
+    Westport's harbor dredging will start two weeks late, the port authority said Monday.
+
+    Work had been due to begin on April 3. The contractor asked for more time after a barge failed an inspection, according to a letter the authority released.
+
+    The delay will not change the project's $8 million budget, the authority said.
+  - |-
+    Northfield schools will add 40 bus stops next fall after parents complained about walking distances, the district said Thursday.
+
+    The change follows a survey in which 61% of parents said their children walked more than a mile to a stop. It will cost about $300,000 a year.
+
+    The board will vote on the routes in June.
+held_out: |-
+  The Eastvale library will close its Main Street branch for six weeks from July 8 for roof repairs, the city said Tuesday.
+
+  The work will cost $410,000. Books on hold will move to the Oak Avenue branch, a library spokesperson said.
+expect:
+  point_of_view: third
+  opinion: none
+  held_out_min: 4
+  unlike: sharp-columnist  # whose held-out paragraph shouldn't read in this voice

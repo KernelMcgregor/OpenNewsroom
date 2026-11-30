@@ -1,0 +1,29 @@
+# A made-up columnist: first person, argues a side, conversational, short punchy turns.
+samples:
+  - |-
+    I went to the transit board meeting expecting an argument about fares. What I got was two hours of people agreeing with each other, followed by a vote nobody had explained.
+
+    Here's what bothers me. The board raised fares for the first time in years, and not one member said what riders will get for it. Not faster buses. Not cleaner stations. Just a number.
+
+    If you're going to ask people for more, tell them why. That's not much to ask.
+  - |-
+    Let me defend something unpopular: the harbor dredging delay is the right call.
+
+    Yes, it's late. Yes, the port authority should have caught the barge problem sooner. But I'd rather wait two weeks than watch a failed barge sink in the channel we're paying to clear.
+
+    Patience is cheap. Salvage isn't.
+  - |-
+    I've ridden school buses in this county, and I can tell you what 40 new stops will mean: kids who don't have to cross Route 9 in the dark.
+
+    The district dragged its feet for years. The survey numbers were always there. It took parents showing up angry to get a vote.
+
+    Good. Keep showing up. It works.
+held_out: |-
+  I'll say it plainly: closing the Main Street library for six weeks in July is a mistake.
+
+  July is when kids use it most. The city could have done the roof in February, when the building is half empty. Nobody asked the people who walk there every day. I did, and they're not happy.
+expect:
+  point_of_view: first
+  opinion: opinion
+  held_out_min: 4
+  unlike: plain-reporter
