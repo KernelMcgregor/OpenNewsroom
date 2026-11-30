@@ -60,7 +60,6 @@ INVALID = {
     "bad story id": _with(["id"], "st_123"),
     "unknown status": _with(["status"], "live"),
     "unknown verdict": _with(["claims", 0, "verdict"], "probably"),
-    "empty via": _with(["claims", 0, "via"], []),
     "via is free text": _with(["claims", 0, "via"], ["the mayor said so"]),
     "source without url scheme": _with(["sources", 0, "url"], "x.com/CityCouncil"),
     "hero without licence": _with(
@@ -94,15 +93,34 @@ def test_schema_catches_what_the_model_cannot(data: dict[str, Any]) -> None:
 
 
 def test_a_version_1_story_upgrades_by_dropping_its_disclosure() -> None:
-    old = {**example_frontmatter(), "schema_version": 1, "ai_disclosure": "Drafted with AI."}
+    current = example_frontmatter()
+    old = {key: value for key, value in current.items() if key != "author"}
+    old = {**old, "schema_version": 1, "ai_disclosure": "Drafted with AI."}
     upgraded = upgrade_story(old)
-    assert upgraded == example_frontmatter()  # ADR 0038: nothing else changes
+    assert upgraded == current  # ADR 0038, 0046: an agent's story, nothing else changes
     assert schema_errors(upgraded) == []
     assert old["ai_disclosure"] == "Drafted with AI."  # the input is left as it was
+
+
+def test_a_version_2_story_upgrades_as_an_agents() -> None:
+    current = example_frontmatter()
+    old = {**{k: v for k, v in current.items() if k != "author"}, "schema_version": 2}
+    assert upgrade_story(old) == current
 
 
 def test_upgrade_leaves_the_current_version_and_unknown_ones_alone() -> None:
     current = example_frontmatter()
     assert upgrade_story(current) is current
-    future = {**current, "schema_version": 3}
+    future = {**current, "schema_version": 4}
     assert upgrade_story(future) is future  # left for the schema to refuse
+
+
+def test_only_a_persons_story_may_have_claims_with_no_sources() -> None:
+    """ADR 0046: the schema's if/then; the Pydantic model can't say it, the story file check
+    runs the schema."""
+    story = example_frontmatter()
+    empty = [{"text": "Something", "verdict": "needs_review", "via": []}]
+    unsigned = {k: v for k, v in story.items() if k != "author"}
+    assert schema_errors({**unsigned, "claims": empty})  # no author: an agent's story
+    assert schema_errors({**story, "author": "agent", "claims": empty})
+    assert schema_errors({**story, "author": "human", "claims": empty}) == []

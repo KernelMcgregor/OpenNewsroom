@@ -33,7 +33,7 @@ from newsroom_agents.judge import WritingJudge
 from newsroom_agents.models import Model, ModelError, ModelUnavailable
 from newsroom_agents.outline import Outline, Outliner, check_quotes
 from newsroom_agents.prompts import load_prompt
-from newsroom_agents.quotes import extract_quotes, quote_in
+from newsroom_agents.quotes import extract_quotes, quote_in, quote_problems
 from newsroom_agents.research import Researcher, ResearchNotes
 from newsroom_agents.scout import TRUST_ORDER, Candidate
 from newsroom_agents.verifier import Verification, Verifier, count_owners
@@ -63,6 +63,16 @@ class Result:
     thin: bool = False  # one source: never published without a person (ADR 0022)
 
 
+@dataclass(frozen=True)
+class HandWritten:
+    """A person's story, saved (ADR 0046): what they should look at before approving it."""
+
+    story_id: str
+    warnings: list[str]  # quotes that don't match the story's stored evidence
+    claims: int  # listed as needs_review
+    claims_listed: bool  # False: the extractor couldn't list them, so there are none
+
+
 class Pipeline:
     def __init__(
         self,
@@ -79,6 +89,7 @@ class Pipeline:
         researcher: Researcher | None = None,
         research: ResearchStore | None = None,
         outliner: Outliner | None = None,
+        extractor: ClaimExtractor | None = None,
     ) -> None:
         self.pack, self.facts, self.store, self.ledger = pack, facts, store, ledger
         self.events, self.desk, self.writer, self.verifier = events, desk, writer, verifier
@@ -90,6 +101,8 @@ class Pipeline:
         # `researcher` and `outliner`, stored in `research`. Without them the story is written
         # as before: no notes, and the writer drafts its own outline (ADR 0024).
         self.researcher, self.research, self.outliner = researcher, research, outliner
+        # Lists a person's claims, unjudged (ADR 0046); the verifier has its own.
+        self.extractor = extractor
 
     @classmethod
     def open(
@@ -133,6 +146,7 @@ class Pipeline:
             researcher=Researcher(notes, load_prompt("research-notes")) if notes else None,
             research=ResearchStore(engine) if notes or outline else None,
             outliner=Outliner(outline, load_prompt("outline")) if outline else None,
+            extractor=extractor,
         )
 
     def process(
@@ -282,6 +296,59 @@ class Pipeline:
                 self.events.record(story_id, "write_failed", now, reason=f"error: {exc}"[:300])
             raise
 
+    def write_by_hand(
+        self, story_id: str, now: datetime, headline: str, dek: str | None, body: str, by: str
+    ) -> HandWritten:
+        """I'll write it (ADR 0046): a person's own copy for a story waiting to be written. It
+        skips the verifier and is saved as queued, `author: human`, for a person to approve.
+        Its quotes are matched against the story's stored evidence, as warnings for the person,
+        never blocks. Its claims are listed by the extractor, unjudged, and kept as
+        needs_review with no sources, so nothing ever treats them as checked. Agents never
+        change the person's words."""
+        if now.tzinfo is None:
+            raise ValueError("pass a time with a time zone (UTC), not a naive datetime")
+        now = now.astimezone(UTC).replace(microsecond=0)
+        headline, body = headline.strip(), body.strip()
+        dek = (dek or "").strip() or None
+        if not headline or not body:
+            raise ValueError("a story needs a headline and a body")
+        stored = self.ledger.get(story_id)
+        if stored is None:
+            raise ValueError(f"no story {story_id}")
+        if stored.frontmatter.status != "ready_to_write":
+            raise ValueError(f"{story_id} is {stored.frontmatter.status}, not ready to write")
+        copy = "\n".join(part for part in (headline, dek, body) if part)
+        evidence = [e for s in stored.frontmatter.sources if (e := self.store.get(s.id))]
+        # A search snippet is never where a quote came from (ADR 0015).
+        texts = [e.item.text for e in evidence if e.item.kind != "search_result"]
+        warnings = quote_problems(copy, texts)
+        claims, listed = [], self.extractor is not None
+        if self.extractor is not None:
+            try:
+                extraction = self.extractor.extract(copy)
+            except ModelUnavailable:
+                raise
+            except ModelError as exc:
+                listed = False
+                self.events.record(story_id, "claims_not_listed", now, reason=str(exc)[:300])
+            else:
+                claims = [{"text": s.text, "verdict": "needs_review", "via": []}
+                          for s in extraction.statements]  # fmt: skip
+        data = stored.frontmatter.model_dump(mode="json", exclude_none=True)
+        data.pop("review", None)  # nothing reviewed it
+        data |= {"schema_version": 3, "author": "human", "status": "queued",
+                 "headline": headline, "claims": claims}  # fmt: skip
+        if dek:
+            data["dek"] = dek
+        else:
+            data.pop("dek", None)
+        story = StoryFile(Story.model_validate(data), f"\n{body}\n")
+        validate_story(story)
+        self.ledger.save(story.frontmatter, story.body)
+        self.events.record(story_id, "drafted_by_hand", now, by=by, warnings=warnings,
+                           claims=len(claims), claims_listed=listed)  # fmt: skip
+        return HandWritten(story_id, warnings, len(claims), listed)
+
     def _auto_write(self) -> bool:
         writing = self.pack.beat.writing
         return writing is None or writing.auto_write is not False
@@ -324,7 +391,7 @@ class Pipeline:
         ready_to_write with its sources and no copy, until a person says Write article."""
         assert decision.story_type and decision.angle  # checked by the caller; for mypy
         data: dict[str, Any] = {
-            "schema_version": 2,
+            "schema_version": 3,
             "id": story_id,
             "beat": self.pack.beat.beat,
             "type": "brief" if thin else decision.story_type,
@@ -631,7 +698,13 @@ class Pipeline:
         """The claims of our stories on these entities that went out, newest first:
         what a new story must not contradict without saying so (ADR 0018)."""
         ids = dict.fromkeys(sid for e in entities for sid in self.ledger.stories_for_entity(e))
-        stories = [s for s in map(self.ledger.get, ids) if s and _went_out(s.frontmatter)]
+        # Only what agents wrote and the verifier checked: a person's claims never count as
+        # checked facts (ADR 0046).
+        stories = [
+            s
+            for s in map(self.ledger.get, ids)
+            if s and _went_out(s.frontmatter) and s.frontmatter.author != "human"
+        ]
         stories.sort(key=lambda s: s.frontmatter.created, reverse=True)
         past = []
         for story in stories[:MAX_PAST_STORIES]:
@@ -693,7 +766,7 @@ class Pipeline:
                 if item.item.kind != "search_result" and quote_in(quote, [item.item.text])
             )
         data: dict[str, Any] = {
-            "schema_version": 2,
+            "schema_version": 3,
             "id": story_id,
             "beat": self.pack.beat.beat,
             "type": story_type,

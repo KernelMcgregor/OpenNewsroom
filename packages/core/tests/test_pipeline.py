@@ -89,7 +89,7 @@ def test_a_clean_story_is_written_verified_and_queued_for_a_person(setup) -> Non
     assert story.frontmatter.status == "queued"
     assert [c.verdict for c in story.frontmatter.claims] == ["pass", "pass", "pass"]
     assert {s.id for s in story.frontmatter.sources} == {COUNCIL, MAYOR}
-    assert story.frontmatter.schema_version == 2
+    assert story.frontmatter.schema_version == 3 and story.frontmatter.author == "agent"
     assert "ai_disclosure" not in story.frontmatter.model_dump()  # no disclosure (ADR 0038)
     assert StoryLedger(engine).get(story.frontmatter.id) is not None
     statuses = [e.status for e in EventLog(engine).history(story.frontmatter.id)]
@@ -1154,3 +1154,82 @@ def test_a_waiting_story_can_be_let_go(setup) -> None:  # type: ignore[no-untype
     assert stored(engine, waiting.story_id).frontmatter.status == "rejected"
     _, cited, _ = pipeline._coverage(("event/transit-budget-vote",))
     assert COUNCIL not in cited  # its evidence is free again
+
+
+# --- I'll write it: a person's own story (ADR 0046) ---
+
+HAND_BODY = (
+    "The council's vote on the transit budget is now March 12, the council said.\n\n"
+    '"We\'re not done yet," the mayor wrote. "We will win this," she added.'
+)
+LISTED = {"statements": [
+    {"statement": "The council vote on the transit budget is March 12",
+     "sentence": "The council's vote on the transit budget is now March 12, the council said."},
+], "no_facts": []}  # fmt: skip
+
+
+def _by_hand(setup, extract: list[dict[str, Any]]):  # type: ignore[no-untyped-def]
+    pipeline, waiting, _ = _waiting(setup, WAIT)
+    model = ScriptedModel({"extract.claims": extract})
+    hand = Pipeline.open(pipeline.pack, setup[1], model, model, judge=model)
+    return hand, waiting.story_id
+
+
+def test_a_persons_story_is_saved_as_written_with_its_quotes_as_warnings(setup) -> None:  # type: ignore[no-untyped-def]
+    hand, story_id = _by_hand(setup, [LISTED])
+    done = hand.write_by_hand(story_id, NOW, "  Transit vote moves  ", "", HAND_BODY, by="ed")
+    engine = setup[1]
+    story = stored(engine, story_id)
+    front = story.frontmatter
+    assert front.status == "queued" and front.author == "human" and front.review is None
+    assert front.headline == "Transit vote moves" and front.dek is None
+    assert story.body.strip() == HAND_BODY  # the person's words, untouched
+    assert [c.verdict for c in front.claims] == ["needs_review"] and front.claims[0].via == []
+    assert done.claims == 1 and done.claims_listed
+    assert any("We will win this" in w for w in done.warnings)  # not in the evidence
+    assert not any("not done yet" in w for w in done.warnings)  # this one is
+    last = EventLog(engine).history(story_id)[-1]
+    assert last.status == "drafted_by_hand" and last.note["by"] == "ed"
+
+
+def test_a_persons_story_is_saved_even_if_its_claims_cant_be_listed(setup) -> None:  # type: ignore[no-untyped-def]
+    hand, story_id = _by_hand(setup, [])  # no answer: the extractor fails
+    done = hand.write_by_hand(story_id, NOW, "Transit vote moves", None, HAND_BODY, by="ed")
+    assert not done.claims_listed and done.claims == 0
+    assert stored(setup[1], story_id).frontmatter.claims == []
+
+
+def test_only_a_waiting_story_can_be_written_by_hand_and_it_needs_copy(setup) -> None:  # type: ignore[no-untyped-def]
+    hand, story_id = _by_hand(setup, [LISTED])
+    with pytest.raises(ValueError, match="headline and a body"):
+        hand.write_by_hand(story_id, NOW, "Headline", None, "  ", by="ed")
+    hand.write_by_hand(story_id, NOW, "Headline", None, "Body.", by="ed")
+    with pytest.raises(ValueError, match="is queued, not ready to write"):
+        hand.write_by_hand(story_id, NOW, "Headline", None, "Body.", by="ed")
+
+
+def test_a_persons_story_publishes_on_their_approval_unchecked(setup) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_core.queue import Queue
+
+    hand, story_id = _by_hand(setup, [LISTED])
+    hand.write_by_hand(story_id, NOW, "Transit vote moves", None, HAND_BODY, by="ed")
+    engine, folder = setup[1], setup[2]
+    approval = Queue(engine, folder, folder / "site").approve(story_id, hand.pack, NOW, by="ed")
+    assert approval.published  # no re-check, no override needed, despite the unmatched quote
+    front = stored(engine, story_id).frontmatter
+    assert front.status == "published" and front.claims[0].verdict == "needs_review"
+    approved = [e for e in EventLog(engine).history(story_id) if e.status == "approved"]
+    assert approved[0].note["outcome"] == "unchecked" and not approved[0].note["despite_problems"]
+    # Its claims never count as checked facts for a later story (ADR 0018, 0046).
+    assert hand._published_claims(tuple(front.entities)) == []
+
+
+def test_a_persons_story_never_goes_through_the_publish_gate(setup) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_core.queue import AUTO_APPROVER, Queue, QueueError
+
+    hand, story_id = _by_hand(setup, [LISTED])
+    hand.write_by_hand(story_id, NOW, "Transit vote moves", None, HAND_BODY, by="ed")
+    engine, folder = setup[1], setup[2]
+    with pytest.raises(QueueError, match="only on a person's approval"):
+        Queue(engine, folder, folder / "site").approve(story_id, hand.pack, NOW, by=AUTO_APPROVER)
+    assert stored(engine, story_id).frontmatter.status == "queued"

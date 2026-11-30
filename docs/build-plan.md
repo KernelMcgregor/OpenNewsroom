@@ -85,7 +85,7 @@ First, because they change the pipeline every story goes through:
 2. The outline as its own step, stored, and research notes, in their own table. Ships as two PRs: research notes (ADR 0041), then the outline.
 3. The Research panel on the story page and in `queue show`.
 4. Auto-write: the `ready_to_write` status, Write article, and the setting. Ships as two PRs: the engine and `newsroom queue write` (ADR 0044), then the desk (Ready to write in Needs you, Write article, editing the outline).
-5. Human-written stories: I'll write it, `author: human`, the ledger verdict and the gate. The quote rule's carve-out (`CLAUDE.md`, spec, ADR) comes first.
+5. Human-written stories: I'll write it, `author: human`, the ledger verdict and the gate. The quote rule's carve-out (`CLAUDE.md`, spec, ADR) comes first; approved by the owner 2026-11-30. Ships as two PRs: the rules, the engine and `newsroom queue draft` (ADR 0046), then the desk's editor.
 6. The humanize step, with the quote guard, the density pre-check and `NOTICE`.
 
 After the probe's web flow (the web UI's item 6):

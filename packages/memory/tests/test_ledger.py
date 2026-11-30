@@ -49,7 +49,7 @@ def test_a_story_stored_in_version_1_loads_without_its_disclosure(
     with engine.connect() as conn:
         query = select(stories.c.frontmatter).where(stories.c.id == story.id)
         raw = conn.execute(query).scalar_one()
-    assert raw["schema_version"] == 2 and "ai_disclosure" not in raw
+    assert raw["schema_version"] == 3 and "ai_disclosure" not in raw
 
 
 def test_unknown_story_is_none(ledger: StoryLedger) -> None:

@@ -285,15 +285,10 @@ def test_show_survives_an_odd_research_row_and_strips_control_characters(
     home.engine.dispose()
 
 
-def test_a_waiting_story_is_listed_and_written_from_the_cli(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Auto-write off (ADR 0044): `queue list` shows it, `queue write` writes it, with an
-    edited outline if one is given."""
-    import json
+def _waiting(tmp_path: Path) -> tuple[Path, str]:
+    """A home with the city-hall beat and one story waiting as ready to write (ADR 0044)."""
     from dataclasses import replace
 
-    from newsroom_agents.models import Models
     from newsroom_schema.beat import Writing
 
     home = open_home(with_city_hall(tmp_path / "home"))
@@ -312,18 +307,51 @@ def test_a_waiting_story_is_listed_and_written_from_the_cli(
                            outline=research).process(candidate, NOW)  # fmt: skip
     home.engine.dispose()
     assert result.action == "ready" and result.story_id
-    common = ["--home", str(home.root), "--beats-dir", str(REPO / "beats")]
+    return home.root, result.story_id
+
+
+def test_a_waiting_story_is_listed_and_written_from_the_cli(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Auto-write off (ADR 0044): `queue list` shows it, `queue write` writes it, with an
+    edited outline if one is given."""
+    import json
+
+    from newsroom_agents.models import Models
+
+    root, story_id = _waiting(tmp_path)
+    common = ["--home", str(root), "--beats-dir", str(REPO / "beats")]
     code, out = cli(["queue", "list", *common], capsys)
-    assert code == 0 and "READY TO WRITE" in out and f"queue write {result.story_id}" in out
+    assert code == 0 and "READY TO WRITE" in out and f"queue write {story_id}" in out
     assert "research over a day old" in out  # NOW is long past
     edited = tmp_path / "outline.json"
     edited.write_text(json.dumps({"lede": "Moved to March 12.",
                                   "points": [{"text": "Date.", "via": [C.COUNCIL]}]}))  # fmt: skip
     writer = ScriptedModel({"writer.write": [C.STORY]})
     monkeypatch.setattr("newsroom_worker.cli.open_models", lambda: Models(writer, writer))
-    code, out = cli(["queue", "write", result.story_id, "--outline", str(edited), *common], capsys)
-    assert code == 0 and f"queued {result.story_id}" in out
+    code, out = cli(["queue", "write", story_id, "--outline", str(edited), *common], capsys)
+    assert code == 0 and f"queued {story_id}" in out
     write = next(t for t in writer.tasks if t.name == "writer.write")
     assert "Moved to March 12." in next(b for b in write.data if b.id == "outline").text
-    code, out = cli(["queue", "write", result.story_id, *common], capsys)
+    code, out = cli(["queue", "write", story_id, *common], capsys)
     assert code == 1 and "not ready to write" in out
+
+
+def test_your_own_story_is_saved_with_quote_warnings_and_published_on_approval(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """I'll write it (ADR 0046) from the CLI: `queue draft`, then `queue approve`."""
+    from newsroom_agents.models import Models
+
+    root, story_id = _waiting(tmp_path)
+    body = tmp_path / "story.md"
+    body.write_text('The vote moves to March 12.\n\n"We will win this," the mayor said.\n')
+    model = ScriptedModel({"extract.claims": [C.LISTED]})
+    monkeypatch.setattr("newsroom_worker.cli.open_models", lambda: Models(model, model))
+    common = ["--home", str(root), "--beats-dir", str(REPO / "beats")]
+    code, out = cli(["queue", "draft", story_id, "--headline", "Vote moves to March 12",
+                     "--body-file", str(body), "--by", "ed", *common], capsys)  # fmt: skip
+    assert code == 0 and "not fact-checked" in out and "quote warning" in out
+    assert "We will win this" in out
+    code, out = cli(["queue", "approve", story_id, "--by", "ed", *common], capsys)
+    assert code == 0 and "published to site_markdown" in out

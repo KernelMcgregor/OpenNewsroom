@@ -43,15 +43,14 @@ from newsroom_agents.web_search import SearchError, TavilySearch
 from newsroom_agents.x_api import XApiSource
 from newsroom_core.beatpack import BeatPack
 from newsroom_core.home import Home
-from newsroom_core.pipeline import Pipeline, Result
-from newsroom_core.queue import Queue, QueueError
+from newsroom_core.pipeline import HandWritten, Pipeline, Result
+from newsroom_core.queue import AUTO_APPROVER, Queue, QueueError
 from newsroom_memory.evidence import EvidenceStore
 from newsroom_memory.inbox import Inbox
 from newsroom_memory.ledger import StoryLedger
 from newsroom_memory.sweeps import SweepLog
 from newsroom_memory.usage import UsageLedger
 
-AUTO_APPROVER = "newsroom (auto)"
 LOOKBACK = timedelta(days=1)
 OVERLAP = timedelta(minutes=1)  # X can index a post a little after it was made
 
@@ -236,6 +235,24 @@ def write_ready(
     if queue is not None and _may_publish_alone(pack, result, report):
         _publish_alone(queue, pack, story_id, now, report)
     return report
+
+
+def write_by_hand(
+    pack: BeatPack,
+    home: Home,
+    models: Models,
+    story_id: str,
+    now: datetime,
+    headline: str,
+    dek: str | None,
+    body: str,
+    by: str,
+) -> HandWritten:
+    """I'll write it (ADR 0046): a person's copy for a waiting story, saved for a person to
+    approve. The extractor lists its claims inside the beat's model budget; nothing else runs
+    on it, and the publish gate never sees it."""
+    pipeline = _pipeline(pack, home, models, UsageLedger(home.engine), now)
+    return pipeline.write_by_hand(story_id, now, headline, dek, body, by)
 
 
 def _label(result: Result) -> str:

@@ -5,6 +5,13 @@
   "description": "Frontmatter of a story markdown file. The story file is the source of truth; publishers render from it and never change it.",
   "type": "object",
   "additionalProperties": false,
+  "if": {
+    "description": "An agent's story (any but author: human): every claim cites at least one source (ADR 0046).",
+    "not": {"required": ["author"], "properties": {"author": {"const": "human"}}}
+  },
+  "then": {
+    "properties": {"claims": {"items": {"properties": {"via": {"minItems": 1}}}}}
+  },
   "required": [
     "schema_version",
     "id",
@@ -19,8 +26,14 @@
   ],
   "properties": {
     "schema_version": {
-      "description": "Version of this story file format.",
-      "const": 2
+      "description": "Version of this story file format. 3 adds author and ready_to_write (ADR 0046).",
+      "const": 3
+    },
+    "author": {
+      "description": "Who wrote the copy: agent (the newsroom's writer, checked by the verifier) or human (a person, via I'll write it; not checked, its claims kept as needs_review). Internal: never shown to readers (ADRs 0038, 0046).",
+      "type": "string",
+      "enum": ["agent", "human"],
+      "default": "agent"
     },
     "id": {
       "$ref": "#/$defs/StoryId"
@@ -193,13 +206,12 @@
           ]
         },
         "via": {
-          "description": "What supports the claim: fact-source rows (data:<table>/<key>) and/or evidence ids.",
+          "description": "What supports the claim: fact-source rows (data:<table>/<key>) and/or evidence ids. At least one for an agent's story; none for a person's, whose claims nothing has checked (ADR 0046).",
           "type": "array",
           "items": {
             "type": "string",
             "pattern": "^(data:[a-z0-9_]+/\\S+|ev_[A-Za-z0-9]+)$"
           },
-          "minItems": 1,
           "uniqueItems": true
         }
       }
