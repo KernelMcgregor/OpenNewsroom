@@ -244,3 +244,11 @@ def test_sentence_punctuation_of_the_main_script_is_fine() -> None:
 @pytest.mark.parametrize("copy", ["The vote was &#55-2.", "Fish &amp chips.", "He said &laquo hi"])
 def test_entities_without_semicolons_are_refused(copy: str) -> None:
     assert any("HTML entities" in p for p in quote_problems(copy, [SOURCE])), copy
+
+
+def test_quote_spans_are_positions_of_a_sources_words() -> None:
+    from newsroom_agents.quotes import decode, quote_spans
+
+    text = decode('He said it went seamlessly. She called it "seamless".\n> A whole line.\n')
+    spans = quote_spans(text)
+    assert [text[a:b] for a, b in spans] == ['"seamless"', "> A whole line."]
