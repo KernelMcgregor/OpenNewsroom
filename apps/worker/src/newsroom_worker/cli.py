@@ -536,6 +536,10 @@ def run_queue(args: argparse.Namespace) -> int:
             print(render_story(shown))
             if shown.frontmatter.author == "human":
                 print("written by a person: not fact-checked; its claims are kept as needs review")
+                drafted = [e for e in EventLog(home.engine).history(args.story_id)
+                           if e.status == "drafted_by_hand"]  # fmt: skip
+                if drafted and not drafted[-1].note.get("claims_listed", True):
+                    print("its claims couldn't be listed: the claim ledger has none for it")
             research = ResearchStore(home.engine).get(args.story_id)
             if research is not None:
                 try:
@@ -569,7 +573,8 @@ def run_queue(args: argparse.Namespace) -> int:
             with beat_lock(home, pack.beat.beat):
                 done = write_by_hand(pack, home, open_models(), args.story_id, now,
                                      args.headline, args.dek, body, args.by)  # fmt: skip
-            print(f"{args.story_id}: saved as yours, queued for approval (not fact-checked)")
+            print(f"{args.story_id}: saved as yours, queued for approval (not fact-checked: "
+                  "quotes, titles and numbers publish as you wrote them)")  # fmt: skip
             for warning in done.warnings:
                 print(f"  quote warning: {warning}")
             if not done.claims_listed:

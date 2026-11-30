@@ -197,3 +197,28 @@ def test_recent_lists_newest_first_by_status_beat_and_limit(
     assert [s.frontmatter.id[-2:] for s in ledger.recent(beat="city-hall")] == ["11", "10"]
     assert [s.frontmatter.id[-2:] for s in ledger.recent(limit=1)] == ["12"]
     assert ledger.recent(["rejected"]) == []
+
+
+def test_a_guarded_save_wins_only_if_the_status_is_still_what_it_was(
+    ledger: StoryLedger, make_story: MakeStory
+) -> None:
+    """Two writers of a waiting story (ADRs 0045, 0046): the second finds it moved on."""
+    story, body = make_story()
+    waiting = story.model_copy(update={"status": "ready_to_write", "claims": []})
+    ledger.save(waiting, body)
+    ledger.save(story, body, expect_status="ready_to_write")  # the first writer
+    with pytest.raises(LedgerError, match="no longer ready_to_write"):
+        ledger.save(story, body, expect_status="ready_to_write")  # the second
+
+
+def test_an_agents_claim_without_sources_is_refused(
+    ledger: StoryLedger, make_story: MakeStory
+) -> None:
+    from newsroom_schema import Story as S
+
+    story, body = make_story()
+    data = story.model_dump(mode="json", exclude_none=True)
+    data["claims"] = [{"text": "x", "verdict": "needs_review", "via": []}]
+    with pytest.raises(LedgerError, match="needs at least one source"):
+        ledger.save(S.model_validate(data), body)
+    ledger.save(S.model_validate({**data, "author": "human"}), body)  # a person's: kept

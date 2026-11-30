@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from datetime import UTC
 from typing import Any
 
-from sqlalchemy import Connection, Engine, Table, delete, insert, select
+from sqlalchemy import Connection, Engine, Table, delete, insert, select, update
 from sqlalchemy.dialects import postgresql, sqlite
 
 from newsroom_memory.tables import (
@@ -46,9 +46,24 @@ class StoryLedger:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
 
-    def save(self, story: Story, body: str) -> None:
+    def save(self, story: Story, body: str, expect_status: str | None = None) -> None:
+        """Save the story's row and its links. With `expect_status`, only if the stored row
+        still has that status, checked and changed in the same transaction: two writers of a
+        waiting story can't both win (ADRs 0045, 0046)."""
         _check_no_repeats(story)
+        if story.author != "human" and any(not claim.via for claim in story.claims):
+            # Only a person's claims go unsourced (ADR 0046); the schema says so, and so does
+            # the ledger, whatever path the story came by.
+            raise LedgerError(f"{story.id}: an agent's claim needs at least one source")
         with self._engine.begin() as conn:
+            if expect_status is not None:
+                moved = conn.execute(
+                    update(stories)
+                    .where(stories.c.id == story.id, stories.c.status == expect_status)
+                    .values(status=story.status)
+                )
+                if moved.rowcount != 1:
+                    raise LedgerError(f"{story.id} is no longer {expect_status}")
             if story.thread:
                 _ensure(conn, threads, {"id": story.thread, "beat": story.beat}, ["beat"])
             for entity_id in story.entities:

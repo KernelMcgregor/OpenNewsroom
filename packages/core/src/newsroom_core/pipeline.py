@@ -44,7 +44,7 @@ from newsroom_core.ids import new_story_id
 from newsroom_core.storyfile import StoryFile, validate_story
 from newsroom_memory.events import EventLog
 from newsroom_memory.evidence import EvidenceStore, StoredEvidence
-from newsroom_memory.ledger import StoredStory, StoryLedger
+from newsroom_memory.ledger import LedgerError, StoredStory, StoryLedger
 from newsroom_memory.research import ResearchStore
 from newsroom_schema import Story
 
@@ -312,6 +312,8 @@ class Pipeline:
         dek = (dek or "").strip() or None
         if not headline or not body:
             raise ValueError("a story needs a headline and a body")
+        if not by.strip():
+            raise ValueError("say who wrote it: a person's story is on their name")
         stored = self.ledger.get(story_id)
         if stored is None:
             raise ValueError(f"no story {story_id}")
@@ -344,7 +346,10 @@ class Pipeline:
             data.pop("dek", None)
         story = StoryFile(Story.model_validate(data), f"\n{body}\n")
         validate_story(story)
-        self.ledger.save(story.frontmatter, story.body)
+        try:  # only if it's still waiting: a Write article may have got there first
+            self.ledger.save(story.frontmatter, story.body, expect_status="ready_to_write")
+        except LedgerError as exc:
+            raise ValueError(str(exc)) from exc
         self.events.record(story_id, "drafted_by_hand", now, by=by, warnings=warnings,
                            claims=len(claims), claims_listed=listed)  # fmt: skip
         return HandWritten(story_id, warnings, len(claims), listed)
@@ -477,7 +482,9 @@ class Pipeline:
         saved = False
         try:
             # The row is the story (ADR 0033); it and its queued event stand or fall together.
-            self.ledger.save(story.frontmatter, story.body)
+            # Resuming a waiting story saves only if it's still waiting (ADRs 0045, 0046).
+            expect = "ready_to_write" if waiting is not None else None
+            self.ledger.save(story.frontmatter, story.body, expect_status=expect)
             saved = True
             self._keep_research(story_id, now, notes, outline, corroborated, corroboration_tried,
                                 plan)  # fmt: skip

@@ -1233,3 +1233,9 @@ def test_a_persons_story_never_goes_through_the_publish_gate(setup) -> None:  # 
     with pytest.raises(QueueError, match="only on a person's approval"):
         Queue(engine, folder, folder / "site").approve(story_id, hand.pack, NOW, by=AUTO_APPROVER)
     assert stored(engine, story_id).frontmatter.status == "queued"
+
+
+def test_a_persons_story_is_on_their_name(setup) -> None:  # type: ignore[no-untyped-def]
+    hand, story_id = _by_hand(setup, [LISTED])
+    with pytest.raises(ValueError, match="who wrote it"):
+        hand.write_by_hand(story_id, NOW, "Headline", None, "Body.", by="  ")
