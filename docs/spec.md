@@ -295,7 +295,7 @@ Good articles come from a writing system, not one clever prompt: structured inpu
 
 **2. Story-type templates.** Each type (breaking, follow-up, preview, recap, stat feature, opinion) has its own structure: for breaking news, an inverted pyramid with the key fact in the first sentence; for previews, matchup stakes and data. Templates live in the beat pack (`story_types/<type>.md`, built, ADR 0024). Opinion isn't a story type yet.
 
-**3. Style guide with real examples.** `style.md` holds rules plus 3 to 5 example articles the user admires. Examples teach voice far better than adjectives. A banned list covers AI tells: "not just X but Y", "in a world where", "delve", stacked adjectives, rhetorical questions, summary endings.
+**3. Style guide with real examples.** `style.md` holds rules plus 3 to 5 example articles the user admires. Examples teach voice far better than adjectives. Voice presets are ready-made `style.md`s to start from, each with its voice fields, rules and three made-up example paragraphs (`prompts/voices/`; `newsroom voices list`, `GET /api/voices`). A voice judge, separate from the writing judge, scores how closely copy reads in a voice. Wire and Columnist meet its target and ship; Analyst, Casual blog and Fan wait as drafts (ADR 0051). A banned list covers AI tells: "not just X but Y", "in a world where", "delve", stacked adjectives, rhetorical questions, summary endings.
 
 **4. Draft, then edit, as separate calls.**
 

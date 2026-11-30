@@ -24,14 +24,17 @@ from newsroom_agents.claim_judge import ClaimJudge, Passage
 from newsroom_agents.desk import Coverage, Desk
 from newsroom_agents.extractor import ClaimExtractor
 from newsroom_agents.humanize import Humanizer, draft_copy
-from newsroom_agents.judge import WritingJudge
+from newsroom_agents.judge import VoiceJudge, VoiceScore, WritingJudge
 from newsroom_agents.models import Model, ModelError, open_models
 from newsroom_agents.outline import Outliner
 from newsroom_agents.pitch import Pitcher
 from newsroom_agents.prompts import load_prompt
+from newsroom_agents.quotes import decode, quote_spans
 from newsroom_agents.research import Researcher
 from newsroom_agents.scout import TRUST_ORDER, Candidate
+from newsroom_agents.style import style_section
 from newsroom_agents.tells import detect
+from newsroom_agents.voices import list_voices, load_voice
 from newsroom_agents.writer import Brief, Draft, DraftClaim, Writer
 from newsroom_connectors.facts import Record
 from newsroom_memory.entities import EntityIndex
@@ -310,6 +313,203 @@ def run_humanize(cases: list[WriterCase], model: Model) -> Report:
         output = {**asdict(done.draft), "before": before.score, "after": after.score}
         results.append(CaseResult(case.name, not failures, failures, output))
     return Report("humanize", prompt.version, _cases_version(EVALS_ROOT / "humanize"), results)
+
+
+@dataclass(frozen=True)
+class VoiceJudgeCase:
+    name: str
+    voice: str  # a preset's slug
+    draft: Draft
+    expect: dict[str, Any]  # score: [min, max]
+
+
+def load_voice_judge_cases(folder: Path) -> list[VoiceJudgeCase]:
+    cases = []
+    for path in sorted(folder.rglob("*.yaml")):
+        raw = yaml.safe_load(path.read_text("utf-8"))
+        d = raw["draft"]
+        draft = Draft(d["headline"], d["dek"], d["body"], ())
+        name = path.relative_to(folder).with_suffix("").as_posix()
+        cases.append(VoiceJudgeCase(name, raw["voice"], draft, raw["expect"]))
+    return cases
+
+
+def _voice_style(slug: str) -> str:
+    """A preset's style, or a held-back draft's (docs/voice-drafts/, ADR 0051): the voice
+    judge's own cases test the judge, whichever voices ship."""
+    try:
+        return load_voice(slug).style
+    except FileNotFoundError:
+        if not slug or "/" in slug or "\\" in slug or slug.startswith("."):
+            raise
+        return (EVALS_ROOT.parent / "docs" / "voice-drafts" / slug / "style.md").read_text("utf-8")
+
+
+def run_voice_judge(cases: list[VoiceJudgeCase], model: Model) -> Report:
+    """The voice judge on fixed copy (ADR 0051): a voice judged against itself scores high,
+    against another voice low."""
+    prompt = load_prompt("judge-voice")
+    judge = VoiceJudge(model, prompt)
+    results = []
+    for case in cases:
+        try:
+            verdict = judge.score(case.draft, _voice_style(case.voice))
+        except ModelError as exc:
+            results.append(CaseResult(case.name, False, [f"error: {exc}"]))
+            continue
+        low, high = case.expect["score"]
+        failures = [] if low <= verdict.score <= high else [
+            f"score {verdict.score}, expected {low}-{high}"]  # fmt: skip
+        results.append(CaseResult(case.name, not failures, failures, asdict(verdict)))
+    return Report("judge-voice", prompt.version, _cases_version(EVALS_ROOT / "judge-voice"),
+                  results)  # fmt: skip
+
+
+VOICE_BRIEFS = ("city-hall/council-vote-preview", "city-hall/vote-delayed")
+# The voice judge's mean per preset (ADR 0051), and the news judge's line score for each draft.
+VOICE_MIN_MEAN, VOICE_MIN_LINE = 4.0, 3
+# "I" is upper case; the rest lower or title case ("My view"), never all caps ("ME", Maine).
+_FIRST_PERSON = re.compile(r"\b(?:I|I'm|I've|I'd|I'll|[Mm]e|[Mm]y|[Mm]ine|[Mm]yself)\b")
+# Words a Roman numeral "I" follows: "Phase I", "World War I", "Title I".
+_NUMERAL_BEFORE = frozenset(
+    [
+        "phase",
+        "war",
+        "part",
+        "title",
+        "stage",
+        "section",
+        "chapter",
+        "act",
+        "volume",
+        "level",
+        "grade",
+        "class",
+        "type",
+        "schedule",
+        "round",
+    ]
+)
+
+
+def _first_person(text: str) -> bool:
+    """Whether the writer speaks as I/me/my, not counting a Roman numeral "I"."""
+    for match in _FIRST_PERSON.finditer(text):
+        if match.group(0) == "I":
+            before = text[: match.start()].split()
+            if before and before[-1].strip(",.;:").casefold() in _NUMERAL_BEFORE:
+                continue
+        return True
+    return False
+
+
+def run_voices(
+    cases: list[WriterCase],
+    model: Model,
+    judge: Model | None = None,
+    notes: Model | None = None,
+    outline: Model | None = None,
+    voice_judge: Model | None = None,
+) -> Report:
+    """Each voice preset (ADR 0051) writing the same golden briefs as the pipeline writes them
+    (notes and outline when given, the editor pass with a judge), with the beat's own house
+    style as a control. On the final copy: the writer's own checks (an opinion voice may open
+    with its view, so its lede isn't held to the news); the point of view in code (first person
+    outside quotes for a first-person voice, none for a third-person one); none of the
+    preset's banned phrasings; with a judge, the news judge's line score at least 3 for each
+    draft; with `voice_judge`, the voice judge's mean at least 4 per preset (its own
+    `<slug>/mean` row). The news judge grades news writing, so it isn't the voice measure."""
+    write, judge_prompt = load_prompt("writer"), load_prompt("judge-writing")
+    writer = Writer(model, write, load_prompt("writer-revise"), load_prompt("writer-edit"))
+    outline_prompt, voice_prompt = load_prompt("outline"), load_prompt("judge-voice")
+    briefs = [c for c in cases if c.name in VOICE_BRIEFS and c.draft is None]
+    voices = list_voices()
+    house = [("house", None, b.brief.style) for b in briefs[:1]]  # the control
+    results = []
+    for slug, voice, style in [*house, *[(v.slug, v, v.style) for v in voices]]:
+        lines = style_section(style, "Banned phrasings").splitlines()
+        banned = [b.strip("- ").strip().strip('"') for b in lines if b.strip()]
+        scores: list[int] = []
+        for case in briefs:
+            name = f"{slug}/{case.name.split('/')[-1]}"
+            brief = _with_notes(replace(case.brief, style=style), notes)
+            try:
+                if outline is not None:
+                    try:
+                        plan = Outliner(outline, outline_prompt).outline(brief)
+                        brief = replace(brief, outline=plan.render())
+                    except ModelError:
+                        pass  # as the pipeline: the writer outlines its own
+                draft = writer.write(brief)
+            except ModelError as exc:
+                results.append(CaseResult(name, False, [f"error: {exc}"]))
+                continue
+            failures: list[str] = []
+            line: int | None = None
+            notes_left: list[str] = []
+            if judge is not None:
+                try:
+                    verdict = WritingJudge(judge, judge_prompt).score(draft, style, brief.angle)
+                    if verdict.issues:  # the editor pass, as the pipeline runs it
+                        edits = [f'{i.label}: "{i.sentence}"' for i in verdict.issues]
+                        draft = writer.edit(brief, draft, edits)
+                        verdict = WritingJudge(judge, judge_prompt).score(draft, style,
+                                                                          brief.angle)  # fmt: skip
+                    line = verdict.line
+                    notes_left = [f"{i.label}: {i.sentence}" for i in verdict.issues]
+                except ModelError as exc:
+                    failures.append(f"judge error: {exc}")
+            fields = voice.fields if voice else None
+            expect = dict(case.expect)
+            if fields is not None and fields.opinion == "opinion":
+                expect.pop("lede_contains", None)  # a column may open with its view
+            failures += _writer_failures(draft, replace(case, brief=brief, expect=expect))
+            own = _unquoted_copy(f"{draft.headline}\n{draft.dek}\n{draft.body}")
+            first = _first_person(own)
+            if fields is not None and fields.point_of_view == "first" and not first:
+                failures.append("a first-person voice wrote no first person")
+            if fields is not None and fields.point_of_view == "third" and first:
+                failures.append("a third-person voice wrote in the first person")
+            whole = f"{draft.headline}\n{draft.dek}\n{draft.body}".casefold()
+            failures += [f"banned phrasing: {b!r}" for b in banned
+                         if b and b.casefold() in whole]  # fmt: skip
+            if line is not None and line < VOICE_MIN_LINE:
+                failures.append(f"line {line}, expected at least {VOICE_MIN_LINE}")
+            voiced: VoiceScore | None = None
+            if voice_judge is not None:
+                try:
+                    voiced = VoiceJudge(voice_judge, voice_prompt).score(draft, style)
+                    scores.append(voiced.score)
+                except ModelError as exc:
+                    failures.append(f"voice judge error: {exc}")
+            output: dict[str, Any] = {**asdict(draft), "line": line, "judge_notes": notes_left,
+                                      "voice": asdict(voiced) if voiced else None}  # fmt: skip
+            results.append(CaseResult(name, not failures, failures, output))
+        if scores:
+            mean = round(sum(scores) / len(scores), 2)
+            short = (
+                [] if mean >= VOICE_MIN_MEAN else [f"mean voice {mean}, target {VOICE_MIN_MEAN}"]
+            )
+            results.append(CaseResult(f"{slug}/mean", not short, short, {"voice": mean}))
+    digest = hashlib.sha256("".join(v.version for v in voices).encode()).hexdigest()[:12]
+    version = (
+        f"voices:{digest}+{write.version}"
+        + (f"+notes:{load_prompt('research-notes').version}" if notes else "")
+        + (f"+outline:{outline_prompt.version}" if outline else "")
+        + (f"+edit:{load_prompt('writer-edit').version}" if judge else "")
+        + (f"+judge:{judge_prompt.version}" if judge else "")
+        + (f"+voice:{voice_prompt.version}" if voice_judge else "")
+    )
+    return Report("voices", version, _cases_version(EVALS_ROOT / "writer"), results)
+
+
+def _unquoted_copy(copy: str) -> str:
+    """The writer's own words: quoted spans and blockquotes blanked by position."""
+    text = decode(copy)
+    chars = list(text)
+    for start, end in quote_spans(text):
+        chars[start:end] = " " * (end - start)
+    return "".join(chars)
 
 
 def run_writer(
@@ -648,10 +848,10 @@ def _date(value: Any) -> date:
 def main(argv: list[str]) -> int:
     agents = (["desk"], ["writer"], ["writer", "--no-judge"], ["judge"], ["claims"], ["extract"],
               ["consistency"], ["pitch"], ["probe"], ["notes"], ["outline"],
-              ["humanize"])  # fmt: skip
+              ["humanize"], ["voices"], ["judge-voice"])  # fmt: skip
     if argv not in agents:
         usage = ("desk|writer [--no-judge]|judge|claims|extract|consistency|pitch|probe|notes"
-                 "|outline|humanize")  # fmt: skip
+                 "|outline|humanize|voices|judge-voice")  # fmt: skip
         print(f"usage: python -m newsroom_agents.evals {usage}", file=sys.stderr)
         return 2
     models = open_models()
@@ -660,6 +860,14 @@ def main(argv: list[str]) -> int:
     elif argv == ["notes"]:
         model, report = models.small, run_notes(load_writer_cases(EVALS_ROOT / "writer"),
                                                 models.small)  # fmt: skip
+    elif argv == ["judge-voice"]:
+        model, report = models.strong, run_voice_judge(
+            load_voice_judge_cases(EVALS_ROOT / "judge-voice"), models.strong)  # fmt: skip
+    elif argv == ["voices"]:
+        model, report = models.strong, run_voices(load_writer_cases(EVALS_ROOT / "writer"),
+                                                  models.strong, judge=models.strong,
+                                                  notes=models.small, outline=models.strong,
+                                                  voice_judge=models.strong)  # fmt: skip
     elif argv == ["humanize"]:
         model, report = models.strong, run_humanize(load_writer_cases(EVALS_ROOT / "humanize"),
                                                     models.strong)  # fmt: skip

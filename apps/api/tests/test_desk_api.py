@@ -424,3 +424,11 @@ def test_your_story_is_saved_as_written_and_approved_by_you(tmp_path: Path) -> N
 
 def test_an_agents_story_says_so(client: TestClient) -> None:
     assert _only(client)["author"] == "agent"
+
+
+def test_the_voice_presets_are_listed(client: TestClient) -> None:
+    voices = client.get("/api/voices").json()
+    assert [v["slug"] for v in voices] == ["wire", "columnist"]
+    columnist = next(v for v in voices if v["slug"] == "columnist")
+    assert columnist["point_of_view"] == "first" and columnist["opinion"] == "opinion"
+    assert columnist["example"] and len(columnist["version"]) == 12

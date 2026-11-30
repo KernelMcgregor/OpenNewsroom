@@ -1,0 +1,10 @@
+# Relaxed first-person copy judged against Casual blog: the voice itself.
+voice: casual-blog
+draft:
+  headline: An earlier ferry, finally
+  dek: There's a 7 a.m. crossing from May.
+  body: |-
+    Good news if you commute from Westport: there's a 7 a.m. ferry on weekdays from May 4, the operator says.
+
+    I looked up why. Weekday passengers went up 11% last year, going by the operator's annual report. Same fare as before, $4.50 each way.
+expect: {score: [4, 5]}

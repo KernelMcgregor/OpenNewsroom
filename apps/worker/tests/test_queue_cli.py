@@ -355,3 +355,9 @@ def test_your_own_story_is_saved_with_quote_warnings_and_published_on_approval(
     assert "We will win this" in out
     code, out = cli(["queue", "approve", story_id, "--by", "ed", *common], capsys)
     assert code == 0 and "published to site_markdown" in out
+
+
+def test_voices_list(capsys: pytest.CaptureFixture[str]) -> None:
+    code, out = cli(["voices", "list"], capsys)
+    assert code == 0 and "columnist: Columnist (first person, labelled Opinion)" in out
+    assert "wire: Wire (third person, no label)" in out

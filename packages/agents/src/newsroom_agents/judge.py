@@ -78,3 +78,42 @@ _SCHEMA: dict[str, Any] = {
         },
     },
 }
+
+
+@dataclass(frozen=True)
+class VoiceScore:
+    score: int  # 1 (another voice) to 5 (the voice itself)
+    notes: tuple[str, ...]
+
+
+class VoiceJudge:
+    """Does a story read in a given voice (ADR 0051)? A separate call from the writing judge,
+    which grades news writing and so marks down voices built to argue or explain. It sees the
+    voice and the story as data, and judges the voice only."""
+
+    def __init__(self, model: Model, prompt: Prompt) -> None:
+        self._model, self._prompt = model, prompt
+
+    def score(self, draft: Draft, voice: str) -> VoiceScore:
+        copy = f"{draft.headline}\n\n{draft.dek}\n\n{draft.body}"
+        task = ModelTask(
+            name="judge.voice",
+            system=self._prompt.system,
+            request=self._prompt.fill(),
+            data=(Untrusted("voice", voice), Untrusted("draft", copy)),
+            schema=_VOICE_SCHEMA,
+        )
+        out = self._model.complete(task).output
+        return VoiceScore(out["score"], tuple(out["notes"]))
+
+
+_VOICE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["score", "notes"],
+    "properties": {
+        "score": _SCORE,
+        "notes": {"type": "array", "maxItems": 3,
+                  "items": {"type": "string", "minLength": 1, "maxLength": 200}},
+    },
+}  # fmt: skip

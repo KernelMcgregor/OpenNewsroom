@@ -22,6 +22,7 @@ WriteRequest?: WriteRequest
 HandDraft?: HandDraft
 QuoteCheck?: QuoteCheck
 HandWritten?: HandWritten
+Voice?: Voice
 Writing?: Writing
 Approval?: Approval
 Rejection?: Rejection
@@ -189,6 +190,24 @@ claims: number
  * false: the extractor couldn't list them, so the ledger has none
  */
 claims_listed: boolean
+}
+export interface Voice {
+slug: string
+name: string
+/**
+ * One line: what it sounds like
+ */
+summary: string
+point_of_view: ("first" | "third" | null)
+/**
+ * analysis or opinion labels the beat's stories (ADR 0050)
+ */
+opinion: ("none" | "analysis" | "opinion" | null)
+/**
+ * Its first example paragraph: made up, for showing the voice
+ */
+example: string
+version: string
 }
 export interface Writing {
 status: "writing"

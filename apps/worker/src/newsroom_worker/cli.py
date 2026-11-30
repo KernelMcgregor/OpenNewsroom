@@ -11,6 +11,7 @@ from pathlib import Path
 from newsroom_agents.models import ModelError, Models, open_models
 from newsroom_agents.probe import REASONS, Prober, Reaction
 from newsroom_agents.scout import FixtureXSource
+from newsroom_agents.voices import list_voices
 from newsroom_agents.web_search import SearchError, TavilySearch, WebSearch
 from newsroom_agents.x_api import XApiError, XApiSource
 from newsroom_connectors import FactSourceError, open_fact_source
@@ -181,6 +182,11 @@ def main(argv: list[str] | None = None) -> int:
     for sub in (approve, reject, clear):
         sub.add_argument("--by", default=getpass.getuser(), help="who is deciding (default: you)")
 
+    voices = commands.add_parser("voices", help="the voice presets a beat can start from")
+    voices.add_subparsers(dest="voices_command", required=True).add_parser(
+        "list", help="each preset, what it sounds like, and its example"
+    )
+
     serve = commands.add_parser("serve", help="the desk API for the web UI, on this machine only")
     serve.add_argument("--port", type=int, default=8210, help="port on 127.0.0.1 (default 8210)")
     _home_option(serve)
@@ -210,6 +216,8 @@ def main(argv: list[str] | None = None) -> int:
         _home_option(sub)
 
     args = parser.parse_args(argv)
+    if args.command == "voices":
+        return run_voices()
     if args.command == "settings":
         return run_settings(args)
     if args.command == "serve":
@@ -503,6 +511,21 @@ def _render_research(research: Research) -> str:
         lines += [f"  {n}. {p['text']} [{', '.join(p['via'])}]"
                   for n, p in enumerate(outline["points"], 1)]  # fmt: skip
     return "\n".join(_printable(line) for line in lines) + "\n"
+
+
+def run_voices() -> int:
+    """The voice presets (ADR 0051): name, point of view, opinion, and its example."""
+    for voice in list_voices():
+        pov = {"first": "first person", "third": "third person"}.get(
+            voice.fields.point_of_view or "", ""
+        )
+        label = {"opinion": "labelled Opinion", "analysis": "labelled Analysis"}.get(
+            voice.fields.opinion or "", "no label"
+        )
+        print(f"{voice.slug}: {voice.name} ({', '.join(p for p in (pov, label) if p)})")
+        print(f"  {voice.summary}")
+        print(f"  e.g. {voice.example}")
+    return 0
 
 
 def run_queue(args: argparse.Namespace) -> int:

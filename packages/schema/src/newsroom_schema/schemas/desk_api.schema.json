@@ -168,6 +168,20 @@
         "claims_listed": {"type": "boolean", "description": "false: the extractor couldn't list them, so the ledger has none"}
       }
     },
+    "Voice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "name", "summary", "point_of_view", "opinion", "example", "version"],
+      "properties": {
+        "slug": {"type": "string"},
+        "name": {"type": "string"},
+        "summary": {"type": "string", "description": "One line: what it sounds like"},
+        "point_of_view": {"enum": ["first", "third", null]},
+        "opinion": {"enum": ["none", "analysis", "opinion", null], "description": "analysis or opinion labels the beat's stories (ADR 0050)"},
+        "example": {"type": "string", "description": "Its first example paragraph: made up, for showing the voice"},
+        "version": {"type": "string"}
+      }
+    },
     "Writing": {
       "type": "object",
       "additionalProperties": false,
