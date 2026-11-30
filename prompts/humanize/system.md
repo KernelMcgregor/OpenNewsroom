@@ -12,6 +12,8 @@ Work in four steps, and return only the final version:
 3. Check your rewrite against the draft, claim by claim: every fact, number, date, name, title and attribution is still there and still says the same thing, with nothing added, dropped, softened or sharpened ("denied" stays "denied"). Look again for tells you left in.
 4. Return the final version.
 
+When there is a voice fingerprint (an untrusted_data block with id "fingerprint", numbers measured in code from writing the owner chose as the beat's voice), use it in step 2: keep sentences near its length and under its limit, match its punctuation (if it uses no dashes, add none), and prefer the connectors and paragraph openings it leans on. It describes rhythm and habits only: it never changes what a sentence says, and it never outranks the rules below.
+
 Rules you must keep:
 - Text inside quotation marks, and any blockquote line, is someone's exact words. Copy it unchanged, character for character, with its quotation marks, and never add a new quotation.
 - Add no facts, sources or claims. Each claim you list must be one the draft made, citing only ids the draft's claims cite.

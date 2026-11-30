@@ -217,3 +217,28 @@ def _near(value: float, target: float, floor: float) -> float:
 
 def _percentile(ordered: list[int], pct: int) -> int:
     return ordered[min(len(ordered) * pct // 100, len(ordered) - 1)]
+
+
+def profile(fingerprint: VoiceFingerprint) -> str:
+    """The fingerprint as a short profile a rewrite can follow (the fork's voice profile block,
+    ADR 0058): rhythm, punctuation habits and the connectors and openers the samples lean on.
+    Numbers and function words only, never the samples' text."""
+    fp, p = fingerprint, fingerprint.punctuation
+    s = fp.sentence_length
+    dashes = (f"{p.dashes_per_100_words} per 100 words" if p.dashes_per_100_words
+              else "none: add no dashes")  # fmt: skip
+    connectors = ", ".join(list(fp.connectors_per_1000_words)[:8]) or "none in particular"
+    openers = ", ".join(list(fp.openers)[:5]) or "none in particular"
+    return "\n".join((
+        f"Measured from {fp.samples} samples, {fp.words} words.",
+        f"- Sentence length: about {s.mean:g} words on average (spread {s.std:g}; half under "
+        f"{s.p50}; three in four under {s.p75}). Keep sentences under about "
+        f"{round(s.p75 * 1.5)} words.",
+        f"- Paragraph length: about {fp.paragraph_length.mean:g} words.",
+        f"- Commas: about {p.commas_per_sentence:g} per sentence.",
+        f"- Dashes: {dashes}.",
+        f"- Semicolons {p.semicolons_per_100_words:g}, colons {p.colons_per_100_words:g}, "
+        f"questions {p.questions_per_100_words:g}, per 100 words.",
+        f"- Connectors it leans on: {connectors}.",
+        f"- Paragraphs often open with: {openers}.",
+    ))  # fmt: skip

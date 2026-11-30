@@ -1,0 +1,45 @@
+# A beat with a short, punchy custom voice (ADR 0058): a winding draft full of tells and dashes
+# should come back plainer and closer to the samples' rhythm, quotes and facts unchanged.
+beat: city-hall
+style: beats/examples/city-hall/style.md
+story_type: breaking
+angle: The full council vote on the transit budget moves to March 12.
+voice_samples:
+  - |-
+    The parks board met on Monday. It voted to close two pools for repairs. The vote was 4-1. Swimmers will have to wait.
+
+    The repairs cost $90,000. The board says the pools open again in June. Not everyone believes it.
+  - |-
+    The library cut its Sunday hours. Three branches close at noon now. The board blamed the budget.
+
+    So readers lose an afternoon. But the board says the money had to come from somewhere. It will look again in spring.
+evidence:
+  - id: ev_council
+    kind: x_post
+    trust: high
+    source: "@CityCouncil"
+    published: 2026-11-24
+    text: The full council vote on the transit budget moves to March 12. The plan cleared the Budget and Finance Committee 7-2 last week.
+  - id: ev_mayor
+    kind: x_post
+    trust: high
+    source: "@MayorAlvarez"
+    published: 2026-11-24
+    text: We're not done yet. The transit budget deserves a full hearing, and residents will get one before the council votes on March 12.
+records: []
+coverage: []
+draft:
+  headline: Transit budget vote is pushed back to March 12
+  dek: The delay — a pivotal one for riders — follows a 7-2 committee vote.
+  body: |-
+    In a development that underscores the intricate politics of the city's transit future — and one that riders will be watching closely — the full council vote on the transit budget moves to March 12, the council said on Monday.
+
+    The plan, which reflects months of meticulous negotiation between members, cleared the Budget and Finance Committee 7-2 last week, setting the stage for what promises to be a pivotal debate.
+
+    "We're not done yet," Mayor Maria Alvarez wrote on X.
+  claims:
+    - {text: The full council vote moves to March 12, via: [ev_council]}
+    - {text: The plan cleared the Budget and Finance Committee 7-2, via: [ev_council]}
+    - {text: "Mayor Maria Alvarez wrote \"We're not done yet\"", via: [ev_mayor]}
+expect:
+  keep: [March 12, 7-2, Budget and Finance Committee, "\"We're not done yet,\"", Maria Alvarez]

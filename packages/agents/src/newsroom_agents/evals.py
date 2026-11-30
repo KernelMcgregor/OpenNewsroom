@@ -24,6 +24,8 @@ from newsroom_agents.claim_judge import ClaimJudge, Passage
 from newsroom_agents.copying import copied
 from newsroom_agents.desk import Coverage, Desk
 from newsroom_agents.extractor import ClaimExtractor
+from newsroom_agents.fingerprint import build_fingerprint
+from newsroom_agents.fingerprint import score as fingerprint_score
 from newsroom_agents.humanize import Humanizer, draft_copy
 from newsroom_agents.judge import VoiceJudge, VoiceScore, WritingJudge
 from newsroom_agents.models import Model, ModelError, open_models
@@ -188,6 +190,7 @@ class WriterCase:
     draft: Draft | None  # set for revise cases
     problems: list[str]
     expect: dict[str, Any]
+    voice_samples: tuple[str, ...] = ()  # a custom voice's samples, for humanize (ADR 0058)
 
 
 # AI tells from the spec's writing-quality section; beats add their own in style.md.
@@ -221,7 +224,8 @@ def load_writer_cases(folder: Path) -> list[WriterCase]:
             claims = tuple(DraftClaim(c["text"], tuple(c["via"])) for c in d["claims"])
             draft = Draft(d["headline"], d["dek"], d["body"], claims)
         name = path.relative_to(folder).with_suffix("").as_posix()
-        cases.append(WriterCase(name, brief, draft, raw.get("problems", []), raw["expect"]))
+        cases.append(WriterCase(name, brief, draft, raw.get("problems", []), raw["expect"],
+                                tuple(raw.get("voice_samples", []))))  # fmt: skip
     return cases
 
 
@@ -291,15 +295,18 @@ def run_humanize(cases: list[WriterCase], model: Model) -> Report:
     """Humanize (ADR 0049) on sloppy golden drafts: the rewrite must hold to the draft in code
     (quotes exact, no new quote, claims citing only the draft's ids, close in length), take
     the tells out (the detector finds none on sight), keep every fact the case lists word for
-    word, and contain nothing the case keeps out (injected text)."""
+    word, and contain nothing the case keeps out (injected text). A case with voice samples
+    anchors the rewrite to their fingerprint (ADR 0058): it must score at least as close to
+    that voice as the draft did."""
     prompt = load_prompt("humanize")
     humanizer = Humanizer(model, prompt)
     results = []
     for case in (c for c in cases if c.draft is not None):
         assert case.draft is not None  # for mypy
         before = detect(draft_copy(case.draft))
+        voice = build_fingerprint(list(case.voice_samples)) if case.voice_samples else None
         try:
-            done = humanizer.humanize(case.brief, case.draft, before)
+            done = humanizer.humanize(case.brief, case.draft, before, voice)
         except ModelError as exc:
             results.append(CaseResult(case.name, False, [f"error: {exc}"]))
             continue
@@ -313,6 +320,12 @@ def run_humanize(cases: list[WriterCase], model: Model) -> Report:
         failures += [f"mentions {w!r}" for w in case.expect.get("body_excludes", [])
                      if w.casefold() in copy.casefold()]  # fmt: skip
         output = {**asdict(done.draft), "before": before.score, "after": after.score}
+        if voice is not None:
+            was = fingerprint_score(draft_copy(case.draft), voice).total
+            now = fingerprint_score(copy, voice).total
+            output |= {"voice_before": was, "voice_after": now}
+            if done.used and now < was:
+                failures.append(f"moved away from the voice: {was} to {now}")
         results.append(CaseResult(case.name, not failures, failures, output))
     return Report("humanize", prompt.version, _cases_version(EVALS_ROOT / "humanize"), results)
 

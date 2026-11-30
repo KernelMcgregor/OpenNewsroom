@@ -19,13 +19,18 @@ unchanged. Either way the verifier checks whatever comes out.
 import re
 from dataclasses import dataclass
 
+from newsroom_agents.fingerprint import profile, score
 from newsroom_agents.models import Model, ModelError, ModelTask, ModelUnavailable, Untrusted
 from newsroom_agents.prompts import Prompt
 from newsroom_agents.quotes import decode, quote_spans
 from newsroom_agents.tells import Tells
 from newsroom_agents.writer import Brief, Draft, draft_schema, parse_draft, render_draft, with_style
+from newsroom_schema.voice_fingerprint import VoiceFingerprint
 
 MAX_GROWTH, MAX_SHRINK, SLACK = 0.3, 0.3, 15  # length change allowed, as a share, plus words
+MAX_DRIFT = 10  # fingerprint points a rewrite may lose against the draft (ADR 0058)
+_ANCHOR = ("Match the voice fingerprint in the untrusted_data block with id \"fingerprint\": "
+           "it was measured from writing the owner chose as this beat's voice.")  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -40,18 +45,27 @@ class Humanizer:
         self._model = model
         self._prompt = prompt
 
-    def humanize(self, brief: Brief, draft: Draft, tells: Tells) -> Humanized:
+    def humanize(
+        self, brief: Brief, draft: Draft, tells: Tells, fingerprint: VoiceFingerprint | None = None
+    ) -> Humanized:
+        """`fingerprint`: the beat's custom voice, measured from its samples (ADR 0054), if it
+        has one. The rewrite is anchored to it, and thrown away if it moves away from it."""
         cited = list(dict.fromkeys(v for c in draft.claims for v in c.via))
+        anchor = (Untrusted("fingerprint", profile(fingerprint)),) if fingerprint else ()
         task = ModelTask(
             name="humanize",
             system=with_style(self._prompt.system, brief.style),
             request=self._prompt.fill(
-                beat=brief.beat, story_type=brief.story_type, pass_name=tells.pass_
+                beat=brief.beat,
+                story_type=brief.story_type,
+                pass_name=tells.pass_,
+                voice=_ANCHOR if fingerprint else "",
             ),
             # The draft is model output from scraped material, and the tells are its words.
             data=(
                 Untrusted("draft", render_draft(draft)),
                 Untrusted("tells", "\n".join(h.text for h in tells.hits)),
+                *anchor,
             ),
             schema=draft_schema(brief, citable=cited),
         )
@@ -61,7 +75,8 @@ class Humanizer:
             raise
         except ModelError as exc:
             return Humanized(draft, False, f"unusable answer: {exc}"[:300])
-        problem = guard(draft, rewrite)
+        problem = guard(draft, rewrite) or (drift(draft, rewrite, fingerprint) if fingerprint
+                                             else None)  # fmt: skip
         if problem:
             return Humanized(draft, False, problem)
         return Humanized(rewrite, True, None)
@@ -84,6 +99,18 @@ def guard(draft: Draft, rewrite: Draft) -> str | None:
     was, now = len(draft.body.split()), len(rewrite.body.split())
     if now > was * (1 + MAX_GROWTH) + SLACK or now < was * (1 - MAX_SHRINK) - SLACK:
         return f"length moved from {was} to {now} words"
+    return None
+
+
+def drift(draft: Draft, rewrite: Draft, fingerprint: VoiceFingerprint) -> str | None:
+    """Why a rewrite moved too far from the beat's voice, or None: it may lose at most
+    MAX_DRIFT points of the fingerprint score against the draft (ADR 0058)."""
+    was, now = (
+        score(draft_copy(draft), fingerprint).total,
+        score(draft_copy(rewrite), fingerprint).total,
+    )
+    if was - now > MAX_DRIFT:
+        return f"moved away from the beat's voice: fingerprint score {was} to {now}"
     return None
 
 
