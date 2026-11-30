@@ -32,6 +32,7 @@ import os
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from newsroom_agents.articles import ArticleReader
 from newsroom_agents.budget import BudgetedModel, BudgetReached
@@ -60,6 +61,7 @@ class RunReport:
     candidates: int = 0
     queued: int = 0
     blocked: int = 0
+    ready: int = 0  # waiting for Write article: auto-write off (ADR 0044)
     skipped: int = 0
     published: int = 0  # by the publish gate, with no person (ADR 0022)
     capped: bool = False
@@ -124,14 +126,7 @@ def run_once(
             x = XApiSource(token, pack.beat.beat, budget.x_reads_per_day, usage, now=lambda: now)
         elif x is None and pack.sources.x_fixture:
             x = FixtureXSource(pack.root / pack.sources.x_fixture)
-        small, strong = (
-            BudgetedModel(m, usage, pack.beat.beat, budget.llm_usd_per_day, now=lambda: now)
-            for m in (models.small, models.strong)
-        )
-        # The strong model also judges claims (ADR 0016) and outlines each story (ADR 0042),
-        # inside the same budget; the small one writes its research notes (ADR 0041).
-        pipeline = Pipeline.open(pack, home.engine, small, strong, judge=strong,
-                                 editor=strong, notes=small, outline=strong)  # fmt: skip
+        pipeline = _pipeline(pack, home, models, usage, now)
         feeds = None if offline else HttpFeedFetcher()
         search_key = os.environ.get("TAVILY_API_KEY")
         search = None
@@ -191,8 +186,9 @@ def run_once(
         else:
             report.queued += result.action == "queued"
             report.blocked += result.action == "blocked"
+            report.ready += result.action == "ready"
             made_today += 1
-            label = "BLOCKED" if result.action == "blocked" else "queued"
+            label = _label(result)
             report.lines.append(f"{label} {result.story_id}")
             if queue is not None and result.story_id and _may_publish_alone(pack, result, report):
                 _publish_alone(queue, pack, result.story_id, now, report)
@@ -200,12 +196,58 @@ def run_once(
     return report
 
 
+def _pipeline(
+    pack: BeatPack, home: Home, models: Models, usage: UsageLedger, now: datetime
+) -> Pipeline:
+    """The pipeline a sweep or Write article runs, inside the beat's daily model budget."""
+    small, strong = (
+        BudgetedModel(m, usage, pack.beat.beat, pack.beat.budget.llm_usd_per_day, now=lambda: now)
+        for m in (models.small, models.strong)
+    )
+    # The strong model also judges claims (ADR 0016) and outlines each story (ADR 0042),
+    # inside the same budget; the small one writes its research notes (ADR 0041).
+    return Pipeline.open(pack, home.engine, small, strong, judge=strong, editor=strong,
+                         notes=small, outline=strong)  # fmt: skip
+
+
+def write_ready(
+    pack: BeatPack,
+    home: Home,
+    models: Models,
+    story_id: str,
+    now: datetime,
+    outline: dict[str, Any] | None = None,
+    queue: Queue | None = None,
+) -> RunReport:
+    """Write article (ADR 0044): a story waiting as ready_to_write is written from its stored
+    research and outline (or a person's edit of the outline), checked and queued as in a
+    sweep, inside the same model budget. With `queue`, the beat's publish gate then applies,
+    exactly as it would have in the sweep (ADR 0022). A refusal or failure raises; the story
+    keeps waiting."""
+    if now.tzinfo is None:
+        raise ValueError("pass a time with a time zone (UTC), not a naive datetime")
+    now = now.astimezone(UTC)
+    result = _pipeline(pack, home, models, UsageLedger(home.engine), now).write_ready(
+        story_id, now, outline
+    )
+    report = RunReport(queued=int(result.action == "queued"),
+                       blocked=int(result.action == "blocked"))  # fmt: skip
+    report.lines.append(f"{_label(result)} {result.story_id}")
+    if queue is not None and _may_publish_alone(pack, result, report):
+        _publish_alone(queue, pack, story_id, now, report)
+    return report
+
+
+def _label(result: Result) -> str:
+    return {"blocked": "BLOCKED", "ready": "ready to write"}.get(result.action, "queued")
+
+
 def _record(
     log: SweepLog, pack: BeatPack, lane: str, now: datetime, report: RunReport, clean: bool
 ) -> None:
     report.clean = clean
     note = {"candidates": report.candidates, "queued": report.queued, "blocked": report.blocked,
-            "published": report.published,
+            "ready": report.ready, "published": report.published,
             "skipped": report.skipped, "errors": report.errors}  # fmt: skip
     log.record(pack.beat.beat, lane, now, datetime.now(UTC), clean=clean, note=note)
 
@@ -267,11 +309,12 @@ def _stamp(moment: datetime) -> str:
 
 
 def _stories_today(home: Home, beat: str, now: datetime) -> int:
-    """The beat's stories made today (UTC), rejected ones excluded."""
+    """The beat's stories made today (UTC), rejected ones excluded. One waiting to be written
+    counts too, so turning auto-write off never makes the desk pitch more (ADR 0044)."""
     ledger = StoryLedger(home.engine)
     today = now.date()
     count = 0
-    for status in ("queued", "approved", "published"):
+    for status in ("ready_to_write", "queued", "approved", "published"):
         for story_id in ledger.ids_with_status(status):
             stored = ledger.get(story_id)
             if (

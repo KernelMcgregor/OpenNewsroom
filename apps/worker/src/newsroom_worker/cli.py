@@ -2,6 +2,7 @@
 
 import argparse
 import getpass
+import json
 import os
 import sys
 from datetime import UTC, datetime, timedelta
@@ -22,7 +23,7 @@ from newsroom_core.probe.generate import ProfileError, save_profile
 from newsroom_core.probe.playback import describe
 from newsroom_core.probe.session import ProbeError, ProbeSession
 from newsroom_core.queue import Queue, QueueError, open_queue
-from newsroom_core.run import GATE_ON, RunReport, run_once
+from newsroom_core.run import GATE_ON, RunReport, run_once, write_ready
 from newsroom_core.safeyaml import safe_load
 from newsroom_core.scheduler import BeatLocked, Scheduler, beat_lock
 from newsroom_core.settings import (
@@ -37,11 +38,14 @@ from newsroom_core.settings import (
 from newsroom_core.storyfile import StoryFileError, render_story
 from newsroom_memory.assignments import Assignment, AssignmentStore
 from newsroom_memory.events import EventLog
+from newsroom_memory.ledger import StoryLedger
 from newsroom_memory.probes import ProbeStore
 from newsroom_memory.research import Research, ResearchStore
 from newsroom_memory.usage import UsageLedger
 from newsroom_schema import BeatProfile
 
+# Research older than this is marked stale: facts about the present move (ADR 0044).
+STALE = timedelta(hours=24)
 EXIT_CODES = "exit codes: 0 valid, 1 problems found, 2 usage error, 3 pack not found"
 
 
@@ -133,6 +137,15 @@ def main(argv: list[str] | None = None) -> int:
     listing = queue_commands.add_parser("list", help="stories waiting for approval")
     show = queue_commands.add_parser("show", help="a story, its checks and its history")
     show.add_argument("story_id")
+    written = queue_commands.add_parser(
+        "write", help="write a story that waits as ready to write (auto-write off)"
+    )
+    written.add_argument("story_id")
+    written.add_argument(
+        "--outline",
+        type=Path,
+        help="a JSON file with your edit of the stored outline: {lede, points: [{text, via}]}",
+    )
     approve = queue_commands.add_parser(
         "approve", help="re-verify against today's data, then publish"
     )
@@ -154,7 +167,7 @@ def main(argv: list[str] | None = None) -> int:
         "export", help="write a live story's markdown copy to the home's stories/ again"
     )
     export.add_argument("story_id")
-    for sub in (listing, show, approve, reject, clear, export):
+    for sub in (listing, show, written, approve, reject, clear, export):
         _home_option(sub)
         _beats_dir_option(sub)
     for sub in (approve, reject, clear):
@@ -301,14 +314,15 @@ def run_beat(args: argparse.Namespace) -> int:
         return 1
     finally:
         home.engine.dispose()
+    ready = f"{report.ready} ready to write, " if report.ready else ""
     print(f"{pack.beat.beat}: {_count(report.candidates, 'candidate')}, {report.queued} queued, "
-          f"{report.published} published on their own, {report.blocked} blocked, "
+          f"{ready}{report.published} published on their own, {report.blocked} blocked, "
           f"{report.skipped} skipped")  # fmt: skip
     for line in report.lines:
         print(f"  {line}")
     for error in report.errors:
         print(f"  error: {error}", file=sys.stderr)
-    if report.queued or report.blocked:
+    if report.queued or report.blocked or report.ready:
         print("review them with: newsroom queue list")
     return 1 if report.errors else 0
 
@@ -373,7 +387,8 @@ def run_assign(args: argparse.Namespace) -> int:
             return 0
         with beat_lock(home, pack.beat.beat):  # never alongside a sweep of the same beat
             result = write(pack, home, args.assignment_id, args.angle, now, models)
-        label = {"queued": "queued", "blocked": "BLOCKED", "skipped": "not written"}[result.action]
+        label = {"queued": "queued", "blocked": "BLOCKED", "skipped": "not written",
+                 "ready": "ready to write"}[result.action]  # fmt: skip
         print(f"{args.assignment_id}: {label} {result.story_id or result.reason}")
         if result.action != "skipped":
             print("review it with: newsroom queue list")
@@ -489,8 +504,15 @@ def run_queue(args: argparse.Namespace) -> int:
     try:
         if args.queue_command == "list":
             items = queue.pending()
-            if not items:
+            waiting = StoryLedger(home.engine).ids_with_status("ready_to_write")
+            if not items and not waiting:
                 print("nothing waiting for approval")
+            for story_id in waiting:  # auto-write off: researched, waiting for Write article
+                front = queue.story(story_id).frontmatter
+                stale = " (research over a day old)" if now - front.created > STALE else ""
+                print(f"{story_id}  {front.created:%Y-%m-%d %H:%M}  READY TO WRITE{stale} "
+                      f"{front.headline}")  # fmt: skip
+                print(f"    - write it with: newsroom queue write {story_id}")
             for item in items:
                 flag = "BLOCKED " if item.blocked else ""
                 print(f"{item.story_id}  {item.created:%Y-%m-%d %H:%M}  {flag}{item.headline}")
@@ -511,6 +533,20 @@ def run_queue(args: argparse.Namespace) -> int:
             for event in EventLog(home.engine).history(args.story_id):
                 print(f"  {event.at:%Y-%m-%d %H:%M}  {event.status}")
             return 0
+        if args.queue_command == "write":
+            front = queue.story(args.story_id).frontmatter
+            pack = _open_beat(front.beat, home, args.beats_dir)
+            if pack is None:
+                return 3
+            outline = json.loads(args.outline.read_text("utf-8")) if args.outline else None
+            with beat_lock(home, pack.beat.beat):  # never alongside a sweep of the same beat
+                report = write_ready(pack, home, open_models(), args.story_id, now, outline,
+                                     queue=_gate_queue(pack, home))  # fmt: skip
+            for line in report.lines:
+                print(f"  {line}")
+            for error in report.errors:
+                print(f"  error: {error}", file=sys.stderr)
+            return 1 if report.errors else 0
         if args.queue_command == "clear-channel":
             queue.clear_channel(args.story_id, args.channel, now, by=args.by)
             print(f"{args.story_id}: {args.channel} cleared; approve again to post it")
@@ -544,7 +580,8 @@ def run_queue(args: argparse.Namespace) -> int:
                        name, "this publisher isn't built yet")  # fmt: skip
             print(f"  skipped {name}: {why}")
         return 1 if approval.failed else 0  # a failed channel can be retried with approve
-    except (QueueError, BeatPackError, FactSourceError, StoryFileError, OSError) as exc:
+    except (QueueError, BeatPackError, FactSourceError, StoryFileError, OSError, ValueError,
+            ModelError, BeatLocked) as exc:  # fmt: skip
         print(f"{getattr(args, 'story_id', 'queue')}: {exc}", file=sys.stderr)
         return 1
     finally:

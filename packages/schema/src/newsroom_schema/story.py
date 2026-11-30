@@ -107,7 +107,10 @@ class Story(BaseModel):
     """
     Standfirst under the headline.
     """
-    status: Literal["draft", "queued", "approved", "published", "rejected"]
+    status: Literal["draft", "ready_to_write", "queued", "approved", "published", "rejected"]
+    """
+    ready_to_write: researched and outlined, waiting for a person to say Write article (a beat with auto-write off, ADR 0044); no body or claims yet, never published.
+    """
     created: AwareDatetime
     """
     When the story was created. Sets the file's stories/YYYY/MM/DD/ folder.

@@ -283,3 +283,47 @@ def test_show_survives_an_odd_research_row_and_strips_control_characters(
     code, out = cli(["queue", "show", story_id, *common], capsys)
     assert code == 0 and "research: unreadable" in out and "history:" in out
     home.engine.dispose()
+
+
+def test_a_waiting_story_is_listed_and_written_from_the_cli(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Auto-write off (ADR 0044): `queue list` shows it, `queue write` writes it, with an
+    edited outline if one is given."""
+    import json
+    from dataclasses import replace
+
+    from newsroom_agents.models import Models
+    from newsroom_schema.beat import Writing
+
+    home = open_home(with_city_hall(tmp_path / "home"))
+    base = load_beat(CITY_HALL)
+    pack = replace(base, beat=base.beat.model_copy(update={"writing": Writing(auto_write=False)}))
+    assert pack.sources.x_fixture
+    x = FixtureXSource(pack.root / pack.sources.x_fixture)
+    [candidate] = (
+        Scout(pack.sources, pack.index, EvidenceStore(home.engine), x=x)
+        .sweep(datetime(2026, 11, 24, tzinfo=UTC), NOW)
+        .candidates
+    )
+    research = ScriptedModel({"desk.decide": [C.PITCH], "research.notes": [C.NOTES],
+                              "outline": [C.OUTLINE]})  # fmt: skip
+    result = Pipeline.open(pack, home.engine, research, research, notes=research,
+                           outline=research).process(candidate, NOW)  # fmt: skip
+    home.engine.dispose()
+    assert result.action == "ready" and result.story_id
+    common = ["--home", str(home.root), "--beats-dir", str(REPO / "beats")]
+    code, out = cli(["queue", "list", *common], capsys)
+    assert code == 0 and "READY TO WRITE" in out and f"queue write {result.story_id}" in out
+    assert "research over a day old" in out  # NOW is long past
+    edited = tmp_path / "outline.json"
+    edited.write_text(json.dumps({"lede": "Moved to March 12.",
+                                  "points": [{"text": "Date.", "via": [C.COUNCIL]}]}))  # fmt: skip
+    writer = ScriptedModel({"writer.write": [C.STORY]})
+    monkeypatch.setattr("newsroom_worker.cli.open_models", lambda: Models(writer, writer))
+    code, out = cli(["queue", "write", result.story_id, "--outline", str(edited), *common], capsys)
+    assert code == 0 and f"queued {result.story_id}" in out
+    write = next(t for t in writer.tasks if t.name == "writer.write")
+    assert "Moved to March 12." in next(b for b in write.data if b.id == "outline").text
+    code, out = cli(["queue", "write", result.story_id, *common], capsys)
+    assert code == 1 and "not ready to write" in out

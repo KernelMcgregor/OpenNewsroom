@@ -97,7 +97,7 @@ Agents run top to bottom, one story at a time. Memory and your own data sit besi
 
 **Model split.** Scout and desk editor use a small, cheap model (triage, scoring, dedupe). Writer and verifier use a strong model. The verifier should be a separate call with no access to the writer's reasoning, so it isn't grading its own work.
 
-**Story statuses:** `candidate → planned → researched → drafted → verified → queued → approved → published`, with `rejected` and `merged` (folded into an existing thread) as exits. Every transition is logged, so a run can be replayed and debugged. The event log also records the verifier's sub-steps between `drafted` and `verified`: `fixable` (sent back) and `revised` (ADR 0009); and between `researched` and `drafted`, `noted` when its research notes are written (or `notes_skipped`) and `outlined` for its outline (or `outline_skipped`); they're kept, in their own table beside the story and never in the story file, once the story is saved, and a failed save is logged as `research_not_saved` without costing the story (ADRs 0041, 0042). The story page shows them in a Research panel, and `newsroom queue show` prints them (ADR 0043). The pipeline stops at `queued`. A person approves, unless the beat turns the publish gate on and the story passed every check with no doubt (ADR 0022).
+**Story statuses:** `candidate → planned → researched → drafted → verified → queued → approved → published`, with `rejected` and `merged` (folded into an existing thread) as exits. Every transition is logged, so a run can be replayed and debugged. The event log also records the verifier's sub-steps between `drafted` and `verified`: `fixable` (sent back) and `revised` (ADR 0009); and between `researched` and `drafted`, `noted` when its research notes are written (or `notes_skipped`) and `outlined` for its outline (or `outline_skipped`); they're kept, in their own table beside the story and never in the story file, once the story is saved, and a failed save is logged as `research_not_saved` without costing the story (ADRs 0041, 0042). The story page shows them in a Research panel, and `newsroom queue show` prints them (ADR 0043). A beat with auto-write off stops after them: the story is saved as `ready_to_write` (logged `ready_to_write`) with its sources and no copy, and counts toward the day's cap; Write article (`newsroom queue write`) picks it up from the stored plan and outline, or a person's edit of the outline, logs `writing`, and runs on to `queued` as usual, under the beat's approval setting. A failed write logs `write_failed` and the story keeps waiting (ADR 0044). The pipeline stops at `queued`. A person approves, unless the beat turns the publish gate on and the story passed every check with no doubt (ADR 0022).
 
 ## Beat packs
 
@@ -121,7 +121,9 @@ Example `beat.yaml` for the city-hall example pack:
 beat: city-hall
 schedule: "0 */3 * * *"        # every 3 hours
 fast_lane: true                 # watchlist polled every 15 min
-max_stories_per_day: 6         # today's (UTC) queued, approved and published stories; blocked ones count
+max_stories_per_day: 6         # today's (UTC) stories: waiting to be written, queued, approved, published; blocked ones count
+writing:
+  auto_write: true              # false: stop after the research and outline, as ready_to_write, until Write article (ADR 0044)
 thread_kinds: [event]           # entity kinds that anchor story threads (ADR 0013)
 approval: queue                 # the publish gate (required): queue = off | auto or auto_after_checks = on (ADR 0022)
 single_source_briefs: false     # true: one medium-trust outlet makes a short story that waits for a person (ADR 0026)

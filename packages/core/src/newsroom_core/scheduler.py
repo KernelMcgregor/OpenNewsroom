@@ -123,8 +123,9 @@ class Scheduler:
         except Exception as exc:  # keep the timetable going; the next sweep tries again
             self._log(f"{_stamp(now)} {lane} sweep failed: {exc}")
             return
+        ready = f"{report.ready} ready to write, " if report.ready else ""
         self._log(f"{_stamp(now)} {lane}: {report.candidates} candidate(s), {report.queued} "
-                  f"queued, {report.published} published alone, {report.blocked} blocked, "
+                  f"queued, {ready}{report.published} published alone, {report.blocked} blocked, "
                   f"{report.skipped} skipped")  # fmt: skip
         for line in [*report.lines, *(f"error: {e}" for e in report.errors)]:
             self._log(f"  {line}")

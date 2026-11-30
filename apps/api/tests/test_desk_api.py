@@ -259,3 +259,33 @@ def test_a_malformed_research_row_is_left_out_not_a_500(home: Home) -> None:
     ResearchStore(home.engine).save(story_id, NOW, notes=bad, outline={"points": [{"text": "x"}]})
     response = client.get(f"/api/stories/{story_id}")
     assert response.status_code == 200 and response.json()["research"] is None
+
+
+def test_a_story_waiting_to_be_written_can_be_read(tmp_path: Path) -> None:
+    """Auto-write off (ADR 0044): its detail serves the research it waits with; the queue
+    list keeps to its statuses until the desk shows Ready to write (step 4b)."""
+    from dataclasses import replace
+
+    from newsroom_core.pipeline import Pipeline
+    from newsroom_memory.evidence import EvidenceStore
+    from newsroom_schema.beat import Writing
+
+    home = open_home(tmp_path / "home")
+    BeatLibrary(home).import_folder(BEATS[0] / "city-hall", NOW)
+    base = load_beat(BEATS[0] / "city-hall")
+    pack = replace(base, beat=base.beat.model_copy(update={"writing": Writing(auto_write=False)}))
+    from newsroom_agents.scout import FixtureXSource, Scout
+
+    assert pack.sources.x_fixture
+    x = FixtureXSource(pack.root / pack.sources.x_fixture)
+    [candidate] = (Scout(pack.sources, pack.index, EvidenceStore(home.engine), x=x)
+                   .sweep(datetime(2026, 11, 24, tzinfo=UTC), NOW).candidates)  # fmt: skip
+    model = ScriptedModel({"desk.decide": [C.PITCH], "research.notes": [C.NOTES],
+                           "outline": [C.OUTLINE]})  # fmt: skip
+    result = Pipeline.open(pack, home.engine, model, model, notes=model,
+                           outline=model).process(candidate, NOW)  # fmt: skip
+    client = TestClient(create_app(home, BEATS, hosts=TEST_HOSTS))
+    detail = client.get(f"/api/stories/{result.story_id}").json()
+    assert detail["summary"]["status"] == "ready_to_write"
+    assert detail["research"]["outline"]["lede"] == C.OUTLINE["lede"]
+    assert client.get("/api/stories").json() == []

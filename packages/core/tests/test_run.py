@@ -565,3 +565,45 @@ def test_a_sweeps_stories_keep_research_notes_and_outline(tmp_path: Path) -> Non
     kept = ResearchStore(home.engine).get(story.frontmatter.id)
     assert kept is not None and kept.notes is not None
     assert kept.notes["summary"] == C.NOTES["summary"] and kept.outline == C.OUTLINE
+
+
+# --- auto-write off (ADR 0044) ---
+
+
+def _no_auto_write(approval: str = "queue") -> Any:
+    from newsroom_schema.beat import Writing
+
+    pack = load_beat(CITY_HALL)
+    update = {"writing": Writing(auto_write=False), "approval": approval}
+    return replace(pack, beat=pack.beat.model_copy(update=update))
+
+
+def test_a_waiting_story_counts_toward_the_daily_cap(tmp_path: Path) -> None:
+    pack = _no_auto_write()
+    capped = replace(pack, beat=pack.beat.model_copy(update={"max_stories_per_day": 1}))
+    home = open_home(tmp_path / "home")
+    first = run_once(capped, home, models({"desk.decide": [C.PITCH]}), NOW, offline=True)
+    assert first.ready == 1 and first.queued == 0
+    assert any(line.startswith("ready to write st_") for line in first.lines)
+    again = run_once(capped, home, models({}), NOW, offline=True)
+    assert again.capped
+
+
+def test_write_article_writes_a_waiting_story_and_applies_the_beats_gate(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    from newsroom_agents.verifier import Verification
+    from newsroom_core.queue import Queue
+    from newsroom_core.run import write_ready
+
+    monkeypatch.setattr(Verification, "auto_publishable", property(lambda self: True))
+    pack = _no_auto_write("auto_after_checks")
+    home = open_home(tmp_path / "home")
+    run_once(pack, home, models({"desk.decide": [C.PITCH]}), NOW, offline=True)
+    [story_id] = StoryLedger(home.engine).ids_with_status("ready_to_write")
+    queue = Queue(home.engine, home.stories, home.site)
+    report = write_ready(pack, home, models({"writer.write": [C.STORY]}), story_id, NOW,
+                         queue=queue)  # fmt: skip
+    assert report.published == 1
+    stored = StoryLedger(home.engine).get(story_id)
+    assert stored is not None and stored.frontmatter.status == "published"

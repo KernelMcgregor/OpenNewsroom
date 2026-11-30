@@ -23,6 +23,20 @@ class TargetWords(BaseModel):
     brief: Annotated[int | None, Field(ge=20, le=400)] = None
 
 
+class Writing(BaseModel):
+    """
+    How stories are written (docs/beat-settings.md). Optional; each setting has a safe default.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    auto_write: bool | None = True
+    """
+    On (the default): a story is researched, outlined and written in one go. Off: it stops after the research notes and outline, as ready_to_write, until a person says Write article (ADR 0044). Never inferred by the beat probe.
+    """
+
+
 class Budget(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -103,6 +117,10 @@ class Beat(BaseModel):
     single_source_briefs: bool | None = False
     """
     One medium-trust outlet, with no second source and no data on the subject, makes a short story (breaking news becomes a brief) instead of being skipped as a lead (ADR 0026). Off by default. Such a brief is thin: it always waits for a person, whatever the approval setting. Low-trust posts and web search results are still never enough.
+    """
+    writing: Writing | None = None
+    """
+    How stories are written (docs/beat-settings.md). Optional; each setting has a safe default.
     """
     max_stories_per_day: Annotated[int, Field(ge=1)]
     approval: Literal["queue", "auto", "auto_after_checks"]

@@ -118,3 +118,8 @@ def test_notes_are_plain_json() -> None:
         "takeaways": [{"fact": "The council says the vote moves to March 12.",
                        "quotes": ["The vote moves to March 12."]}],
     }  # fmt: skip
+
+
+def test_notes_round_trip_from_storage() -> None:
+    result, _ = notes(NOTES)
+    assert ResearchNotes.from_json({**result.to_json(), "corroborated": []}) == result

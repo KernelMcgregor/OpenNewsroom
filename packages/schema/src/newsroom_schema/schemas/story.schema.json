@@ -51,8 +51,10 @@
       "minLength": 1
     },
     "status": {
+      "description": "ready_to_write: researched and outlined, waiting for a person to say Write article (a beat with auto-write off, ADR 0044); no body or claims yet, never published.",
       "enum": [
         "draft",
+        "ready_to_write",
         "queued",
         "approved",
         "published",

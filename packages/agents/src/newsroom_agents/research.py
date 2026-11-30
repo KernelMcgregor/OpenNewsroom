@@ -54,6 +54,17 @@ class ResearchNotes:
         stored: dict[str, Any] = json.loads(json.dumps(asdict(self)))
         return stored
 
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> "ResearchNotes":
+        """Notes as stored (ADR 0041); extra keys (what corroboration did) are ignored."""
+        sources = tuple(
+            SourceNotes(
+                s["id"], tuple(Takeaway(t["fact"], tuple(t["quotes"])) for t in s["takeaways"])
+            )
+            for s in data["sources"]
+        )
+        return cls(sources, data["summary"], tuple(data.get("dropped_quotes", ())))
+
 
 class Researcher:
     def __init__(self, model: Model, prompt: Prompt) -> None:

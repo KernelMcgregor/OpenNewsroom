@@ -4,7 +4,7 @@
   "title": "DeskApi",
   "description": "What the desk API (ADR 0031) answers: the web UI's contract with the engine. Generated into Pydantic models (newsroom_schema.desk_api) and TypeScript types.",
   "$defs": {
-    "Status": {"enum": ["draft", "queued", "approved", "published", "rejected"]},
+    "Status": {"enum": ["draft", "ready_to_write", "queued", "approved", "published", "rejected"]},
     "Verdicts": {
       "type": "object",
       "additionalProperties": false,

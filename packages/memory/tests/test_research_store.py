@@ -42,7 +42,7 @@ def test_notes_need_their_story(engine: Engine) -> None:
 
 def test_there_must_be_something_to_keep(engine: Engine) -> None:
     migrate(engine)
-    with pytest.raises(ValueError, match="nothing to keep"):
+    with pytest.raises(ValueError, match="nothing to keep: no notes, outline or plan"):
         ResearchStore(engine).save("st_01JE0000000000000000000000", T)
 
 
@@ -60,3 +60,14 @@ def test_a_missing_part_is_sql_null(
     with engine.connect() as conn:
         row = conn.execute(select(story_research.c.notes.is_(None))).scalar_one()
     assert row
+
+
+def test_a_waiting_story_keeps_the_desks_plan(
+    engine: Engine, make_story: Callable[..., tuple[Story, str]]
+) -> None:
+    migrate(engine)
+    story, body = make_story()
+    StoryLedger(engine).save(story, body)
+    plan = {"angle": "Moved.", "story_type": "breaking", "evidence_ids": ["ev_a"]}
+    ResearchStore(engine).save(story.id, T, notes=NOTES, plan=plan)
+    assert ResearchStore(engine).get(story.id) == Research(NOTES, None, plan)
