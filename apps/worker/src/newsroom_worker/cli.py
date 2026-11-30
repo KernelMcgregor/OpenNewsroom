@@ -38,6 +38,7 @@ from newsroom_core.storyfile import StoryFileError, render_story
 from newsroom_memory.assignments import Assignment, AssignmentStore
 from newsroom_memory.events import EventLog
 from newsroom_memory.probes import ProbeStore
+from newsroom_memory.research import Research, ResearchStore
 from newsroom_memory.usage import UsageLedger
 from newsroom_schema import BeatProfile
 
@@ -443,6 +444,44 @@ def _beats_dir_option(parser: argparse.ArgumentParser) -> None:
     )
 
 
+QUOTE_MARKS = (
+    "\"'\u201c\u201d\u2018\u2019\u00ab\u00bb\u201e"  # unchecked words never print as a quote
+)
+
+
+def _printable(text: object) -> str:
+    """Model or scraped text, safe for a terminal: control characters (escape sequences
+    included) become spaces."""
+    return "".join(c if c.isprintable() else " " for c in str(text))
+
+
+def _render_research(research: Research) -> str:
+    """The notes and outline a story was written from (ADRs 0041, 0042), for `queue show`.
+    Model output about scraped text: printed as plain text, quotes marked as checked."""
+    lines = []
+    notes, outline = research.notes, research.outline
+    if notes is not None:
+        lines.append("research:")
+        for source in notes.get("sources", []):
+            lines.append(f"  {source['id']}")
+            for takeaway in source["takeaways"]:
+                lines.append(f"    - {takeaway['fact']}")
+                lines += [f'      quote (checked): "{q}"' for q in takeaway["quotes"]]
+        lines.append(f"  summary: {notes.get('summary', '')}")
+        if notes.get("corroborated"):
+            lines.append(f"  corroboration added: {', '.join(notes['corroborated'])}")
+        elif notes.get("corroboration_tried"):
+            lines.append("  corroboration looked for another outlet and found none")
+        for quote in notes.get("dropped_quotes", []):
+            lines.append(f"  dropped, not in its source: {quote.strip(QUOTE_MARKS)}")
+    if outline is not None:
+        lines.append("outline:")
+        lines.append(f"  lede: {outline['lede']}")
+        lines += [f"  {n}. {p['text']} [{', '.join(p['via'])}]"
+                  for n, p in enumerate(outline["points"], 1)]  # fmt: skip
+    return "\n".join(_printable(line) for line in lines) + "\n"
+
+
 def run_queue(args: argparse.Namespace) -> int:
     home = open_home(args.home)
     queue = _queue(home)
@@ -462,6 +501,12 @@ def run_queue(args: argparse.Namespace) -> int:
             return 0
         if args.queue_command == "show":
             print(render_story(queue.story(args.story_id)))
+            research = ResearchStore(home.engine).get(args.story_id)
+            if research is not None:
+                try:
+                    print(_render_research(research), end="")
+                except (KeyError, TypeError, AttributeError) as exc:  # an odd row: say so, go on
+                    print(f"research: unreadable ({exc!r})")
             print("history:")
             for event in EventLog(home.engine).history(args.story_id):
                 print(f"  {event.at:%Y-%m-%d %H:%M}  {event.status}")

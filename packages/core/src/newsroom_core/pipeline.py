@@ -164,7 +164,7 @@ class Pipeline:
         if not (decision.story_type and decision.angle):
             raise ValueError("the desk pitched a story without a type or angle")
         thread, decision = self._thread(candidate, decision, threads)
-        candidate, decision, evidence, added = self._corroborated(
+        candidate, decision, evidence, added, tried = self._corroborated(
             candidate, decision, evidence, cited, now
         )
         decision, lead, thin = self._sourcing(candidate, decision, evidence, added)
@@ -179,7 +179,7 @@ class Pipeline:
                            follows=decision.follows, thread=thread)  # fmt: skip
         try:
             return self._write_and_check(story_id, now, candidate, decision, evidence, coverage,
-                                         thread, thin, added)  # fmt: skip
+                                         thread, thin, added, tried)  # fmt: skip
         except Exception as exc:
             with contextlib.suppress(Exception):  # never let logging hide the original error
                 self.events.record(story_id, "rejected", now, reason=f"error: {exc}")
@@ -196,6 +196,7 @@ class Pipeline:
         thread: str | None,
         thin: bool = False,
         corroborated: frozenset[str] = frozenset(),
+        corroboration_tried: bool = False,
     ) -> Result:
         assert decision.story_type and decision.angle  # checked by the caller; for mypy
         log = self.events.record
@@ -247,7 +248,7 @@ class Pipeline:
             # The row is the story (ADR 0033); it and its queued event stand or fall together.
             self.ledger.save(story.frontmatter, story.body)
             saved = True
-            self._keep_research(story_id, now, notes, outline, corroborated)
+            self._keep_research(story_id, now, notes, outline, corroborated, corroboration_tried)
             log(story_id, "queued", now, outcome=verification.outcome, blocked=blocked,
                 problems=list(verification.problems),
                 human_reasons=list(verification.human_reasons))  # fmt: skip
@@ -266,19 +267,19 @@ class Pipeline:
         evidence: list[StoredEvidence],
         cited: set[str],
         now: datetime,
-    ) -> tuple[Candidate, DeskDecision, list[StoredEvidence], frozenset[str]]:
+    ) -> tuple[Candidate, DeskDecision, list[StoredEvidence], frozenset[str], bool]:
         """A story with one outlet (none high trust) looks for the same news at the beat's
         other outlets before it's written (ADR 0030). What's found joins its evidence, as
         material for the writer and sources the verifier may find state its claims; the ids
-        added (fourth value) never count for the sourcing rule."""
+        added (fourth value) never count for the sourcing rule. The fifth says whether it looked."""
         used = [e for e in evidence if e.id in decision.evidence_ids
                 and e.item.kind != "search_result" and e.item.trust != "low"]  # fmt: skip
         owners = count_owners(used)
         nothing: frozenset[str] = frozenset()
         if self.corroborator is None or not used or owners >= 2:
-            return candidate, decision, evidence, nothing
+            return candidate, decision, evidence, nothing, False
         if any(e.item.trust == "high" for e in used):
-            return candidate, decision, evidence, nothing
+            return candidate, decision, evidence, nothing, False
         assert decision.angle  # checked by the caller
         found = self.corroborator.find(decision.angle, candidate.entities, used, now,
                                        exclude=frozenset(cited))  # fmt: skip
@@ -286,11 +287,11 @@ class Pipeline:
                            evidence=list(found.evidence_ids), notes=list(found.notes))  # fmt: skip
         added = [e for e in map(self.store.get, found.evidence_ids) if e is not None]
         if not added:
-            return candidate, decision, evidence, nothing
+            return candidate, decision, evidence, nothing, True
         ids = tuple(e.id for e in added)
         candidate = replace(candidate, evidence_ids=(*candidate.evidence_ids, *ids))
         decision = replace(decision, evidence_ids=(*decision.evidence_ids, *ids))
-        return candidate, decision, [*evidence, *added], frozenset(ids)
+        return candidate, decision, [*evidence, *added], frozenset(ids), True
 
     def _sourcing(
         self,
@@ -342,12 +343,15 @@ class Pipeline:
         return int(value) if value else 0
 
     def _keep_research(self, story_id: str, now: datetime, notes: ResearchNotes | None,
-                       outline: Outline | None, corroborated: frozenset[str]) -> None:  # fmt: skip
+                       outline: Outline | None, corroborated: frozenset[str],
+                       tried: bool = False) -> None:  # fmt: skip
         """Store the notes and outline beside the saved row. Like writing them, never worth
         the story: a failed save is logged and the story is queued without them."""
         if self.research is None or (notes is None and outline is None):
             return
-        kept = {**notes.to_json(), "corroborated": sorted(corroborated)} if notes else None
+        # What corroboration did, so the notes can say it looked and found nothing (step 3).
+        kept = ({**notes.to_json(), "corroborated": sorted(corroborated),
+                 "corroboration_tried": tried} if notes else None)  # fmt: skip
         try:
             self.research.save(story_id, now, notes=kept,
                                outline=outline.to_json() if outline else None)  # fmt: skip

@@ -62,13 +62,72 @@
     "StoryDetail": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["summary", "story", "body", "sources", "events"],
+      "required": ["summary", "story", "body", "sources", "events", "research"],
       "properties": {
+        "research": {"anyOf": [{"$ref": "#/$defs/Research"}, {"type": "null"}], "description": "What the story's research found and the outline it was written from (ADRs 0041, 0042); null for a story written before they were kept"},
         "summary": {"$ref": "#/$defs/StorySummary"},
         "story": {"type": "object", "description": "The story file's frontmatter, as story.schema.json defines it"},
         "body": {"type": "string", "description": "The story's markdown: render with raw HTML off"},
         "sources": {"type": "array", "items": {"$ref": "#/$defs/Source"}},
         "events": {"type": "array", "items": {"$ref": "#/$defs/Event"}}
+      }
+    },
+    "Research": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["notes", "outline", "labels"],
+      "properties": {
+        "notes": {"anyOf": [{"$ref": "#/$defs/ResearchNotes"}, {"type": "null"}]},
+        "outline": {"anyOf": [{"$ref": "#/$defs/Outline"}, {"type": "null"}]},
+        "labels": {"type": "object", "additionalProperties": {"type": "string"}, "description": "How to name each source id the notes and outline cite: an outlet for evidence, the table and key for a record"}
+      }
+    },
+    "ResearchNotes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sources", "summary", "dropped_quotes", "corroborated", "corroboration_tried"],
+      "properties": {
+        "sources": {"type": "array", "items": {"$ref": "#/$defs/NotedSource"}},
+        "summary": {"type": "string", "description": "Model output about scraped text: show as plain text only"},
+        "dropped_quotes": {"type": "array", "items": {"type": "string"}, "description": "Quotes the model gave that its source doesn't hold: unchecked, never shown as quotes"},
+        "corroborated": {"type": "array", "items": {"type": "string"}, "description": "Evidence ids corroboration added"},
+        "corroboration_tried": {"type": ["boolean", "null"], "description": "Whether corroboration looked for another outlet; null for notes kept before this was recorded"}
+      }
+    },
+    "NotedSource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "takeaways"],
+      "properties": {
+        "id": {"type": "string"},
+        "takeaways": {"type": "array", "items": {"$ref": "#/$defs/Takeaway"}}
+      }
+    },
+    "Takeaway": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fact", "quotes"],
+      "properties": {
+        "fact": {"type": "string"},
+        "quotes": {"type": "array", "items": {"type": "string"}, "description": "Exact words from the source, checked against its stored text"}
+      }
+    },
+    "Outline": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["lede", "points"],
+      "properties": {
+        "lede": {"type": "string"},
+        "points": {"type": "array", "items": {"$ref": "#/$defs/OutlinePoint"}}
+      }
+    },
+    "OutlinePoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "via"],
+      "properties": {
+        "text": {"type": "string"},
+        "via": {"type": "array", "items": {"type": "string"}}
       }
     },
     "Approval": {

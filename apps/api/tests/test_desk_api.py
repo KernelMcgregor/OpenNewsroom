@@ -77,6 +77,22 @@ def test_a_story_comes_with_its_body_claims_sources_and_trace(client: TestClient
     assert source["text"] and source["kind"] in ("x_post", "article")
     assert [e["status"] for e in detail["events"]][-1] == "queued"
     assert client.get("/api/stories/st_nope").status_code == 404
+    assert detail["research"] is None  # no notes or outline kept for this one
+
+
+def test_a_story_comes_with_its_research_and_a_name_for_every_source(tmp_path: Path) -> None:
+    """The Research panel's data (ADRs 0041, 0042): notes, outline, and labels for each id,
+    including a record and evidence the story itself doesn't cite."""
+    answers = {"desk.decide": [C.PITCH], "writer.write": [C.STORY], "research.notes": [C.NOTES],
+               "outline": [C.OUTLINE]}  # fmt: skip
+    client = TestClient(create_app(_home(tmp_path, answers), BEATS, hosts=TEST_HOSTS))
+    research = client.get(f"/api/stories/{_only(client)['id']}").json()["research"]
+    notes, outline, labels = research["notes"], research["outline"], research["labels"]
+    assert notes["summary"] == C.NOTES["summary"]
+    assert notes["dropped_quotes"] == ["We will win."]
+    assert notes["corroborated"] == [] and notes["corroboration_tried"] is False
+    assert outline["lede"] == C.OUTLINE["lede"]
+    assert labels[C.COUNCIL] == "@CityCouncil" and labels["data:votes/5521"] == "votes 5521"
 
 
 def test_approve_and_reject_go_through_the_queue(client: TestClient) -> None:
@@ -207,3 +223,39 @@ def test_answers_match_the_schema(client: TestClient) -> None:
     for name, value in [("StorySummary", _only(client)), ("StoryDetail", detail)]:
         sub = {"$ref": f"#/$defs/{name}", "$defs": schema["$defs"]}
         assert not list(Draft202012Validator(sub).iter_errors(value)), name
+
+
+def test_notes_kept_before_corroboration_was_recorded_still_load(home: Home) -> None:
+    from newsroom_memory.research import ResearchStore
+
+    client = TestClient(create_app(home, BEATS, hosts=TEST_HOSTS))
+    story_id = _only(client)["id"]
+    old = {"sources": [{"id": "data:votes/5521", "takeaways": [{"fact": "7-2.", "quotes": []}]}],
+           "summary": "Moved.", "dropped_quotes": []}  # fmt: skip
+    ResearchStore(home.engine).save(story_id, NOW, notes=old)
+    notes = client.get(f"/api/stories/{story_id}").json()["research"]["notes"]
+    assert notes["corroboration_tried"] is None and notes["corroborated"] == []
+
+
+def test_an_odd_research_row_never_costs_the_story_page(home: Home) -> None:
+    from newsroom_memory.research import ResearchStore
+
+    client = TestClient(create_app(home, BEATS, hosts=TEST_HOSTS))
+    story_id = _only(client)["id"]
+    odd = {"sources": [], "summary": "Moved.", "something_new": 1}
+    ResearchStore(home.engine).save(story_id, NOW, notes=odd)
+    response = client.get(f"/api/stories/{story_id}")
+    assert (
+        response.status_code == 200 and response.json()["research"]["notes"]["summary"] == "Moved."
+    )
+
+
+def test_a_malformed_research_row_is_left_out_not_a_500(home: Home) -> None:
+    from newsroom_memory.research import ResearchStore
+
+    client = TestClient(create_app(home, BEATS, hosts=TEST_HOSTS))
+    story_id = _only(client)["id"]
+    bad = {"sources": [{"takeaways": []}], "summary": "x"}  # a source with no id
+    ResearchStore(home.engine).save(story_id, NOW, notes=bad, outline={"points": [{"text": "x"}]})
+    response = client.get(f"/api/stories/{story_id}")
+    assert response.status_code == 200 and response.json()["research"] is None

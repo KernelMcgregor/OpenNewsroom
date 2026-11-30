@@ -73,21 +73,23 @@ class Event(BaseModel):
     note: dict[str, Any]
 
 
-class StoryDetail(BaseModel):
+class Takeaway(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    summary: StorySummary
-    story: dict[str, Any]
+    fact: str
+    quotes: list[str]
     """
-    The story file's frontmatter, as story.schema.json defines it
+    Exact words from the source, checked against its stored text
     """
-    body: str
-    """
-    The story's markdown: render with raw HTML off
-    """
-    sources: list[Source]
-    events: list[Event]
+
+
+class OutlinePoint(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    text: str
+    via: list[str]
 
 
 class Approval(BaseModel):
@@ -349,3 +351,75 @@ class ConnectionCheck(BaseModel):
     """
     Plain words for the page
     """
+
+
+class NotedSource(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: str
+    takeaways: list[Takeaway]
+
+
+class Outline(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    lede: str
+    points: list[OutlinePoint]
+
+
+class ResearchNotes(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    sources: list[NotedSource]
+    summary: str
+    """
+    Model output about scraped text: show as plain text only
+    """
+    dropped_quotes: list[str]
+    """
+    Quotes the model gave that its source doesn't hold: unchecked, never shown as quotes
+    """
+    corroborated: list[str]
+    """
+    Evidence ids corroboration added
+    """
+    corroboration_tried: bool | None
+    """
+    Whether corroboration looked for another outlet; null for notes kept before this was recorded
+    """
+
+
+class Research(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    notes: ResearchNotes | None
+    outline: Outline | None
+    labels: dict[str, str]
+    """
+    How to name each source id the notes and outline cite: an outlet for evidence, the table and key for a record
+    """
+
+
+class StoryDetail(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    research: Research | None
+    """
+    What the story's research found and the outline it was written from (ADRs 0041, 0042); null for a story written before they were kept
+    """
+    summary: StorySummary
+    story: dict[str, Any]
+    """
+    The story file's frontmatter, as story.schema.json defines it
+    """
+    body: str
+    """
+    The story's markdown: render with raw HTML off
+    """
+    sources: list[Source]
+    events: list[Event]

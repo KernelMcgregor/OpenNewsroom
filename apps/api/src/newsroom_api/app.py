@@ -29,7 +29,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -71,6 +71,7 @@ from newsroom_memory.events import EventLog
 from newsroom_memory.evidence import EvidenceStore
 from newsroom_memory.ledger import StoredStory, StoryLedger
 from newsroom_memory.probes import ProbeStore
+from newsroom_memory.research import ResearchStore
 from newsroom_schema.desk_api import (
     Approval,
     Beat,
@@ -83,6 +84,7 @@ from newsroom_schema.desk_api import (
     ProbeQuestion,
     ProbeSlot,
     Rejection,
+    Research,
     SettingField,
     SettingGroup,
     SettingOption,
@@ -175,6 +177,7 @@ def create_app(
     events = EventLog(home.engine)
     library = BeatLibrary(home)  # beats come from Add a beat, or `newsroom beat import`
     store = EvidenceStore(home.engine)
+    research = ResearchStore(home.engine)
     one_at_a_time = threading.Lock()  # approvals, rejections and probe steps: one at a time
     probes = ProbeStore(home.engine)
     opened: list[Models] = [models] if models is not None else []
@@ -260,6 +263,7 @@ def create_app(
             body=row.body,
             sources=sources,
             events=trace,
+            research=_research(research, store, story_id),
         )
 
     @app.post("/api/stories/{story_id}/approve")
@@ -596,6 +600,44 @@ def _example(example: Example) -> ProbeExample:
         reaction=example.reaction,
         reasons=list(example.reasons),
     )
+
+
+def _research(research: ResearchStore, store: EvidenceStore, story_id: str) -> Research | None:
+    """See `_read_research`. A row it can't read is left out (logged): it never costs the story."""
+    try:
+        return _read_research(research, store, story_id)
+    except (KeyError, TypeError, AttributeError, ValueError) as exc:  # ValidationError too
+        log.warning("research for %s is unreadable: %s", story_id, exc)
+        return None
+
+
+def _read_research(research: ResearchStore, store: EvidenceStore, story_id: str) -> Research | None:
+    """The story's notes and outline (ADRs 0041, 0042), with a name for every id they cite:
+    the outlet for evidence, the table and key for a record. Notes kept before corroboration
+    was recorded read as not knowing whether it looked."""
+    kept = research.get(story_id)
+    if kept is None:
+        return None
+    # Only the known keys, with defaults for notes kept before a key existed: one odd row never
+    # costs the whole story page.
+    defaults: dict[str, Any] = {"sources": [], "summary": "", "dropped_quotes": [],
+                                "corroborated": [], "corroboration_tried": None}  # fmt: skip
+    notes = None if kept.notes is None else {k: kept.notes.get(k, v) for k, v in defaults.items()}
+    ids: list[str] = [s["id"] for s in (notes or defaults)["sources"]]
+    ids += (notes or defaults)["corroborated"]
+    ids += [v for p in (kept.outline or {}).get("points", []) for v in p["via"]]
+    labels = {}
+    for source_id in dict.fromkeys(ids):
+        if source_id.startswith("data:"):
+            labels[source_id] = source_id.removeprefix("data:").replace("/", " ")
+            continue
+        stored = store.get(source_id)
+        item = stored.item if stored else None
+        labels[source_id] = (item.source or item.title or source_id) if item else source_id
+    outline = None if kept.outline is None else {
+        "lede": kept.outline.get("lede", ""), "points": kept.outline.get("points", [])
+    }  # fmt: skip
+    return Research.model_validate({"notes": notes, "outline": outline, "labels": labels})
 
 
 def _summary(row: StoredStory) -> StorySummary:

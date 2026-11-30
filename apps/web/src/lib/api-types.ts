@@ -12,6 +12,12 @@ StorySummary?: StorySummary
 Source?: Source
 Event?: Event
 StoryDetail?: StoryDetail
+Research?: Research
+ResearchNotes?: ResearchNotes
+NotedSource?: NotedSource
+Takeaway?: Takeaway
+Outline?: Outline
+OutlinePoint?: OutlinePoint
 Approval?: Approval
 Rejection?: Rejection
 Beat?: Beat
@@ -73,6 +79,10 @@ note: {
 }
 }
 export interface StoryDetail {
+/**
+ * What the story's research found and the outline it was written from (ADRs 0041, 0042); null for a story written before they were kept
+ */
+research: (Research | null)
 summary: StorySummary
 /**
  * The story file's frontmatter, as story.schema.json defines it
@@ -86,6 +96,54 @@ story: {
 body: string
 sources: Source[]
 events: Event[]
+}
+export interface Research {
+notes: (ResearchNotes | null)
+outline: (Outline | null)
+/**
+ * How to name each source id the notes and outline cite: an outlet for evidence, the table and key for a record
+ */
+labels: {
+[k: string]: string
+}
+}
+export interface ResearchNotes {
+sources: NotedSource[]
+/**
+ * Model output about scraped text: show as plain text only
+ */
+summary: string
+/**
+ * Quotes the model gave that its source doesn't hold: unchecked, never shown as quotes
+ */
+dropped_quotes: string[]
+/**
+ * Evidence ids corroboration added
+ */
+corroborated: string[]
+/**
+ * Whether corroboration looked for another outlet; null for notes kept before this was recorded
+ */
+corroboration_tried: (boolean | null)
+}
+export interface NotedSource {
+id: string
+takeaways: Takeaway[]
+}
+export interface Takeaway {
+fact: string
+/**
+ * Exact words from the source, checked against its stored text
+ */
+quotes: string[]
+}
+export interface Outline {
+lede: string
+points: OutlinePoint[]
+}
+export interface OutlinePoint {
+text: string
+via: string[]
 }
 export interface Approval {
 published: string[]

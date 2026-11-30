@@ -73,6 +73,52 @@ export const DETAILS: Record<string, StoryDetail> = {
       },
     ],
     events: [{ at: "2026-11-27T18:05:00Z", status: "queued", note: {} }],
+    research: {
+      notes: {
+        sources: [
+          {
+            id: "ev_council",
+            takeaways: [
+              {
+                fact: "The council says the full vote on the transit budget moves to March 12.",
+                quotes: ["The full council vote on the transit budget moves to March 12."],
+              },
+            ],
+          },
+          {
+            id: "ev_ledger",
+            takeaways: [
+              {
+                fact: "The City Ledger reports riders' groups had asked for the delay.",
+                quotes: [],
+              },
+            ],
+          },
+          {
+            id: "data:votes/5521",
+            takeaways: [{ fact: "The committee passed the plan 7-2 on Nov. 17.", quotes: [] }],
+          },
+        ],
+        summary:
+          "The council and the vote record agree the plan cleared committee 7-2 and the full vote is now March 12. The Ledger adds that riders' groups asked for the delay. No source says why the date moved.",
+        dropped_quotes: ["Riders won this round."],
+        corroborated: ["ev_ledger"],
+        corroboration_tried: true,
+      },
+      outline: {
+        lede: "The full council vote on the transit budget moves to March 12.",
+        points: [
+          { text: "The new date, from the council.", via: ["ev_council"] },
+          { text: "The committee's 7-2 vote last week.", via: ["data:votes/5521", "ev_council"] },
+          { text: "Riders' groups asked for the delay, the Ledger reports.", via: ["ev_ledger"] },
+        ],
+      },
+      labels: {
+        ev_council: "@CityCouncil",
+        ev_ledger: "City Ledger",
+        "data:votes/5521": "votes 5521",
+      },
+    },
   },
   [BLOCKED.id]: {
     summary: BLOCKED,
@@ -100,6 +146,7 @@ export const DETAILS: Record<string, StoryDetail> = {
       },
     ],
     events: [{ at: "2026-11-27T16:40:00Z", status: "queued", note: { blocked: true } }],
+    research: null, // written before research was kept: the panel stays hidden
   },
 };
 

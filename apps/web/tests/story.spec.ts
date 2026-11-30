@@ -113,3 +113,39 @@ test("when the API isn't running, the story page says how to start it", async ({
   await page.goto(`/story?id=${CLEAN.id}`);
   await expect(page.getByText("Can't reach the desk API", { exact: true })).toBeVisible();
 });
+
+test("the Research panel shows what each source gave and the outline", async ({ page }) => {
+  await mockApi(page);
+  await page.goto(`/story?id=${CLEAN.id}`);
+  const research = page.getByRole("region", { name: /Research/ });
+  await expect(research.getByRole("heading", { name: "Outline" })).toBeVisible();
+  await expect(research).toContainText("No source says why the date moved.");
+  await expect(research).toContainText("Corroboration found City Ledger.");
+  await expect(research).toContainText(
+    "“The full council vote on the transit budget moves to March 12.”",
+  );
+  await expect(research).toContainText("votes 5521, @CityCouncil"); // a point's sources, named
+  // A quote its source doesn't hold is listed as unchecked text, never as a quote.
+  await expect(research).toContainText("Not found in its source");
+  await expect(research).toContainText("Riders won this round.");
+  await expect(research).not.toContainText("“Riders won this round.”");
+  // The action bar is sticky: at the end of the page it sits clear of the panel.
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await shoot(page, "story-research");
+});
+
+test("a story written before research was kept has no Research panel", async ({ page }) => {
+  await mockApi(page);
+  await page.goto(`/story?id=${BLOCKED.id}`);
+  await expect(page.getByRole("heading", { name: BLOCKED.headline, level: 1 })).toBeVisible();
+  await expect(page.getByRole("region", { name: /Research/ })).toHaveCount(0);
+});
+
+test("the Research panel reads on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockApi(page);
+  await page.goto(`/story?id=${CLEAN.id}#research`);
+  await expect(page.getByRole("heading", { name: "What each source gave" })).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await shoot(page, "story-research-phone");
+});
