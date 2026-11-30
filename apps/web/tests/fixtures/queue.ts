@@ -15,6 +15,7 @@ export const CLEAN: StorySummary = {
   problems: [],
   needs_human: ["a claim rests on one source that isn't high trust, or on web search"],
   writing: false,
+  author: "agent",
 };
 
 export const BLOCKED: StorySummary = {
@@ -31,6 +32,7 @@ export const BLOCKED: StorySummary = {
   problems: ['claim "Alvarez called the delay a victory": nothing it cites supports it'],
   needs_human: [],
   writing: false,
+  author: "agent",
 };
 
 export const DETAILS: Record<string, StoryDetail> = {
@@ -239,5 +241,30 @@ DETAILS[WAITING.id] = {
   body: "\n",
   sources: CLEAN_DETAIL.sources,
   events: [{ at: "2026-11-27T19:30:00Z", status: "ready_to_write", note: {} }],
+  research: CLEAN_DETAIL.research,
+};
+
+/** A person's own story (ADR 0046), queued for their approval: not fact-checked. */
+export const YOURS: StorySummary = {
+  ...WAITING,
+  id: "st_01JD8K3Q5Z7X9V2B4N6M8P0R1H",
+  status: "queued",
+  author: "human",
+  headline: "Transit vote moves to March 12, and riders want a say",
+  dek: "The council's full vote is now in March.",
+  claims: { pass: 0, needs_review: 2, fail: 0 },
+};
+
+DETAILS[YOURS.id] = {
+  summary: YOURS,
+  story: {
+    claims: [
+      { text: "The council's full vote is March 12", verdict: "needs_review", via: [] },
+      { text: "Riders' groups asked for the delay", verdict: "needs_review", via: [] },
+    ],
+  },
+  body: "The council's full vote on the transit budget is now March 12.\n\nRiders' groups asked for the delay, and they want a say at the hearing.\n",
+  sources: CLEAN_DETAIL.sources,
+  events: [{ at: "2026-11-27T19:50:00Z", status: "drafted_by_hand", note: {} }],
   research: CLEAN_DETAIL.research,
 };

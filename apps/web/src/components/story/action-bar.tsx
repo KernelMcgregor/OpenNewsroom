@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -37,7 +38,7 @@ export function ActionBar({
   onReject: (reason: string) => void;
   onDismissRefusal: () => void;
   /** A story waiting to be written (ADR 0045): Write article instead of Approve. */
-  write?: { writing: boolean; edited: boolean; onWrite: () => void };
+  write?: { writing: boolean; edited: boolean; onWrite: () => void; yourselfHref: string };
 }) {
   const [asked, setAsked] = useState(false);
   const confirming = asked || refused !== null;
@@ -64,9 +65,11 @@ export function ActionBar({
                 : write.edited
                   ? "Ready to write · outline edited"
                   : "Ready to write"
-              : blocked
-                ? "Blocked by the verifier"
-                : "Waiting for you"}
+              : story.author === "human"
+                ? "Yours · not fact-checked"
+                : blocked
+                  ? "Blocked by the verifier"
+                  : "Waiting for you"}
           </span>
           <Button
             variant="destructive"
@@ -79,6 +82,12 @@ export function ActionBar({
           >
             Reject
           </Button>
+          {write && !write.writing && !busy ? (
+            // I'll write it (ADR 0046): the person writes it on its own page.
+            <Button asChild>
+              <Link href={write.yourselfHref}>I'll write it</Link>
+            </Button>
+          ) : null}
           {write ? (
             <Button variant="prominent" disabled={busy || write.writing} onClick={write.onWrite}>
               Write article

@@ -53,13 +53,14 @@ from newsroom_connectors import FactSourceError
 from newsroom_core.beatpack import BeatPackError
 from newsroom_core.beats import BeatLibrary
 from newsroom_core.home import Home
+from newsroom_core.pipeline import quote_warnings
 from newsroom_core.probe.examples import DryRun, Example, Sweep
 from newsroom_core.probe.playback import describe
 from newsroom_core.probe.profile import MAX_QUESTIONS
 from newsroom_core.probe.session import ProbeError, ProbeSession, Ready, UnknownProbe
 from newsroom_core.queue import Queue, QueueError, open_queue
-from newsroom_core.run import GATE_ON, write_ready
-from newsroom_core.scheduler import beat_lock
+from newsroom_core.run import GATE_ON, write_by_hand, write_ready
+from newsroom_core.scheduler import BeatLocked, beat_lock
 from newsroom_core.settings import (
     GROUPS,
     SettingsError,
@@ -81,11 +82,14 @@ from newsroom_schema.desk_api import (
     ClaudeCodeStatus,
     ConnectionCheck,
     Event,
+    HandDraft,
+    HandWritten,
     Probe,
     ProbeAnswered,
     ProbeExample,
     ProbeQuestion,
     ProbeSlot,
+    QuoteCheck,
     Rejection,
     Research,
     SettingField,
@@ -362,6 +366,45 @@ def create_app(
             writes[story_id] = writers.submit(write_in_background, story_id,
                                               row.frontmatter.beat, outline)  # fmt: skip
         return Writing(status="writing")
+
+    def hand_copy(draft: HandDraft) -> str:
+        return "\n".join(p for p in (draft.headline, draft.dek or "", draft.body) if p.strip())
+
+    @app.post("/api/stories/{story_id}/human-draft/check")
+    def check_hand_draft(story_id: str, draft: HandDraft) -> QuoteCheck:
+        """I'll write it (ADR 0046), while the person writes: which of their quotes don't match
+        the story's stored evidence. The verifier's own matcher; no model, nothing saved."""
+        try:
+            return QuoteCheck(warnings=quote_warnings(ledger, store, story_id, hand_copy(draft)))
+        except ValueError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.post("/api/stories/{story_id}/human-draft")
+    def save_hand_draft(story_id: str, draft: HandDraft) -> HandWritten:
+        """I'll write it (ADR 0046): the person's own story for one waiting to be written, saved
+        exactly as written, queued for a person's approval, not fact-checked. Its claims are
+        listed (a model call, inside the beat's budget) as needs_review; if that fails, it's
+        saved anyway. Only one writer of a waiting story wins: the ledger checks it's waiting."""
+        row = ledger.get(story_id)
+        if row is None:
+            raise HTTPException(404, f"no story {story_id}")
+        if story_id in in_flight():
+            raise HTTPException(409, f"{story_id} is being written; wait for it to finish")
+        beat = row.frontmatter.beat
+        try:
+            pack = library.get(beat)
+            with beat_lock(home, beat):
+                done = write_by_hand(pack, home, opened_models(), story_id, datetime.now(UTC),
+                                     draft.headline, draft.dek, draft.body, by=editor)  # fmt: skip
+        except BeatLocked as exc:
+            message = "The beat is being swept; try again in a minute. Your draft is still here."
+            raise HTTPException(409, message) from exc
+        except (ValueError, BeatPackError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+        saved = ledger.get(story_id)
+        assert saved is not None  # just saved
+        return HandWritten(summary=_summary(saved), warnings=done.warnings, claims=done.claims,
+                           claims_listed=done.claims_listed)  # fmt: skip
 
     def opened_models() -> Models:
         if not opened:
@@ -738,6 +781,7 @@ def _summary(row: StoredStory, writing: bool = False) -> StorySummary:
         problems=list(review.problems) if review else [],
         needs_human=list(review.needs_human) if review else [],
         writing=writing,
+        author=front.author or "agent",
     )
 
 

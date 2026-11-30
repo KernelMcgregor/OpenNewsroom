@@ -245,7 +245,7 @@ Today breaking news is the fast lane (a watchlist sweep 15 minutes after the las
 
 The story page gains a **Research** panel: sources with what was taken from each, the summary, the perspective questions, and the outline. A Ready to write story opens on that panel, with **Write article** and **I'll write it**.
 
-**API.** `POST /api/probes` accepts a `settings` object; each present key sets its slot as confirmed. `GET /api/voices` lists presets with their example paragraph. `GET /api/stories/{id}` includes `research` and `outline`. `POST /api/stories/{id}/write` continues the pipeline from the outline (with an optional edited outline); `POST /api/stories/{id}/human-draft` saves the owner's own story.
+**API.** `POST /api/probes` accepts a `settings` object; each present key sets its slot as confirmed. `GET /api/voices` lists presets with their example paragraph. `GET /api/stories/{id}` includes `research` and `outline`. `POST /api/stories/{id}/write` continues the pipeline from the outline (with an optional edited outline); `POST /api/stories/{id}/human-draft` saves the owner's own story, and `POST /api/stories/{id}/human-draft/check` checks its quotes while they write; `StorySummary.author` says whose a story is (ADR 0047).
 
 **CLI.** `newsroom beat probe "<name>" --description "..." --voice columnist --auto-write off ...` with one flag per setting; `newsroom voices list`; `newsroom queue show <id>` prints the research and outline; `newsroom queue write <id>` writes a Ready to write story.
 

@@ -63,7 +63,9 @@ function Annotated({
                 </span>
               ))}
               <span className="mt-1 block text-caption">
-                From {via.map((id) => outletOf(sources.get(id), id)).join(", ")}
+                {via.length
+                  ? `From ${via.map((id) => outletOf(sources.get(id), id)).join(", ")}`
+                  : "Not checked against any source"}
               </span>
             </TooltipContent>
           </Tooltip>
@@ -224,6 +226,18 @@ export function StoryReader({
             tone={status.tone === "blocked" ? "blocked" : undefined}
             count={`${claims.length} ${claims.length === 1 ? "claim" : "claims"}`}
           />
+          {summary.author === "human" ? (
+            // A person's own story (ADR 0046): nothing here was checked, and it says so.
+            <div className="hairline flex flex-col gap-1 py-4">
+              <p className="text-footnote font-semibold text-status-review-text">
+                Written by a person · not fact-checked
+              </p>
+              <p className="text-footnote text-muted-foreground">
+                Its quotes, titles and numbers publish as written. Its claims are kept as needs
+                review, so the newsroom never treats them as checked.
+              </p>
+            </div>
+          ) : null}
           {summary.problems.length > 0 ? (
             <div className="hairline flex flex-col gap-2 py-4">
               <p className="text-footnote font-semibold text-status-blocked-text">
@@ -261,7 +275,9 @@ export function StoryReader({
                 <span className={classes("pl-4 text-caption", VERDICT_STYLE[claim.verdict].text)}>
                   {VERDICT_STYLE[claim.verdict].label} ·{" "}
                   <span className="font-normal text-muted-foreground">
-                    {claim.via.map((id) => outletOf(sources.get(id), id)).join(", ")}
+                    {claim.via.length
+                      ? claim.via.map((id) => outletOf(sources.get(id), id)).join(", ")
+                      : "not checked"}
                   </span>
                 </span>
               </li>

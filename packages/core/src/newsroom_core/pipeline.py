@@ -320,17 +320,12 @@ class Pipeline:
         if stored.frontmatter.status != "ready_to_write":
             raise ValueError(f"{story_id} is {stored.frontmatter.status}, not ready to write")
         copy = "\n".join(part for part in (headline, dek, body) if part)
-        evidence = [e for s in stored.frontmatter.sources if (e := self.store.get(s.id))]
-        # A search snippet is never where a quote came from (ADR 0015).
-        texts = [e.item.text for e in evidence if e.item.kind != "search_result"]
-        warnings = quote_problems(copy, texts)
+        warnings = self.quote_warnings(story_id, copy)
         claims, listed = [], self.extractor is not None
         if self.extractor is not None:
             try:
                 extraction = self.extractor.extract(copy)
-            except ModelUnavailable:
-                raise
-            except ModelError as exc:
+            except ModelError as exc:  # an outage too: a person's story is saved regardless
                 listed = False
                 self.events.record(story_id, "claims_not_listed", now, reason=str(exc)[:300])
             else:
@@ -353,6 +348,9 @@ class Pipeline:
         self.events.record(story_id, "drafted_by_hand", now, by=by, warnings=warnings,
                            claims=len(claims), claims_listed=listed)  # fmt: skip
         return HandWritten(story_id, warnings, len(claims), listed)
+
+    def quote_warnings(self, story_id: str, copy: str) -> list[str]:
+        return quote_warnings(self.ledger, self.store, story_id, copy)
 
     def _auto_write(self) -> bool:
         writing = self.pack.beat.writing
@@ -806,6 +804,21 @@ class Pipeline:
         if thread:
             data["thread"] = thread
         return StoryFile(Story.model_validate(data), f"\n{draft.body.strip()}\n")
+
+
+def quote_warnings(
+    ledger: StoryLedger, store: EvidenceStore, story_id: str, copy: str
+) -> list[str]:
+    """What's wrong with the quotes in a person's copy, against the story's stored evidence
+    (ADR 0046): the verifier's own matcher, as warnings, with no model. The desk runs it while
+    they write; saving runs it again."""
+    stored = ledger.get(story_id)
+    if stored is None:
+        raise ValueError(f"no story {story_id}")
+    evidence = [e for s in stored.frontmatter.sources if (e := store.get(s.id))]
+    # A search snippet is never where a quote came from (ADR 0015).
+    texts = [e.item.text for e in evidence if e.item.kind != "search_result"]
+    return quote_problems(copy, texts)
 
 
 def _plan(

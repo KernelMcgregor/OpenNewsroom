@@ -138,6 +138,8 @@ export function statusOf(story: StorySummary): { word: string; tone: Tone | null
         ? { word: "Writing", tone: "active" }
         : { word: "Ready to write", tone: "review" };
     default:
+      // A person's own story (ADR 0046): nothing checked it, so it says so.
+      if (story.author === "human") return { word: "Yours · not fact-checked", tone: "review" };
       if (isBlocked(story)) return { word: "Blocked", tone: "blocked" };
       if (canApproveHere(story)) return { word: "Checks passed", tone: "verified" };
       return { word: "Needs review", tone: "review" };
