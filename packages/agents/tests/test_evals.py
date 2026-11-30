@@ -266,3 +266,28 @@ def test_the_pitch_cases_load_and_check_the_pitch() -> None:
                                "evidence_ids": ["ev_spam"]}]}  # fmt: skip
     [result] = run_pitch(cases, ScriptedModel({"pitch.assignment": [bad]})).results
     assert result.failures == ["an angle mentions 'bakery'"]
+
+
+def test_a_desk_case_can_state_an_editorial_line_and_what_the_angle_mentions(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "a.yaml").write_text(
+        "beat: parks\nline: '- Riders first.'\nentities: [org/x]\n"
+        "evidence: [{id: ev_1, kind: x_post, trust: high, source: '@x', published: 2026-11-24,"
+        " text: News.}]\n"
+        "coverage: []\n"
+        "expect: {action: [pitch], angle_mentions_any: [fare, bus]}\n"
+    )
+    [case] = load_desk_cases(tmp_path)
+    assert case.line == "- Riders first."
+
+    def check(angle: str) -> list[str]:
+        def reply(task: ModelTask) -> dict[str, Any]:
+            assert task.system.rstrip().endswith("- Riders first.")
+            return answer("pitch", ["ev_1"], angle=angle)
+
+        [result] = run_desk([case], ScriptedModel({"desk.decide": reply})).results
+        return result.failures
+
+    assert check("Bus FARES rise in March.") == []
+    assert check("The council meets in March.") == ["angle mentions none of ['fare', 'bus']"]

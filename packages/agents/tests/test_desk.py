@@ -194,3 +194,19 @@ def test_without_news_judgment_the_desk_prompt_is_unchanged() -> None:
     model = ScriptedModel({"desk.decide": [PITCH]})
     Desk(model, load_prompt("desk"), beat="parks").decide(CANDIDATE, EVIDENCE, [], set())
     assert model.tasks[0].system == load_prompt("desk").system
+
+
+def test_the_beats_editorial_line_reaches_the_desk_as_its_own_instructions() -> None:
+    """The editorial line is the owner's configuration (spec: Editorial control), so selection
+    and angles follow it: it joins the system instructions after the news judgment."""
+    model = ScriptedModel({"desk.decide": [PITCH]})
+    news = "Council votes are news."
+    line = "- Transit-first: what city decisions mean for bus and train riders."
+    Desk(model, load_prompt("desk"), beat="parks", news=news, line=line).decide(
+        CANDIDATE, EVIDENCE, [], set()
+    )
+    [task] = model.tasks
+    assert task.system.startswith(load_prompt("desk").system)
+    assert task.system.index(news) < task.system.index(line)
+    assert task.system.rstrip().endswith(line)
+    assert line not in task.request

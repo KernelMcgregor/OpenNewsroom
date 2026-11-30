@@ -175,3 +175,10 @@ def test_the_beats_news_judgment_is_optional(pack: Path) -> None:
 def test_a_bad_news_judgment_file_is_a_problem(pack: Path, content: bytes, problem: str) -> None:
     (pack / "news.md").write_bytes(content)
     assert problem in _problems(pack)
+
+
+def test_the_editorial_line_is_read_from_the_house_style(pack: Path) -> None:
+    assert load_beat(pack).editorial_line == ""  # the example states none
+    style = pack / "style.md"
+    style.write_text(style.read_text() + "\n## Editorial line\n- Transit-first.\n")
+    assert load_beat(pack).editorial_line == "- Transit-first."

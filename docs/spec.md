@@ -442,7 +442,7 @@ The newsroom runs on its own by default, and the user steers it like an editor-i
 
 - **Writer:** framing, emphasis, tone and headline follow the line.
 
-- **Desk editor:** story selection and angles follow the line.
+- **Desk editor:** story selection and angles follow the line, which joins the desk's instructions after the beat's news judgment (ADR 0040).
 
 - **Researcher:** prioritises sources and perspectives the line cares about, configurable from "mostly our side" to "full picture".
 

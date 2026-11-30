@@ -13,6 +13,7 @@ from jsonschema import Draft202012Validator
 from pydantic import BaseModel, ValidationError
 
 from newsroom_agents.desk import STORY_TYPES as DESK_TYPES
+from newsroom_agents.style import style_section
 from newsroom_core.cron import Cron, CronError
 from newsroom_core.safeyaml import safe_load
 from newsroom_memory.entities import EntityIndex, collisions
@@ -38,6 +39,11 @@ class BeatPack:
     index: EntityIndex
     templates: dict[str, str] = field(default_factory=dict)  # story_types/<type>.md
     news: str = ""  # news.md: what counts as news on this beat, for the desk (ADR 0026)
+
+    @property
+    def editorial_line(self) -> str:
+        """style.md's `## Editorial line`, for the desk (ADR 0040); "" if the beat states none."""
+        return style_section(self.style, "Editorial line")
 
 
 def find_pack(name: str, search: tuple[Path, ...]) -> Path | None:

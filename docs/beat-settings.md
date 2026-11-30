@@ -61,7 +61,7 @@ So the pipeline fits STORM's method where it matters for news, with one gap: res
 
 **Settings already in the beat.** `schedule`, `fast_lane` (watchlist sweep 15 minutes after the last one; no search seeds, though corroboration may still search, ADR 0030), `max_stories_per_day`, `approval` (`queue`, or `auto_after_checks` / its alias `auto`), `single_source_briefs`, `budget`, `publish` and `target_words` in `beat.yaml`; voice, banned phrasings, examples and the editorial line in `style.md`. The probe fills these from its slots.
 
-**Gaps.** The desk never sees the editorial line (it reads only `news.md`), though the spec says selection follows the line. There's no researcher agent, so "researcher prioritises perspectives the line cares about" isn't built. The outline isn't stored, and the research behind a story is only visible as evidence ids in the event log. Follow-ups are built (threads, ADR 0013); updating a story in place is the roadmap's "live stories" (v1.0). Breaking news has no settings of its own beyond the fast lane.
+**Gaps.** The desk never sees the editorial line (it reads only `news.md`), though the spec says selection follows the line (closed by step 1, ADR 0040). There's no researcher agent, so "researcher prioritises perspectives the line cares about" isn't built. The outline isn't stored, and the research behind a story is only visible as evidence ids in the event log. Follow-ups are built (threads, ADR 0013); updating a story in place is the roadmap's "live stories" (v1.0). Breaking news has no settings of its own beyond the fast lane.
 
 ## The pipeline with these settings
 

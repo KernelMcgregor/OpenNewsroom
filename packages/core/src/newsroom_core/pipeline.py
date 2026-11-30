@@ -106,7 +106,7 @@ class Pipeline:
             EvidenceStore(engine),
             StoryLedger(engine),
             EventLog(engine),
-            Desk(small, load_prompt("desk"), pack.beat.beat, pack.news),
+            Desk(small, load_prompt("desk"), pack.beat.beat, pack.news, pack.editorial_line),
             Writer(
                 strong,
                 load_prompt("writer"),
