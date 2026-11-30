@@ -118,8 +118,8 @@ export function rejectStory(id: string, reason: string): Promise<{ status: "reje
   });
 }
 
-/** The beat probe ("Add a beat", docs/beat-probe.md): a session the desk API keeps. */
-/** Starts a probe with the owner's step-1 settings: only those they set (ADR 0052). */
+/** The beat probe ("Add a beat", docs/beat-probe.md): a session the desk API keeps. Starts one
+ * with the owner's step-1 settings: only those they set (ADR 0052). */
 export function startProbe(
   name: string,
   description: string,
