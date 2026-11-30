@@ -1320,6 +1320,29 @@ def test_a_draft_with_tells_is_humanized_before_the_verifier(setup) -> None:  # 
     assert statuses.index("humanized") < statuses.index("verified")
 
 
+def test_a_beat_with_a_custom_voice_anchors_humanize_to_its_fingerprint(setup) -> None:  # type: ignore[no-untyped-def]
+    """ADR 0058: the beat's fingerprint goes to humanize as data, and the log keeps the voice
+    score before and after."""
+    from newsroom_agents.fingerprint import build_fingerprint
+
+    base, _, _ = setup
+    voice = build_fingerprint([
+        "The council met. It voted on the bus plan. The vote was close, but it passed. So the "
+        "buses run later now. Riders asked for this for years.",
+        "Nobody likes a cut. But this one was coming. The mayor said so in March. So nobody "
+        "should be surprised. Still, the parks crowd is angry. They packed the room. They will "
+        "be back next month, and they will be louder.",
+    ])  # fmt: skip
+    result, engine, model = _humanize_run(setup, [HUMANIZED], SLOPPY_STORY,
+                                          pack=replace(base, voice=voice))  # fmt: skip
+    [task] = [t for t in model.tasks if t.name == "humanize"]
+    assert [d.id for d in task.data][-1] == "fingerprint"
+    note = next(
+        e.note for e in EventLog(engine).history(result.story_id) if e.status == "humanized"
+    )
+    assert {"voice_before", "voice_after"} <= set(note)
+
+
 def test_a_clean_draft_is_never_sent_to_humanize(setup) -> None:  # type: ignore[no-untyped-def]
     result, _, model = _humanize_run(setup, [HUMANIZED], STORY)
     assert result.action == "queued" and not any(t.name == "humanize" for t in model.tasks)

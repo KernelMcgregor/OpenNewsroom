@@ -157,3 +157,64 @@ def test_a_plain_word_may_open_a_sentence_it_didnt_open_before() -> None:
 def test_a_function_word_may_open_a_sentence() -> None:
     draft = Draft("Vote moves", "It's moving.", "The council moved the vote.", ())
     assert guard(draft, replace(draft, body="It moved the vote, the council said.")) is None
+
+
+# --- anchored to the beat's voice fingerprint (ADR 0058) ---
+
+# A short-sentence voice that leans on "but" and "so", with no dashes.
+SHORT = [
+    "The council met. It voted on the bus plan. The vote was close, but it passed. So the buses "
+    "run later now. Riders asked for this for years. But the money is tight. So parks pay.",
+    "Nobody likes a cut. But this one was coming. The mayor said so in March. So nobody should "
+    "be surprised. Still, the parks crowd is angry. They packed the room. They will be back.",
+]
+
+
+def _fingerprint() -> Any:
+    from newsroom_agents.fingerprint import build_fingerprint
+
+    return build_fingerprint(SHORT)
+
+
+def test_the_fingerprint_reaches_the_model_as_data_with_no_sample_text() -> None:
+    model = ScriptedModel({"humanize": [CLEAN]})
+    done = Humanizer(model, load_prompt("humanize")).humanize(
+        BRIEF, SLOPPY, detect(_copy()), _fingerprint()
+    )
+    assert done.used
+    [task] = model.tasks
+    assert [u.id for u in task.data] == ["draft", "tells", "fingerprint"]
+    assert "Keep sentences under about" in task.data[2].text
+    assert "add no dashes" in task.data[2].text
+    assert "parks crowd" not in task.data[2].text and "bus plan" not in task.data[2].text
+    assert 'id "fingerprint"' in task.request
+
+
+def test_without_a_fingerprint_nothing_is_said_about_one() -> None:
+    _, model = run(CLEAN)
+    assert "fingerprint" not in model.tasks[0].request
+
+
+def test_a_rewrite_that_moves_away_from_the_voice_is_thrown_away() -> None:
+    from newsroom_agents.humanize import drift
+
+    fp = _fingerprint()
+    plain = Draft("Vote moves to March 12", "It was close.", (
+        "The council voted on Tuesday. It was close, but it passed. So the vote moves to March "
+        "12. Riders asked for a later vote. The council said yes. But the money is tight. So "
+        "parks may pay. Nobody likes that. But it was coming."), SLOPPY.claims)  # fmt: skip
+    long_body = (
+        "The council, after a long evening of deliberation that stretched well past its usual "
+        "hour, and one that few in the room will soon forget, voted narrowly on Tuesday to move "
+        "the vote to March 12, a date that, by most accounts, suits nearly no one involved."
+    )
+    winding = replace(plain, body=long_body)
+    assert drift(plain, plain, fp) is None
+    problem = drift(plain, winding, fp)
+    assert problem is not None and "moved away from the beat's voice" in problem
+    answer = {"headline": plain.headline, "dek": plain.dek, "body": winding.body,
+              "claims": [{"text": "The vote moves to March 12", "via": ["ev_a"]}]}  # fmt: skip
+    model = ScriptedModel({"humanize": [answer]})
+    done = Humanizer(model, load_prompt("humanize")).humanize(BRIEF, plain, detect(_copy()), fp)
+    assert not done.used and done.draft == plain
+    assert done.reason is not None and "moved away" in done.reason  # not some other guard

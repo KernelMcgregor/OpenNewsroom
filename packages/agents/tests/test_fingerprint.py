@@ -139,3 +139,22 @@ def test_the_schema_holds_a_voice_json_to_the_closed_word_lists() -> None:
     data["openers"]["Lurie"] = 1
     errors = list(Draft202012Validator(load_schema("voice_fingerprint")).iter_errors(data))
     assert errors and "Lurie" in errors[0].message
+
+
+def test_the_profile_lists_what_the_samples_use_most_whatever_the_file_order() -> None:
+    from newsroom_agents.fingerprint import profile
+
+    fp = build_fingerprint(PLAIN)
+    shuffled = fp.model_copy(update={
+        "connectors_per_1000_words": dict(sorted(fp.connectors_per_1000_words.items())),
+        "openers": dict(sorted(fp.openers.items()))})  # fmt: skip
+    assert profile(shuffled) == profile(fp)
+    assert "leans on: so, but" in profile(fp)
+
+
+def test_the_profile_holds_no_sample_text() -> None:
+    from newsroom_agents.fingerprint import profile
+
+    text = profile(build_fingerprint(PLAIN)).casefold()
+    for word in ("council", "parks", "buses", "library", "mayor", "riders", "budget"):
+        assert word not in text

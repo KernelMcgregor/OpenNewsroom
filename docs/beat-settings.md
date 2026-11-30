@@ -142,7 +142,7 @@ As built (ADR 0051, owner's decision 2026-11-30): only Wire and Columnist ship i
 
 ### Humanize
 
-As built (ADR 0049, owner's decision 2026-11-30): humanize runs only on a draft the tells detector flags beyond a light pass (a clean or light draft skips it); its length check is the draft's own length, give or take 30% and 15 words; it also refuses a rewrite that adds a name or number; and the voice fingerprint joins its inputs with the custom voice (step 9). Where the text below differs, ADR 0049 is what's built.
+As built (ADR 0049, owner's decision 2026-11-30): humanize runs only on a draft the tells detector flags beyond a light pass (a clean or light draft skips it); its length check is the draft's own length, give or take 30% and 15 words; it also refuses a rewrite that adds a name or number; and the voice fingerprint joins its inputs with the custom voice (step 9; ADR 0058: given as a profile in a data block, and a rewrite that loses more than 10 points of the fingerprint score is thrown away). Where the text below differs, ADR 0049 is what's built.
 
 A new step, after the editor pass and before the verifier. It is a prompt (`prompts/humanize/`), not an agent skill, because the engine is provider-agnostic and runs no skill runtime: the procedure from blader/humanizer is adapted into the prompt with its MIT notice.
 

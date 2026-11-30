@@ -29,7 +29,8 @@ from newsroom_agents.claim_judge import ClaimJudge, Passage
 from newsroom_agents.corroborate import Corroborates
 from newsroom_agents.desk import Coverage, Desk, DeskDecision, check_decision
 from newsroom_agents.extractor import ClaimExtractor
-from newsroom_agents.humanize import Humanizer, draft_copy
+from newsroom_agents.fingerprint import score
+from newsroom_agents.humanize import Humanizer, draft_copy, voice_copy
 from newsroom_agents.judge import WritingJudge
 from newsroom_agents.models import Model, ModelError, ModelUnavailable
 from newsroom_agents.outline import Outline, Outliner, check_quotes
@@ -379,16 +380,21 @@ class Pipeline:
         tells = detect(draft_copy(draft))
         if tells.pass_ == "light":
             return draft
-        done = self.humanizer.humanize(brief, draft, tells)
+        voice = self.pack.voice  # a custom voice's fingerprint anchors the rewrite (ADR 0058)
+        done = self.humanizer.humanize(brief, draft, tells, voice)
         if not done.used:
             self.events.record(story_id, "humanize_kept_draft", now, reason=done.reason,
                                before=tells.score)  # fmt: skip
             return draft
         after = detect(draft_copy(done.draft))
         # The draft as it was stays on the record, so what humanize changed can be seen.
+        voiced = {} if voice is None else {
+            "voice_before": score(voice_copy(draft), voice).total,
+            "voice_after": score(voice_copy(done.draft), voice).total,
+        }  # fmt: skip
         self.events.record(story_id, "humanized", now, level=tells.pass_, before=tells.score,
                            after=after.score, headline=done.draft.headline,
-                           draft_before=draft_copy(draft))  # fmt: skip
+                           draft_before=draft_copy(draft), **voiced)  # fmt: skip
         return done.draft
 
     def _auto_write(self) -> bool:
