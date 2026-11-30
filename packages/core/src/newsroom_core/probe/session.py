@@ -399,6 +399,8 @@ class ProbeSession:
         refs = [e.ref for s in FUNNEL for e in slot(self.profile, s).evidence or []]
         ref = f"edit-{sum(r.startswith('edit-') for r in refs) + 1}"
         # The owner's newer word on this slot replaces their step-1 setting for it (ADR 0052).
+        # Unlike answer and react, no apply_settings afterwards: the settings this slot held are
+        # dropped first, and the rest don't touch it.
         self.profile = self.prober.edit(_without_settings_for(self.profile, name), name, text, ref)
         self._save(now)
 

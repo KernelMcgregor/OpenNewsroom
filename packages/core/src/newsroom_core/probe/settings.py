@@ -18,7 +18,8 @@ from newsroom_core.cron import Cron, CronError
 from newsroom_schema import BeatProfile
 from newsroom_schema.beat_profile import Settings
 
-# The volume and cadence fields a setting may hold, and their defaults while the slot is empty.
+# The volume and cadence fields a setting may hold, and their defaults while the slot is empty:
+# the example pack's values, not a model's guess, marked inferred at 0.5 so the probe asks.
 CADENCE_DEFAULTS: dict[str, Any] = {"max_stories_per_day": 6, "schedule": "0 */3 * * *",
                                     "fast_lane": False}  # fmt: skip
 NEUTRAL = "Neutral: report what happened and who said it, and take no side."
