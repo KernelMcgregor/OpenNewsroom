@@ -138,6 +138,36 @@ def test_a_quote_still_fabricated_after_two_revisions_is_blocked(setup) -> None:
     assert any("We will win this vote" in p for p in last.note["problems"])
 
 
+PLACEHOLDER = (
+    "Add 3 to 5 articles you admire here, or link them. Examples teach voice better than rules."
+)
+EXAMPLES = "Residents packed the chamber and stayed long after the vote."
+COPYING = {**STORY, "body": STORY["body"] + "\n\nResidents packed the chamber and stayed long."}
+
+
+def test_a_story_that_copies_the_voice_examples_is_revised_away(setup) -> None:  # type: ignore[no-untyped-def]
+    """ADR 0055: the copy guard sends the story back to the writer, naming the words."""
+    base, _, _ = setup
+    assert PLACEHOLDER in base.style
+    voiced = replace(base, style=base.style.replace(PLACEHOLDER, EXAMPLES))
+    answers = {"desk.decide": [PITCH], "writer.write": [COPYING], "writer.revise": [STORY]}
+    result, _, model = run(setup, answers, pack=voiced)
+    assert result.action == "queued"
+    revise: ModelTask = next(t for t in model.tasks if t.name == "writer.revise")
+    assert "Residents packed the chamber and stayed long" in revise.data[1].text
+
+
+def test_a_story_still_copying_after_two_revisions_is_blocked(setup) -> None:  # type: ignore[no-untyped-def]
+    base, _, _ = setup
+    voiced = replace(base, style=base.style.replace(PLACEHOLDER, EXAMPLES))
+    answers = {"desk.decide": [PITCH], "writer.write": [COPYING],
+               "writer.revise": [COPYING, COPYING]}  # fmt: skip
+    result, engine, _ = run(setup, answers, pack=voiced)
+    assert result.action == "blocked"
+    last = EventLog(engine).history(result.story_id)[-1]
+    assert any("example articles" in p for p in last.note["problems"])
+
+
 def test_a_desk_skip_writes_nothing(setup) -> None:  # type: ignore[no-untyped-def]
     skip = {**PITCH, "action": "skip", "story_type": None, "angle": None}
     result, _, model = run(setup, {"desk.decide": [skip]})

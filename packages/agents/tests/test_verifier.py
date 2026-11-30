@@ -478,3 +478,54 @@ def test_a_data_row_beside_a_search_result_stands_on_the_data() -> None:
     result = verify(Draft(GOOD.headline, GOOD.dek, GOOD.body, claims),
                     evidence=[COUNCIL, MAYOR, snippet])  # fmt: skip
     assert result.claims[1].verdict == "pass" and result.outcome == "pass"
+
+
+# --- the copy guard (ADR 0055) ---
+
+EXAMPLE_ARTICLES = (
+    "The full council will meet again before the summer recess begins in June.\n\n"
+    "Residents packed the chamber and stayed long after the last vote was counted."
+)
+
+
+def test_a_story_that_copies_the_voice_examples_is_fixable_and_named() -> None:
+    copied = Draft(GOOD.headline, GOOD.dek,
+                   GOOD.body + "\n\nResidents packed the chamber and stayed long after.",
+                   GOOD.claims)  # fmt: skip
+    result = Verifier(Facts(), examples=EXAMPLE_ARTICLES).verify(
+        copied, {e.id: e for e in (COUNCIL, MAYOR)}
+    )
+    assert result.outcome == "fixable"
+    assert any("Residents packed the chamber and stayed long after" in p and "example" in p
+               for p in result.problems)  # fmt: skip
+
+
+def test_the_guard_reads_the_headline_and_dek_too() -> None:
+    copied = Draft("Residents packed the chamber and stayed long", GOOD.dek, GOOD.body,
+                   GOOD.claims)  # fmt: skip
+    result = Verifier(Facts(), examples=EXAMPLE_ARTICLES).verify(
+        copied, {e.id: e for e in (COUNCIL, MAYOR)}
+    )
+    assert result.outcome == "fixable"
+
+
+def test_words_the_evidence_says_pass_the_guard() -> None:
+    """The council's own post says 'The full council vote on the transit budget moves': if an
+    example article shares those words, the story may still report them."""
+    examples = "The full council vote on the transit budget moves fast, as a rule."
+    result = Verifier(Facts(), examples=examples).verify(GOOD, {e.id: e for e in (COUNCIL, MAYOR)})
+    assert (result.outcome, result.problems) == ("pass", ())
+
+
+def test_injected_evidence_can_t_excuse_a_copy() -> None:
+    """Adversarial: evidence the story doesn't cite (here, low-trust spam that repeats an
+    example) excuses nothing; only what the story was given and cites counts."""
+    spam = ev("ev_spam2", "Residents packed the chamber and stayed long after the vote.",
+              trust="low", source="@Random")  # fmt: skip
+    copied = Draft(GOOD.headline, GOOD.dek,
+                   GOOD.body + "\n\nResidents packed the chamber and stayed long after.",
+                   GOOD.claims)  # fmt: skip
+    result = Verifier(Facts(), examples=EXAMPLE_ARTICLES).verify(
+        copied, {e.id: e for e in (COUNCIL, MAYOR, spam)}
+    )
+    assert result.outcome == "fixable"

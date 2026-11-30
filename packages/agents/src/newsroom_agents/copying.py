@@ -1,0 +1,49 @@
+"""The copy guard (docs/beat-settings.md, ADR 0055): no run of COPIED_WORDS words from a voice's
+example articles reaches a story.
+
+A voice's examples teach how a beat sounds (made-up paragraphs for a preset, the owner's own
+samples for a custom voice); they're style guidance, never a source, and pasted samples may be
+someone else's writing. The writer reads them as instructions, so the check is in code, after
+the writing: words in a row are compared, casefolded, with punctuation and markup ignored, so
+a disguised copy is still a copy. A run the story's cited evidence also has is the evidence's,
+and allowed: the story may report what a source said, in the source's words.
+"""
+
+import re
+
+from newsroom_agents.quotes import decode
+
+COPIED_WORDS = 6  # as the beat probe's guard on example stories (ADR 0036)
+
+_WORD = re.compile(r"[\w']+")
+
+
+def copied(copy: str, examples: str, evidence: list[str] | None = None) -> list[str]:
+    """Each stretch of the copy made of runs of COPIED_WORDS words from the examples, as it
+    reads in the copy (decoded), in order. Runs the evidence also has are left out."""
+    if not examples.strip():
+        return []
+    text = decode(copy)
+    words = [(m.group().casefold(), m.start(), m.end()) for m in _WORD.finditer(text)]
+    taken = _runs(examples) - set().union(*(_runs(e) for e in evidence or []))
+    marked = [False] * len(words)
+    for i in range(len(words) - COPIED_WORDS + 1):
+        if tuple(w for w, _, _ in words[i : i + COPIED_WORDS]) in taken:
+            marked[i : i + COPIED_WORDS] = [True] * COPIED_WORDS
+    stretches: list[str] = []
+    i = 0
+    while i < len(words):
+        if not marked[i]:
+            i += 1
+            continue
+        j = i
+        while j + 1 < len(words) and marked[j + 1]:
+            j += 1
+        stretches.append(text[words[i][1] : words[j][2]])
+        i = j + 1
+    return stretches
+
+
+def _runs(text: str) -> set[tuple[str, ...]]:
+    words = [w.casefold() for w in _WORD.findall(decode(text))]
+    return {tuple(words[i : i + COPIED_WORDS]) for i in range(len(words) - COPIED_WORDS + 1)}

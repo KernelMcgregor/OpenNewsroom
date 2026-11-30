@@ -40,6 +40,7 @@ from urllib.parse import urlparse
 
 from newsroom_agents.articles import site
 from newsroom_agents.claim_judge import ClaimJudge, Passage
+from newsroom_agents.copying import copied
 from newsroom_agents.extractor import ClaimExtractor
 from newsroom_agents.models import ModelError, ModelUnavailable
 from newsroom_agents.quotes import decode, extract_quotes, quote_problems
@@ -106,8 +107,10 @@ class Verifier:
         judge: ClaimJudge | None = None,
         extractor: ClaimExtractor | None = None,
         consistency: ClaimJudge | None = None,
+        examples: str = "",
     ) -> None:
         self._facts = facts
+        self._examples = examples  # the voice's example articles: never to reach a story (ADR 0055)
         self._judge = judge
         self._extractor = extractor  # used only with a judge
         self._consistency = consistency  # compares claims with what we published (ADR 0018)
@@ -132,6 +135,13 @@ class Verifier:
         # The raw text, exactly as it will be displayed: quote_problems refuses anything whose
         # display differs from what's checked. Decoding is only for reading numbers and titles.
         problems = quote_problems(f"{raw_copy}\n\n{raw_claims}", texts)
+        # The copy guard: only evidence a claim cites can excuse a run of the examples' words.
+        cited = [evidence[r].item.text for c in draft.claims for r in c.via if r in evidence]
+        problems.extend(
+            f"the copy repeats \"{s}\" from the voice's example articles: say it in the story's"
+            " own words"
+            for s in copied(f"{raw_copy}\n\n{raw_claims}", self._examples, cited)
+        )
         copy, claim_texts = decode(raw_copy), decode(raw_claims)
         if not draft.claims:
             problems.append("the story lists no claims")

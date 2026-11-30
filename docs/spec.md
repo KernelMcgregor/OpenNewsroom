@@ -271,6 +271,8 @@ The verifier runs between draft and publish and can block a story. It checks eve
 
 6.  **Freshness.** Titles and statuses ("mayor", "committee chair", "ranked \#3") are re-read from data at publish time, not draft time.
 
+7.  **The copy guard.** No run of six words from the voice's example articles (`style.md`'s `## Example articles`) may appear in the copy or its claims, compared casefolded with punctuation and markup ignored. A run the story's cited evidence also has is the evidence's, and allowed. A copied stretch is named and sent back to the writer like any fixable problem; one that survives the revisions blocks the story (ADR 0055). It runs when the story is written, not again at approval.
+
 **Claim routing.** Each claim is first typed, then sent to the cheapest check that can settle it:
 
 | Claim type              | Example                             | Checked against                 | Method                                                                                                           |
