@@ -27,6 +27,10 @@ class StorySummary(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
+    writing: bool
+    """
+    A ready_to_write story being written now, after Write article (ADR 0045)
+    """
     id: str
     beat: str
     type: str
@@ -90,6 +94,13 @@ class OutlinePoint(BaseModel):
     )
     text: str
     via: list[str]
+
+
+class Writing(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    status: Literal["writing"]
 
 
 class Approval(BaseModel):
@@ -367,6 +378,16 @@ class Outline(BaseModel):
     )
     lede: str
     points: list[OutlinePoint]
+
+
+class WriteRequest(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    outline: Outline | None = None
+    """
+    A person's edit of the stored outline; the stored one when absent
+    """
 
 
 class ResearchNotes(BaseModel):

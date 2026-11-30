@@ -30,7 +30,17 @@ function Today() {
   const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState(false);
   const beats = useLoad(listBeats, []);
-  const queued = useLoad(() => listStories("queued", { beat, limit: 500 }), [beat, refresh]);
+  // Needs you: the queue, and stories waiting to be written (auto-write off, ADR 0045).
+  const queued = useLoad(
+    async () =>
+      (
+        await Promise.all([
+          listStories("ready_to_write", { beat, limit: 500 }),
+          listStories("queued", { beat, limit: 500 }),
+        ])
+      ).flat(),
+    [beat, refresh],
+  );
   // Newest first, so today's stories are all in the first 500 unless a day makes more.
   const recent = useLoad(() => listStories("all", { beat, limit: 500 }), [beat, refresh]);
 

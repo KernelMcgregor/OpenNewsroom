@@ -45,13 +45,26 @@ export function reasonOf(story: StorySummary): string | null {
   return story.problems[0] ?? story.needs_human[0] ?? null;
 }
 
-/** Stories a person can act on come first, then blocked ones; newest first within each. */
+/** Breaking news waiting to be written comes first (ADR 0045), then stories a person can act
+ * on, then blocked ones; newest first within each. */
 export function needsYouOrder(stories: StorySummary[]): StorySummary[] {
   const newest = (a: StorySummary, b: StorySummary) => b.created.localeCompare(a.created);
+  const breakingWaits = (s: StorySummary) => isWaiting(s) && s.type === "breaking";
   return [
-    ...stories.filter((s) => !isBlocked(s)).sort(newest),
+    ...stories.filter(breakingWaits).sort(newest),
+    ...stories.filter((s) => !breakingWaits(s) && !isBlocked(s)).sort(newest),
     ...stories.filter(isBlocked).sort(newest),
   ];
+}
+
+/** Researched and outlined, waiting for Write article: a beat with auto-write off (ADR 0044). */
+export function isWaiting(story: StorySummary): boolean {
+  return story.status === "ready_to_write";
+}
+
+/** Research over a day old (ADR 0044): facts about the present may have moved since. */
+export function isStale(story: StorySummary, now: Date): boolean {
+  return isWaiting(story) && now.getTime() - new Date(story.created).getTime() > 86_400_000;
 }
 
 /** "2026-11-27": the UTC day a stamp falls on. */
@@ -83,6 +96,7 @@ export function dailyCount(
     if (s.status === "published") count.published += 1;
     else if (s.status === "approved") count.approved += 1;
     else if (s.status === "queued") count[isBlocked(s) ? "blocked" : "waiting"] += 1;
+    else if (s.status === "ready_to_write") count.waiting += 1; // counts toward the cap too
   }
   return count;
 }
@@ -119,6 +133,10 @@ export function statusOf(story: StorySummary): { word: string; tone: Tone | null
       return { word: "Rejected", tone: null };
     case "draft":
       return { word: "Draft", tone: null };
+    case "ready_to_write":
+      return story.writing
+        ? { word: "Writing", tone: "active" }
+        : { word: "Ready to write", tone: "review" };
     default:
       if (isBlocked(story)) return { word: "Blocked", tone: "blocked" };
       if (canApproveHere(story)) return { word: "Checks passed", tone: "verified" };

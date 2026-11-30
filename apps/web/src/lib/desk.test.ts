@@ -6,6 +6,7 @@ import {
   canApproveHere,
   dailyCount,
   isBlocked,
+  isStale,
   needsYouOrder,
   reasonOf,
   statusOf,
@@ -25,6 +26,7 @@ function story(over: Partial<StorySummary>): StorySummary {
     sources: 2,
     problems: [],
     needs_human: [],
+    writing: false,
     ...over,
   };
 }
@@ -143,5 +145,36 @@ describe("statusOf", () => {
       tone: "verified",
     });
     expect(statusOf(story({ status: "rejected" }))).toEqual({ word: "Rejected", tone: null });
+  });
+});
+
+describe("stories waiting to be written (ADR 0044, 0045)", () => {
+  const waiting = story({
+    status: "ready_to_write",
+    outcome: null,
+    claims: { pass: 0, needs_review: 0, fail: 0 },
+  });
+
+  it("say so, and say when they're being written", () => {
+    expect(statusOf(waiting)).toEqual({ word: "Ready to write", tone: "review" });
+    expect(statusOf({ ...waiting, writing: true })).toEqual({ word: "Writing", tone: "active" });
+    expect(canApproveHere(waiting)).toBe(false);
+  });
+
+  it("are stale after a day", () => {
+    expect(isStale({ ...waiting, created: "2026-11-27T12:00:00Z" }, NOW)).toBe(false);
+    expect(isStale({ ...waiting, created: "2026-11-26T12:00:00Z" }, NOW)).toBe(true);
+    expect(isStale(story({ created: "2026-11-20T12:00:00Z" }), NOW)).toBe(false);
+  });
+
+  it("put breaking news first in Needs you", () => {
+    const queued = story({ id: "q", created: "2026-11-27T19:00:00Z" });
+    const breaking = { ...waiting, id: "b", type: "breaking", created: "2026-11-27T10:00:00Z" };
+    const other = { ...waiting, id: "o", type: "preview", created: "2026-11-27T11:00:00Z" };
+    expect(needsYouOrder([other, queued, breaking]).map((s) => s.id)).toEqual(["b", "q", "o"]);
+  });
+
+  it("count toward the day's cap", () => {
+    expect(dailyCount([waiting], [beat("city-hall", 6)], NOW).waiting).toBe(1);
   });
 });

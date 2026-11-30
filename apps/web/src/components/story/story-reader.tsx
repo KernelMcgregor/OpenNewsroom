@@ -9,10 +9,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { Source, StoryDetail } from "@/lib/api-types";
 import { annotate, type Claim, claimsOf } from "@/lib/claims";
-import { statusOf, typeName, when } from "@/lib/desk";
+import { isWaiting, statusOf, typeName, when } from "@/lib/desk";
 import { safeHref } from "@/lib/links";
 import { cn } from "@/lib/utils";
-import { ResearchPanel } from "./research-panel";
+import { type OutlineEdit, ResearchPanel } from "./research-panel";
 import { VERDICT_STYLE, VerdictDot } from "./verdict";
 
 function outletOf(source: Source | undefined, id: string): string {
@@ -146,13 +146,21 @@ function SourceRow({ source }: { source: Source }) {
 
 /** The story as a newspaper page (§10 scope): serif headline, dek and body in the article
  * column, its checks and sources in a ruled rail beside it (below it on narrow screens). */
-export function StoryReader({ detail }: { detail: StoryDetail }) {
+export function StoryReader({
+  detail,
+  outlineEdit,
+}: {
+  detail: StoryDetail;
+  /** For a story waiting to be written: its outline, editable before Write article. */
+  outlineEdit?: OutlineEdit;
+}) {
   const { summary } = detail;
   const claims = claimsOf(detail.story);
   const sources = new Map(detail.sources.map((s) => [s.id, s]));
   const body = (children: ReactNode) => marked(children, claims, sources);
   const status = statusOf(summary);
   const beatName = useBeatName();
+  const waiting = isWaiting(summary);
   return (
     <div className="grid grid-cols-1 gap-x-10 lg:grid-cols-12">
       <article className="lg:col-span-8">
@@ -170,41 +178,46 @@ export function StoryReader({ detail }: { detail: StoryDetail }) {
             {when(summary.created)}
           </p>
         </header>
-        <div className="mt-6 flex max-w-article flex-col gap-5 font-serif text-article">
-          <ReactMarkdown
-            skipHtml
-            components={{
-              p: ({ children }) => <p>{body(children)}</p>,
-              li: ({ children }) => <li className="ml-6 list-disc">{body(children)}</li>,
-              // The page has its own h1: the body's headings sit below it.
-              h1: ({ children }) => <h2 className="mt-2 text-package-title">{children}</h2>,
-              h2: ({ children }) => <h2 className="mt-2 text-package-title">{children}</h2>,
-              h3: ({ children }) => <h3 className="mt-2 text-row-title">{children}</h3>,
-              h4: ({ children }) => <h3 className="mt-2 text-row-title">{children}</h3>,
-              h5: ({ children }) => <h3 className="mt-2 text-row-title">{children}</h3>,
-              h6: ({ children }) => <h3 className="mt-2 text-row-title">{children}</h3>,
-              a: ({ children, href }) => (
-                <a
-                  href={safeHref(href)}
-                  target="_blank"
-                  rel="noopener noreferrer nofollow"
-                  className="text-pane-accent-text underline"
-                >
-                  {children}
-                </a>
-              ),
-              img: () => null,
-            }}
-          >
-            {detail.body}
-          </ReactMarkdown>
-        </div>
+        {/* A story waiting to be written has no copy yet: its research is the page. */}
+        {waiting ? null : (
+          <div className="mt-6 flex max-w-article flex-col gap-5 font-serif text-article">
+            <ReactMarkdown
+              skipHtml
+              components={{
+                p: ({ children }) => <p>{body(children)}</p>,
+                li: ({ children }) => <li className="ml-6 list-disc">{body(children)}</li>,
+                // The page has its own h1: the body's headings sit below it.
+                h1: ({ children }) => <h2 className="mt-2 text-package-title">{children}</h2>,
+                h2: ({ children }) => <h2 className="mt-2 text-package-title">{children}</h2>,
+                h3: ({ children }) => <h3 className="mt-2 text-row-title">{children}</h3>,
+                h4: ({ children }) => <h3 className="mt-2 text-row-title">{children}</h3>,
+                h5: ({ children }) => <h3 className="mt-2 text-row-title">{children}</h3>,
+                h6: ({ children }) => <h3 className="mt-2 text-row-title">{children}</h3>,
+                a: ({ children, href }) => (
+                  <a
+                    href={safeHref(href)}
+                    target="_blank"
+                    rel="noopener noreferrer nofollow"
+                    className="text-pane-accent-text underline"
+                  >
+                    {children}
+                  </a>
+                ),
+                img: () => null,
+              }}
+            >
+              {detail.body}
+            </ReactMarkdown>
+          </div>
+        )}
         {/* Hidden, not empty, for a story written before research was kept (§10: data first). */}
-        {detail.research ? <ResearchPanel research={detail.research} /> : null}
+        {waiting ? <LastTry detail={detail} /> : null}
+        {detail.research ? <ResearchPanel research={detail.research} edit={outlineEdit} /> : null}
       </article>
 
       <aside className="mt-10 flex flex-col gap-10 lg:col-span-4 lg:mt-0">
-        <section aria-labelledby="checks" className="scroll-mt-8">
+        {/* Nothing is written yet, so nothing is checked: the checks come with the copy. */}
+        <section aria-labelledby="checks" className={classes("scroll-mt-8", waiting && "hidden")}>
           <SectionHead
             id="checks"
             label="Checks"
@@ -276,6 +289,24 @@ export function StoryReaderSkeleton() {
       {[0, 1, 2].map((n) => (
         <Skeleton key={n} className="h-24 w-full max-w-article" />
       ))}
+    </div>
+  );
+}
+
+/** Why the last Write article didn't finish (ADR 0045), from the story's own record, so a
+ * person can fix the outline or try again. Nothing while it's writing or before any try. */
+function LastTry({ detail }: { detail: StoryDetail }) {
+  const last = detail.events.at(-1);
+  if (detail.summary.writing || last?.status !== "write_failed") return null;
+  const note = (last.note ?? {}) as Record<string, unknown>;
+  const reason = typeof note.reason === "string" ? note.reason : null;
+  return (
+    <div role="alert" className="hairline mt-6 flex max-w-article flex-col gap-1 py-4">
+      <p className="text-footnote font-semibold text-status-blocked-text">
+        The last try to write it didn't finish
+      </p>
+      {reason ? <p className="text-footnote text-muted-foreground">{reason}</p> : null}
+      <p className="text-footnote text-muted-foreground">It's still waiting: try again.</p>
     </div>
   );
 }

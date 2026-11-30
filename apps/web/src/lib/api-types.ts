@@ -18,6 +18,8 @@ NotedSource?: NotedSource
 Takeaway?: Takeaway
 Outline?: Outline
 OutlinePoint?: OutlinePoint
+WriteRequest?: WriteRequest
+Writing?: Writing
 Approval?: Approval
 Rejection?: Rejection
 Beat?: Beat
@@ -39,6 +41,10 @@ needs_review: number
 fail: number
 }
 export interface StorySummary {
+/**
+ * A ready_to_write story being written now, after Write article (ADR 0045)
+ */
+writing: boolean
 id: string
 beat: string
 type: string
@@ -144,6 +150,15 @@ points: OutlinePoint[]
 export interface OutlinePoint {
 text: string
 via: string[]
+}
+export interface WriteRequest {
+/**
+ * A person's edit of the stored outline; the stored one when absent
+ */
+outline?: (Outline | null)
+}
+export interface Writing {
+status: "writing"
 }
 export interface Approval {
 published: string[]

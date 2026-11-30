@@ -18,8 +18,9 @@
     "StorySummary": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "beat", "type", "status", "headline", "dek", "created", "outcome", "claims", "sources", "problems", "needs_human"],
+      "required": ["id", "beat", "type", "status", "headline", "dek", "created", "outcome", "claims", "sources", "problems", "needs_human", "writing"],
       "properties": {
+        "writing": {"type": "boolean", "description": "A ready_to_write story being written now, after Write article (ADR 0045)"},
         "id": {"type": "string"},
         "beat": {"type": "string"},
         "type": {"type": "string"},
@@ -129,6 +130,19 @@
         "text": {"type": "string"},
         "via": {"type": "array", "items": {"type": "string"}}
       }
+    },
+    "WriteRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "outline": {"anyOf": [{"$ref": "#/$defs/Outline"}, {"type": "null"}], "description": "A person's edit of the stored outline; the stored one when absent"}
+      }
+    },
+    "Writing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status"],
+      "properties": {"status": {"const": "writing"}}
     },
     "Approval": {
       "type": "object",

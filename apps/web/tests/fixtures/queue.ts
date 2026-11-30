@@ -14,6 +14,7 @@ export const CLEAN: StorySummary = {
   sources: 2,
   problems: [],
   needs_human: ["a claim rests on one source that isn't high trust, or on web search"],
+  writing: false,
 };
 
 export const BLOCKED: StorySummary = {
@@ -29,6 +30,7 @@ export const BLOCKED: StorySummary = {
   sources: 1,
   problems: ['claim "Alvarez called the delay a victory": nothing it cites supports it'],
   needs_human: [],
+  writing: false,
 };
 
 export const DETAILS: Record<string, StoryDetail> = {
@@ -203,3 +205,39 @@ export const BEATS: Beat[] = [
 
 /** The fixtures' evening, so "today" (UTC) is the day they were filed. */
 export const NOW = new Date("2026-11-27T20:00:00Z");
+
+/** Researched and outlined, waiting for Write article: a beat with auto-write off (ADR 0045). */
+export const WAITING: StorySummary = {
+  ...CLEAN,
+  id: "st_01JD8K3Q5Z7X9V2B4N6M8P0R1F",
+  type: "breaking",
+  status: "ready_to_write",
+  headline: "The full council vote on the transit budget moves to March 12.",
+  dek: null,
+  created: "2026-11-27T19:30:00Z",
+  outcome: null,
+  claims: { pass: 0, needs_review: 0, fail: 0 },
+  problems: [],
+  needs_human: [],
+};
+
+/** Waiting since yesterday: its research is stale. */
+export const STALE_WAITING: StorySummary = {
+  ...WAITING,
+  id: "st_01JD8K3Q5Z7X9V2B4N6M8P0R1G",
+  beat: "transit",
+  type: "preview",
+  headline: "Bus route 12 changes are up for a vote next week.",
+  created: "2026-11-26T09:00:00Z",
+};
+
+const CLEAN_DETAIL = DETAILS[CLEAN.id] as StoryDetail;
+
+DETAILS[WAITING.id] = {
+  summary: WAITING,
+  story: { claims: [] },
+  body: "\n",
+  sources: CLEAN_DETAIL.sources,
+  events: [{ at: "2026-11-27T19:30:00Z", status: "ready_to_write", note: {} }],
+  research: CLEAN_DETAIL.research,
+};
