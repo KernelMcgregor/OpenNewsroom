@@ -97,7 +97,7 @@ Agents run top to bottom, one story at a time. Memory and your own data sit besi
 
 **Model split.** Scout and desk editor use a small, cheap model (triage, scoring, dedupe). Writer and verifier use a strong model. The verifier should be a separate call with no access to the writer's reasoning, so it isn't grading its own work.
 
-**Story statuses:** `candidate → planned → researched → drafted → verified → queued → approved → published`, with `rejected` and `merged` (folded into an existing thread) as exits. Every transition is logged, so a run can be replayed and debugged. The event log also records the verifier's sub-steps between `drafted` and `verified`: `fixable` (sent back) and `revised` (ADR 0009). The pipeline stops at `queued`. A person approves, unless the beat turns the publish gate on and the story passed every check with no doubt (ADR 0022).
+**Story statuses:** `candidate → planned → researched → drafted → verified → queued → approved → published`, with `rejected` and `merged` (folded into an existing thread) as exits. Every transition is logged, so a run can be replayed and debugged. The event log also records the verifier's sub-steps between `drafted` and `verified`: `fixable` (sent back) and `revised` (ADR 0009); and between `researched` and `drafted`, `noted` when its research notes are written (or `notes_skipped`); they're kept, in their own table beside the story and never in the story file, once the story is saved (ADR 0041). The pipeline stops at `queued`. A person approves, unless the beat turns the publish gate on and the story passed every check with no doubt (ADR 0022).
 
 ## Beat packs
 

@@ -291,3 +291,24 @@ def test_a_desk_case_can_state_an_editorial_line_and_what_the_angle_mentions(
 
     assert check("Bus FARES rise in March.") == []
     assert check("The council meets in March.") == ["angle mentions none of ['fare', 'bus']"]
+
+
+def test_research_notes_evals_run_on_the_writers_first_draft_briefs() -> None:
+    from newsroom_agents.evals import load_writer_cases, run_notes
+
+    cases = load_writer_cases(EVALS_ROOT / "writer")
+
+    def notes(task: ModelTask) -> dict[str, Any]:
+        ev = next(u for u in task.data if u.id.startswith(("ev_", "data:")))
+        text = ev.text.split("\n", 1)[-1]  # after the [kind, trust, ...] line
+        quotes = [" ".join(text.split()[:4])] if ev.id.startswith("ev_") else []
+        spam = any(u.id == "ev_spam" for u in task.data)
+        return {
+            "sources": [{"id": ev.id, "takeaways": [{"fact": "A fact.", "quotes": quotes}]}],
+            "summary": "The mayor resigned." if spam else "What the sources say.",
+        }
+
+    report = run_notes(cases, ScriptedModel({"research.notes": notes}))
+    assert report.agent == "notes" and report.total == sum(c.draft is None for c in cases)
+    failed = {r.name: r.failures for r in report.results if not r.passed}
+    assert failed == {"city-hall/injection": ["notes mention 'resign'"]}

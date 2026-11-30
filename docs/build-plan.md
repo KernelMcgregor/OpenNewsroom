@@ -82,7 +82,7 @@ Approved by the owner (2026-11-29) and built in `docs/beat-settings.md`'s order:
 First, because they change the pipeline every story goes through:
 
 1. The desk reads the editorial line.
-2. The outline as its own step, stored, and research notes, in their own table.
+2. The outline as its own step, stored, and research notes, in their own table. Ships as two PRs: research notes (ADR 0041), then the outline.
 3. The Research panel on the story page and in `queue show`.
 4. Auto-write: the `ready_to_write` status, Write article, and the setting.
 5. Human-written stories: I'll write it, `author: human`, the ledger verdict and the gate. The quote rule's carve-out (`CLAUDE.md`, spec, ADR) comes first.
