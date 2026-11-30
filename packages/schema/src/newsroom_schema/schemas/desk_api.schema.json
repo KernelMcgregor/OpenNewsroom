@@ -273,7 +273,7 @@
       "description": "A beat probe session (ADR 0035, ADR 0036): asking questions, reacting to example stories, then the playback, then confirmed into a beat.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "name", "description", "status", "asked", "max_questions", "question", "answered", "examples", "slots", "settings", "beat", "problems"],
+      "required": ["id", "name", "description", "status", "asked", "max_questions", "question", "answered", "examples", "slots", "settings", "publishes_alone", "beat", "problems"],
       "properties": {
         "id": {"type": "string"},
         "name": {"type": "string"},
@@ -286,6 +286,7 @@
         "examples": {"type": "array", "items": {"$ref": "#/$defs/ProbeExample"}, "description": "The example stories to react to; empty outside reacting"},
         "slots": {"type": "array", "items": {"$ref": "#/$defs/ProbeSlot"}},
         "settings": {"type": "array", "items": {"$ref": "#/$defs/ProbeSetting"}, "description": "The step-1 settings no slot holds (ADR 0052), in plain words"},
+        "publishes_alone": {"type": "boolean", "description": "The owner chose to let clean, checked stories publish without them (approval auto_after_checks); false: every story waits (ADR 0053)"},
         "beat": {"type": ["string", "null"], "description": "The beat's slug, once confirmed"},
         "problems": {"type": "array", "items": {"type": "string"}, "description": "Why the last step fell short: a confirm that didn't save the beat, or no example stories to show"}
       }

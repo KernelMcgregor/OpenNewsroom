@@ -460,6 +460,10 @@ class Probe(BaseModel):
     """
     The step-1 settings no slot holds (ADR 0052), in plain words
     """
+    publishes_alone: bool
+    """
+    The owner chose to let clean, checked stories publish without them (approval auto_after_checks); false: every story waits (ADR 0053)
+    """
     beat: str | None
     """
     The beat's slug, once confirmed

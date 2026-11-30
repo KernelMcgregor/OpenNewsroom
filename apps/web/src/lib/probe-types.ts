@@ -3,6 +3,6 @@
  * schema change flows through here on its own. */
 import type { ProbeExample } from "@/lib/api-types";
 
-export type { Probe, ProbeExample, ProbeQuestion, ProbeSlot } from "@/lib/api-types";
+export type { Probe, ProbeExample, ProbeQuestion, ProbeSetting, ProbeSlot } from "@/lib/api-types";
 
 export type Reaction = NonNullable<ProbeExample["reaction"]>;

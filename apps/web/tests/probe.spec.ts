@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
-import type { Probe, ProbeExample, ProbeSlot } from "../src/lib/probe-types";
+import type { Voice } from "../src/lib/api-types";
+import type { Probe, ProbeExample, ProbeSetting, ProbeSlot } from "../src/lib/probe-types";
 import { API, mockApi, shoot } from "./mock-api";
 
 /** A made-up beat: a local cycling club's racing calendar. */
@@ -48,6 +49,34 @@ const EXAMPLES: ProbeExample[] = [
   },
 ];
 
+const SETTINGS: ProbeSetting[] = [
+  { name: "voice", sentence: "The voice comes from the description and answers.", chosen: false },
+  {
+    name: "auto_write",
+    sentence: "Stories are written as soon as they're researched.",
+    chosen: false,
+  },
+  {
+    name: "humanize",
+    sentence: "Drafts with AI tells get a line edit before checking.",
+    chosen: false,
+  },
+  { name: "approval", sentence: "Every story waits for your approval.", chosen: false },
+  { name: "publish", sentence: "Approved stories go to the site.", chosen: false },
+];
+
+const VOICES: Voice[] = [
+  {
+    slug: "wire",
+    name: "Wire",
+    summary: "Plain, fast, third person.",
+    example: "The club moved its hill climb to Sunday after a poor forecast, the secretary said.",
+    point_of_view: "third",
+    opinion: "none",
+    version: "aaaaaaaaaaaa",
+  },
+];
+
 async function mockProbe(page: Page) {
   await mockApi(page, []);
   const sent: { path: string; body: unknown }[] = [];
@@ -67,18 +96,37 @@ async function mockProbe(page: Page) {
       chips: ["Pro racing", "Gear reviews"],
     },
     slots: slots(),
-    settings: [],
+    settings: SETTINGS,
+    publishes_alone: false,
     examples: [],
     beat: null,
     problems: [],
   };
+  await page.route(`${API}/voices`, (route) => route.fulfill({ json: VOICES }));
   await page.route(`${API}/probes**`, async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (request.method() === "POST") {
       sent.push({ path, body: request.postDataJSON() });
       if (path === "/api/probes") {
-        // as posted
+        // The owner's step-1 choices, said back as the API would (ADR 0053).
+        const chosen = (request.postDataJSON() as { settings?: { approval?: string } }).settings;
+        if (chosen?.approval === "auto_after_checks") {
+          probe = {
+            ...probe,
+            publishes_alone: true,
+            settings: probe.settings.map((s) =>
+              s.name === "approval"
+                ? {
+                    ...s,
+                    chosen: true,
+                    sentence:
+                      "Clean, well-sourced stories publish on their own; you approve the rest.",
+                  }
+                : s,
+            ),
+          };
+        }
       } else if (path.endsWith("/answers")) {
         const said = request.postDataJSON() as { answer: string };
         probe = {
@@ -142,6 +190,7 @@ async function mockProbe(page: Page) {
 }
 
 test("adding a beat: name it, answer, play back, confirm", async ({ page }) => {
+  test.slow(); // the whole flow, four steps and two dozen actions; tight under parallel workers
   const sent = await mockProbe(page);
   await page.goto("/");
   await page.getByRole("link", { name: "Add a beat" }).click();
@@ -269,6 +318,8 @@ test("a probe whose first question failed can ask again", async ({ page }) => {
     answered: [],
     examples: [],
     slots: slots(),
+    settings: SETTINGS,
+    publishes_alone: false,
     beat: null,
     problems: ["The model couldn't write the first question; try again."],
   };
@@ -317,6 +368,8 @@ test("a failed edit keeps the owner's text, and problems say to confirm again", 
         answered: [],
         examples: [],
         slots: slots(),
+        settings: SETTINGS,
+        publishes_alone: false,
         beat: null,
         problems: ["audience_voice: required slot is empty"],
       },
@@ -349,4 +402,63 @@ test("ticked lines and your own words go together, and the wait is visible", asy
     question_id: "q1",
     answer: "Pro racing; Gear reviews; and club politics",
   });
+});
+
+test("step 1's settings start at their defaults, and only what you change is sent", async ({
+  page,
+}) => {
+  const sent = await mockProbe(page);
+  await page.goto("/beats/new");
+  const form = page.getByRole("region", { name: "Voice" });
+  await expect(form.getByRole("radio", { name: "Let the probe decide" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Write stories on their own" })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "I approve everything" })).toBeChecked();
+  // The site is always somewhere to go: its box can't be cleared while it's the only one.
+  await expect(page.getByRole("checkbox", { name: "The site" })).toBeDisabled();
+  await page.getByLabel("Name it").fill("Hill Club Racing");
+  await page.getByLabel("Describe your beat in your own words").fill("Our cycling club's racing.");
+  await form.getByRole("radio", { name: "Wire" }).click();
+  await expect(form).toContainText("the secretary said");
+  await page.getByLabel("Who it's for").fill("  Club members  ");
+  await page.getByRole("checkbox", { name: "Write stories on their own" }).click();
+  await page.getByRole("radio", { name: "Publish clean stories, I approve the rest" }).click();
+  await page.getByRole("checkbox", { name: "An X thread" }).click();
+  await shoot(page, "probe-name-settings");
+  await page.getByRole("button", { name: "Start" }).click();
+  await expect(page.getByText("What should this beat never cover?")).toBeVisible();
+  expect(sent[0]?.body).toEqual({
+    name: "Hill Club Racing",
+    description: "Our cycling club's racing.",
+    settings: {
+      voice: "wire",
+      audience: "Club members",
+      auto_write: false,
+      approval: "auto_after_checks",
+      publish: ["site_markdown", "x_thread"],
+    },
+  });
+  // The rail says each setting, and marks the ones left at their default.
+  const understood = page.getByRole("region", { name: "What I understand" });
+  await expect(understood).toContainText("publish on their own");
+  await expect(understood).toContainText("Approved stories go to the site. (default)");
+  // The playback says them too, and its footer follows the approval choice.
+  await page.getByRole("button", { name: /That's enough/ }).click();
+  await page.getByRole("button", { name: "That's enough" }).click();
+  const settings = page.getByRole("region", { name: "Settings" });
+  await expect(settings).toContainText("publish on their own");
+  await expect(page.getByText("Every story still waits for you to approve it.")).toHaveCount(0);
+  await expect(
+    page
+      .getByText("Clean, well-sourced stories publish on their own; you approve the rest.")
+      .last(),
+  ).toBeVisible();
+  await shoot(page, "probe-playback-settings");
+});
+
+test("without the voice presets, step 1 still starts", async ({ page }) => {
+  await mockProbe(page);
+  await page.route(`${API}/voices`, (route) => route.fulfill({ status: 500, json: {} }));
+  await page.goto("/beats/new");
+  await expect(page.getByRole("radio", { name: "Let the probe decide" })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Wire" })).toHaveCount(0);
 });

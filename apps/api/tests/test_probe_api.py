@@ -331,16 +331,22 @@ def test_the_probe_shows_the_answers_given_so_far(home: Home) -> None:
 def test_a_probe_starts_with_the_owners_settings(home: Home) -> None:
     """ADR 0052: what the owner chose on step 1 is theirs, said in the playback, and a setting
     that doesn't exist is refused before any model call."""
-    client, model = _client(home, {"probe.draft": [_guesses(NO_SCOPE_OUT)], "probe.ask": _question})
+    drafted = [_guesses(NO_SCOPE_OUT), _guesses(NO_SCOPE_OUT)]
+    client, model = _client(home, {"probe.draft": drafted, "probe.ask": _question})
     settings = {"voice": "columnist", "editorial_line": "Fighter-first", "auto_write": False}
     probe = _post(client, "/api/probes", {"name": "Cage Notes", "description": "UFC news",
                                           "settings": settings}).json()  # fmt: skip
     lines = {s["name"]: s for s in probe["settings"]}
     assert lines["voice"]["chosen"] and "Columnist" in lines["voice"]["sentence"]
     assert lines["auto_write"]["chosen"] and not lines["approval"]["chosen"]
+    assert probe["publishes_alone"] is False  # ADR 0053: every story waits, by default
     line = next(s for s in probe["slots"] if s["name"] == "editorial_line")
     assert line["state"] == "confirmed"
     drafts = sum(t.name == "probe.draft" for t in model.tasks)
     bad = _post(client, "/api/probes", {"name": "X", "settings": {"voice": "pirate"}})
     assert bad.status_code == 422 and "pirate" in bad.json()["detail"]
     assert sum(t.name == "probe.draft" for t in model.tasks) == drafts  # refused before a call
+    gate = {"approval": "auto_after_checks"}
+    gated = _post(client, "/api/probes", {"name": "Cage Notes", "description": "UFC news",
+                                          "settings": gate}).json()  # fmt: skip
+    assert gated["publishes_alone"] is True

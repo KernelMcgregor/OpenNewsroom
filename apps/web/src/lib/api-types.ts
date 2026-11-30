@@ -338,6 +338,10 @@ slots: ProbeSlot[]
  */
 settings: ProbeSetting[]
 /**
+ * The owner chose to let clean, checked stories publish without them (approval auto_after_checks); false: every story waits (ADR 0053)
+ */
+publishes_alone: boolean
+/**
  * The beat's slug, once confirmed
  */
 beat: (string | null)

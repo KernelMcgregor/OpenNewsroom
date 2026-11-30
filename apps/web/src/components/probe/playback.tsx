@@ -7,7 +7,7 @@ import { FieldTextarea } from "@/components/field";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import type { Probe, ProbeSlot } from "@/lib/probe-types";
-import { SlotSentences } from "./understanding";
+import { SettingSentences, SlotSentences } from "./understanding";
 
 /** One slot of the playback, editable in place: the owner's correction, in their words. */
 function PlaybackSlot({
@@ -98,6 +98,17 @@ export function Playback({
       {probe.slots.map((slot) => (
         <PlaybackSlot key={slot.name} slot={slot} busy={busy} onEdit={onEdit} />
       ))}
+      {probe.settings.length > 0 ? (
+        <section aria-labelledby="playback-settings" className="mt-7">
+          <SectionHead id="playback-settings" label="Settings" />
+          <div className="mt-3 flex flex-col gap-3">
+            <SettingSentences settings={probe.settings} serif />
+            <p className="text-footnote text-muted-foreground">
+              These come from the first step. To change one now, go back and start again.
+            </p>
+          </div>
+        </section>
+      ) : null}
       {probe.problems.length > 0 ? (
         <Alert className="mt-8 rounded-group">
           <AlertTitle>Not ready yet: fix these, then confirm again</AlertTitle>
@@ -115,7 +126,9 @@ export function Playback({
           {busy ? "Saving…" : "Confirm and create the beat"}
         </Button>
         <span className="text-footnote text-muted-foreground">
-          Every story still waits for you to approve it.
+          {probe.publishes_alone
+            ? "Clean, well-sourced stories publish on their own; you approve the rest."
+            : "Every story still waits for you to approve it."}
         </span>
       </div>
     </div>
@@ -127,8 +140,10 @@ export function Created({ probe }: { probe: Probe }) {
   return (
     <div className="mt-8 flex max-w-article flex-col gap-4">
       <p className="font-serif text-dek">
-        {probe.name} is a beat now. Its stories arrive after its first sweep, and each one waits for
-        you in Needs you.
+        {probe.name} is a beat now. Its stories arrive after its first sweep,{" "}
+        {probe.publishes_alone
+          ? "and any that aren't clean enough to publish on their own wait for you in Needs you."
+          : "and each one waits for you in Needs you."}
       </p>
       {probe.beat ? (
         <div className="flex">
