@@ -13,7 +13,9 @@ import type {
   Settings,
   StoryDetail,
   StorySummary,
+  Voice,
 } from "@/lib/api-types";
+import type { StepSettings } from "@/lib/beat-settings";
 import type { Probe, Reaction } from "@/lib/probe-types";
 
 export const API_BASE = process.env.NEXT_PUBLIC_DESK_API ?? "http://127.0.0.1:8210";
@@ -116,9 +118,20 @@ export function rejectStory(id: string, reason: string): Promise<{ status: "reje
   });
 }
 
-/** The beat probe ("Add a beat", docs/beat-probe.md): a session the desk API keeps. */
-export function startProbe(name: string, description: string): Promise<Probe> {
-  return call("/api/probes", { method: "POST", body: JSON.stringify({ name, description }) });
+/** The beat probe ("Add a beat", docs/beat-probe.md): a session the desk API keeps. Starts one
+ * with the owner's step-1 settings: only those they set (ADR 0052). */
+export function startProbe(
+  name: string,
+  description: string,
+  settings: StepSettings | null = null,
+): Promise<Probe> {
+  const body = settings ? { name, description, settings } : { name, description };
+  return call("/api/probes", { method: "POST", body: JSON.stringify(body) });
+}
+
+/** The voice presets a beat can start from (ADR 0051). */
+export function listVoices(): Promise<Voice[]> {
+  return call("/api/voices");
 }
 
 export function getProbe(id: string): Promise<Probe> {

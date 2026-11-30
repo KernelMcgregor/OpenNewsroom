@@ -91,7 +91,7 @@ First, because they change the pipeline every story goes through:
 After the probe's web flow (the web UI's item 6):
 
 7. Voice fields and presets. Ships as two PRs: opinions out of the claim extractor, the voice fields and labels (ADR 0050), then the presets with a voice judge (ADR 0051): Wire and Columnist ship; Analyst, Casual blog and Fan wait in `docs/voice-drafts/` until they meet the voice judge's target.
-8. Settings on step 1 of "Add a beat". Ships as two PRs: the engine, API and CLI (ADR 0052), then the web form.
+8. Settings on step 1 of "Add a beat". Ships as two PRs: the engine, API and CLI (ADR 0052), then the web form (ADR 0053). Left over: an API to change a probe's settings, so the playback can edit them, and the confirm question for an ambiguous editorial line.
 9. Custom voice: `voice-draft` and the voice fingerprint.
 10. Research depth and the perspective step.
 11. Cadence and breaking: time zone, quiet hours, fast-lane interval, breaking approval.

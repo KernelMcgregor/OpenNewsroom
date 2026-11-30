@@ -702,6 +702,10 @@ def _probe(session: ProbeSession, problems: list[str] | None = None) -> Probe:
             ProbeSetting(name=line.name, sentence=line.sentence, chosen=line.chosen)
             for line in setting_lines(session.profile)
         ],
+        publishes_alone=(
+            session.profile.settings is not None
+            and session.profile.settings.approval == "auto_after_checks"
+        ),
         slots=[
             ProbeSlot(
                 name=line.slot,

@@ -1,5 +1,5 @@
 import { classes, SectionHead } from "@/components/editorial";
-import type { Probe, ProbeSlot } from "@/lib/probe-types";
+import type { Probe, ProbeSetting, ProbeSlot } from "@/lib/probe-types";
 
 /** A slot's sentences. What the probe inferred has a dotted underline: a guess the owner hasn't
  * confirmed (docs/beat-probe.md, Playback). */
@@ -50,8 +50,40 @@ export function Answered({ answered }: { answered: Probe["answered"] }) {
   );
 }
 
-/** The beat as understood so far, filling in live. */
-export function Understanding({ slots }: { slots: ProbeSlot[] }) {
+/** The settings no slot holds, one sentence each. A setting the owner didn't choose is marked as
+ * the default (ADR 0053). */
+export function SettingSentences({
+  settings,
+  serif = false,
+}: {
+  settings: ProbeSetting[];
+  serif?: boolean;
+}) {
+  return (
+    <ul className="flex flex-col gap-1">
+      {settings.map((setting) => (
+        <li
+          key={setting.name}
+          className={classes(serif ? "font-serif text-dek" : "text-footnote", "text-pretty")}
+        >
+          {setting.sentence}
+          {setting.chosen ? null : (
+            <span className="font-sans text-footnote text-muted-foreground"> (default)</span>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The beat as understood so far, filling in live, then its settings. */
+export function Understanding({
+  slots,
+  settings,
+}: {
+  slots: ProbeSlot[];
+  settings: ProbeSetting[];
+}) {
   return (
     <section aria-labelledby="understood">
       <SectionHead id="understood" label="What I understand" />
@@ -64,6 +96,14 @@ export function Understanding({ slots }: { slots: ProbeSlot[] }) {
             </dd>
           </div>
         ))}
+        {settings.length > 0 ? (
+          <div className="hairline flex flex-col gap-1 py-3">
+            <dt className="text-kicker uppercase text-muted-foreground">Settings</dt>
+            <dd>
+              <SettingSentences settings={settings} />
+            </dd>
+          </div>
+        ) : null}
       </dl>
     </section>
   );

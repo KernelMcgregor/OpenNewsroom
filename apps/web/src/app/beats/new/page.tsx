@@ -24,6 +24,7 @@ import {
   reactProbe,
   startProbe,
 } from "@/lib/api";
+import { toSend } from "@/lib/beat-settings";
 import { asApiError } from "@/lib/load";
 import type { Probe } from "@/lib/probe-types";
 
@@ -125,8 +126,10 @@ function AddBeat() {
         {id === null && probe === null ? (
           <NameIt
             busy={busy}
-            onStart={(name, text) =>
-              act("Reading your description and drafting the beat", () => startProbe(name, text))
+            onStart={(name, text, settings) =>
+              act("Reading your description and drafting the beat", () =>
+                startProbe(name, text, toSend(settings)),
+              )
             }
           />
         ) : null}
@@ -154,7 +157,7 @@ function AddBeat() {
             <aside className="relative lg:col-span-5">
               <div className="flex flex-col gap-8 lg:absolute lg:inset-0 lg:overflow-y-auto lg:pr-2">
                 <Answered answered={probe.answered} />
-                <Understanding slots={probe.slots} />
+                <Understanding slots={probe.slots} settings={probe.settings} />
               </div>
             </aside>
           </div>
@@ -194,7 +197,7 @@ function AddBeat() {
               />
             </div>
             <aside className="lg:col-span-5">
-              <Understanding slots={probe.slots} />
+              <Understanding slots={probe.slots} settings={probe.settings} />
             </aside>
           </div>
         ) : null}
