@@ -6,7 +6,7 @@ import { BeatSettingsForm } from "@/components/probe/beat-settings-form";
 import { Button } from "@/components/ui/button";
 import { listVoices } from "@/lib/api";
 import type { Voice } from "@/lib/api-types";
-import type { StepSettings } from "@/lib/beat-settings";
+import { type StepSettings, samplesProblem } from "@/lib/beat-settings";
 
 /**
  * Step 1: the beat's name in large serif, the owner's description in their own words, and the
@@ -27,7 +27,8 @@ export function NameIt({
     // Without the presets the probe still decides the voice, so a failed fetch only hides them.
     listVoices().then(setVoices, () => setVoices([]));
   }, []);
-  const ready = name.trim() !== "" && description.trim() !== "";
+  const problem = samplesProblem(settings);
+  const ready = name.trim() !== "" && description.trim() !== "" && problem === null;
   return (
     <form
       className="mt-8 flex max-w-article flex-col gap-8"
@@ -74,9 +75,17 @@ export function NameIt({
         />
       </div>
       <div className="flex items-center gap-4">
-        <Button type="submit" variant="prominent" disabled={!ready || busy}>
+        <Button
+          type="submit"
+          variant="prominent"
+          disabled={!ready || busy}
+          aria-describedby={problem ? "start-problem" : undefined}
+        >
           {busy ? "Reading it…" : "Start"}
         </Button>
+        <p id="start-problem" role="status" className="text-footnote text-muted-foreground">
+          {problem}
+        </p>
       </div>
     </form>
   );

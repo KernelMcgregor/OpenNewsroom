@@ -3,11 +3,21 @@
 import { type ReactNode, useId, useState } from "react";
 import { SectionHead } from "@/components/editorial";
 import { FieldTextarea } from "@/components/field";
+import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import type { Voice } from "@/lib/api-types";
-import { CHANNELS, type Channel, EVERY, type StepSettings, shown } from "@/lib/beat-settings";
+import {
+  CHANNELS,
+  type Channel,
+  CUSTOM,
+  EVERY,
+  MAX_SAMPLES,
+  MIN_SAMPLES,
+  type StepSettings,
+  shown,
+} from "@/lib/beat-settings";
 
 /**
  * The beat's settings on step 1 of Add a beat (docs/beat-settings.md; ADR 0052): grouped, each
@@ -36,7 +46,7 @@ export function BeatSettingsForm({
         <Row
           group
           label="How stories sound"
-          help="A preset is a whole voice, with its own rules and examples. Left to the probe, the voice comes from your description."
+          help="A preset is a whole voice, with its own rules and examples. Your own writing makes one from samples you paste. Left to the probe, the voice comes from your description."
         >
           {(id) => (
             <RadioGroup
@@ -50,9 +60,17 @@ export function BeatSettingsForm({
               {voices.map((v) => (
                 <Choice key={v.slug} id={`${id}-${v.slug}`} value={v.slug} label={v.name} />
               ))}
+              <Choice id={`${id}-custom`} value={CUSTOM} label="Your own writing" />
             </RadioGroup>
           )}
         </Row>
+        {shown(settings, "voice") === CUSTOM ? (
+          <Samples
+            samples={settings.voice_samples ?? []}
+            disabled={disabled}
+            onChange={(samples) => set("voice_samples", samples)}
+          />
+        ) : null}
         {voice ? (
           <p className="py-4 text-footnote text-muted-foreground">
             <span className="font-medium text-foreground">{voice.summary}</span>{" "}
@@ -329,5 +347,73 @@ function StoriesPerDay({
       onBlur={() => setText(String(value))}
       disabled={disabled}
     />
+  );
+}
+
+/** A custom voice's samples (ADR 0057): 2 to 5 pieces of writing the owner likes, pasted. */
+function Samples({
+  samples,
+  disabled,
+  onChange,
+}: {
+  samples: string[];
+  disabled: boolean;
+  onChange: (samples: string[]) => void;
+}) {
+  const boxes =
+    samples.length >= MIN_SAMPLES ? samples : [...samples, "", ""].slice(0, MIN_SAMPLES);
+  const put = (i: number, text: string) => onChange(boxes.map((s, j) => (j === i ? text : s)));
+  const id = useId();
+  return (
+    <div className="hairline flex flex-col gap-4 py-4">
+      <p id={`${id}-hint`} className="text-footnote text-muted-foreground">
+        Paste {MIN_SAMPLES} to {MAX_SAMPLES} pieces of writing you like: your own, or your
+        outlet&apos;s. They show the voice and are never a source, and the fact-check stops a story
+        that copies six words in a row from them.
+      </p>
+      {boxes.map((text, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: the boxes are positions, not items
+        <div key={i} className="flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <label htmlFor={`${id}-${i}`} className="text-body font-medium">
+              Sample {i + 1}
+            </label>
+            {boxes.length > MIN_SAMPLES ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                disabled={disabled}
+                aria-label={`Remove sample ${i + 1}`}
+                onClick={() => onChange(boxes.filter((_, j) => j !== i))}
+              >
+                Remove
+              </Button>
+            ) : null}
+          </div>
+          <FieldTextarea
+            id={`${id}-${i}`}
+            aria-describedby={`${id}-hint`}
+            value={text}
+            rows={4}
+            disabled={disabled}
+            onChange={(event) => put(i, event.target.value)}
+          />
+        </div>
+      ))}
+      {boxes.length < MAX_SAMPLES ? (
+        <div className="flex">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={disabled}
+            onClick={() => onChange([...boxes, ""])}
+          >
+            Add another sample
+          </Button>
+        </div>
+      ) : null}
+    </div>
   );
 }

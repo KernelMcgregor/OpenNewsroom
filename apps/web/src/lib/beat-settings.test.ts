@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { shown, toSend } from "./beat-settings";
+import { CUSTOM, samplesProblem, shown, toSend } from "./beat-settings";
 
 describe("step-1 settings (ADR 0052)", () => {
   it("shows the default until the owner changes it", () => {
@@ -19,5 +19,22 @@ describe("step-1 settings (ADR 0052)", () => {
 
   it("sends neutral when the owner clears the line", () => {
     expect(toSend({ editorial_line: "   " })).toEqual({ editorial_line: "" });
+  });
+
+  it("sends a custom voice's samples, never the marker, and drops samples left behind", () => {
+    const pasted = { voice: CUSTOM, voice_samples: [" One. ", "", "Two."] };
+    expect(toSend(pasted)).toEqual({ voice_samples: ["One.", "Two."] });
+    expect(toSend({ voice: "wire", voice_samples: ["One.", "Two."] })).toEqual({ voice: "wire" });
+  });
+
+  it("says why pasted samples can't start a beat yet", () => {
+    const long = "word ".repeat(40);
+    expect(samplesProblem({ voice: "wire" })).toBeNull();
+    expect(samplesProblem({ voice: CUSTOM, voice_samples: [long, " "] })).toMatch(/at least 2/);
+    expect(samplesProblem({ voice: CUSTOM, voice_samples: ["Short.", "Tiny."] })).toMatch(/60/);
+    expect(samplesProblem({ voice: CUSTOM, voice_samples: [long, "word ".repeat(900)] })).toMatch(
+      /800/,
+    );
+    expect(samplesProblem({ voice: CUSTOM, voice_samples: [long, long] })).toBeNull();
   });
 });
