@@ -22,9 +22,12 @@ _COMBINING = "\u0300-\u036f"  # accents written as a separate mark
 # A word: letters and digits (not "_", which is markdown's emphasis), with any apostrophe,
 # invisible or combining mark inside it kept as part of it, then normalised.
 _WORD = re.compile(rf"(?:[^\W_]|[{_APOSTROPHES}{_INVISIBLE}{_COMBINING}])+")
-# Markdown: an image is blanked whole; a link's brackets and target are, so its text reads in
-# line with the words around it.
-_LINK = re.compile(r"!\[[^\]]*\]\([^)\s]*\)|\[|\]\([^)\s]*\)")
+# Markdown: an image is blanked whole (its alt text is checked on its own); a link's brackets
+# and target are, so its text reads in line with the words around it. A target may hold a
+# title and one level of parentheses: [text](https://x.org/a_(b) "title").
+_TARGET = r"\((?:[^()]|\([^()]*\))*\)"
+_IMAGE = re.compile(rf"!\[([^\]]*)\]{_TARGET}")
+_LINK = re.compile(rf"{_IMAGE.pattern}|\[|\]{_TARGET}")
 _FOLD = str.maketrans({**{c: "'" for c in _APOSTROPHES}, **{c: None for c in _INVISIBLE}})
 
 
@@ -53,6 +56,8 @@ def copied(copy: str, examples: str, evidence: list[str] | None = None) -> list[
         stretch = " ".join(plain[words[i][1] : words[j][2]].split())
         stretches.append(re.sub(r" (?=[,.;:!?])", "", stretch))  # where a link's ] was
         i = j + 1
+    for alt in _IMAGE.finditer(decode(copy)):  # alt text reaches the page too
+        stretches += copied(alt.group(1), examples, evidence)
     return stretches
 
 

@@ -33,6 +33,9 @@ def test_case_punctuation_and_entities_dont_hide_a_copy() -> None:
         "The __bus plan__ passed, but only just.",
         "The bus [plan passed](https://example.org/x), but only just.",  # a link
         "The bus plan ![x](a.png) passed, but only just.",  # an image
+        "The bus [plan](https://example.org (a title)) passed, but only just.",  # a link title
+        'The bus [plan](https://e.org/a_(b) "t") passed, but only just.',  # nested parentheses
+        "A photo: ![The bus plan passed, but only just](a.png)",  # in an image's alt text
         "The bus plan passe\u0301d, but only just.",  # a combining accent
     ):
         assert copied(disguised, EXAMPLES), disguised
