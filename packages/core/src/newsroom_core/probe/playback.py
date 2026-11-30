@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from newsroom_agents.probe import LABELS
+from newsroom_agents.style import voice_fields
 from newsroom_agents.voices import load_voice
 from newsroom_core.probe.profile import FUNNEL, OPTIONAL_SLOTS, SlotName, State, slot
 from newsroom_schema.beat_profile import BeatProfile, Settings
@@ -225,7 +226,21 @@ def setting_lines(profile: BeatProfile) -> list[SettingLine]:
     """The settings no slot holds, in plain words, chosen or at their safe default."""
     s = profile.settings or Settings()
     lines = []
-    if s.voice:
+    custom = profile.custom_voice
+    if custom is not None:
+        fields = voice_fields(custom.style)
+        pov = {"first": "first person", "third": "third person"}.get(fields.point_of_view or "", "")
+        label = {"opinion": "labelled Opinion", "analysis": "labelled Analysis"}.get(
+            fields.opinion or "", ""
+        )
+        still = {"point_of_view": "the point of view", "opinion": "whether it argues"}
+        open_ = " and ".join(still[f] for f in custom.open)
+        detail = ", ".join(p for p in (pov, label, f"{open_} still open" if open_ else "") if p)
+        count = len(s.voice_samples or [])
+        lines.append(SettingLine("voice", f"Stories are written in your own voice, from your "
+                                 f"{count} samples" + (f" ({detail})." if detail else "."),
+                                 True))  # fmt: skip
+    elif s.voice:
         voice = load_voice(s.voice)
         pov = {"first": "first person", "third": "third person"}.get(
             voice.fields.point_of_view or "", ""

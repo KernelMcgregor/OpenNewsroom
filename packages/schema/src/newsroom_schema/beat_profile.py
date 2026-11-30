@@ -3,8 +3,21 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+
+class CustomVoice(BaseModel):
+    """
+    The custom voice drafted from `settings.voice_samples` (ADR 0057): the style sections it adds to style.md, its fingerprint (voice_fingerprint.schema.json, checked in code), and the fields its samples left open, asked about first.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    style: Annotated[str, Field(min_length=1)]
+    fingerprint: dict[str, Any]
+    open: list[Literal["point_of_view", "opinion"]]
 
 
 class Settings(BaseModel):
@@ -14,6 +27,13 @@ class Settings(BaseModel):
     voice: Annotated[str | None, Field(pattern="^[a-z][a-z0-9-]*$")] = None
     """
     A voice preset's slug (prompts/voices/; ADR 0051).
+    """
+    voice_samples: Annotated[
+        list[Annotated[str, StringConstraints(min_length=1, max_length=8000)]] | None,
+        Field(max_length=5, min_length=2),
+    ] = None
+    """
+    A custom voice instead of a preset: 2 to 5 samples of writing the owner likes, drafted into a voice by voice-draft (ADR 0056, ADR 0057). Never with `voice`.
     """
     audience: Annotated[str | None, Field(max_length=300, min_length=1)] = None
     editorial_line: Annotated[str | None, Field(max_length=600)] = None
@@ -396,6 +416,10 @@ class BeatProfile(BaseModel):
     settings: Settings | None = None
     """
     What the owner chose on step 1 of Add a beat (docs/beat-settings.md; ADR 0052). Each key present is the owner's; the beat is made from it over anything the probe inferred. Approval, publishing, auto-write and humanize are never inferred: absent, they take their safe defaults.
+    """
+    custom_voice: CustomVoice | None = None
+    """
+    The custom voice drafted from `settings.voice_samples` (ADR 0057): the style sections it adds to style.md, its fingerprint (voice_fingerprint.schema.json, checked in code), and the fields its samples left open, asked about first.
     """
     fact_source_suggestion: str | None = None
     """

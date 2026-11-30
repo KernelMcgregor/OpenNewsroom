@@ -28,6 +28,7 @@ from newsroom_agents.probe import (
     apply_reaction,
     react_to_source,
 )
+from newsroom_agents.voice_draft import CHOICES, About, choice_for, settle
 from newsroom_core.beatpack import BeatPackError
 from newsroom_core.beats import BeatLibrary
 from newsroom_core.ids import new_story_id, slugify
@@ -44,9 +45,11 @@ from newsroom_core.probe.profile import (
 from newsroom_core.probe.settings import apply_settings, check_settings
 from newsroom_memory.probes import ProbeRow, ProbeStore
 from newsroom_schema import BeatProfile
-from newsroom_schema.beat_profile import Settings
+from newsroom_schema.beat_profile import CustomVoice, Settings
 
 Status = Literal["asking", "reacting", "playback", "confirmed"]
+# A question's mode: the model's three, or "choice", a custom voice's question (ADR 0057).
+QuestionMode = Mode | Literal["choice"]
 # A question written ahead of time for this slot and mode, or None (see ProbeSession.upcoming).
 Ready = Callable[[SlotName, Mode], AskedQuestion | None]
 OPEN_BELOW = 0.3  # under this confidence a guess isn't worth confirming: ask openly
@@ -67,7 +70,7 @@ class UnknownProbe(ProbeError):
 class Question:
     id: str
     slot: SlotName
-    mode: Mode
+    mode: QuestionMode
     text: str
     chips: list[str]
     answer: str | None = None
@@ -159,11 +162,21 @@ class ProbeSession:
             )
         if settings is not None:
             check_settings(settings)  # before a model call: a bad setting costs nothing
+        # A custom voice is drafted first: if its model call fails, nothing else was spent.
+        voice = (
+            prober.draft_voice(settings.voice_samples)
+            if settings and settings.voice_samples
+            else None
+        )
         base = slugify(name)
         if base == "story" and "story" not in name.casefold():  # nothing to make a slug from
             base = "beat"
         profile = apply_settings(prober.draft(name, description, _free_slug(library, base)),
                                  settings)  # fmt: skip
+        if voice is not None:
+            custom = CustomVoice(style=voice.style, open=list(voice.open),
+                                 fingerprint=voice.fingerprint.model_dump(mode="json"))  # fmt: skip
+            profile = profile.model_copy(update={"custom_voice": custom})
         session = cls(
             "pr_" + new_story_id(now)[3:],
             name,
@@ -231,6 +244,8 @@ class ProbeSession:
         question = self.question
         if self.status != "asking" or question is None:
             return None
+        if question.mode == "choice" or len(self._voice_open()) > 1:
+            return None  # a custom voice's questions are code's: nothing to write ahead
         view = self.profile.model_copy(deep=True)
         slot = getattr(view, question.slot)
         # Settled for the guess only (this copy is thrown away): confirmed, and holding
@@ -259,6 +274,14 @@ class ProbeSession:
             return None
         if self.question is not None:
             return self.question
+        voice_open = self._voice_open()
+        if voice_open:  # what the voice's samples left open comes first, in code's words
+            text, chips = CHOICES[voice_open[0]]
+            question = Question(f"q{len(self.questions) + 1}", "audience_voice", "choice", text,
+                                list(chips))  # fmt: skip
+            self.questions.append(question)
+            self._save(now)
+            return question
         name = self._next_slot()
         if name is None:
             self._show_examples(now)
@@ -292,6 +315,11 @@ class ProbeSession:
         question = self.question
         if question is None or question.id != question_id:
             raise ProbeError(f"{question_id} isn't the question waiting for an answer")
+        if question.mode == "choice":  # a custom voice's question, settled here (ADR 0057)
+            self._settle_voice(text)
+            question.answer = text
+            self._save(now)
+            return
         # A tapped quick reply is the model's words: it never vouches for a source.
         typed = text.casefold() not in {chip.casefold() for chip in question.chips}
         self.profile = apply_settings(  # the owner's settings always win (ADR 0052)
@@ -446,11 +474,28 @@ class ProbeSession:
             self.problems.append("No example stories to react to this time: on to the playback.")
         self._save(moment)
 
+    def _voice_open(self) -> list[About]:
+        """The custom voice's fields still to ask about, in order (answering one settles it)."""
+        voice = self.profile.custom_voice
+        return list(voice.open) if voice is not None else []
+
+    def _settle_voice(self, text: str) -> None:
+        voice = self.profile.custom_voice
+        assert voice is not None and voice.open  # a choice question is asked only then
+        about: About = voice.open[0]
+        value = choice_for(about, text)
+        if value is None:
+            raise ProbeError("choose one: " + ", ".join(CHOICES[about][1]))
+        settled = voice.model_copy(update={"style": settle(voice.style, about, value),
+                                           "open": voice.open[1:]})  # fmt: skip
+        self.profile = self.profile.model_copy(update={"custom_voice": settled})
+
     def _next_slot(self) -> SlotName | None:
         """profile.next_slot, leaving out slots already asked about MAX_PER_SLOT times."""
         counts: dict[str, int] = {}
         for q in self.questions:
-            counts[q.slot] = counts.get(q.slot, 0) + 1
+            if q.mode != "choice":  # a voice question leaves the slot's audience to ask about
+                counts[q.slot] = counts.get(q.slot, 0) + 1
         view = self.profile.model_copy(deep=True)
         for name, count in counts.items():
             if count >= MAX_PER_SLOT:

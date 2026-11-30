@@ -67,6 +67,17 @@
       "description": "What the owner chose on step 1 of Add a beat (docs/beat-settings.md; ADR 0052). Each key present is the owner's; the beat is made from it over anything the probe inferred. Approval, publishing, auto-write and humanize are never inferred: absent, they take their safe defaults.",
       "$ref": "#/$defs/Settings"
     },
+    "custom_voice": {
+      "description": "The custom voice drafted from `settings.voice_samples` (ADR 0057): the style sections it adds to style.md, its fingerprint (voice_fingerprint.schema.json, checked in code), and the fields its samples left open, asked about first.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["style", "fingerprint", "open"],
+      "properties": {
+        "style": {"type": "string", "minLength": 1},
+        "fingerprint": {"type": "object"},
+        "open": {"type": "array", "uniqueItems": true, "items": {"enum": ["point_of_view", "opinion"]}}
+      }
+    },
     "fact_source_suggestion": {
       "description": "The fact source the probe suggested: shown to the owner, never connected.",
       "type": "string"
@@ -78,6 +89,7 @@
       "additionalProperties": false,
       "properties": {
         "voice": {"description": "A voice preset's slug (prompts/voices/; ADR 0051).", "type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
+        "voice_samples": {"description": "A custom voice instead of a preset: 2 to 5 samples of writing the owner likes, drafted into a voice by voice-draft (ADR 0056, ADR 0057). Never with `voice`.", "type": "array", "minItems": 2, "maxItems": 5, "items": {"type": "string", "minLength": 1, "maxLength": 8000}},
         "audience": {"type": "string", "minLength": 1, "maxLength": 300},
         "editorial_line": {"description": "The owner's line in their own words; empty for neutral.", "type": "string", "maxLength": 600},
         "single_source_briefs": {"type": "boolean"},

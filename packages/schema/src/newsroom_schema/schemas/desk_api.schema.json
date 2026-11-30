@@ -226,7 +226,7 @@
       "properties": {
         "id": {"type": "string"},
         "slot": {"type": "string", "description": "The profile slot it asks about"},
-        "mode": {"enum": ["open", "confirm", "edge_case"]},
+        "mode": {"enum": ["open", "confirm", "edge_case", "choice"], "description": "choice: pick one of the chips (a custom voice's question, ADR 0057)"},
         "text": {"type": "string"},
         "chips": {"type": "array", "items": {"type": "string"}}
       }

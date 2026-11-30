@@ -250,7 +250,10 @@ id: string
  * The profile slot it asks about
  */
 slot: string
-mode: ("open" | "confirm" | "edge_case")
+/**
+ * choice: pick one of the chips (a custom voice's question, ADR 0057)
+ */
+mode: ("open" | "confirm" | "edge_case" | "choice")
 text: string
 chips: string[]
 }

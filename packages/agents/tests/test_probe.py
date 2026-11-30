@@ -253,8 +253,8 @@ def test_unknown_slots_are_refused() -> None:
 
 def test_slot_names_and_labels_cover_the_profile() -> None:
     # Every field but those kept beside the slots: unverified, the fact source suggestion and the
-    # owner's step-1 settings (ADR 0052).
-    kept = {"unverified", "fact_source_suggestion", "settings"}
+    # owner's step-1 settings (ADR 0052), and the custom voice drafted from them (ADR 0057).
+    kept = {"unverified", "fact_source_suggestion", "settings", "custom_voice"}
     assert set(SLOTS) == set(BeatProfile.model_fields) - kept and set(LABELS) == set(SLOTS)
 
 

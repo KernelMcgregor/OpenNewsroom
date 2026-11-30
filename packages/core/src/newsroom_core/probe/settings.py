@@ -13,6 +13,8 @@ A setting is the owner's word, so it's never asked about or overwritten:
 
 from typing import Any
 
+from newsroom_agents.fingerprint import FingerprintError, build_fingerprint
+from newsroom_agents.voice_draft import VoiceDraftError, check_samples
 from newsroom_agents.voices import load_voice
 from newsroom_core.cron import Cron, CronError
 from newsroom_schema import BeatProfile
@@ -42,6 +44,13 @@ def check_settings(settings: Settings) -> None:
             load_voice(settings.voice)
         except FileNotFoundError:
             problems.append(f"voice: no preset {settings.voice!r}")
+    if settings.voice_samples is not None:
+        if settings.voice is not None:
+            problems.append("voice: a preset or samples, not both")
+        try:  # what voice-draft would refuse, refused before any model call (ADR 0057)
+            build_fingerprint(check_samples(settings.voice_samples))
+        except (VoiceDraftError, FingerprintError) as exc:
+            problems.append(f"voice_samples: {exc}")
     if settings.schedule is not None:
         try:
             Cron.parse(settings.schedule)
@@ -87,13 +96,14 @@ def apply_settings(profile: BeatProfile, settings: Settings | None = None) -> Be
         else:
             partly("volume_cadence", value)
     current = data["audience_voice"].get("value")
-    if "audience" in given or ("voice" in given and current):
-        # A preset is the whole voice (its own sentence in the playback), so the model's guessed
-        # voice lines are dropped rather than kept beside it.
-        voice = [] if "voice" in given else (current or {}).get("voice", [])
+    # A preset, or a custom voice from samples, is the whole voice (its own sentence in the
+    # playback), so the model's guessed voice lines are dropped rather than kept beside it.
+    whole = "voice" in given or "voice_samples" in given
+    if "audience" in given or (whole and current):
+        voice = [] if whole else (current or {}).get("voice", [])
         audience = given["audience"].strip() if "audience" in given else current["audience"]
         value = {"audience": audience, "voice": voice}
-        if "audience" in given and "voice" in given:
+        if "audience" in given and whole:
             confirm("audience_voice", value)
         else:
             partly("audience_voice", value)

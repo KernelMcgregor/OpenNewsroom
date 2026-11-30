@@ -32,6 +32,7 @@ from typing import Any, Literal
 
 from newsroom_agents.models import Models, ModelTask, Untrusted
 from newsroom_agents.prompts import Prompt, load_prompt
+from newsroom_agents.voice_draft import VoiceDraft, VoiceDrafter
 from newsroom_schema import BeatProfile, load_schema
 from newsroom_schema.beat_profile import (
     Evidence,
@@ -232,6 +233,11 @@ class Prober:
     @property
     def prompts(self) -> ProbePrompts:
         return self._prompts
+
+    def draft_voice(self, samples: list[str]) -> VoiceDraft:
+        """A custom voice from the owner's samples (voice-draft, ADR 0056), on the strong model.
+        Its prompt isn't one of the probe's: it has its own evals."""
+        return VoiceDrafter(self._models.strong, load_prompt("voice-draft")).draft(samples)
 
     def draft(self, name: str, description: str, slug: str) -> BeatProfile:
         """A profile from the owner's name and description: inferred where the model could

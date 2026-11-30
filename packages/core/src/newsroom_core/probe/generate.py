@@ -53,11 +53,12 @@ class PackContent:
     # for this, so they're kept in the beat's profile until the first sweep confirms them.
     unverified: tuple[str, ...] = ()
     fact_source_suggestion: str | None = None  # suggested only; never connected
+    voice: dict[str, Any] | None = None  # a custom voice's fingerprint: voice.json (ADR 0057)
 
     def source(self) -> PackSource:
         """The beat's configuration, as a beat row stores it (ADR 0034)."""
         return PackSource(self.beat, self.sources, self.entities, self.style, self.news,
-                          dict(self.templates))  # fmt: skip
+                          dict(self.templates), self.voice)  # fmt: skip
 
 
 def pack_from_profile(profile: BeatProfile) -> PackContent:
@@ -172,9 +173,12 @@ def pack_from_profile(profile: BeatProfile) -> PackContent:
     )
     stated = profile.editorial_line.value if profile.editorial_line.state != "empty" else None
     line = _line(stated or "") or NEUTRAL_LINE  # a blank line is no line: neutral
-    if chosen.voice:
-        # A preset is the whole voice (ADR 0051): its sections, the beat's audience and line.
-        preset = load_voice(chosen.voice).style
+    custom = profile.custom_voice
+    if custom is not None or chosen.voice:
+        # A preset is the whole voice (ADR 0051): its sections, the beat's audience and line. A
+        # custom voice drafted from the owner's samples is one too (ADR 0057), with no banned
+        # phrasings of its own.
+        preset = custom.style if custom is not None else load_voice(chosen.voice or "").style
         style = _sections(
             f"# House style: {_line(name_pitch.display_name)}",
             ("## Audience", _bullets([audience_voice.audience])),
@@ -200,6 +204,7 @@ def pack_from_profile(profile: BeatProfile) -> PackContent:
         display_name=_line(name_pitch.display_name),
         unverified=tuple(dict.fromkeys(unverified)),
         fact_source_suggestion=_line(fact.suggestion) if fact else None,
+        voice=dict(custom.fingerprint) if custom is not None else None,
     )
     try:
         # The checks every beat gets (ADR 0034). The probe never sets data files, so any root does.

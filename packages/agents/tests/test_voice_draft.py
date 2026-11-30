@@ -151,5 +151,36 @@ def test_a_question_that_copies_a_sample_is_asked_in_our_words() -> None:
         {"about": "point_of_view", "text": "You wrote 'the council spent two hours on a bike "
          "lane'. First person?", "chips": ["Yes", "No"]}]}  # fmt: skip
     [question] = drafter(copying)[0].draft(SAMPLES).questions
-    assert "bike lane" not in question.text and question.chips == ("Yes, first person",
-                                                                   "No, third person")  # fmt: skip
+    assert "bike lane" not in question.text and question.chips == ("First person", "Third person")
+
+
+def test_settling_an_open_field_writes_its_line() -> None:
+    from newsroom_agents.voice_draft import settle
+
+    unsure = {**ANSWER, "point_of_view": "mixed", "opinion": "unclear"}
+    voice = drafter(unsure)[0].draft(SAMPLES)
+    assert voice.open == ("point_of_view", "opinion")
+    style = settle(settle(voice.style, "point_of_view", "first"), "opinion", "analysis")
+    fields = voice_fields(style)
+    assert (fields.point_of_view, fields.opinion, fields.formality) == (
+        "first", "analysis", "conversational")  # fmt: skip
+    assert settle(style, "opinion", "none").count("Opinion:") == 1  # replaced, not added
+    assert style_section(style, "Example articles") == "\n\n".join(SAMPLES)
+
+
+@pytest.mark.parametrize(
+    ("about", "answer", "value"),
+    [
+        ("point_of_view", "First person", "first"),
+        ("point_of_view", "third person, please", "third"),
+        ("point_of_view", "First person; Third person", None),
+        ("point_of_view", "whatever you think", None),
+        ("opinion", "Explain without taking sides, labelled Analysis", "analysis"),
+        ("opinion", "just report", "none"),
+        ("opinion", "Argue a view, labelled Opinion; Just report the news", None),
+    ],
+)
+def test_an_answer_settles_one_value_or_none(about: str, answer: str, value: str | None) -> None:
+    from newsroom_agents.voice_draft import choice_for
+
+    assert choice_for(about, answer) == value  # type: ignore[arg-type]

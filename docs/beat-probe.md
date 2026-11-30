@@ -202,7 +202,7 @@ Proposals from "Keeps learning" appear on Today as one row in Needs you ("Sugges
 - `newsroom beat tune <slug>`: re-probe an existing beat.
 - `newsroom beat proposals <slug>`: list, accept or dismiss learned changes.
 
-**API** (desk API, local only like ADR 0031): a probe is a session resource. `POST /probes` (name, description, and the step-1 `settings`; the answer says each setting no slot holds in plain words, ADR 0052, and whether clean stories publish alone, `publishes_alone`, ADR 0053), `GET /probes/{id}` (profile, next question), `POST /probes/{id}/answers`, `GET /probes/{id}/examples`, `POST /probes/{id}/reactions`, `POST /probes/{id}/confirm` (writes the pack), and `GET/POST /beats/{slug}/proposals`.
+**API** (desk API, local only like ADR 0031): a probe is a session resource. `POST /probes` (name, description, and the step-1 `settings`, which may hold a custom voice's `voice_samples`, ADR 0057; the answer says each setting no slot holds in plain words, ADR 0052, and whether clean stories publish alone, `publishes_alone`, ADR 0053), `GET /probes/{id}` (profile, next question), `POST /probes/{id}/answers`, `GET /probes/{id}/examples`, `POST /probes/{id}/reactions`, `POST /probes/{id}/confirm` (writes the pack), and `GET/POST /beats/{slug}/proposals`.
 
 **Data.** The profile schema lives in `packages/schema` as JSON Schema like every other contract: twelve slots, each `{value, state, confidence, evidence[]}`. Probe sessions are stored in the database until confirmed; `profile.yaml` in the pack is the confirmed copy. The probe's prompts live in `prompts/probe/` with evals, like every other prompt.
 
