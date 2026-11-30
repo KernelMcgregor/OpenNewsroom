@@ -23,12 +23,9 @@ class Claim(BaseModel):
     )
     text: Annotated[str, Field(min_length=1)]
     verdict: Literal["pass", "fail", "needs_review"]
-    via: Annotated[
-        list[Annotated[str, StringConstraints(pattern=r"^(data:[a-z0-9_]+/\S+|ev_[A-Za-z0-9]+)$")]],
-        Field(min_length=1),
-    ]
+    via: list[Annotated[str, StringConstraints(pattern=r"^(data:[a-z0-9_]+/\S+|ev_[A-Za-z0-9]+)$")]]
     """
-    What supports the claim: fact-source rows (data:<table>/<key>) and/or evidence ids.
+    What supports the claim: fact-source rows (data:<table>/<key>) and/or evidence ids. At least one for an agent's story; none for a person's, whose claims nothing has checked (ADR 0046).
     """
 
 
@@ -86,9 +83,13 @@ class Story(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    schema_version: Literal[2]
+    schema_version: Literal[3]
     """
-    Version of this story file format.
+    Version of this story file format. 3 adds author and ready_to_write (ADR 0046).
+    """
+    author: Literal["agent", "human"] | None = "agent"
+    """
+    Who wrote the copy: agent (the newsroom's writer, checked by the verifier) or human (a person, via I'll write it; not checked, its claims kept as needs_review). Internal: never shown to readers (ADRs 0038, 0046).
     """
     id: Annotated[str, Field(pattern="^st_[0-7][0-9A-HJKMNP-TV-Z]{25}$")]
     """

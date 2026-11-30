@@ -29,14 +29,17 @@ def load_schema(name: str) -> dict[str, Any]:
 
 
 def upgrade_story(data: dict[str, Any]) -> dict[str, Any]:
-    """A story's frontmatter in the current format (`schema_version: 2`), from any older one.
+    """A story's frontmatter in the current format (`schema_version: 3`), from any older one.
 
-    Version 1 had a required `ai_disclosure` line; version 2 has none (ADR 0038). Stories saved
-    or exported before that still load: the line is dropped and nothing else changes. Returns
-    a new dict; anything that isn't version 1 comes back as it was, for the schema to judge.
+    Version 1 had a required `ai_disclosure` line; version 2 has none (ADR 0038). Version 3 adds
+    `author` (ADR 0046): every story before it was an agent's. Stories saved or exported before
+    still load: the line is dropped and the author set, nothing else changes. Returns a new
+    dict; anything that isn't version 1 or 2 comes back as it was, for the schema to judge.
     """
-    if data.get("schema_version") != 1:
+    version = data.get("schema_version")
+    if version not in (1, 2):
         return data
     upgraded = {key: value for key, value in data.items() if key != "ai_disclosure"}
-    upgraded["schema_version"] = 2
+    upgraded["schema_version"] = 3
+    upgraded.setdefault("author", "agent")
     return upgraded

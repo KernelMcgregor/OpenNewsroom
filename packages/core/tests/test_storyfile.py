@@ -1,5 +1,6 @@
 """Story markdown files: load, validate, save, round-trip."""
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -40,7 +41,7 @@ def test_render_is_idempotent() -> None:
 
 
 def test_a_version_1_file_loads_and_saves_without_its_disclosure(tmp_path: Path) -> None:
-    old = example_text().replace("schema_version: 2\n", "schema_version: 1\n", 1)
+    old = example_text().replace("schema_version: 3\n", "schema_version: 1\n", 1)
     old = old.replace("channels:\n", "ai_disclosure: Drafted with AI agents.\nchannels:\n", 1)
     assert "ai_disclosure" in old and "schema_version: 1" in old
     story = parse_story(old)
@@ -216,3 +217,17 @@ def test_export_writes_by_day_and_slug_and_overwrites_only_its_own_copy(tmp_path
     second = export_story(type(story)(other, story.body), tmp_path)
     assert second != first and second.name.endswith("-2.md")
     assert parse_story(first.read_text()).frontmatter.id == story.frontmatter.id  # untouched
+
+
+def test_only_a_persons_story_has_claims_with_no_sources() -> None:
+    """ADR 0046: a person's claims are kept, checked by nothing; an agent's always cite."""
+    from newsroom_core.storyfile import StoryFileError, parse_story, validate_story
+    from newsroom_schema import Story
+
+    story = parse_story(example_text())
+    claims = [{"text": "Something", "verdict": "needs_review", "via": []}]
+    data = {**story.frontmatter.model_dump(mode="json", exclude_none=True), "claims": claims}
+    with pytest.raises(StoryFileError, match=r"claims\.0\.via"):  # the schema's if/then
+        validate_story(replace(story, frontmatter=Story.model_validate(data)))
+    human = Story.model_validate({**data, "author": "human"})
+    validate_story(replace(story, frontmatter=human))

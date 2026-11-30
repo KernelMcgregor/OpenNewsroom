@@ -1,5 +1,6 @@
 ---
-schema_version: 2
+schema_version: 3
+author: agent
 id: st_01JD8K3Q5Z7X9V2B4N6M8P0R1T
 beat: city-hall
 type: follow_up

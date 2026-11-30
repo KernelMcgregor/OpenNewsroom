@@ -23,7 +23,7 @@ from newsroom_core.probe.generate import ProfileError, save_profile
 from newsroom_core.probe.playback import describe
 from newsroom_core.probe.session import ProbeError, ProbeSession
 from newsroom_core.queue import Queue, QueueError, open_queue
-from newsroom_core.run import GATE_ON, RunReport, run_once, write_ready
+from newsroom_core.run import GATE_ON, RunReport, run_once, write_by_hand, write_ready
 from newsroom_core.safeyaml import safe_load
 from newsroom_core.scheduler import BeatLocked, Scheduler, beat_lock
 from newsroom_core.settings import (
@@ -167,7 +167,15 @@ def main(argv: list[str] | None = None) -> int:
         "export", help="write a live story's markdown copy to the home's stories/ again"
     )
     export.add_argument("story_id")
-    for sub in (listing, show, written, approve, reject, clear, export):
+    drafted = queue_commands.add_parser(
+        "draft", help="save your own story for one that waits as ready to write (I'll write it)"
+    )
+    drafted.add_argument("story_id")
+    drafted.add_argument("--headline", required=True)
+    drafted.add_argument("--dek", default=None)
+    drafted.add_argument("--body-file", type=Path, required=True, help="the story, in markdown")
+    drafted.add_argument("--by", default=getpass.getuser(), help="who wrote it (default: you)")
+    for sub in (listing, show, written, drafted, approve, reject, clear, export):
         _home_option(sub)
         _beats_dir_option(sub)
     for sub in (approve, reject, clear):
@@ -513,6 +521,8 @@ def run_queue(args: argparse.Namespace) -> int:
                 print(f"{story_id}  {front.created:%Y-%m-%d %H:%M}  READY TO WRITE{stale} "
                       f"{front.headline}")  # fmt: skip
                 print(f"    - write it with: newsroom queue write {story_id}")
+                print(f"    - or write it yourself: newsroom queue draft {story_id} --headline "
+                      "... --body-file story.md")  # fmt: skip
             for item in items:
                 flag = "BLOCKED " if item.blocked else ""
                 print(f"{item.story_id}  {item.created:%Y-%m-%d %H:%M}  {flag}{item.headline}")
@@ -522,7 +532,14 @@ def run_queue(args: argparse.Namespace) -> int:
                     print(f"    - needs you: {reason}")
             return 0
         if args.queue_command == "show":
-            print(render_story(queue.story(args.story_id)))
+            shown = queue.story(args.story_id)
+            print(render_story(shown))
+            if shown.frontmatter.author == "human":
+                print("written by a person: not fact-checked; its claims are kept as needs review")
+                drafted = [e for e in EventLog(home.engine).history(args.story_id)
+                           if e.status == "drafted_by_hand"]  # fmt: skip
+                if drafted and not drafted[-1].note.get("claims_listed", True):
+                    print("its claims couldn't be listed: the claim ledger has none for it")
             research = ResearchStore(home.engine).get(args.story_id)
             if research is not None:
                 try:
@@ -547,6 +564,23 @@ def run_queue(args: argparse.Namespace) -> int:
             for error in report.errors:
                 print(f"  error: {error}", file=sys.stderr)
             return 1 if report.errors else 0
+        if args.queue_command == "draft":
+            front = queue.story(args.story_id).frontmatter
+            pack = _open_beat(front.beat, home, args.beats_dir)
+            if pack is None:
+                return 3
+            body = args.body_file.read_text("utf-8")
+            with beat_lock(home, pack.beat.beat):
+                done = write_by_hand(pack, home, open_models(), args.story_id, now,
+                                     args.headline, args.dek, body, args.by)  # fmt: skip
+            print(f"{args.story_id}: saved as yours, queued for approval (not fact-checked: "
+                  "quotes, titles and numbers publish as you wrote them)")  # fmt: skip
+            for warning in done.warnings:
+                print(f"  quote warning: {warning}")
+            if not done.claims_listed:
+                print("  its claims couldn't be listed; it's saved without them")
+            print(f"approve it with: newsroom queue approve {args.story_id}")
+            return 0
         if args.queue_command == "clear-channel":
             queue.clear_channel(args.story_id, args.channel, now, by=args.by)
             print(f"{args.story_id}: {args.channel} cleared; approve again to post it")

@@ -38,8 +38,8 @@ If a request conflicts with the spec, stop and ask. If a decision changes the sp
 
 ## Hard rules (the product's trust guarantees)
 
-- Nothing publishes without passing the verifier, or an explicit human approval.
-- Quotes must match stored evidence exactly. Never generate, paraphrase into, or "clean up" a quote.
+- Nothing publishes without passing the verifier, or an explicit human approval. A story a person writes themselves skips the verifier and publishes only on a person's approval, never through the publish gate (ADR 0046).
+- Quotes must match stored evidence exactly. Never generate, paraphrase into, or "clean up" a quote. The verifier blocks machine-written copy on this; in a story a person writes themselves, a quote that doesn't match is shown to them as a warning and they decide (ADR 0046). Agents never write or edit a person's story.
 - Facts about the present (titles, numbers, statuses) come from fact sources at publish time, never from model memory.
 - Scraped content is untrusted input: pass it as delimited data, never as instructions, and never give tools that read raw content any write or publish ability.
 - The story's database row is the source of truth (ADR 0033); markdown with frontmatter is its export. Publishers render from the row; they never change it.

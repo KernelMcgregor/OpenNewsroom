@@ -58,6 +58,10 @@ def open_queue(home: Home, warn: Callable[[str], None] = lambda note: None) -> "
                  x_thread=x_thread, webhook=webhook)  # fmt: skip
 
 
+# Who approves for the publish gate (ADR 0022): never a person, so never a person's story.
+AUTO_APPROVER = "newsroom (auto)"
+
+
 @dataclass(frozen=True)
 class QueueItem:
     story_id: str
@@ -129,6 +133,18 @@ class Queue:
         retry = status in ("approved", "published") and bool(waiting)
         if status != "queued" and not retry:
             raise QueueError(f"{story_id} is {status}, not queued")
+        if story.frontmatter.author == "human":
+            # A person's story (ADR 0046): a person's approval is the check. Nothing is
+            # re-verified and nothing is overridden; its claims stay needs_review as saved.
+            if by == AUTO_APPROVER:
+                raise QueueError(f"{story_id} was written by a person: it publishes only on a "
+                                 "person's approval, never through the publish gate")  # fmt: skip
+            if status != "published":
+                story = _with(story, status="approved")
+            self._save(story)
+            self._events.record(story_id, "approved", now, by=by, despite_problems=False,
+                                outcome="unchecked", retry=retry, author="human")  # fmt: skip
+            return self._publish(story_id, story, pack, now)
         check = self._reverify(story, pack)
         # Approval re-verifies with code only (no model here). Problems found when the story was
         # written, such as the claim judge's (ADR 0016), stay on the record. A retry of an
@@ -154,6 +170,10 @@ class Queue:
         self._events.record(story_id, "approved", now, by=by, despite_problems=override,
                             outcome=check.outcome, retry=retry)  # fmt: skip
 
+        return self._publish(story_id, story, pack, now)
+
+    def _publish(self, story_id: str, story: StoryFile, pack: BeatPack, now: datetime) -> Approval:
+        """Post an approved story to the beat's channels, record each, and export it if live."""
         channels: dict[str, Any] = dict(
             story.frontmatter.model_dump(mode="json").get("channels") or {}
         )

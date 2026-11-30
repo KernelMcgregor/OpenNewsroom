@@ -254,6 +254,8 @@ Newsroom memory is the headline feature. Every published story and the research 
 
 The verifier runs between draft and publish and can block a story. It checks every claim and quote against stored evidence and the user's data. A story publishes only if every check passes, or if a human approves the flagged items.
 
+**Stories a person writes (ADR 0046).** Everything here is for machine-written copy. A story a person writes themselves, from a story waiting to be written ("I'll write it"), is theirs: it skips the verifier, and it publishes only when a person approves it, never through the publish gate. Its quotes are still matched against stored evidence, and any that don't match are shown to the person as warnings, not blocks; the person decides. Its facts about the present (titles, numbers, statuses) are the person's too: nothing re-reads them against the data. Its claims are extracted (no judge) and kept in the claim ledger as `needs_review`, with no sources, and a later story's consistency check ignores them, so the newsroom never treats them as checked. The story records `author: human`, internally only: like every story it carries no label (ADR 0038). Agents never write or edit a person's story.
+
 **Checks, in order**
 
 1.  **Claim extraction.** Split the draft into atomic factual claims ("the plan cleared committee 7-2", "the vote was moved to March 12").
@@ -321,7 +323,8 @@ The source of truth for every story is its row in the database (ADR 0033), in th
 
 ``` markdown
 ---
-schema_version: 2
+schema_version: 3
+author: agent                  # agent | human (a person wrote it: not fact-checked, ADR 0046)
 id: st_01JD8K...
 beat: city-hall
 type: follow_up                # breaking | follow_up | preview | recap | stat_feature
@@ -418,7 +421,7 @@ Prefer importing these as dependencies over vendoring their code; it avoids lice
 
 ## Editorial control and the always-on newsroom
 
-The newsroom runs on its own by default, and the user steers it like an editor-in-chief: setting the output target, sections, editorial line and approval rules, and assigning stories on demand.
+The newsroom runs on its own by default, and the user steers it like an editor-in-chief: setting the output target, sections, editorial line and approval rules, and assigning stories on demand. On a beat with auto-write off, the user can also write a researched story themselves (ADR 0046; Verification, above).
 
 **Always-on loop.** A cron sweep every 2 to 3 hours finds candidates, researches them and writes them, up to a daily target (for example 10 stories). Each finished story either auto-publishes or lands in the approval queue, per section setting.
 
