@@ -150,3 +150,11 @@ def test_the_profile_lists_what_the_samples_use_most_whatever_the_file_order() -
         "openers": dict(sorted(fp.openers.items()))})  # fmt: skip
     assert profile(shuffled) == profile(fp)
     assert "leans on: so, but" in profile(fp)
+
+
+def test_the_profile_holds_no_sample_text() -> None:
+    from newsroom_agents.fingerprint import profile
+
+    text = profile(build_fingerprint(PLAIN)).casefold()
+    for word in ("council", "parks", "buses", "library", "mayor", "riders", "budget"):
+        assert word not in text
