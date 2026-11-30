@@ -66,6 +66,20 @@ def test_quotes_and_markdown_are_not_the_voice() -> None:
     assert build_fingerprint(marked).words == plain.words + 2 * 3  # "A heading" each, no **
 
 
+def test_a_quote_that_ends_a_sentence_still_ends_it() -> None:
+    from newsroom_agents.fingerprint import _measure
+
+    measured = _measure('The mayor called it "a disaster." The council disagreed. It voted anyway.')
+    assert measured.sentences == [4, 3, 3]
+
+
+def test_a_section_break_is_not_a_dash() -> None:
+    fp = build_fingerprint(["Plain words here. " * 10 + "\n\n---\n\n" + "More plain words. " * 10])
+    assert fp.punctuation.dashes_per_100_words == 0
+    two = build_fingerprint(["It passed -- just. " * 10 + "It passed \u2014 just. " * 10])
+    assert two.punctuation.dashes_per_100_words == round(20 * 100 / two.words, 3)  # each one
+
+
 def test_too_little_writing_makes_no_fingerprint() -> None:
     with pytest.raises(FingerprintError, match="words"):
         build_fingerprint(["Too short. Far too short."])

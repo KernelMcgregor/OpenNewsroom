@@ -22,7 +22,7 @@ import statistics
 from collections import Counter
 from dataclasses import dataclass
 
-from newsroom_agents.quotes import without_quotes
+from newsroom_agents.quotes import decode, quote_spans
 from newsroom_schema.voice_fingerprint import (
     ParagraphLength,
     Punctuation,
@@ -51,6 +51,8 @@ _WEIGHTS = {"sentence_length": 3, "connectors": 3, "punctuation": 2}
 _WORD = re.compile(r"\b[\w']+\b")
 _SENTENCE_END = re.compile(r"(?<=[.!?])[\"')\]]*\s+(?=[\"'(\[]?[A-Z0-9])")
 _PARAGRAPH = re.compile(r"\n\s*\n")
+_QUOTE_ENDING = re.compile(r"([.!?])\W*$")  # a quoted span's own sentence end
+_DASH = re.compile(r"\u2014|(?<!-)--(?!-)")  # an em dash, or two hyphens for one; not a rule
 
 
 class FingerprintError(ValueError):
@@ -156,7 +158,7 @@ def score(copy: str, fingerprint: VoiceFingerprint) -> VoiceScore:
 
 
 def _measure(copy: str) -> _Measured:
-    text = _plain(without_quotes(copy))
+    text = _plain(_unquoted(copy))
     sentences: list[int] = []
     paragraphs: list[int] = []
     openers: list[str] = []
@@ -174,10 +176,25 @@ def _measure(copy: str) -> _Measured:
                      openers, text)  # fmt: skip
 
 
+def _unquoted(copy: str) -> str:
+    """The decoded copy with every quoted span and blockquote line blanked out, by position. A
+    quote that ends its sentence ("...a disaster.") leaves that sentence's end behind, so the
+    sentence around it is still measured as one."""
+    text = decode(copy)
+    chars = list(text)
+    for start, end in quote_spans(text):
+        ending = _QUOTE_ENDING.search(text, start, end)
+        chars[start:end] = " " * (end - start)
+        if ending is not None:
+            chars[end - 1] = ending.group(1)
+    return "".join(chars)
+
+
 def _plain(text: str) -> str:
     """Markdown's marks taken out, so only the prose is measured."""
     text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)  # links keep their words
     text = re.sub(r"^\s{0,3}#{1,6}\s+", "", text, flags=re.MULTILINE)  # headings
+    text = re.sub(r"^\s{0,3}([-*_])(?:\s*\1){2,}\s*$", "", text, flags=re.MULTILINE)  # rules
     text = re.sub(r"^\s*(?:[-*+]|\d+\.)\s+", "", text, flags=re.MULTILINE)  # list marks
     return re.sub(r"(\*\*|__|\*|_)(?=\S)(.+?)(?<=\S)\1", r"\2", text)  # bold, italics
 
@@ -194,7 +211,7 @@ def _punctuation(text: str, sentences: int, words: int) -> Punctuation:
         colons_per_100_words=round(text.count(":") * per_100, 3),
         semicolons_per_100_words=round(text.count(";") * per_100, 3),
         parentheticals_per_100_words=round(text.count("(") * per_100, 3),
-        dashes_per_100_words=round((text.count("—") + text.count("--")) * per_100, 3),
+        dashes_per_100_words=round(len(_DASH.findall(text)) * per_100, 3),
         questions_per_100_words=round(text.count("?") * per_100, 3),
     )
 
