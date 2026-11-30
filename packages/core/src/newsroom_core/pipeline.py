@@ -30,7 +30,7 @@ from newsroom_agents.corroborate import Corroborates
 from newsroom_agents.desk import Coverage, Desk, DeskDecision, check_decision
 from newsroom_agents.extractor import ClaimExtractor
 from newsroom_agents.fingerprint import score
-from newsroom_agents.humanize import Humanizer, draft_copy
+from newsroom_agents.humanize import Humanizer, draft_copy, voice_copy
 from newsroom_agents.judge import WritingJudge
 from newsroom_agents.models import Model, ModelError, ModelUnavailable
 from newsroom_agents.outline import Outline, Outliner, check_quotes
@@ -389,8 +389,8 @@ class Pipeline:
         after = detect(draft_copy(done.draft))
         # The draft as it was stays on the record, so what humanize changed can be seen.
         voiced = {} if voice is None else {
-            "voice_before": score(draft_copy(draft), voice).total,
-            "voice_after": score(draft_copy(done.draft), voice).total,
+            "voice_before": score(voice_copy(draft), voice).total,
+            "voice_after": score(voice_copy(done.draft), voice).total,
         }  # fmt: skip
         self.events.record(story_id, "humanized", now, level=tells.pass_, before=tells.score,
                            after=after.score, headline=done.draft.headline,

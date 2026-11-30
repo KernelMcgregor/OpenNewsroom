@@ -105,13 +105,17 @@ def guard(draft: Draft, rewrite: Draft) -> str | None:
 def drift(draft: Draft, rewrite: Draft, fingerprint: VoiceFingerprint) -> str | None:
     """Why a rewrite moved too far from the beat's voice, or None: it may lose at most
     MAX_DRIFT points of the fingerprint score against the draft (ADR 0058)."""
-    was, now = (
-        score(draft_copy(draft), fingerprint).total,
-        score(draft_copy(rewrite), fingerprint).total,
-    )
+    was = score(voice_copy(draft), fingerprint).total
+    now = score(voice_copy(rewrite), fingerprint).total
     if was - now > MAX_DRIFT:
         return f"moved away from the beat's voice: fingerprint score {was} to {now}"
     return None
+
+
+def voice_copy(draft: Draft) -> str:
+    """The draft as the fingerprint scores it: headline, dek and body as paragraphs of their
+    own, so a headline with no full stop isn't read as the start of the dek's first sentence."""
+    return f"{draft.headline}\n\n{draft.dek}\n\n{draft.body}"
 
 
 def draft_copy(draft: Draft) -> str:

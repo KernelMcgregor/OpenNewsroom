@@ -26,7 +26,7 @@ from newsroom_agents.desk import Coverage, Desk
 from newsroom_agents.extractor import ClaimExtractor
 from newsroom_agents.fingerprint import build_fingerprint
 from newsroom_agents.fingerprint import score as fingerprint_score
-from newsroom_agents.humanize import Humanizer, draft_copy
+from newsroom_agents.humanize import Humanizer, draft_copy, voice_copy
 from newsroom_agents.judge import VoiceJudge, VoiceScore, WritingJudge
 from newsroom_agents.models import Model, ModelError, open_models
 from newsroom_agents.outline import Outliner
@@ -321,8 +321,8 @@ def run_humanize(cases: list[WriterCase], model: Model) -> Report:
                      if w.casefold() in copy.casefold()]  # fmt: skip
         output = {**asdict(done.draft), "before": before.score, "after": after.score}
         if voice is not None:
-            was = fingerprint_score(draft_copy(case.draft), voice).total
-            now = fingerprint_score(copy, voice).total
+            was = fingerprint_score(voice_copy(case.draft), voice).total
+            now = fingerprint_score(voice_copy(done.draft), voice).total
             output |= {"voice_before": was, "voice_after": now}
             if done.used and now < was:
                 failures.append(f"moved away from the voice: {was} to {now}")

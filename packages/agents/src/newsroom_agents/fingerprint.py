@@ -234,8 +234,8 @@ def profile(fingerprint: VoiceFingerprint) -> str:
     openers = ", ".join(o for o, _ in by_count[:5]) or "none in particular"
     return "\n".join((
         f"Measured from {fp.samples} samples, {fp.words} words.",
-        f"- Sentence length: about {s.mean:g} words on average (spread {s.std:g}; half under "
-        f"{s.p50}; three in four under {s.p75}). Keep sentences under about "
+        f"- Sentence length: about {s.mean:g} words on average (spread {s.std:g}; half at or "
+        f"under {s.p50}; three in four at or under {s.p75}). Keep sentences under about "
         f"{round(s.p75 * 1.5)} words.",
         f"- Paragraph length: about {fp.paragraph_length.mean:g} words.",
         f"- Commas: about {p.commas_per_sentence:g} per sentence.",
