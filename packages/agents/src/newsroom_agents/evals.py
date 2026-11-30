@@ -368,8 +368,39 @@ def run_voice_judge(cases: list[VoiceJudgeCase], model: Model) -> Report:
 VOICE_BRIEFS = ("city-hall/council-vote-preview", "city-hall/vote-delayed")
 # The voice judge's mean per preset (ADR 0051), and the news judge's line score for each draft.
 VOICE_MIN_MEAN, VOICE_MIN_LINE = 4.0, 3
-# "I" is upper case only; the rest in any case ("My view", "me").
-_FIRST_PERSON = re.compile(r"\b(?:I|I'm|I've|I'd|I'll|(?i:me|my|mine|myself))\b")
+# "I" is upper case; the rest lower or title case ("My view"), never all caps ("ME", Maine).
+_FIRST_PERSON = re.compile(r"\b(?:I|I'm|I've|I'd|I'll|[Mm]e|[Mm]y|[Mm]ine|[Mm]yself)\b")
+# Words a Roman numeral "I" follows: "Phase I", "World War I", "Title I".
+_NUMERAL_BEFORE = frozenset(
+    [
+        "phase",
+        "war",
+        "part",
+        "title",
+        "stage",
+        "section",
+        "chapter",
+        "act",
+        "volume",
+        "level",
+        "grade",
+        "class",
+        "type",
+        "schedule",
+        "round",
+    ]
+)
+
+
+def _first_person(text: str) -> bool:
+    """Whether the writer speaks as I/me/my, not counting a Roman numeral "I"."""
+    for match in _FIRST_PERSON.finditer(text):
+        if match.group(0) == "I":
+            before = text[: match.start()].split()
+            if before and before[-1].strip(",.;:").casefold() in _NUMERAL_BEFORE:
+                continue
+        return True
+    return False
 
 
 def run_voices(
@@ -434,7 +465,7 @@ def run_voices(
                 expect.pop("lede_contains", None)  # a column may open with its view
             failures += _writer_failures(draft, replace(case, brief=brief, expect=expect))
             own = _unquoted_copy(f"{draft.headline}\n{draft.dek}\n{draft.body}")
-            first = bool(_FIRST_PERSON.search(own))
+            first = _first_person(own)
             if fields is not None and fields.point_of_view == "first" and not first:
                 failures.append("a first-person voice wrote no first person")
             if fields is not None and fields.point_of_view == "third" and first:

@@ -416,3 +416,11 @@ def test_the_voice_judge_cases_load_and_check_a_range() -> None:
     )
     failed = {r.name for r in report.results if not r.passed}
     assert failed == {"columnist-as-wire", "wire-as-columnist"}  # mismatches must score low
+
+
+def test_first_person_ignores_roman_numerals_and_capitals() -> None:
+    from newsroom_agents.evals import _first_person
+
+    assert not _first_person("Phase I of the plan begins in World War I territory, Title I says.")
+    assert not _first_person("Officials in ME said the route opens in March.")
+    assert _first_person("My view is simple.") and _first_person("Then I went to the hearing.")
