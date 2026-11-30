@@ -334,3 +334,24 @@ def test_a_ready_question_that_no_longer_fits_is_not_used(start: Start) -> None:
         ready=lambda slot, mode: None,  # the guess was for another slot: ask afresh
     )
     assert second is not None and second.text == "About audience_voice?"
+
+
+def test_settings_on_step_1_are_the_owners_and_survive_the_models_updates(home: Home) -> None:
+    """ADR 0052: chosen slots are never asked, and a model update never undoes the owner's
+    fields (the playback edit is tested in test_probe_settings)."""
+    from newsroom_schema.beat_profile import Settings
+
+    model = ScriptedModel({"probe.draft": [_guesses(0.5, **FULL)], "probe.ask": _question,
+                           "probe.update": [_guesses(0.9, volume_cadence={
+                               "max_stories_per_day": 2, "schedule": "0 * * * *",
+                               "fast_lane": True})]})  # fmt: skip
+    settings = Settings(editorial_line="Fighter-first", max_stories_per_day=12, approval="queue")
+    session = ProbeSession.start(ProbeStore(home.engine), BeatLibrary(home),
+                                 Prober(Models(model, model)), "Cage Notes", "UFC news", NOW,
+                                 settings=settings)  # fmt: skip
+    assert session.profile.editorial_line.state == "confirmed"
+    question = session.next_question()
+    assert question is not None and question.slot != "editorial_line"
+    session.answer(question.id, "Yes", NOW)
+    cadence = session.profile.volume_cadence.value
+    assert cadence is not None and cadence.max_stories_per_day == 12  # the owner's, kept

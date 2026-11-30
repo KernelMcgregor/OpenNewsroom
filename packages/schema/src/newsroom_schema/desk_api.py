@@ -291,43 +291,15 @@ class ProbeAnswered(BaseModel):
     answer: str
 
 
-class Probe(BaseModel):
-    """
-    A beat probe session (ADR 0035, ADR 0036): asking questions, reacting to example stories, then the playback, then confirmed into a beat.
-    """
-
+class ProbeSetting(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    id: str
-    name: str
-    description: str
-    status: Literal["asking", "reacting", "playback", "confirmed"]
-    asked: Annotated[int, Field(ge=0)]
+    name: Literal["voice", "auto_write", "humanize", "approval", "publish"]
+    sentence: str
+    chosen: bool
     """
-    Questions answered so far
-    """
-    max_questions: Annotated[int, Field(ge=0)]
-    question: ProbeQuestion | None
-    """
-    The question waiting for an answer; null outside asking
-    """
-    answered: list[ProbeAnswered]
-    """
-    The questions answered so far, oldest first, with the owner's answers
-    """
-    examples: list[ProbeExample]
-    """
-    The example stories to react to; empty outside reacting
-    """
-    slots: list[ProbeSlot]
-    beat: str | None
-    """
-    The beat's slug, once confirmed
-    """
-    problems: list[str]
-    """
-    Why the last step fell short: a confirm that didn't save the beat, or no example stories to show
+    The owner's choice; false: the safe default
     """
 
 
@@ -451,6 +423,50 @@ class WriteRequest(BaseModel):
     outline: Outline | None = None
     """
     A person's edit of the stored outline; the stored one when absent
+    """
+
+
+class Probe(BaseModel):
+    """
+    A beat probe session (ADR 0035, ADR 0036): asking questions, reacting to example stories, then the playback, then confirmed into a beat.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: str
+    name: str
+    description: str
+    status: Literal["asking", "reacting", "playback", "confirmed"]
+    asked: Annotated[int, Field(ge=0)]
+    """
+    Questions answered so far
+    """
+    max_questions: Annotated[int, Field(ge=0)]
+    question: ProbeQuestion | None
+    """
+    The question waiting for an answer; null outside asking
+    """
+    answered: list[ProbeAnswered]
+    """
+    The questions answered so far, oldest first, with the owner's answers
+    """
+    examples: list[ProbeExample]
+    """
+    The example stories to react to; empty outside reacting
+    """
+    slots: list[ProbeSlot]
+    settings: list[ProbeSetting]
+    """
+    The step-1 settings no slot holds (ADR 0052), in plain words
+    """
+    beat: str | None
+    """
+    The beat's slug, once confirmed
+    """
+    problems: list[str]
+    """
+    Why the last step fell short: a confirm that didn't save the beat, or no example stories to show
     """
 
 

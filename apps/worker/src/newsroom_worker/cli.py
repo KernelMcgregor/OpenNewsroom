@@ -44,6 +44,7 @@ from newsroom_memory.probes import ProbeStore
 from newsroom_memory.research import Research, ResearchStore
 from newsroom_memory.usage import UsageLedger
 from newsroom_schema import BeatProfile
+from newsroom_schema.beat_profile import Settings
 
 # Research older than this is marked stale: facts about the present move (ADR 0044).
 STALE = timedelta(hours=24)
@@ -92,6 +93,56 @@ def main(argv: list[str] | None = None) -> int:
         "--offline",
         action="store_true",
         help="no trial sweep for example stories: hypothetical examples only",
+    )
+    # The step-1 settings (ADR 0052): each one given is yours, and never asked about.
+    chosen = probe.add_argument_group("settings (each one you give is yours, never asked about)")
+    chosen.add_argument("--voice", help="a voice preset (see: newsroom voices list)")
+    chosen.add_argument("--audience", help="who the stories are for")
+    chosen.add_argument(
+        "--line", dest="editorial_line", help='the editorial line in your words; "" for neutral'
+    )
+    chosen.add_argument(
+        "--single-source-briefs",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="one medium-trust outlet makes a short story",
+    )
+    chosen.add_argument(
+        "--auto-write",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="write stories straight after research (default) or wait",
+    )
+    chosen.add_argument(
+        "--humanize",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="a line edit for drafts with AI tells (default on)",
+    )
+    chosen.add_argument(
+        "--every",
+        dest="schedule",
+        help='full sweeps: hours (1, 3, 6, 12) or a cron, e.g. "0 */3 * * *"',
+    )
+    chosen.add_argument("--stories-per-day", dest="max_stories_per_day", type=int)
+    chosen.add_argument(
+        "--fast-lane",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="poll the watchlist between sweeps",
+    )
+    chosen.add_argument(
+        "--approval",
+        choices=["queue", "auto_after_checks"],
+        help="queue: you approve everything (default); auto_after_checks: "
+        "clean stories publish on their own",
+    )
+    chosen.add_argument(
+        "--channel",
+        dest="publish",
+        action="append",
+        choices=["site_markdown", "x_thread", "webhook"],
+        help="where approved stories go; repeat for more (default: site)",
     )
     for sub in (listed_beats, imported, exported, removed, probe):
         _home_option(sub)
@@ -716,6 +767,23 @@ def run_beat_command(args: argparse.Namespace) -> int:
         home.engine.dispose()
 
 
+SETTING_ARGS = ("voice", "audience", "editorial_line", "single_source_briefs", "auto_write",
+                "humanize", "schedule", "max_stories_per_day", "fast_lane", "approval",
+                "publish")  # fmt: skip
+
+
+def _probe_settings(args: argparse.Namespace) -> Settings | None:
+    """The settings flags given (ADR 0052); "--every 3" means every 3 hours."""
+    given = {k: getattr(args, k) for k in SETTING_ARGS if getattr(args, k, None) is not None}
+    schedule = given.get("schedule")
+    if schedule is not None and schedule.strip().isdigit():
+        hours = int(schedule)
+        if not 1 <= hours <= 23:
+            raise ValueError("--every takes 1 to 23 hours, or a cron")
+        given["schedule"] = f"0 */{hours} * * *" if hours > 1 else "0 * * * *"
+    return Settings.model_validate(given) if given else None
+
+
 def run_probe(args: argparse.Namespace) -> int:
     """`newsroom beat probe`: the beat probe's loop in the terminal (ADR 0035, ADR 0036), or a
     beat saved from a profile file with no questions. The same session the desk's web UI
@@ -730,8 +798,8 @@ def run_probe(args: argparse.Namespace) -> int:
             return _probe_from_file(library, args.from_profile)
         prober = Prober(open_models())
         session = ProbeSession.start(ProbeStore(home.engine), library, prober, args.name,
-                                     args.description,
-                                     sweep=DryRun(offline=args.offline))  # fmt: skip
+                                     args.description, sweep=DryRun(offline=args.offline),
+                                     settings=_probe_settings(args))  # fmt: skip
         print(f"{session.id}: drafted from your description. Answer in a word, a number, or "
               "your own words; 'enough' stops the questions.")  # fmt: skip
         while session.status in ("asking", "reacting"):

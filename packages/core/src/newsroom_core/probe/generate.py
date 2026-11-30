@@ -7,10 +7,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from newsroom_agents.style import style_section
+from newsroom_agents.voices import load_voice
 from newsroom_core.beatpack import BeatPack, BeatPackError, PackSource, build_pack
 from newsroom_core.beats import BeatLibrary
 from newsroom_core.probe.profile import REQUIRED_SLOTS, has_value, slot
-from newsroom_schema.beat_profile import BeatProfile
+from newsroom_schema.beat_profile import BeatProfile, Settings
 
 # Never inferred (docs/beat-probe.md): every story waits for a person until the owner says so.
 APPROVAL = "queue"
@@ -86,6 +88,9 @@ def pack_from_profile(profile: BeatProfile) -> PackContent:
 
     kinds = {e.kind for e in entities}
     thin = profile.thin_sourcing.value
+    # The owner's step-1 choices (ADR 0052). Approval, publishing, auto-write and humanize are
+    # never inferred: without a setting they keep their safe defaults.
+    chosen = profile.settings or Settings()
     beat: dict[str, Any] = {
         "beat": name_pitch.slug,
         "name": _line(name_pitch.display_name),
@@ -95,13 +100,17 @@ def pack_from_profile(profile: BeatProfile) -> PackContent:
         "max_stories_per_day": cadence.max_stories_per_day,
         "thread_kinds": [k for k in THREAD_KINDS if k in kinds],
         "single_source_briefs": thin.single_source_briefs if thin else False,
-        "approval": APPROVAL,
+        "approval": chosen.approval or APPROVAL,
         "sources": "sources.yaml",
         "entities": "entities.yaml",
         "style": "style.md",
         "budget": dict(DEFAULT_BUDGET),
-        "publish": list(PUBLISH),
+        "publish": list(chosen.publish or PUBLISH),
     }
+    writing = {k: v for k, v in (("auto_write", chosen.auto_write),
+                                 ("humanize", chosen.humanize)) if v is not None}  # fmt: skip
+    if writing:
+        beat["writing"] = writing
 
     # Trust feeds corroboration, so high trust needs the user's own say-so about that source: it
     # names one of the user's answers in this slot. The caller builds answer evidence from the
@@ -163,12 +172,23 @@ def pack_from_profile(profile: BeatProfile) -> PackContent:
     )
     stated = profile.editorial_line.value if profile.editorial_line.state != "empty" else None
     line = _line(stated or "") or NEUTRAL_LINE  # a blank line is no line: neutral
-    style = _sections(
-        f"# House style: {_line(name_pitch.display_name)}",
-        ("## Audience", _bullets([audience_voice.audience])),
-        ("## Voice", _bullets(audience_voice.voice)),
-        ("## Editorial line", _bullets([line])),
-    )
+    if chosen.voice:
+        # A preset is the whole voice (ADR 0051): its sections, the beat's audience and line.
+        preset = load_voice(chosen.voice).style
+        style = _sections(
+            f"# House style: {_line(name_pitch.display_name)}",
+            ("## Audience", _bullets([audience_voice.audience])),
+            *((f"## {name}", style_section(preset, name).splitlines())
+              for name in ("Voice", "Rules", "Banned phrasings", "Example articles")),
+            ("## Editorial line", _bullets([line])),
+        )  # fmt: skip
+    else:
+        style = _sections(
+            f"# House style: {_line(name_pitch.display_name)}",
+            ("## Audience", _bullets([audience_voice.audience])),
+            ("## Voice", _bullets(audience_voice.voice)),
+            ("## Editorial line", _bullets([line])),
+        )
     fact = profile.fact_source.value if profile.fact_source.state != "empty" else None
     content = PackContent(
         beat=beat,

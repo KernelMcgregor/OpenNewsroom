@@ -5,10 +5,12 @@ text only."""
 
 import re
 from dataclasses import dataclass
+from typing import Literal
 
 from newsroom_agents.probe import LABELS
+from newsroom_agents.voices import load_voice
 from newsroom_core.probe.profile import FUNNEL, OPTIONAL_SLOTS, SlotName, State, slot
-from newsroom_schema.beat_profile import BeatProfile
+from newsroom_schema.beat_profile import BeatProfile, Settings
 
 MAX_NAMES = 8  # entities named in a sentence before "and N more"
 TYPE_NAMES = {
@@ -117,7 +119,9 @@ def _value_sentences(p: BeatProfile, name: SlotName) -> list[str]:
         voice = p.audience_voice.value
         assert voice is not None
         out = [f"Written for {_end(_lower_first(voice.audience))}"]
-        if voice.voice:
+        if p.settings is not None and p.settings.voice:
+            out.append(f"Voice: the {load_voice(p.settings.voice).name} preset.")
+        elif voice.voice:
             out.append(f"Voice: {_end('; '.join(_line(v) for v in voice.voice))}")
         return out
     cadence = p.volume_cadence.value
@@ -203,3 +207,54 @@ def _lower_first(text: str) -> str:
     if len(line) > 1 and line[0].isupper() and line[1].islower():
         return line[0].lower() + line[1:]
     return line
+
+
+@dataclass(frozen=True)
+class SettingLine:
+    """A step-1 setting that belongs to no slot (ADR 0052), as the playback says it."""
+
+    name: Literal["voice", "auto_write", "humanize", "approval", "publish"]
+    sentence: str
+    chosen: bool  # the owner's, or the safe default
+
+
+CHANNELS = {"site_markdown": "the site", "x_thread": "an X thread", "webhook": "the webhook"}
+
+
+def setting_lines(profile: BeatProfile) -> list[SettingLine]:
+    """The settings no slot holds, in plain words, chosen or at their safe default."""
+    s = profile.settings or Settings()
+    lines = []
+    if s.voice:
+        voice = load_voice(s.voice)
+        pov = {"first": "first person", "third": "third person"}.get(
+            voice.fields.point_of_view or "", ""
+        )
+        label = {"opinion": "labelled Opinion", "analysis": "labelled Analysis"}.get(
+            voice.fields.opinion or "", ""
+        )
+        detail = ", ".join(p for p in (pov, label) if p)
+        lines.append(SettingLine("voice", f"Stories are written in the {voice.name} voice"
+                                 + (f" ({detail})." if detail else "."), True))  # fmt: skip
+    else:
+        lines.append(SettingLine("voice", "The voice comes from the description and answers.",
+                                 False))  # fmt: skip
+    auto = s.auto_write is not False
+    lines.append(SettingLine("auto_write", "Stories are written as soon as they're researched."
+                             if auto else "Stories stop after their research and outline, and "
+                             "wait for you to write them or say Write article.",
+                             s.auto_write is not None))  # fmt: skip
+    humanize = s.humanize is not False
+    lines.append(SettingLine("humanize", "Drafts with AI tells get a line edit before checking."
+                             if humanize else "Drafts go to the fact-check as written, with no "
+                             "line edit.", s.humanize is not None))  # fmt: skip
+    gate = s.approval == "auto_after_checks"
+    lines.append(SettingLine("approval", "Clean, well-sourced stories publish on their own; you "
+                             "approve the rest." if gate else "Every story waits for your "
+                             "approval.", s.approval is not None))  # fmt: skip
+    channels = [CHANNELS.get(c, c) for c in (s.publish or ["site_markdown"])]
+    joined = (
+        channels[0] if len(channels) == 1 else ", ".join(channels[:-1]) + " and " + channels[-1]
+    )
+    lines.append(SettingLine("publish", f"Approved stories go to {joined}.", s.publish is not None))
+    return lines

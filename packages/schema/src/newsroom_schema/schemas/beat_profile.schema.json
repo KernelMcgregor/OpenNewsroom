@@ -63,12 +63,33 @@
         "type": "string"
       }
     },
+    "settings": {
+      "description": "What the owner chose on step 1 of Add a beat (docs/beat-settings.md; ADR 0052). Each key present is the owner's; the beat is made from it over anything the probe inferred. Approval, publishing, auto-write and humanize are never inferred: absent, they take their safe defaults.",
+      "$ref": "#/$defs/Settings"
+    },
     "fact_source_suggestion": {
       "description": "The fact source the probe suggested: shown to the owner, never connected.",
       "type": "string"
     }
   },
   "$defs": {
+    "Settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "voice": {"description": "A voice preset's slug (prompts/voices/; ADR 0051).", "type": "string", "pattern": "^[a-z][a-z0-9-]*$"},
+        "audience": {"type": "string", "minLength": 1, "maxLength": 300},
+        "editorial_line": {"description": "The owner's line in their own words; empty for neutral.", "type": "string", "maxLength": 600},
+        "single_source_briefs": {"type": "boolean"},
+        "auto_write": {"type": "boolean"},
+        "humanize": {"type": "boolean"},
+        "schedule": {"description": "When full sweeps run, as a 5-field cron.", "type": "string", "minLength": 9, "maxLength": 60},
+        "max_stories_per_day": {"type": "integer", "minimum": 1, "maximum": 50},
+        "fast_lane": {"type": "boolean"},
+        "approval": {"enum": ["queue", "auto_after_checks"]},
+        "publish": {"type": "array", "items": {"enum": ["site_markdown", "x_thread", "webhook"]}, "minItems": 1, "uniqueItems": true}
+      }
+    },
     "State": {
       "description": "empty: nothing known. inferred: drafted from the description or a reaction. asked: answered in a question. confirmed: the user confirmed it.",
       "enum": [
@@ -97,7 +118,8 @@
             "description",
             "answer",
             "reaction",
-            "decision"
+            "decision",
+            "setting"
           ]
         },
         "ref": {

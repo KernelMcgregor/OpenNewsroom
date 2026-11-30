@@ -32,6 +32,7 @@ ProbeSlot?: ProbeSlot
 ProbeExample?: ProbeExample
 ProbeAnswered?: ProbeAnswered
 Probe?: Probe
+ProbeSetting?: ProbeSetting
 SettingOption?: SettingOption
 SettingField?: SettingField
 SettingGroup?: SettingGroup
@@ -333,6 +334,10 @@ answered: ProbeAnswered[]
 examples: ProbeExample[]
 slots: ProbeSlot[]
 /**
+ * The step-1 settings no slot holds (ADR 0052), in plain words
+ */
+settings: ProbeSetting[]
+/**
  * The beat's slug, once confirmed
  */
 beat: (string | null)
@@ -340,6 +345,14 @@ beat: (string | null)
  * Why the last step fell short: a confirm that didn't save the beat, or no example stories to show
  */
 problems: string[]
+}
+export interface ProbeSetting {
+name: ("voice" | "auto_write" | "humanize" | "approval" | "publish")
+sentence: string
+/**
+ * The owner's choice; false: the safe default
+ */
+chosen: boolean
 }
 /**
  * One choice for a setting of kind choice.

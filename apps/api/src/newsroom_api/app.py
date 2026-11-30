@@ -56,9 +56,10 @@ from newsroom_core.beats import BeatLibrary
 from newsroom_core.home import Home
 from newsroom_core.pipeline import quote_warnings
 from newsroom_core.probe.examples import DryRun, Example, Sweep
-from newsroom_core.probe.playback import describe
+from newsroom_core.probe.playback import describe, setting_lines
 from newsroom_core.probe.profile import MAX_QUESTIONS
 from newsroom_core.probe.session import ProbeError, ProbeSession, Ready, UnknownProbe
+from newsroom_core.probe.settings import SettingsError as BeatSettingsError
 from newsroom_core.queue import Queue, QueueError, open_queue
 from newsroom_core.run import GATE_ON, write_by_hand, write_ready
 from newsroom_core.scheduler import BeatLocked, beat_lock
@@ -77,6 +78,7 @@ from newsroom_memory.evidence import EvidenceStore
 from newsroom_memory.ledger import StoredStory, StoryLedger
 from newsroom_memory.probes import ProbeStore
 from newsroom_memory.research import ResearchStore
+from newsroom_schema.beat_profile import Settings as BeatSettings
 from newsroom_schema.desk_api import (
     Approval,
     Beat,
@@ -89,6 +91,7 @@ from newsroom_schema.desk_api import (
     ProbeAnswered,
     ProbeExample,
     ProbeQuestion,
+    ProbeSetting,
     ProbeSlot,
     QuoteCheck,
     Rejection,
@@ -130,6 +133,8 @@ class RejectRequest(BaseModel):
 class ProbeStart(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     description: str = Field(default="", max_length=4000)
+    # The owner's step-1 choices (ADR 0052); each key present is theirs.
+    settings: BeatSettings | None = None
 
 
 class ProbeAnswer(BaseModel):
@@ -496,10 +501,13 @@ def create_app(
     def start_probe(request: ProbeStart) -> Probe:
         """Draft a profile from the owner's name and description, with the first question."""
         with probe_step():
-            session = ProbeSession.start(
-                probes, library, prober(), request.name, request.description,
-                sweep=examples_sweep,
-            )  # fmt: skip
+            try:
+                session = ProbeSession.start(
+                    probes, library, prober(), request.name, request.description,
+                    sweep=examples_sweep, settings=request.settings,
+                )  # fmt: skip
+            except BeatSettingsError as exc:
+                raise HTTPException(422, "; ".join(exc.problems)) from exc
         try:
             with probe_step():
                 session.next_question()
@@ -690,6 +698,10 @@ def _probe(session: ProbeSession, problems: list[str] | None = None) -> Probe:
             chips=list(question.chips),
         ),
         examples=[_example(e) for e in session.examples] if session.status == "reacting" else [],
+        settings=[
+            ProbeSetting(name=line.name, sentence=line.sentence, chosen=line.chosen)
+            for line in setting_lines(session.profile)
+        ],
         slots=[
             ProbeSlot(
                 name=line.slot,

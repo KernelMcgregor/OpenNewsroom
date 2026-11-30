@@ -64,7 +64,9 @@ The probe works toward one fixed target, the beat profile: twelve slots, each ma
 | 11 | Thin-sourcing tolerance | no | Allow single-source briefs from trusted reporters | `beat.yaml` (`single_source_briefs`) |
 | 12 | Fact source | no | A results and records CSV or database | `beat.yaml` (`data_connector`), suggested only |
 
-Two settings are never inferred and always start at their safe defaults: `approval: queue`, and budgets (`x_reads_per_day`, `llm_usd_per_day`, `searches_per_day`) at the example pack's values. The user changes them on the review screen.
+Some settings are never inferred from the description or answers: `approval` (default `queue`), the publishing channels (default the site), auto-write and humanize (both on), and budgets (`x_reads_per_day`, `llm_usd_per_day`, `searches_per_day`) at the example pack's values. Only the owner changes them: approval, channels, auto-write and humanize on step 1 of Add a beat (ADR 0052), budgets on the review screen.
+
+**Settings on step 1** (`docs/beat-settings.md`, ADR 0052). The owner can also choose a voice preset, the audience, the editorial line (or neutral), single-source briefs, the sweep schedule, stories per day and the fast lane on step 1. Each one they set is theirs: a setting that covers a whole slot confirms it with `setting` evidence and is never asked about; one that covers part of a slot keeps the owner's fields over every model update, and the probe may ask about the rest. A playback edit to a slot is the owner's newer word and replaces the setting it covers. The profile keeps the settings (`settings`), and the beat is made from them.
 
 The profile itself is stored as `profile.yaml` in the pack, with each slot's value, state, confidence and the evidence behind it (which answer or reaction). It is the probe's memory; the engine never reads it.
 
@@ -185,7 +187,7 @@ The first profile is a good guess, not the final word. The queue already records
 
 **Web UI** (follows `docs/ui-style-guide.md` §10). "Add a beat" in the sidebar opens the probe as a full-page flow on the white editorial page, not a modal:
 
-1. **Name it.** A large serif field for the beat name, a multi-line field for "Describe your beat in your own words", and an optional "Copy settings from" an existing beat.
+1. **Name it.** The name, the description and the step-1 settings, each at its default until the owner changes it (ADR 0052). A large serif field for the beat name, a multi-line field for "Describe your beat in your own words", and an optional "Copy settings from" an existing beat.
 2. **Questions.** One question at a time in serif, quick-reply chips below, a free-text field, and a thin progress line ("3 of about 6"). The draft profile builds up live in the right rail, with inferred items dotted.
 3. **React.** The ten example stories as rows in the editorial style, each with Cover it / Maybe / Skip and reason chips.
 4. **Playback.** "Here's what I understood" as editable sentences, then Confirm.
@@ -195,12 +197,12 @@ Proposals from "Keeps learning" appear on Today as one row in Needs you ("Sugges
 
 **CLI** (for headless setups and tests):
 
-- `newsroom beat probe <slug>`: the same flow in the terminal, with numbered choices for chips.
+- `newsroom beat probe <slug>`: the same flow in the terminal, with numbered choices for chips. One flag per step-1 setting (`--voice`, `--audience`, `--line`, `--single-source-briefs`, `--auto-write`, `--humanize`, `--every`, `--stories-per-day`, `--fast-lane`, `--approval`, `--channel`; ADR 0052).
 - `newsroom beat probe <slug> --from profile.yaml`: write a pack from a saved profile, no questions.
 - `newsroom beat tune <slug>`: re-probe an existing beat.
 - `newsroom beat proposals <slug>`: list, accept or dismiss learned changes.
 
-**API** (desk API, local only like ADR 0031): a probe is a session resource. `POST /probes` (name, description), `GET /probes/{id}` (profile, next question), `POST /probes/{id}/answers`, `GET /probes/{id}/examples`, `POST /probes/{id}/reactions`, `POST /probes/{id}/confirm` (writes the pack), and `GET/POST /beats/{slug}/proposals`.
+**API** (desk API, local only like ADR 0031): a probe is a session resource. `POST /probes` (name, description, and the step-1 `settings`; the answer says each setting no slot holds in plain words, ADR 0052), `GET /probes/{id}` (profile, next question), `POST /probes/{id}/answers`, `GET /probes/{id}/examples`, `POST /probes/{id}/reactions`, `POST /probes/{id}/confirm` (writes the pack), and `GET/POST /beats/{slug}/proposals`.
 
 **Data.** The profile schema lives in `packages/schema` as JSON Schema like every other contract: twelve slots, each `{value, state, confidence, evidence[]}`. Probe sessions are stored in the database until confirmed; `profile.yaml` in the pack is the confirmed copy. The probe's prompts live in `prompts/probe/` with evals, like every other prompt.
 

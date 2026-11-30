@@ -7,6 +7,34 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 
+class Settings(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    voice: Annotated[str | None, Field(pattern="^[a-z][a-z0-9-]*$")] = None
+    """
+    A voice preset's slug (prompts/voices/; ADR 0051).
+    """
+    audience: Annotated[str | None, Field(max_length=300, min_length=1)] = None
+    editorial_line: Annotated[str | None, Field(max_length=600)] = None
+    """
+    The owner's line in their own words; empty for neutral.
+    """
+    single_source_briefs: bool | None = None
+    auto_write: bool | None = None
+    humanize: bool | None = None
+    schedule: Annotated[str | None, Field(max_length=60, min_length=9)] = None
+    """
+    When full sweeps run, as a 5-field cron.
+    """
+    max_stories_per_day: Annotated[int | None, Field(ge=1, le=50)] = None
+    fast_lane: bool | None = None
+    approval: Literal["queue", "auto_after_checks"] | None = None
+    publish: Annotated[
+        list[Literal["site_markdown", "x_thread", "webhook"]] | None, Field(min_length=1)
+    ] = None
+
+
 class Evidence(BaseModel):
     """
     What a slot's value rests on.
@@ -15,7 +43,7 @@ class Evidence(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    kind: Literal["description", "answer", "reaction", "decision"]
+    kind: Literal["description", "answer", "reaction", "decision", "setting"]
     ref: Annotated[str, Field(min_length=1)]
     """
     Which description, answer, reaction or queue decision.
@@ -364,6 +392,10 @@ class BeatProfile(BaseModel):
     unverified: list[str] | None = None
     """
     Handles and feeds the probe proposed that the first sweep hasn't confirmed yet (kept here: the pack files have no field for them).
+    """
+    settings: Settings | None = None
+    """
+    What the owner chose on step 1 of Add a beat (docs/beat-settings.md; ADR 0052). Each key present is the owner's; the beat is made from it over anything the probe inferred. Approval, publishing, auto-write and humanize are never inferred: absent, they take their safe defaults.
     """
     fact_source_suggestion: str | None = None
     """

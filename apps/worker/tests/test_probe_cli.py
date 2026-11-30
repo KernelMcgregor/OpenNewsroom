@@ -195,3 +195,31 @@ def test_a_probe_needs_a_name_or_a_profile(
 ) -> None:
     assert cli.main(["beat", "probe", "--home", str(tmp_path / "home")]) == 2
     assert "name" in capsys.readouterr().err
+
+
+def test_settings_flags_become_the_owners_settings() -> None:
+    import argparse
+
+    from newsroom_worker.cli import SETTING_ARGS, _probe_settings
+
+    given = {"voice": "wire", "editorial_line": "", "auto_write": False, "schedule": "3",
+             "publish": ["site_markdown", "webhook"]}  # fmt: skip
+    args = argparse.Namespace(**{k: given.get(k) for k in SETTING_ARGS})
+    settings = _probe_settings(args)
+    assert settings is not None
+    assert (settings.voice, settings.editorial_line, settings.auto_write) == ("wire", "", False)
+    assert settings.schedule == "0 */3 * * *" and settings.publish == ["site_markdown", "webhook"]
+    assert settings.humanize is None  # not given: left to its safe default
+
+
+def test_every_takes_one_to_twenty_three_hours() -> None:
+    import argparse
+
+    import pytest
+
+    from newsroom_worker.cli import SETTING_ARGS, _probe_settings
+
+    for hours in ("0", "24"):
+        args = argparse.Namespace(**{k: (hours if k == "schedule" else None) for k in SETTING_ARGS})
+        with pytest.raises(ValueError, match="1 to 23"):
+            _probe_settings(args)

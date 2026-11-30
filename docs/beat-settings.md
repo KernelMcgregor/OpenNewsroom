@@ -112,6 +112,8 @@ All on step 1, under the description, grouped, each with its default already cho
 
 ### How the probe uses them
 
+As built (ADR 0052): state stays per slot, not per field. A setting that covers only part of a slot keeps the owner's fields, with `setting` evidence, over every model update, and leaves the slot open for the probe. A preset voice alone therefore doesn't settle the audience-and-voice slot, though its voice part is the preset's whatever the answer says. The one confirm question for an ambiguous editorial line isn't built yet. The settings that belong to no slot are shown in the playback and are edited on the web form (step 8, second half).
+
 Step 1 sets the beat up; the probe fills in the rest.
 
 - **A setting chosen on step 1** is confirmed (confidence 1), with a new evidence kind, `setting`, beside description, answer, reaction and decision. The probe never asks about it again, and the playback shows it as a sentence the owner can still edit. Some slots hold several settings (`audience_voice` holds voice and audience; `volume_cadence` holds stories per day, schedule and fast lane), so state and confidence move to the field: confirming the voice leaves the audience open for the probe.
