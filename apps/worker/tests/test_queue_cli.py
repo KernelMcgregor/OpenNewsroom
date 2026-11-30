@@ -53,7 +53,10 @@ def queue_one(tmp_path: Path, answers: dict[str, Any]) -> tuple[Path, str]:
         .candidates
     )
     model = ScriptedModel(answers)
-    result = Pipeline.open(pack, home.engine, model, model).process(candidate, NOW)
+    notes = model if "research.notes" in answers else None
+    outline = model if "outline" in answers else None
+    result = Pipeline.open(pack, home.engine, model, model, notes=notes,
+                           outline=outline).process(candidate, NOW)  # fmt: skip
     home.engine.dispose()
     assert result.story_id
     return home.root, result.story_id
@@ -246,3 +249,19 @@ def test_assign_errors_exit_cleanly(
     common = ["--home", str(tmp_path / "h"), "--beats-dir", str(REPO / "beats")]
     code, out = cli(["assign", "pick", "as_nope", "1", *common], capsys)
     assert code == 1 and "no assignment" in out
+
+
+def test_show_prints_the_research_a_story_was_written_from(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    answers = {"desk.decide": [C.PITCH], "writer.write": [C.STORY], "research.notes": [C.NOTES],
+               "outline": [C.OUTLINE]}  # fmt: skip
+    root, story_id = queue_one(tmp_path, answers)
+    common = ["--home", str(root), "--beats-dir", str(REPO / "beats")]
+    code, out = cli(["queue", "show", story_id, *common], capsys)
+    assert code == 0
+    assert "research:" in out and C.NOTES["summary"] in out
+    assert 'quote (checked): "We\'re not done yet."' in out
+    assert "dropped, not in its source: We will win." in out
+    assert "outline:" in out and f"lede: {C.OUTLINE['lede']}" in out
+    assert out.index("outline:") < out.index("history:")

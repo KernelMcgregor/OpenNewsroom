@@ -836,9 +836,16 @@ def test_a_story_with_two_outlets_or_a_high_trust_one_isnt_corroborated(setup) -
         candidate = Candidate(("person/maria-alvarez",), ids, NOW, NOW, "medium")
         decision = DeskDecision("pitch", "r", "breaking", "A plan.", None, ids)
         stored = [e for e in map(EvidenceStore(engine).get, ids) if e is not None]
-        *_, added = pipeline._corroborated(candidate, decision, stored, set(), NOW)
-        assert added == frozenset()
+        *_, added, tried = pipeline._corroborated(candidate, decision, stored, set(), NOW)
+        assert added == frozenset() and not tried
     assert corroborator.asked == []
+    # One medium outlet: it looks, and says so even when it finds nothing (for the notes).
+    pipeline.corroborator = _FakeCorroborator(engine, [])
+    candidate = Candidate(("person/maria-alvarez",), (one,), NOW, NOW, "medium")
+    decision = DeskDecision("pitch", "r", "breaking", "A plan.", None, (one,))
+    stored = [e for e in [EvidenceStore(engine).get(one)] if e is not None]
+    *_, added, tried = pipeline._corroborated(candidate, decision, stored, set(), NOW)
+    assert added == frozenset() and tried
 
 
 def test_one_outlet_under_two_names_is_still_one_source(setup) -> None:  # type: ignore[no-untyped-def]
@@ -920,7 +927,7 @@ def test_every_story_keeps_its_research_notes_beside_its_row(setup) -> None:  # 
     # A quote its source doesn't hold is dropped, and said so.
     assert kept["sources"][1]["takeaways"][0]["quotes"] == ["We're not done yet."]
     assert kept["dropped_quotes"] == ["We will win."]
-    assert kept["corroborated"] == []
+    assert kept["corroborated"] == [] and kept["corroboration_tried"] is False
     story = stored(engine, result.story_id)
     assert "research" not in story.frontmatter.model_dump()  # never part of the story file
     statuses = [e.status for e in EventLog(engine).history(result.story_id)]

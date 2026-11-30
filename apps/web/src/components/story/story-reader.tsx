@@ -12,6 +12,7 @@ import { annotate, type Claim, claimsOf } from "@/lib/claims";
 import { statusOf, typeName, when } from "@/lib/desk";
 import { safeHref } from "@/lib/links";
 import { cn } from "@/lib/utils";
+import { ResearchPanel } from "./research-panel";
 import { VERDICT_STYLE, VerdictDot } from "./verdict";
 
 function outletOf(source: Source | undefined, id: string): string {
@@ -198,6 +199,8 @@ export function StoryReader({ detail }: { detail: StoryDetail }) {
             {detail.body}
           </ReactMarkdown>
         </div>
+        {/* Hidden, not empty, for a story written before research was kept (§10: data first). */}
+        {detail.research ? <ResearchPanel research={detail.research} /> : null}
       </article>
 
       <aside className="mt-10 flex flex-col gap-10 lg:col-span-4 lg:mt-0">
