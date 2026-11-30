@@ -122,12 +122,13 @@ def test_what_the_samples_leave_open_is_asked_first_and_settled_in_code(home: Ho
 def test_a_beat_made_with_a_custom_voice_has_its_style_and_fingerprint(home: Home) -> None:
     settled = {**UNSURE, "point_of_view": "first", "opinion": "opinion"}
     session, _ = _start(home, Settings(voice_samples=SAMPLES, audience="Neighbours"), settled)
-    assert session.next_question(NOW) is None or True  # nothing about the voice to ask
+    question = session.next_question(NOW)
+    assert question is None or question.mode != "choice"  # nothing about the voice to ask
     lines = {line.name: line for line in setting_lines(session.profile)}
     assert lines["voice"].chosen and "your own voice" in lines["voice"].sentence
     assert "first person" in lines["voice"].sentence
-    session.enough(NOW)
-    session.enough(NOW) if session.status == "reacting" else None
+    session.enough(NOW)  # no sweep: straight to the playback
+    assert session.status == "playback"
     assert session.confirm(NOW) == []
     beat = BeatLibrary(home).get(session.beat or "")
     assert "Back each view with something checkable." in style_section(beat.style, "Rules")
@@ -140,3 +141,72 @@ def test_a_voice_left_open_is_said_in_the_playback(home: Home) -> None:
     session, _ = _start(home, Settings(voice_samples=SAMPLES))
     lines = {line.name: line for line in setting_lines(session.profile)}
     assert "still open" in lines["voice"].sentence
+
+
+def test_a_refused_answer_changes_nothing(home: Home) -> None:
+    session, _ = _start(home, Settings(voice_samples=SAMPLES))
+    question = session.next_question(NOW)
+    assert question is not None
+    before = session.profile.model_dump()
+    for answer in ("no first person", "yes"):
+        with pytest.raises(ProbeError, match="choose one"):
+            session.answer(question.id, answer, NOW)
+    assert session.profile.model_dump() == before and session.question is question
+
+
+def test_enough_after_one_voice_answer_leaves_the_other_open(home: Home) -> None:
+    session, _ = _start(home, Settings(voice_samples=SAMPLES, audience="Neighbours"))
+    first = session.next_question(NOW)
+    assert first is not None
+    session.answer(first.id, "Third person", NOW)
+    assert session.next_question(NOW) is not None  # the opinion question
+    session.enough(NOW)
+    assert session.status == "playback"
+    lines = {line.name: line for line in setting_lines(session.profile)}
+    assert (
+        "third person" in lines["voice"].sentence and "argues still open" in lines["voice"].sentence
+    )
+    assert session.confirm(NOW) == []
+    beat = BeatLibrary(home).get(session.beat or "")
+    fields = voice_fields(beat.style)
+    assert (fields.point_of_view, fields.opinion) == ("third", None)
+
+
+def test_a_voice_question_survives_a_reload(home: Home) -> None:
+    session, model = _start(home, Settings(voice_samples=SAMPLES))
+    question = session.next_question(NOW)
+    assert question is not None
+    again = ProbeSession.load(ProbeStore(home.engine), BeatLibrary(home),
+                              Prober(Models(model, model)), session.id)  # fmt: skip
+    assert again.question is not None and again.question.mode == "choice"
+    again.answer(question.id, "First person", NOW)
+    assert again.profile.custom_voice is not None
+    assert again.profile.custom_voice.open == ["opinion"]
+
+
+def test_the_samples_never_reach_the_probe_s_other_model_calls(home: Home) -> None:
+    settled = {**UNSURE, "point_of_view": "first", "opinion": "opinion"}
+    session, model = _start(home, Settings(voice_samples=SAMPLES), settled)
+    session.next_question(NOW)
+    others = [t for t in model.tasks if t.name != "voice.draft"]
+    assert others and not any("bike lane" in d.text for t in others for d in t.data)
+
+
+def test_an_audience_edit_in_the_playback_keeps_the_custom_voice(home: Home) -> None:
+    from newsroom_core.probe.settings import apply_settings
+
+    settled = {**UNSURE, "point_of_view": "first", "opinion": "opinion"}
+    edit = {"audience_voice": {"value": {"audience": "Library staff", "voice": ["Formal"]},
+                               "confidence": 0.9}}  # fmt: skip
+    session, model = _start(home, Settings(voice_samples=SAMPLES, audience="Neighbours"), settled)
+    model.answers["probe.update"] = [edit]
+    session.enough(NOW)
+    session.edit("audience_voice", "It's for library staff", NOW)
+    assert session.profile.custom_voice is not None
+    assert session.profile.settings is not None and session.profile.settings.voice_samples
+    assert session.profile.settings.audience is None  # the newer word replaced it
+    assert apply_settings(session.profile).custom_voice is not None
+    assert session.confirm(NOW) == []
+    beat = BeatLibrary(home).get(session.beat or "")
+    voice = style_section(beat.style, "Voice").splitlines()
+    assert "- Formal" not in voice and "- Plain words." in voice  # the custom voice, kept

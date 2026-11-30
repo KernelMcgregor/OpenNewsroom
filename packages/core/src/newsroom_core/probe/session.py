@@ -244,7 +244,7 @@ class ProbeSession:
         question = self.question
         if self.status != "asking" or question is None:
             return None
-        if question.mode == "choice" or len(self._voice_open()) > 1:
+        if question.mode == "choice":
             return None  # a custom voice's questions are code's: nothing to write ahead
         view = self.profile.model_copy(deep=True)
         slot = getattr(view, question.slot)
@@ -382,10 +382,12 @@ class ProbeSession:
             return  # the same reaction again (a retry) changes nothing
         if example.reaction is not None:
             raise ProbeError(f"{example_id} already has a reaction; a reaction is final")
+        # A custom voice's answers are settled in code like a step-1 setting (ADR 0057): a
+        # reaction can't contradict them into a follow-up whose answer the voice would ignore.
         answers = [
             {"id": q.id, "slot": q.slot, "question": q.text, "answer": q.answer}
             for q in self.questions
-            if q.answer is not None
+            if q.answer is not None and q.mode != "choice"
         ]
         reading = self.prober.react(self.profile, example.story(), chosen, reasons, answers)
         note = chosen + (f": {', '.join(reasons)}" if reasons else "")
@@ -557,7 +559,7 @@ _SLOT_SETTINGS = {
     "editorial_line": ("editorial_line",),
     "thin_sourcing": ("single_source_briefs",),
     "volume_cadence": ("max_stories_per_day", "schedule", "fast_lane"),
-    # The preset voice has its own line in the playback: an audience edit keeps it.
+    # A preset or custom voice has its own line in the playback: an audience edit keeps it.
     "audience_voice": ("audience",),
 }
 

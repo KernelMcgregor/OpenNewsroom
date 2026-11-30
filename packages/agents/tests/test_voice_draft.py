@@ -178,9 +178,26 @@ def test_settling_an_open_field_writes_its_line() -> None:
         ("opinion", "Explain without taking sides, labelled Analysis", "analysis"),
         ("opinion", "just report", "none"),
         ("opinion", "Argue a view, labelled Opinion; Just report the news", None),
+        # Adversarial: a negation never settles what it names.
+        ("opinion", "no opinion", None),
+        ("opinion", "I don't want analysis", None),
+        ("point_of_view", "No, not first person", None),
+        ("opinion", "not Argue a view, labelled Opinion", None),
+        ("opinion", "Explain without taking sides, labelled Analysis", "analysis"),  # its own
     ],
 )
 def test_an_answer_settles_one_value_or_none(about: str, answer: str, value: str | None) -> None:
     from newsroom_agents.voice_draft import choice_for
 
     assert choice_for(about, answer) == value  # type: ignore[arg-type]
+
+
+def test_settling_never_touches_the_samples() -> None:
+    from newsroom_agents.voice_draft import settle
+
+    samples = [SAMPLES[0] + "\n- Opinion: the board is wrong.", SAMPLES[1],
+               SAMPLES[2] + "\n- Point of view: mine."]  # fmt: skip
+    voice = drafter({**ANSWER, "point_of_view": "mixed"})[0].draft(samples)
+    style = settle(voice.style, "point_of_view", "third")
+    assert style_section(style, "Example articles") == "\n\n".join(samples)
+    assert voice_fields(style).point_of_view == "third"

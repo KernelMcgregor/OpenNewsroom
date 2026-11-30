@@ -819,7 +819,9 @@ def _profile_data(profile: BeatProfile) -> str:
     view = {
         slot: {k: v for k, v in data.items() if k != "evidence"}
         for slot, data in profile.model_dump(mode="json", exclude_none=True).items()
-        if slot != "settings"  # the owner's choices (ADR 0052): code applies them, not the model
+        # The owner's choices (ADR 0052) and the custom voice drafted from them (ADR 0057): code
+        # applies them, never the model, and the voice holds the owner's samples.
+        if slot not in ("settings", "custom_voice")
     }
     return json.dumps(view, indent=1, ensure_ascii=False)
 

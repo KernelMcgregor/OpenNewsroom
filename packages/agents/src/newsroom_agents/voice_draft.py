@@ -31,6 +31,7 @@ MAX_SAMPLE_WORDS = 800
 MAX_QUESTIONS = 2
 
 # A markdown heading's marks, a bare "#" line included: either would end a style section.
+_VOICE_SECTION = re.compile(r"^(## Voice[ \t]*\n)(.*?)(?=^##?\s|\Z)", re.MULTILINE | re.DOTALL)
 _HEADING = re.compile(r"^[ \t]*#+(?:[ \t]+|$)", re.MULTILINE)
 About = Literal["point_of_view", "opinion"]  # all a voice question may be about
 
@@ -38,8 +39,8 @@ About = Literal["point_of_view", "opinion"]  # all a voice question may be about
 # settles. The probe asks these, and answers them in code (ADR 0057).
 CHOICES: dict[About, tuple[str, dict[str, str]]] = {
     "point_of_view": (
-        "Your samples use \"I\" in some places and not others. Should stories use the first "
-        "person?",
+        "Your samples use \"I\" in some places and not others. Should stories be written in the "
+        "first person or the third?",
         {"First person": "first", "Third person": "third"},
     ),
     "opinion": (
@@ -57,10 +58,22 @@ _KEYWORDS: dict[About, dict[str, str]] = {
 }  # fmt: skip
 
 
+_NEGATION = re.compile(
+    r"\b(?:no|not|never|none|nor|without|instead|rather|don't|dont|"
+    r"doesn't|won't|isn't|shouldn't|can't|cannot)\b|n't\b"
+)
+
+
 def choice_for(about: About, answer: str) -> str | None:
     """The value an answer to a CHOICES question settles: the one choice it names, else the one
-    value its words point to; None when it names none, or more than one."""
+    value its words point to; None when it names none, or more than one, or when words outside
+    the choices negate anything ("no opinion" mustn't settle Opinion): then the owner chooses."""
     said = answer.casefold()
+    rest = said
+    for chip in CHOICES[about][1]:
+        rest = rest.replace(chip.casefold(), " ")
+    if _NEGATION.search(rest):
+        return None
     named = {v for chip, v in CHOICES[about][1].items() if chip.casefold() in said}
     if not named:
         words = re.findall(r"[a-z]+", said)
@@ -164,10 +177,15 @@ def settle(style: str, about: About, value: str) -> str:
     """The drafted style with an open field settled (the owner's answer, ADR 0057): its line put
     first under `## Voice`, replacing any line for the same field."""
     line = _LINES[about][value]
-    head, _, rest = style.partition("## Voice\n")
-    kept = [ln for ln in rest.split("\n") if not (sets_voice_field(ln) and
-            ln.casefold().startswith(line.split(":")[0].casefold()))]  # fmt: skip
-    return f"{head}## Voice\n{line}\n" + "\n".join(kept)
+    key = line.split(":")[0].casefold()
+    match = _VOICE_SECTION.search(style)
+    if match is None:
+        return f"## Voice\n{line}\n\n{style}"
+    # Only the Voice section changes: the samples under Example articles stay exactly as given.
+    kept = [ln for ln in match.group(2).split("\n")
+            if not (sets_voice_field(ln) and ln.casefold().startswith(key))]  # fmt: skip
+    body = "\n".join([line, *kept])
+    return style[: match.start(2)] + body + style[match.end(2) :]
 
 
 def _questions(
