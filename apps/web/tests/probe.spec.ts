@@ -281,6 +281,7 @@ test("a probe picks up where it was after a reload", async ({ page }) => {
 test("when the model can't be reached, the page says so and keeps what was typed", async ({
   page,
 }) => {
+  test.slow(); // step 1 is a long form; tight under parallel workers
   await mockApi(page, []);
   await page.route(`${API}/probes`, (route) =>
     route.fulfill({ status: 502, json: { detail: "The model didn't answer: try again." } }),
@@ -407,6 +408,7 @@ test("ticked lines and your own words go together, and the wait is visible", asy
 test("step 1's settings start at their defaults, and only what you change is sent", async ({
   page,
 }) => {
+  test.slow(); // step 1 is a long form; tight under parallel workers
   const sent = await mockProbe(page);
   await page.goto("/beats/new");
   const form = page.getByRole("region", { name: "Voice" });

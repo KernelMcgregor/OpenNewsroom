@@ -34,12 +34,14 @@ export function BeatSettingsForm({
     <div className="flex flex-col gap-10">
       <Group label="Voice">
         <Row
+          group
           label="How stories sound"
           help="A preset is a whole voice, with its own rules and examples. Left to the probe, the voice comes from your description."
         >
           {(id) => (
             <RadioGroup
               aria-labelledby={`${id}-label`}
+              aria-describedby={`${id}-help`}
               value={shown(settings, "voice")}
               onValueChange={(value) => set("voice", value)}
               disabled={disabled}
@@ -64,6 +66,7 @@ export function BeatSettingsForm({
           {(id) => (
             <Input
               id={id}
+              aria-describedby={`${id}-help`}
               value={settings.audience ?? ""}
               maxLength={300}
               placeholder="Readers who follow the council closely"
@@ -79,6 +82,7 @@ export function BeatSettingsForm({
           {(id) => (
             <FieldTextarea
               id={id}
+              aria-describedby={`${id}-help`}
               value={settings.editorial_line ?? ""}
               maxLength={600}
               rows={2}
@@ -115,16 +119,17 @@ export function BeatSettingsForm({
       </Group>
 
       <Group label="Cadence">
-        <Row label="Look for news" help="How often a full sweep runs.">
+        <Row group label="Look for news" help="How often a full sweep runs.">
           {(id) => (
             <RadioGroup
               aria-labelledby={`${id}-label`}
+              aria-describedby={`${id}-help`}
               value={shown(settings, "schedule")}
               onValueChange={(value) => set("schedule", value)}
               disabled={disabled}
             >
-              {EVERY.map((o) => (
-                <Choice key={o.value} id={`${id}-${o.value}`} value={o.value} label={o.label} />
+              {EVERY.map((o, i) => (
+                <Choice key={o.value} id={`${id}-every-${i}`} value={o.value} label={o.label} />
               ))}
             </RadioGroup>
           )}
@@ -150,12 +155,14 @@ export function BeatSettingsForm({
 
       <Group label="Publishing">
         <Row
+          group
           label="Approval"
           help="Nothing publishes without passing the fact-check or your approval."
         >
           {(id) => (
             <RadioGroup
               aria-labelledby={`${id}-label`}
+              aria-describedby={`${id}-help`}
               value={shown(settings, "approval")}
               onValueChange={(value) => set("approval", value as StepSettings["approval"])}
               disabled={disabled}
@@ -169,9 +176,17 @@ export function BeatSettingsForm({
             </RadioGroup>
           )}
         </Row>
-        <Row label="Where approved stories go" help="Each channel needs its keys in Settings.">
+        <Row
+          group
+          label="Where approved stories go"
+          help="Each channel needs its keys in Settings. At least one stays ticked."
+        >
           {(id) => (
-            <fieldset aria-labelledby={`${id}-label`} className="flex flex-col gap-3">
+            <fieldset
+              aria-labelledby={`${id}-label`}
+              aria-describedby={`${id}-help`}
+              className="flex flex-col gap-3"
+            >
               {CHANNELS.map((c) => (
                 <div key={c.value} className="flex items-center gap-3">
                   <Checkbox
@@ -215,20 +230,30 @@ function Group({ label, children }: { label: string; children: ReactNode }) {
 function Row({
   label,
   help,
+  group = false,
   children,
 }: {
   label: string;
   help: string;
+  /** a group of choices: named by its label's id, with no single control to point at */
+  group?: boolean;
   children: (id: string) => ReactNode;
 }) {
   const id = useId();
+  const Label = group ? "span" : "label";
   return (
     <div className="hairline grid grid-cols-1 gap-3 py-4 md:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] md:gap-10">
       <div className="flex min-w-0 flex-col gap-1">
-        <label htmlFor={id} id={`${id}-label`} className="text-body font-medium">
+        <Label
+          htmlFor={group ? undefined : id}
+          id={`${id}-label`}
+          className="text-body font-medium"
+        >
           {label}
-        </label>
-        <p className="text-footnote text-muted-foreground">{help}</p>
+        </Label>
+        <p id={`${id}-help`} className="text-footnote text-muted-foreground">
+          {help}
+        </p>
       </div>
       <div className="flex min-w-0 items-center">{children(id)}</div>
     </div>
@@ -290,6 +315,7 @@ function StoriesPerDay({
   return (
     <Input
       id={id}
+      aria-describedby={`${id}-help`}
       type="number"
       inputMode="numeric"
       min={1}

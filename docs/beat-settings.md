@@ -112,7 +112,7 @@ All on step 1, under the description, grouped, each with its default already cho
 
 ### How the probe uses them
 
-As built (ADR 0052): state stays per slot, not per field. A setting that covers only part of a slot keeps the owner's fields, with `setting` evidence, over every model update, and leaves the slot open for the probe. A preset voice alone therefore doesn't settle the audience-and-voice slot, though its voice part is the preset's whatever the answer says. The one confirm question for an ambiguous editorial line isn't built yet. The settings that belong to no slot are shown in the playback and are edited on the web form (step 8, second half).
+As built (ADR 0052): state stays per slot, not per field. A setting that covers only part of a slot keeps the owner's fields, with `setting` evidence, over every model update, and leaves the slot open for the probe. A preset voice alone therefore doesn't settle the audience-and-voice slot, though its voice part is the preset's whatever the answer says. The one confirm question for an ambiguous editorial line isn't built yet. The settings that belong to no slot are chosen on step 1's form (ADR 0053); the rail and the playback say them as sentences, marking the ones left at their default "(default)", and don't edit them: changing one after Start means starting again, until an API to change a probe's settings is built. A preset shows its example paragraph when selected, not on focus.
 
 Step 1 sets the beat up; the probe fills in the rest.
 
