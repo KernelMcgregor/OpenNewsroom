@@ -31,6 +31,7 @@ from newsroom_agents.desk import Coverage, Desk, DeskDecision, check_decision
 from newsroom_agents.extractor import ClaimExtractor
 from newsroom_agents.judge import WritingJudge
 from newsroom_agents.models import Model, ModelError, ModelUnavailable
+from newsroom_agents.outline import Outline, Outliner
 from newsroom_agents.prompts import load_prompt
 from newsroom_agents.quotes import extract_quotes, quote_in
 from newsroom_agents.research import Researcher, ResearchNotes
@@ -76,6 +77,7 @@ class Pipeline:
         corroborator: Corroborates | None = None,
         researcher: Researcher | None = None,
         research: ResearchStore | None = None,
+        outliner: Outliner | None = None,
     ) -> None:
         self.pack, self.facts, self.store, self.ledger = pack, facts, store, ledger
         self.events, self.desk, self.writer, self.verifier = events, desk, writer, verifier
@@ -83,9 +85,10 @@ class Pipeline:
         # Looks for a second outlet before a one-outlet story is written (ADR 0030); set by
         # the run when it has web search.
         self.corroborator = corroborator
-        # Research notes kept with each story (ADR 0041): written by `researcher`, stored in
-        # `research`. Without a researcher the story is written as before, with no notes.
-        self.researcher, self.research = researcher, research
+        # Research notes (ADR 0041) and the outline (ADR 0042) kept with each story: written by
+        # `researcher` and `outliner`, stored in `research`. Without them the story is written
+        # as before: no notes, and the writer drafts its own outline (ADR 0024).
+        self.researcher, self.research, self.outliner = researcher, research, outliner
 
     @classmethod
     def open(
@@ -97,11 +100,13 @@ class Pipeline:
         judge: Model | None = None,
         editor: Model | None = None,
         notes: Model | None = None,
+        outline: Model | None = None,
     ) -> "Pipeline":
         """A pipeline for one run. The fact source is opened fresh, so data is read as of now.
         With `judge`, the verifier also extracts every statement in the copy and runs the claim
         judge on that model (ADRs 0016, 0017). With `notes`, every story keeps research notes
-        written on that model (ADR 0041)."""
+        written on that model (ADR 0041); with `outline`, the story's outline is its own step on
+        that model, kept with it, and the writer drafts from it (ADR 0042)."""
         facts = open_fact_source(pack.root, pack.beat, pack.entities)
         # The beat's entities tell the judge's span check who a quote or nickname refers to.
         claim_judge = (ClaimJudge(judge, load_prompt("judge-claims"), names=pack.index)
@@ -125,7 +130,8 @@ class Pipeline:
             Verifier(facts, judge=claim_judge, extractor=extractor, consistency=consistency),
             WritingJudge(editor, load_prompt("judge-writing")) if editor else None,
             researcher=Researcher(notes, load_prompt("research-notes")) if notes else None,
-            research=ResearchStore(engine) if notes else None,
+            research=ResearchStore(engine) if notes or outline else None,
+            outliner=Outliner(outline, load_prompt("outline")) if outline else None,
         )
 
     def process(
@@ -210,6 +216,11 @@ class Pipeline:
         log(story_id, "researched", now, evidence=[e.id for e in material],
             records=[r.via for r in records])  # fmt: skip
         notes = self._notes(story_id, now, brief)
+        if notes is not None:
+            brief = replace(brief, notes=notes.render())
+        outline = self._outline(story_id, now, brief)
+        if outline is not None:
+            brief = replace(brief, outline=outline.render())
 
         draft = self.writer.write(brief)
         log(story_id, "drafted", now, headline=draft.headline)
@@ -236,7 +247,7 @@ class Pipeline:
             # The row is the story (ADR 0033); it and its queued event stand or fall together.
             self.ledger.save(story.frontmatter, story.body)
             saved = True
-            self._keep_notes(story_id, now, notes, corroborated)
+            self._keep_research(story_id, now, notes, outline, corroborated)
             log(story_id, "queued", now, outcome=verification.outcome, blocked=blocked,
                 problems=list(verification.problems),
                 human_reasons=list(verification.human_reasons))  # fmt: skip
@@ -330,17 +341,38 @@ class Pipeline:
         value = getattr(targets, story_type, None) if targets is not None else None
         return int(value) if value else 0
 
-    def _keep_notes(self, story_id: str, now: datetime, notes: ResearchNotes | None,
-                    corroborated: frozenset[str]) -> None:  # fmt: skip
-        """Store the notes beside the saved row. Like writing them, never worth the story: a
-        failed save is logged and the story is queued without them."""
-        if notes is None or self.research is None:
+    def _keep_research(self, story_id: str, now: datetime, notes: ResearchNotes | None,
+                       outline: Outline | None, corroborated: frozenset[str]) -> None:  # fmt: skip
+        """Store the notes and outline beside the saved row. Like writing them, never worth
+        the story: a failed save is logged and the story is queued without them."""
+        if self.research is None or (notes is None and outline is None):
             return
-        kept = {**notes.to_json(), "corroborated": sorted(corroborated)}
+        kept = {**notes.to_json(), "corroborated": sorted(corroborated)} if notes else None
         try:
-            self.research.save(story_id, kept, now)
+            self.research.save(story_id, now, notes=kept,
+                               outline=outline.to_json() if outline else None)  # fmt: skip
         except Exception as exc:
-            self.events.record(story_id, "notes_skipped", now, reason=f"not saved: {exc}"[:300])
+            reason = f"not saved: {exc}"[:300]
+            self.events.record(story_id, "research_not_saved", now, reason=reason)
+
+    def _outline(self, story_id: str, now: datetime, brief: Brief) -> Outline | None:
+        """The story's outline (ADR 0042). An unusable answer is logged and the writer drafts
+        its own outline, as before; an outage or a spent budget still stops the run."""
+        if self.outliner is None:
+            return None
+        if not (brief.evidence or brief.records):
+            self.events.record(story_id, "outline_skipped", now, reason="no material")
+            return None
+        try:
+            outline = self.outliner.outline(brief)
+        except ModelUnavailable:
+            raise
+        except ModelError as exc:
+            self.events.record(story_id, "outline_skipped", now, reason=str(exc)[:300])
+            return None
+        self.events.record(story_id, "outlined", now, lede=outline.lede,
+                           points=len(outline.points))  # fmt: skip
+        return outline
 
     def _notes(self, story_id: str, now: datetime, brief: Brief) -> ResearchNotes | None:
         """The story's research notes (ADR 0041). They're for a person to read, never worth a

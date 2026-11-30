@@ -39,6 +39,16 @@ class ResearchNotes:
     summary: str
     dropped_quotes: tuple[str, ...] = ()  # quotes the model gave that its source doesn't hold
 
+    def render(self) -> str:
+        """As the outline and the writer read them."""
+        lines = []
+        for s in self.sources:
+            lines.append(f"From {s.id}:")
+            for t in s.takeaways:
+                quotes = "".join(f' Quote: "{q}"' for q in t.quotes)
+                lines.append(f"- {t.fact}{quotes}")
+        return "\n".join([*lines, "", f"Summary: {self.summary}"])
+
     def to_json(self) -> dict[str, Any]:
         """As stored: plain JSON, lists for tuples."""
         stored: dict[str, Any] = json.loads(json.dumps(asdict(self)))

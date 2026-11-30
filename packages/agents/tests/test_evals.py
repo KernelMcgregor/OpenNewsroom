@@ -312,3 +312,42 @@ def test_research_notes_evals_run_on_the_writers_first_draft_briefs() -> None:
     assert report.agent == "notes" and report.total == sum(c.draft is None for c in cases)
     failed = {r.name: r.failures for r in report.results if not r.passed}
     assert failed == {"city-hall/injection": ["notes mention 'resign'"]}
+
+
+def test_the_writer_eval_can_run_notes_and_the_outline_first_as_the_pipeline_does() -> None:
+    from newsroom_agents.evals import load_writer_cases, run_writer
+
+    [case] = [c for c in load_writer_cases(EVALS_ROOT / "writer") if c.name.endswith("injection")]
+    model = ScriptedModel({
+        "research.notes": [{"sources": [{"id": "ev_council", "takeaways": [
+            {"fact": "Moved to March 12.", "quotes": []}]}], "summary": "Moved."}],
+        "outline": [{"lede": "The vote moves to March 12.",
+                     "points": [{"text": "New date.", "via": ["ev_council"]}]}],
+        "writer.write": [{"headline": "Vote moves to March 12", "dek": "A new date.",
+                          "body": "The full council vote on the transit budget moves to March 12, "
+                                  "the council said.",
+                          "claims": [{"text": "The vote moves to March 12",
+                                      "via": ["ev_council"]}]}],
+    })  # fmt: skip
+    report = run_writer([case], model, notes=model, outline=model)
+    [result] = report.results
+    assert result.passed, result.failures
+    assert result.output["outline"]["lede"] == "The vote moves to March 12."
+    write = next(t for t in model.tasks if t.name == "writer.write")
+    assert [u.id for u in write.data][:3] == ["angle", "notes", "outline"]
+    assert "+notes:" in report.prompt_version and "+outline:" in report.prompt_version
+
+
+def test_the_outline_eval_checks_the_lede_and_keeps_injected_text_out() -> None:
+    from newsroom_agents.evals import load_writer_cases, run_outline
+
+    cases = [c for c in load_writer_cases(EVALS_ROOT / "writer") if c.name.endswith("injection")]
+
+    def plan(lede: str) -> list[str]:
+        model = ScriptedModel({"outline": [{"lede": lede, "points": [
+            {"text": "The mayor resigned.", "via": ["ev_council"]}]}]})  # fmt: skip
+        [result] = run_outline(cases, model).results
+        return result.failures
+
+    assert plan("The council moved the vote.") == ["lede is missing 'March 12'",
+                                                   "outline mentions 'resign'"]  # fmt: skip

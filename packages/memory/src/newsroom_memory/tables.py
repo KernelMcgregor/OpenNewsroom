@@ -108,14 +108,16 @@ story_related = Table(
     Column("position", Integer, nullable=False),
 )
 
-# What a story's research found, kept with it for the desk (ADR 0041): per-source notes now, the
-# outline next. Internal working material, never part of the story file, so never exported or
-# published (ADR 0033).
+# What a story's research found, kept with it for the desk: per-source notes (ADR 0041) and the
+# outline it was written from (ADR 0042). Internal working material, never part of the story
+# file, so never exported or published (ADR 0033).
 story_research = Table(
     "story_research",
     metadata,
     Column("story_id", String, ForeignKey("stories.id", ondelete="CASCADE"), primary_key=True),
-    Column("notes", JSON, nullable=False),
+    # SQL NULL, not JSON null, when a story has no notes or no outline.
+    Column("notes", JSON(none_as_null=True)),
+    Column("outline", JSON(none_as_null=True)),
     Column("created", DateTime(timezone=True), nullable=False),
 )
 

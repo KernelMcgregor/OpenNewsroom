@@ -30,6 +30,10 @@ class Brief:
     style: str  # the beat pack's style.md
     target_words: int = 0  # 0: the story type's default (TARGET_WORDS)
     template: str = ""  # the beat pack's story_types/<type>.md, if it has one
+    # Model output about the material, kept with the story (ADRs 0041, 0042): rendered research
+    # notes and the outline to write to. The writer gets them as data, never as instructions.
+    notes: str = ""
+    outline: str = ""
 
 
 @dataclass(frozen=True)
@@ -66,11 +70,18 @@ class Writer:
             name="writer.write",
             system=_with_style(self._write.system, brief.style, brief.template),
             request=self._write.fill(
-                beat=brief.beat, story_type=brief.story_type, target_words=str(_target(brief))
+                beat=brief.beat, story_type=brief.story_type, target_words=str(target_words(brief))
             ),
-            # The desk model wrote the angle after reading untrusted posts, so it's data too.
-            data=(Untrusted("angle", brief.angle), *brief_material(brief)),
-            schema=_schema(brief, outline=True),
+            # The desk model wrote the angle after reading untrusted posts, so it's data too;
+            # so are the notes and outline, which models wrote from the same material.
+            data=(
+                Untrusted("angle", brief.angle),
+                *((Untrusted("notes", brief.notes),) if brief.notes else ()),
+                *((Untrusted("outline", brief.outline),) if brief.outline else ()),
+                *brief_material(brief),
+            ),
+            # Without a stored outline, the draft starts with its own (ADR 0024).
+            schema=_schema(brief, outline=not brief.outline),
         )
         return _draft(self._model.complete(task).output)
 
@@ -79,7 +90,7 @@ class Writer:
             name="writer.revise",
             system=_with_style(self._revise.system, brief.style, brief.template),
             request=self._revise.fill(
-                beat=brief.beat, story_type=brief.story_type, target_words=str(_target(brief))
+                beat=brief.beat, story_type=brief.story_type, target_words=str(target_words(brief))
             ),
             data=(
                 Untrusted("draft", _render(draft)),
@@ -98,7 +109,7 @@ class Writer:
             name="writer.edit",
             system=_with_style(self._edit.system, brief.style, brief.template),
             request=self._edit.fill(
-                beat=brief.beat, story_type=brief.story_type, target_words=str(_target(brief))
+                beat=brief.beat, story_type=brief.story_type, target_words=str(target_words(brief))
             ),
             data=(
                 Untrusted("draft", _render(draft)),
@@ -110,7 +121,7 @@ class Writer:
         return _draft(self._model.complete(task).output)
 
 
-def _target(brief: Brief) -> int:
+def target_words(brief: Brief) -> int:
     return brief.target_words or TARGET_WORDS.get(brief.story_type, 200)
 
 
