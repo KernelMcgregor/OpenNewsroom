@@ -72,5 +72,6 @@ def test_no_examples_means_nothing_is_copied() -> None:
 
 
 def test_reported_stretches_read_as_the_copy_wrote_them() -> None:
+    """Without link targets: the stretch goes back to the writer, and a URL is no help there."""
     copy = "Then [the bus plan passed](https://example.org), but only just."
-    assert copied(copy, EXAMPLES) == ["the bus plan passed](https://example.org), but only just"]
+    assert copied(copy, EXAMPLES) == ["the bus plan passed, but only just"]

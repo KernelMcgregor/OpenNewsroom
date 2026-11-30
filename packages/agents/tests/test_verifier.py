@@ -559,6 +559,18 @@ def test_a_cited_data_row_excuses_its_own_words() -> None:
     assert not any("example articles" in p for p in result.problems)
 
 
+def test_a_run_across_two_data_fields_is_not_excused() -> None:
+    """Each field of a cited row excuses only its own words, never a run across two."""
+    facts = Facts()
+    facts.rows[("people", "1301")].update({"name": "Dev Patel", "title": "Chair of the finance"})
+    examples = "Dev Patel chair of the finance committee spoke first."
+    claims = (*GOOD.claims, DraftClaim("Dev Patel voted no", ("data:people/1301",)))
+    body = GOOD.body + "\n\nDev Patel, chair of the finance committee, voted no."
+    draft = Draft(GOOD.headline, GOOD.dek, body, claims)
+    result = Verifier(facts, examples=examples).verify(draft, {e.id: e for e in (COUNCIL, MAYOR)})
+    assert any("example articles" in p for p in result.problems)
+
+
 def test_a_run_never_spans_the_headline_and_the_dek() -> None:
     examples = "Transit budget vote moves to March, the clerk said."
     draft = Draft("Transit budget vote moves", "To March 12: the plan cleared committee 7-2.",

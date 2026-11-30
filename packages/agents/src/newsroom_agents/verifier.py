@@ -209,8 +209,8 @@ class Verifier:
             return []
         refs = {r for c in draft.claims for r in c.via}
         cited = [e.item.text for r, e in evidence.items() if r in refs and e.item.trust != "low"]
-        cited += [" ".join(map(str, row.fields.values())) for r, row in rows.items()
-                  if r in refs and row is not None]  # fmt: skip
+        cited += [str(value) for r, row in rows.items() if r in refs and row is not None
+                  for value in row.fields.values()]  # each field alone  # fmt: skip
         parts = [draft.headline, draft.dek, draft.body, *(c.text for c in draft.claims)]
         found = dict.fromkeys(s for part in parts for s in copied(part, self._examples, cited))
         return [f'the copy repeats "{s}" from the voice\'s example articles: say it in the'

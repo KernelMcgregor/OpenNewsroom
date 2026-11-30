@@ -30,11 +30,11 @@ _FOLD = str.maketrans({**{c: "'" for c in _APOSTROPHES}, **{c: None for c in _IN
 
 def copied(copy: str, examples: str, evidence: list[str] | None = None) -> list[str]:
     """Each stretch of the copy made of runs of COPIED_WORDS words from the examples, as it
-    reads in the copy (decoded), in order. Runs the evidence also has are left out."""
+    reads (decoded, without link targets or images), in order. Runs any of the `evidence`
+    texts also has are left out: each text is read alone, so no run spans two of them."""
     if not examples.strip():
         return []
-    text = decode(copy)
-    plain = _LINK.sub(lambda m: " " * len(m.group()), text)  # same length: offsets hold
+    plain = _plain(copy)
     words = [(w, m.start(), m.end()) for m in _WORD.finditer(plain) if (w := _norm(m.group()))]
     taken = _runs(examples) - set().union(*(_runs(e) for e in evidence or []))
     marked = [False] * len(words)
@@ -50,7 +50,8 @@ def copied(copy: str, examples: str, evidence: list[str] | None = None) -> list[
         j = i
         while j + 1 < len(words) and marked[j + 1]:
             j += 1
-        stretches.append(text[words[i][1] : words[j][2]])
+        stretch = " ".join(plain[words[i][1] : words[j][2]].split())
+        stretches.append(re.sub(r" (?=[,.;:!?])", "", stretch))  # where a link's ] was
         i = j + 1
     return stretches
 
@@ -64,7 +65,11 @@ def _norm(word: str) -> str:
     return bare.casefold().strip("'")
 
 
+def _plain(text: str) -> str:
+    """The decoded text with markdown links' brackets and targets, and images, blanked."""
+    return _LINK.sub(lambda m: " " * len(m.group()), decode(text))
+
+
 def _runs(text: str) -> set[tuple[str, ...]]:
-    plain = _LINK.sub(" ", decode(text))
-    words = [w for m in _WORD.finditer(plain) if (w := _norm(m.group()))]
+    words = [w for m in _WORD.finditer(_plain(text)) if (w := _norm(m.group()))]
     return {tuple(words[i : i + COPIED_WORDS]) for i in range(len(words) - COPIED_WORDS + 1)}
