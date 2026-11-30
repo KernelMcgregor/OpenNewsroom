@@ -19,6 +19,7 @@ Voice presets live in `voices/<slug>/style.md` (ADR 0051): one file each, versio
 | `outline/` | Outline: the lede and points in order, each citing its sources, kept with the story and written from (ADR 0042) | strong |
 | `humanize/` | Humanize: take the AI tells out of a flagged draft in the beat's voice, quotes and claims unchanged (ADR 0049) | strong |
 | `judge-voice/` | Voice judge: how closely a story reads in a given voice, 1-5, and nothing else (ADR 0051) | strong |
+| `voice-draft/` | Voice draft: a custom voice's Voice and Rules sections from the owner's samples, with at most two questions about what they leave open (ADR 0056) | strong |
 | `writer/` | Writer: a story from a structured brief, every claim citing its evidence or data | strong |
 | `writer-revise/` | Writer: fix exactly what the verifier flagged | strong |
 | `extract-claims/` | Claim extractor: every factual statement in the copy, with its exact sentence, and each quote's speaker | strong |

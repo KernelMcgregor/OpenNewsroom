@@ -424,3 +424,21 @@ def test_first_person_ignores_roman_numerals_and_capitals() -> None:
     assert not _first_person("Phase I of the plan begins in World War I territory, Title I says.")
     assert not _first_person("Officials in ME said the route opens in March.")
     assert _first_person("My view is simple.") and _first_person("Then I went to the hearing.")
+
+
+def test_the_voice_draft_cases_load_and_check_fields_questions_and_the_judge() -> None:
+    from newsroom_agents.evals import load_voice_draft_cases, run_voice_draft
+
+    cases = load_voice_draft_cases(EVALS_ROOT / "voice-draft")
+    assert [c.name for c in cases] == ["mixed-blogger", "plain-reporter", "sharp-columnist"]
+    answer = {"point_of_view": "third", "formality": "plain", "opinion": "none",
+              "voice": ["Short sentences.", "Numbers early."],
+              "rules": ["Attribute every fact.", "No adjectives of judgment."],
+              "questions": []}  # fmt: skip
+    judge = ScriptedModel({"judge.voice": lambda t: {"score": 4, "notes": []}})
+    report = run_voice_draft(cases, ScriptedModel({"voice.draft": lambda t: answer}), judge)
+    by = {r.name: r for r in report.results}
+    assert by["plain-reporter"].passed is False  # the columnist also scored 4: not specific
+    assert any("another writer" in f for f in by["plain-reporter"].failures)
+    assert any("point_of_view" in f for f in by["mixed-blogger"].failures)  # guessed, not asked
+    assert any("expected 'first'" in f for f in by["sharp-columnist"].failures)

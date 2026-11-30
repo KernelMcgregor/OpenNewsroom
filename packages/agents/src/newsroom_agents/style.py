@@ -31,6 +31,11 @@ _FIELD = re.compile(
 )
 
 
+def sets_voice_field(line: str) -> bool:
+    """Would this line, under `## Voice`, set one of the three fields?"""
+    return _FIELD.match(line) is not None
+
+
 def voice_fields(style: str) -> VoiceFields:
     """`Point of view:`, `Formality:` and `Opinion:` under `## Voice`, read leniently: "first
     person" or "first", "third", and "none", "analysis" or "opinion"."""

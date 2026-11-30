@@ -1,0 +1,23 @@
+# A made-up neighbourhood blogger whose samples disagree: some first person and argued, some
+# plain third-person reports. The draft should leave both open and ask, not guess.
+samples:
+  - |-
+    The Oak Avenue farmers market opens for the season on Saturday at 8 a.m., the market association said.
+
+    Twenty-two stalls are signed up, four more than last year. Parking on Oak Avenue will be closed between 7 a.m. and 2 p.m.
+  - |-
+    I love this market, but I'm tired of pretending the parking plan works. Every Saturday I watch people circle the block for twenty minutes.
+
+    The association should open the school lot. It sits empty all weekend, and I'd bet the school would say yes if anyone asked.
+  - |-
+    The neighborhood council will meet on Thursday to discuss a new crosswalk at Oak and Fifth, according to its agenda.
+
+    Residents asked for the crosswalk after two near-misses this spring. The meeting starts at 7 p.m. at the community center.
+held_out: |-
+  The Oak Avenue bakery will close for renovations from June 3 to June 17, the owners said on the shop's website.
+
+  I'll miss the Saturday croissants, but the place needs it. The ovens are older than I am.
+expect:
+  point_of_view: ask
+  opinion: ask
+  held_out_min: 3
