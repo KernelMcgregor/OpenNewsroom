@@ -1008,3 +1008,149 @@ def test_an_outline_with_a_bent_quote_falls_back_to_the_writers_own(setup) -> No
         e for e in EventLog(engine).history(result.story_id) if e.status == "outline_skipped"
     ]
     assert "quote not in its sources" in skipped[0].note["reason"]
+
+
+# --- auto-write off: the story waits after its research, as ready_to_write (ADR 0044) ---
+
+
+def _waiting(setup, answers: dict[str, Any]):  # type: ignore[no-untyped-def]
+    from newsroom_schema.beat import Writing
+
+    base, engine, _ = setup
+    pack = replace(base, beat=base.beat.model_copy(update={"writing": Writing(auto_write=False)}))
+    store = EvidenceStore(engine)
+    assert pack.sources.x_fixture
+    x = FixtureXSource(pack.root / pack.sources.x_fixture)
+    [candidate] = (
+        Scout(pack.sources, pack.index, store, x=x)
+        .sweep(datetime(2026, 11, 24, tzinfo=UTC), NOW)
+        .candidates
+    )
+    model = ScriptedModel(answers)
+    pipeline = Pipeline.open(pack, engine, model, model, notes=model, outline=model)
+    return pipeline, pipeline.process(candidate, NOW), model
+
+
+WAIT = {"desk.decide": [PITCH], "research.notes": [NOTES], "outline": [OUTLINE],
+        "writer.write": [STORY]}  # fmt: skip
+
+
+def test_with_auto_write_off_a_story_waits_after_its_research(setup) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_memory.research import ResearchStore
+
+    _, result, model = _waiting(setup, WAIT)
+    assert result.action == "ready" and result.verification is None
+    assert not any(t.name == "writer.write" for t in model.tasks)  # nothing written yet
+    engine = setup[1]
+    story = stored(engine, result.story_id).frontmatter
+    assert story.status == "ready_to_write" and story.headline == PITCH["angle"]
+    assert story.claims == [] and {s.id for s in story.sources} == {COUNCIL, MAYOR}
+    research = ResearchStore(engine).get(result.story_id)
+    assert research is not None and research.outline == OUTLINE and research.notes
+    assert research.plan is not None and research.plan["angle"] == PITCH["angle"]
+    statuses = [e.status for e in EventLog(engine).history(result.story_id)]
+    assert statuses == ["planned", "researched", "noted", "outlined", "ready_to_write"]
+
+
+def test_write_article_picks_up_from_the_stored_outline(setup) -> None:  # type: ignore[no-untyped-def]
+    pipeline, waiting, model = _waiting(setup, WAIT)
+    later = NOW.replace(hour=20)
+    result = pipeline.write_ready(waiting.story_id, later)
+    assert result.action == "queued" and result.story_id == waiting.story_id
+    story = stored(setup[1], result.story_id).frontmatter
+    assert story.status == "queued" and story.headline == STORY["headline"]
+    assert story.created == NOW  # made when it was researched: it counts on that day
+    write = next(t for t in model.tasks if t.name == "writer.write")
+    outline = next(b for b in write.data if b.id == "outline")
+    assert OUTLINE["lede"] in outline.text and "notes" in [b.id for b in write.data]
+    assert all(b.id != waiting.story_id for b in write.data)  # never its own coverage
+    statuses = [e.status for e in EventLog(setup[1]).history(result.story_id)]
+    assert statuses[-4:] == ["writing", "drafted", "verified", "queued"]
+
+
+def test_a_person_can_edit_the_outline_but_not_cite_what_the_story_cant(setup) -> None:  # type: ignore[no-untyped-def]
+    pipeline, waiting, model = _waiting(setup, WAIT)
+    stray = {"lede": "x", "points": [{"text": "y", "via": ["ev_nowhere"]}]}
+    with pytest.raises(ValueError, match="ev_nowhere"):
+        pipeline.write_ready(waiting.story_id, NOW, outline=stray)
+    edited = {"lede": "The mayor says she isn't done.", "points": [
+        {"text": "Her post.", "via": [MAYOR]}]}  # fmt: skip
+    pipeline.write_ready(waiting.story_id, NOW, outline=edited)
+    write = next(t for t in model.tasks if t.name == "writer.write")
+    assert "The mayor says she isn't done." in next(b for b in write.data if b.id == "outline").text
+
+
+def test_only_a_waiting_story_can_be_written_and_a_failed_write_keeps_it_waiting(setup) -> None:  # type: ignore[no-untyped-def]
+    pipeline, waiting, _ = _waiting(setup, {**WAIT, "writer.write": []})  # no answer: an error
+    with pytest.raises(Exception, match=r"writer\.write"):
+        pipeline.write_ready(waiting.story_id, NOW)
+    engine = setup[1]
+    assert stored(engine, waiting.story_id).frontmatter.status == "ready_to_write"
+    assert EventLog(engine).history(waiting.story_id)[-1].status == "write_failed"
+    with pytest.raises(ValueError, match="no story"):
+        pipeline.write_ready("st_01JE0000000000000000000000", NOW)
+
+
+def test_a_written_story_cant_be_written_again(setup) -> None:  # type: ignore[no-untyped-def]
+    pipeline, waiting, _ = _waiting(setup, WAIT)
+    pipeline.write_ready(waiting.story_id, NOW)
+    with pytest.raises(ValueError, match="is queued, not ready to write"):
+        pipeline.write_ready(waiting.story_id, NOW)
+
+
+def test_a_waiting_story_counts_as_coverage_but_is_never_followed(setup) -> None:  # type: ignore[no-untyped-def]
+    pipeline, waiting, _ = _waiting(setup, WAIT)
+    story = stored(setup[1], waiting.story_id).frontmatter
+    coverage, cited, threads = pipeline._coverage(tuple(story.entities))
+    assert waiting.story_id in {c.story_id for c in coverage}  # the desk sees we're on it
+    assert {COUNCIL, MAYOR} <= cited  # its evidence can't start a second story
+    assert waiting.story_id not in threads  # nothing to follow until it's written
+
+
+def test_a_write_that_fails_after_saving_brings_the_waiting_story_back(setup, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_memory.research import ResearchStore
+
+    pipeline, waiting, _ = _waiting(setup, WAIT)
+    record = pipeline.events.record
+
+    def failing(story_id: str, status: str, at: Any, **note: Any) -> None:
+        if status == "queued":
+            raise RuntimeError("log unavailable")
+        record(story_id, status, at, **note)
+
+    monkeypatch.setattr(pipeline.events, "record", failing)
+    with pytest.raises(RuntimeError, match="log unavailable"):
+        pipeline.write_ready(waiting.story_id, NOW)
+    engine = setup[1]
+    assert stored(engine, waiting.story_id).frontmatter.status == "ready_to_write"
+    research = ResearchStore(engine).get(waiting.story_id)
+    assert research is not None and research.plan is not None  # it can still be written
+
+
+def test_an_edited_outline_is_held_to_the_quote_rule(setup) -> None:  # type: ignore[no-untyped-def]
+    pipeline, waiting, model = _waiting(setup, WAIT)
+    bent = {"lede": 'The mayor said "We will win this vote."', "points": [
+        {"text": "Her post.", "via": [MAYOR]}]}  # fmt: skip
+    with pytest.raises(ValueError, match="quote not in its sources"):
+        pipeline.write_ready(waiting.story_id, NOW, outline=bent)
+    assert not any(t.name == "writer.write" for t in model.tasks)
+
+
+def test_an_unreadable_plan_is_refused_plainly(setup) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_memory.research import ResearchStore
+
+    pipeline, waiting, _ = _waiting(setup, WAIT)
+    ResearchStore(setup[1]).save(waiting.story_id, NOW, plan={"angle": "x"})
+    with pytest.raises(ValueError, match="unreadable"):
+        pipeline.write_ready(waiting.story_id, NOW)
+
+
+def test_a_waiting_story_can_be_let_go(setup) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_core.queue import Queue
+
+    pipeline, waiting, _ = _waiting(setup, WAIT)
+    engine, folder = setup[1], setup[2]
+    Queue(engine, folder, folder / "site").reject(waiting.story_id, NOW, by="ed", reason="no")
+    assert stored(engine, waiting.story_id).frontmatter.status == "rejected"
+    _, cited, _ = pipeline._coverage(("event/transit-budget-vote",))
+    assert COUNCIL not in cited  # its evidence is free again

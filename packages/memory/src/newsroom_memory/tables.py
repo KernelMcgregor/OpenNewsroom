@@ -118,6 +118,9 @@ story_research = Table(
     # SQL NULL, not JSON null, when a story has no notes or no outline.
     Column("notes", JSON(none_as_null=True)),
     Column("outline", JSON(none_as_null=True)),
+    # The desk's plan for a story that waits to be written (auto-write off, ADR 0044): what
+    # Write article needs to pick it up where research stopped.
+    Column("plan", JSON(none_as_null=True)),
     Column("created", DateTime(timezone=True), nullable=False),
 )
 

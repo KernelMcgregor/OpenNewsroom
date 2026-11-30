@@ -30,7 +30,7 @@ class StorySummary(BaseModel):
     id: str
     beat: str
     type: str
-    status: Literal["draft", "queued", "approved", "published", "rejected"]
+    status: Literal["draft", "ready_to_write", "queued", "approved", "published", "rejected"]
     headline: str
     dek: str | None
     created: str

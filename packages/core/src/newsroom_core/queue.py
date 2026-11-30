@@ -250,9 +250,11 @@ class Queue:
         never_live = front.status == "approved" and not any(
             c.status == "published" for c in (front.channels or {}).values()
         )
-        if front.status != "queued" and not never_live:
-            raise QueueError(f"{story_id} is {front.status}: only a queued story, or an approved "
-                             "one that never went live, can be rejected")  # fmt: skip
+        # A story waiting to be written (ADR 0044) can be let go too, freeing its evidence.
+        if front.status not in ("queued", "ready_to_write") and not never_live:
+            raise QueueError(f"{story_id} is {front.status}: only a queued story, one waiting "
+                             "to be written, or an approved one that never went live, can be "
+                             "rejected")  # fmt: skip
         self._save(_with(story, status="rejected"))
         self._events.record(story_id, "rejected", _utc(now), by=by, reason=reason)
 

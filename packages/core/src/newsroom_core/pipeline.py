@@ -31,11 +31,11 @@ from newsroom_agents.desk import Coverage, Desk, DeskDecision, check_decision
 from newsroom_agents.extractor import ClaimExtractor
 from newsroom_agents.judge import WritingJudge
 from newsroom_agents.models import Model, ModelError, ModelUnavailable
-from newsroom_agents.outline import Outline, Outliner
+from newsroom_agents.outline import Outline, Outliner, check_quotes
 from newsroom_agents.prompts import load_prompt
 from newsroom_agents.quotes import extract_quotes, quote_in
 from newsroom_agents.research import Researcher, ResearchNotes
-from newsroom_agents.scout import Candidate
+from newsroom_agents.scout import TRUST_ORDER, Candidate
 from newsroom_agents.verifier import Verification, Verifier, count_owners
 from newsroom_agents.writer import TARGET_WORDS, Brief, Draft, Writer
 from newsroom_connectors import FactSource, open_fact_source
@@ -44,7 +44,7 @@ from newsroom_core.ids import new_story_id
 from newsroom_core.storyfile import StoryFile, validate_story
 from newsroom_memory.events import EventLog
 from newsroom_memory.evidence import EvidenceStore, StoredEvidence
-from newsroom_memory.ledger import StoryLedger
+from newsroom_memory.ledger import StoredStory, StoryLedger
 from newsroom_memory.research import ResearchStore
 from newsroom_schema import Story
 
@@ -55,7 +55,8 @@ DEFAULT_THREAD_KINDS = ("event",)
 
 @dataclass(frozen=True)
 class Result:
-    action: Literal["skipped", "queued", "blocked"]
+    # ready: researched and outlined, waiting for Write article (auto-write off, ADR 0044)
+    action: Literal["skipped", "ready", "queued", "blocked"]
     story_id: str | None
     verification: Verification | None
     reason: str
@@ -199,30 +200,193 @@ class Pipeline:
         corroboration_tried: bool = False,
     ) -> Result:
         assert decision.story_type and decision.angle  # checked by the caller; for mypy
-        log = self.events.record
         material = [e for e in evidence if e.id in decision.evidence_ids]
-        # Rows for everyone the material names, not just who it's about: the writer may need a
-        # present-day title for someone named in passing (ADR 0028).
-        named = candidate.named or candidate.entities
-        records = [r for e in named if (r := self.facts.get_entity(e)) is not None]
-        given = [r.via for r in records]  # what the writer saw, for the verifier's statements
-        past = self._published_claims(candidate.entities)  # what we've said before (ADR 0018)
-        if thin:  # one source: short, whatever its type
-            target = self._target_words("brief") or TARGET_WORDS["brief"]
-        else:
-            target = self._target_words(decision.story_type)
-        brief = Brief(self.pack.beat.beat, decision.story_type, decision.angle, material,
-                      records, coverage, self.pack.style, target,
-                      self.pack.templates.get(decision.story_type, ""))  # fmt: skip
-        log(story_id, "researched", now, evidence=[e.id for e in material],
-            records=[r.via for r in records])  # fmt: skip
+        brief = self._brief(candidate, decision, material, coverage, thin)
+        self.events.record(story_id, "researched", now, evidence=[e.id for e in material],
+                           records=[r.via for r in brief.records])  # fmt: skip
         notes = self._notes(story_id, now, brief)
         if notes is not None:
             brief = replace(brief, notes=notes.render())
         outline = self._outline(story_id, now, brief)
         if outline is not None:
             brief = replace(brief, outline=outline.render())
+        if not self._auto_write():
+            plan = _plan(candidate, decision, thread, thin, corroborated, corroboration_tried)
+            return self._wait_to_write(story_id, now, candidate, decision, material, thread,
+                                       thin, notes, outline, plan)  # fmt: skip
+        return self._draft_and_check(story_id, now, now, candidate, decision, brief, material,
+                                     thread, thin, notes, outline, corroborated,
+                                     corroboration_tried)  # fmt: skip
 
+    def write_ready(
+        self, story_id: str, now: datetime, outline: dict[str, Any] | None = None
+    ) -> Result:
+        """Write a story that waits as ready_to_write (ADR 0044): from its stored plan, notes
+        and outline (or `outline`, a person's edit of it), through the writer, the editor
+        pass, the verifier and the queue, as if it had never stopped. Records are read fresh:
+        facts about the present come from fact sources now. If writing fails, the story keeps
+        waiting, so a person can try again."""
+        if now.tzinfo is None:
+            raise ValueError("pass a time with a time zone (UTC), not a naive datetime")
+        now = now.astimezone(UTC).replace(microsecond=0)
+        stored = self.ledger.get(story_id)
+        if stored is None:
+            raise ValueError(f"no story {story_id}")
+        if stored.frontmatter.status != "ready_to_write":
+            raise ValueError(f"{story_id} is {stored.frontmatter.status}, not ready to write")
+        research = self.research.get(story_id) if self.research is not None else None
+        if research is None or research.plan is None:
+            raise ValueError(f"{story_id} has no stored plan to write from")
+        plan = research.plan
+        created = stored.frontmatter.created
+        try:
+            evidence = [e for e in map(self.store.get, plan["evidence_ids"]) if e is not None]
+            if not evidence:
+                raise ValueError(f"{story_id}: its evidence is gone")
+            candidate = Candidate(tuple(plan["entities"]), tuple(e.id for e in evidence),
+                                  created, created, max((e.item.trust for e in evidence),
+                                                        key=TRUST_ORDER.__getitem__),
+                                  tuple(plan.get("named", ())))  # fmt: skip
+            decision = DeskDecision(plan["action"], plan["reason"], plan["story_type"],
+                                    plan["angle"], plan.get("follows"),
+                                    candidate.evidence_ids)  # fmt: skip
+            notes = ResearchNotes.from_json(research.notes) if research.notes else None
+            stored_outline = Outline.from_json(research.outline) if research.outline else None
+        except (KeyError, TypeError) as exc:
+            raise ValueError(f"{story_id}: its stored plan or research is unreadable") from exc
+        coverage = [c for c in self._coverage(candidate.entities)[0] if c.story_id != story_id]
+        coverage = self._with_followed(coverage, decision.follows)
+        thin, thread = bool(plan.get("thin")), plan.get("thread")
+        brief = self._brief(candidate, decision, evidence, coverage, thin)
+        chosen = Outline.from_json(outline) if outline is not None else stored_outline
+        if chosen is not None:
+            citable = {e.id for e in evidence} | {r.via for r in brief.records}
+            stray = sorted({v for p in chosen.points for v in p.via} - citable)
+            if stray:
+                raise ValueError(f"the outline cites what the story can't: {', '.join(stray)}")
+            try:  # a person's edit is held to the quote rule like the model's outline
+                check_quotes(chosen, {e.id: e.item.text for e in evidence})
+            except ModelError as exc:
+                raise ValueError(str(exc)) from exc
+        brief = replace(brief, notes=notes.render() if notes else "",
+                        outline=chosen.render() if chosen else "")  # fmt: skip
+        self.events.record(story_id, "writing", now, edited_outline=outline is not None)
+        try:
+            return self._draft_and_check(story_id, now, created, candidate, decision, brief,
+                                         evidence, thread, thin, notes, chosen,
+                                         frozenset(plan.get("corroborated", ())),
+                                         bool(plan.get("corroboration_tried")),
+                                         waiting=stored, plan=plan)  # fmt: skip
+        except Exception as exc:
+            with contextlib.suppress(Exception):  # never let logging hide the original error
+                self.events.record(story_id, "write_failed", now, reason=f"error: {exc}"[:300])
+            raise
+
+    def _auto_write(self) -> bool:
+        writing = self.pack.beat.writing
+        return writing is None or writing.auto_write is not False
+
+    def _brief(
+        self,
+        candidate: Candidate,
+        decision: DeskDecision,
+        material: list[StoredEvidence],
+        coverage: list[Coverage],
+        thin: bool,
+    ) -> Brief:
+        assert decision.story_type and decision.angle  # checked by the callers; for mypy
+        # Rows for everyone the material names, not just who it's about: the writer may need a
+        # present-day title for someone named in passing (ADR 0028).
+        named = candidate.named or candidate.entities
+        records = [r for e in named if (r := self.facts.get_entity(e)) is not None]
+        if thin:  # one source: short, whatever its type
+            target = self._target_words("brief") or TARGET_WORDS["brief"]
+        else:
+            target = self._target_words(decision.story_type)
+        return Brief(self.pack.beat.beat, decision.story_type, decision.angle, material,
+                     records, coverage, self.pack.style, target,
+                     self.pack.templates.get(decision.story_type, ""))  # fmt: skip
+
+    def _wait_to_write(
+        self,
+        story_id: str,
+        now: datetime,
+        candidate: Candidate,
+        decision: DeskDecision,
+        material: list[StoredEvidence],
+        thread: str | None,
+        thin: bool,
+        notes: ResearchNotes | None,
+        outline: Outline | None,
+        plan: dict[str, Any],
+    ) -> Result:
+        """Auto-write off (ADR 0044): the story stops after its research and outline, saved as
+        ready_to_write with its sources and no copy, until a person says Write article."""
+        assert decision.story_type and decision.angle  # checked by the caller; for mypy
+        data: dict[str, Any] = {
+            "schema_version": 2,
+            "id": story_id,
+            "beat": self.pack.beat.beat,
+            "type": "brief" if thin else decision.story_type,
+            "headline": decision.angle,  # until it's written: what it will report
+            "status": "ready_to_write",
+            "created": now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "entities": list(candidate.entities),
+            "sources": [
+                {"id": e.id, "url": e.item.url, "kind": e.item.kind, "trust": e.item.trust}
+                for e in material
+            ],
+            "claims": [],
+        }
+        if decision.follows:
+            data["related"] = [decision.follows]
+        if thread:
+            data["thread"] = thread
+        story = StoryFile(Story.model_validate(data), "\n")
+        validate_story(story)
+        saved = False
+        try:
+            self.ledger.save(story.frontmatter, story.body)
+            saved = True
+            if self.research is None:
+                raise ValueError("a story can't wait to be written without a research store")
+            # The plan is what Write article needs, so unlike notes it must be kept.
+            kept = outline.to_json() if outline else None
+            self.research.save(story_id, now, notes=_notes_json(notes, plan), outline=kept,
+                               plan=plan)  # fmt: skip
+            self.events.record(story_id, "ready_to_write", now, angle=decision.angle,
+                               thin=thin)  # fmt: skip
+        except Exception:
+            if saved:
+                self.ledger.delete(story_id)
+            raise
+        return Result("ready", story_id, None, decision.reason, thin)
+
+    def _draft_and_check(
+        self,
+        story_id: str,
+        now: datetime,
+        created: datetime,
+        candidate: Candidate,
+        decision: DeskDecision,
+        brief: Brief,
+        material: list[StoredEvidence],
+        thread: str | None,
+        thin: bool,
+        notes: ResearchNotes | None,
+        outline: Outline | None,
+        corroborated: frozenset[str],
+        corroboration_tried: bool,
+        waiting: StoredStory | None = None,
+        plan: dict[str, Any] | None = None,
+    ) -> Result:
+        """Draft, edit, verify and queue. `waiting` is the ready_to_write row Write article
+        resumes (ADR 0044): if saving the written story fails part way, that row comes back,
+        so the story keeps waiting; `plan` stays with its research."""
+        assert decision.story_type  # checked by the callers; for mypy
+        log = self.events.record
+        given = [r.via for r in brief.records]  # what the writer saw, for the verifier
+        past = self._published_claims(candidate.entities)  # what we've said before (ADR 0018)
         draft = self.writer.write(brief)
         log(story_id, "drafted", now, headline=draft.headline)
         if self.editor is not None:  # the editor pass: one round of fixes to flagged sentences
@@ -240,20 +404,23 @@ class Pipeline:
         if not blocked:
             log(story_id, "verified", now)
 
-        story = self._story(story_id, now, candidate, decision.story_type, draft, verification,
-                            by_id, decision.follows, thread)  # fmt: skip
+        story = self._story(story_id, created, candidate, decision.story_type, draft,
+                            verification, by_id, decision.follows, thread)  # fmt: skip
         validate_story(story)
         saved = False
         try:
             # The row is the story (ADR 0033); it and its queued event stand or fall together.
             self.ledger.save(story.frontmatter, story.body)
             saved = True
-            self._keep_research(story_id, now, notes, outline, corroborated, corroboration_tried)
+            self._keep_research(story_id, now, notes, outline, corroborated, corroboration_tried,
+                                plan)  # fmt: skip
             log(story_id, "queued", now, outcome=verification.outcome, blocked=blocked,
                 problems=list(verification.problems),
                 human_reasons=list(verification.human_reasons))  # fmt: skip
         except Exception:
-            if saved:
+            if saved and waiting is not None:
+                self.ledger.save(waiting.frontmatter, waiting.body)  # it keeps waiting
+            elif saved:
                 self.ledger.delete(story_id)
             raise
         reason = "blocked: " + "; ".join(verification.problems) if blocked else decision.reason
@@ -344,17 +511,19 @@ class Pipeline:
 
     def _keep_research(self, story_id: str, now: datetime, notes: ResearchNotes | None,
                        outline: Outline | None, corroborated: frozenset[str],
-                       tried: bool = False) -> None:  # fmt: skip
+                       tried: bool = False,
+                       plan: dict[str, Any] | None = None) -> None:  # fmt: skip
         """Store the notes and outline beside the saved row. Like writing them, never worth
         the story: a failed save is logged and the story is queued without them."""
-        if self.research is None or (notes is None and outline is None):
+        if self.research is None or (notes is None and outline is None and plan is None):
             return
-        # What corroboration did, so the notes can say it looked and found nothing (step 3).
-        kept = ({**notes.to_json(), "corroborated": sorted(corroborated),
-                 "corroboration_tried": tried} if notes else None)  # fmt: skip
+        # What corroboration did, so the notes can say it looked and found nothing (ADR 0043).
+        kept = _notes_json(notes, {"corroborated": sorted(corroborated),
+                                   "corroboration_tried": tried})  # fmt: skip
         try:
             self.research.save(story_id, now, notes=kept,
-                               outline=outline.to_json() if outline else None)  # fmt: skip
+                               outline=outline.to_json() if outline else None,
+                               plan=plan)  # fmt: skip
         except Exception as exc:
             reason = f"not saved: {exc}"[:300]
             self.events.record(story_id, "research_not_saved", now, reason=reason)
@@ -490,8 +659,10 @@ class Pipeline:
             for s in stories[:10]
         ]
         cited = {src.id for s in stories for src in s.frontmatter.sources}
-        # A story the verifier blocked may never run, so it can't be what others follow.
-        runnable = [s for s in stories if not _blocked(s.frontmatter)]
+        # A story the verifier blocked may never run, and one waiting to be written has nothing
+        # to follow yet, so neither can be what others follow.
+        runnable = [s for s in stories if not _blocked(s.frontmatter)
+                    and s.frontmatter.status != "ready_to_write"]  # fmt: skip
         # A story saved without a thread (before threads, or under other thread_kinds) is on the
         # thread its own entities anchor, so it still counts as the storyline's coverage.
         threads = {s.frontmatter.id: s.frontmatter.thread
@@ -555,6 +726,31 @@ class Pipeline:
         if thread:
             data["thread"] = thread
         return StoryFile(Story.model_validate(data), f"\n{draft.body.strip()}\n")
+
+
+def _plan(
+    candidate: Candidate,
+    decision: DeskDecision,
+    thread: str | None,
+    thin: bool,
+    corroborated: frozenset[str],
+    tried: bool,
+) -> dict[str, Any]:
+    """What Write article needs to pick a waiting story up where research stopped (ADR 0044)."""
+    return {"action": decision.action, "reason": decision.reason,
+            "story_type": decision.story_type, "angle": decision.angle,
+            "follows": decision.follows, "evidence_ids": list(decision.evidence_ids),
+            "entities": list(candidate.entities), "named": list(candidate.named),
+            "thread": thread, "thin": thin, "corroborated": sorted(corroborated),
+            "corroboration_tried": tried}  # fmt: skip
+
+
+def _notes_json(notes: ResearchNotes | None, plan: dict[str, Any]) -> dict[str, Any] | None:
+    """Notes as stored, with what corroboration did (ADR 0043)."""
+    if notes is None:
+        return None
+    return {**notes.to_json(), "corroborated": list(plan.get("corroborated", [])),
+            "corroboration_tried": bool(plan.get("corroboration_tried"))}  # fmt: skip
 
 
 def _went_out(story: Story) -> bool:

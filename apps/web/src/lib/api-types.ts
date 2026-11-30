@@ -1,6 +1,6 @@
 /* Generated from packages/schema desk_api.schema.json by scripts/gen-api-types.mjs. Do not edit. */
 
-export type Status = ("draft" | "queued" | "approved" | "published" | "rejected")
+export type Status = ("draft" | "ready_to_write" | "queued" | "approved" | "published" | "rejected")
 
 /**
  * What the desk API (ADR 0031) answers: the web UI's contract with the engine. Generated into Pydantic models (newsroom_schema.desk_api) and TypeScript types.

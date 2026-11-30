@@ -69,6 +69,18 @@
       "type": "boolean",
       "default": false
     },
+    "writing": {
+      "description": "How stories are written (docs/beat-settings.md). Optional; each setting has a safe default.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "auto_write": {
+          "description": "On (the default): a story is researched, outlined and written in one go. Off: it stops after the research notes and outline, as ready_to_write, until a person says Write article (ADR 0044). Never inferred by the beat probe.",
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
     "max_stories_per_day": {
       "type": "integer",
       "minimum": 1

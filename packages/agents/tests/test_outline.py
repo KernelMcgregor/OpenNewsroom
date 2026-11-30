@@ -92,3 +92,13 @@ def test_a_planned_quote_must_be_in_a_source_the_point_cites() -> None:
     ):
         with pytest.raises(ModelError, match="quote not in its sources"):
             outline(bent)
+
+
+def test_an_outline_round_trips_and_a_bad_one_is_refused() -> None:
+    result, _ = outline(ANSWER)
+    assert Outline.from_json(result.to_json()) == result
+    for bad in ({"lede": "x"}, {"lede": "", "points": [{"text": "a", "via": ["ev_a"]}]},
+                {"lede": "x", "points": []}, {"lede": "x", "points": [{"text": "a", "via": []}]},
+                {"lede": "x", "points": "nope"}):  # fmt: skip
+        with pytest.raises(ValueError):
+            Outline.from_json(bad)

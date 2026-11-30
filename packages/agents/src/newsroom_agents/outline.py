@@ -43,6 +43,22 @@ class Outline:
         stored: dict[str, Any] = json.loads(json.dumps(asdict(self)))
         return stored
 
+    @classmethod
+    def from_json(cls, data: dict[str, Any]) -> "Outline":
+        """A stored outline, or one a person edited (ADR 0044). Raises ValueError if it isn't
+        one: a lede, and up to MAX_POINTS points, each with text and at least one id."""
+        try:
+            lede, raw = str(data["lede"]).strip(), list(data["points"])
+            points = tuple(Point(str(p["text"]).strip(), tuple(str(v) for v in p["via"]))
+                           for p in raw)  # fmt: skip
+        except (KeyError, TypeError) as exc:
+            raise ValueError(f"not an outline: {exc!r}") from exc
+        if not lede or not points or len(points) > MAX_POINTS:
+            raise ValueError(f"an outline needs a lede and 1 to {MAX_POINTS} points")
+        if any(not p.text or not p.via for p in points):
+            raise ValueError("every point needs text and at least one source")
+        return cls(lede, points)
+
 
 class Outliner:
     def __init__(self, model: Model, prompt: Prompt) -> None:
@@ -68,11 +84,11 @@ class Outliner:
         out = self._model.complete(task).output
         points = tuple(Point(p["text"], tuple(p["via"])) for p in out["points"])
         outline = Outline(out["lede"], points)
-        _check_quotes(outline, {e.id: e.item.text for e in brief.evidence})
+        check_quotes(outline, {e.id: e.item.text for e in brief.evidence})
         return outline
 
 
-def _check_quotes(outline: Outline, texts: dict[str, str]) -> None:
+def check_quotes(outline: Outline, texts: dict[str, str]) -> None:
     """Quotes must match stored evidence exactly (CLAUDE.md): a point's quote must be in an
     item it cites, the lede's in any of the story's evidence. An outline that bends one is
     unusable, so the pipeline falls back to the writer's own (ADR 0042)."""
