@@ -7,9 +7,28 @@ import { classes, Kicker } from "@/components/editorial";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { StorySummary } from "@/lib/api-types";
-import { canApproveHere, isBlocked, reasonOf, statusOf, typeName } from "@/lib/desk";
+import {
+  canApproveHere,
+  isBlocked,
+  isStale,
+  isWaiting,
+  reasonOf,
+  statusOf,
+  typeName,
+} from "@/lib/desk";
 
-export function storyHref(story: StorySummary, at?: "checks"): string {
+/** Why a story waits, in one quiet line: the verifier's words, or, for one waiting to be
+ * written, that its research is over a day old (ADR 0044). */
+function waitNote(story: StorySummary): string | null {
+  if (isWaiting(story)) {
+    if (story.writing) return null;
+    // `created` is when its research was saved, until it's written.
+    return isStale(story, new Date()) ? "Research over a day old: facts may have moved." : null;
+  }
+  return reasonOf(story);
+}
+
+export function storyHref(story: StorySummary, at?: "checks" | "research"): string {
   return `/story?id=${encodeURIComponent(story.id)}${at ? `#${at}` : ""}`;
 }
 
@@ -45,6 +64,18 @@ function Actions({
   onApprove: (story: StorySummary) => void;
   lead?: boolean;
 }) {
+  if (isWaiting(story)) {
+    // Written from its own page, where its research and outline are (ADR 0045).
+    return (
+      <div className="flex">
+        <Button asChild variant="prominent" tinted={!lead} size="sm">
+          <Link href={storyHref(story, "research")}>
+            {story.writing ? "Open" : "Write article"}
+          </Link>
+        </Button>
+      </div>
+    );
+  }
   if (isBlocked(story)) {
     return (
       <div className="flex">
@@ -78,7 +109,7 @@ export function LeadStory({
   busy: boolean;
   onApprove: (story: StorySummary) => void;
 }) {
-  const reason = reasonOf(story);
+  const reason = waitNote(story);
   return (
     <article className="hairline pt-4 pb-6">
       <Kicked story={story} />
@@ -111,7 +142,8 @@ export function StoryRow({
   /** in the right rail: the smaller serif title */
   rail?: boolean;
 }) {
-  const reason = story.status === "queued" ? reasonOf(story) : null;
+  const reason =
+    story.status === "queued" || story.status === "ready_to_write" ? waitNote(story) : null;
   return (
     <div className="hairline grid grid-cols-1 items-center gap-4 py-4 sm:grid-cols-[minmax(0,1fr)_auto]">
       <div className="min-w-0">

@@ -6,6 +6,7 @@ import type {
   Approval,
   Beat,
   ConnectionCheck,
+  Outline,
   Settings,
   StoryDetail,
   StorySummary,
@@ -14,7 +15,7 @@ import type { Probe, Reaction } from "@/lib/probe-types";
 
 export const API_BASE = process.env.NEXT_PUBLIC_DESK_API ?? "http://127.0.0.1:8210";
 
-export type Listing = "queued" | "approved" | "published" | "rejected" | "all";
+export type Listing = "ready_to_write" | "queued" | "approved" | "published" | "rejected" | "all";
 
 /** A failed call: `unreachable` when the API isn't running at all. */
 export class ApiError extends Error {
@@ -77,6 +78,15 @@ export function approveStory(id: string, despiteProblems: boolean): Promise<Appr
   return call(`/api/stories/${encodeURIComponent(id)}/approve`, {
     method: "POST",
     body: JSON.stringify({ despite_problems: despiteProblems }),
+  });
+}
+
+/** Write article (ADR 0045): starts writing a ready_to_write story, with a person's edit of
+ * its outline if there is one; the story page polls until it's written. */
+export function writeStory(id: string, outline: Outline | null): Promise<{ status: "writing" }> {
+  return call(`/api/stories/${encodeURIComponent(id)}/write`, {
+    method: "POST",
+    body: JSON.stringify(outline ? { outline } : {}),
   });
 }
 

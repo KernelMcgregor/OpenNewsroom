@@ -27,6 +27,7 @@ export function ActionBar({
   onApprove,
   onReject,
   onDismissRefusal,
+  write,
 }: {
   story: StorySummary;
   busy: boolean;
@@ -35,6 +36,8 @@ export function ActionBar({
   onApprove: (despiteProblems: boolean) => void;
   onReject: (reason: string) => void;
   onDismissRefusal: () => void;
+  /** A story waiting to be written (ADR 0045): Write article instead of Approve. */
+  write?: { writing: boolean; edited: boolean; onWrite: () => void };
 }) {
   const [asked, setAsked] = useState(false);
   const confirming = asked || refused !== null;
@@ -54,13 +57,21 @@ export function ActionBar({
           radius={24}
           className="pointer-events-auto flex items-center gap-3 px-3 py-2.5"
         >
-          <span className="px-2 text-footnote text-muted-foreground">
-            {blocked ? "Blocked by the verifier" : "Waiting for you"}
+          <span role="status" className="px-2 text-footnote text-muted-foreground">
+            {write
+              ? write.writing
+                ? "Writing and checking…"
+                : write.edited
+                  ? "Ready to write · outline edited"
+                  : "Ready to write"
+              : blocked
+                ? "Blocked by the verifier"
+                : "Waiting for you"}
           </span>
           <Button
             variant="destructive"
             tinted
-            disabled={busy}
+            disabled={busy || write?.writing}
             onClick={() => {
               setReason("");
               setRejecting(true);
@@ -68,13 +79,19 @@ export function ActionBar({
           >
             Reject
           </Button>
-          <Button
-            variant="prominent"
-            disabled={busy}
-            onClick={() => (blocked ? setConfirming(true) : onApprove(false))}
-          >
-            {blocked ? "Approve anyway…" : "Approve"}
-          </Button>
+          {write ? (
+            <Button variant="prominent" disabled={busy || write.writing} onClick={write.onWrite}>
+              Write article
+            </Button>
+          ) : (
+            <Button
+              variant="prominent"
+              disabled={busy}
+              onClick={() => (blocked ? setConfirming(true) : onApprove(false))}
+            >
+              {blocked ? "Approve anyway…" : "Approve"}
+            </Button>
+          )}
         </Pane>
       </div>
 

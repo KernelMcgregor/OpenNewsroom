@@ -47,6 +47,7 @@ from newsroom_agents.models import (
     ModelTask,
     open_models,
 )
+from newsroom_agents.outline import Outline
 from newsroom_agents.probe import REASONS, AskedQuestion, Prober
 from newsroom_connectors import FactSourceError
 from newsroom_core.beatpack import BeatPackError
@@ -57,6 +58,8 @@ from newsroom_core.probe.playback import describe
 from newsroom_core.probe.profile import MAX_QUESTIONS
 from newsroom_core.probe.session import ProbeError, ProbeSession, Ready, UnknownProbe
 from newsroom_core.queue import Queue, QueueError, open_queue
+from newsroom_core.run import GATE_ON, write_ready
+from newsroom_core.scheduler import beat_lock
 from newsroom_core.settings import (
     GROUPS,
     SettingsError,
@@ -93,6 +96,8 @@ from newsroom_schema.desk_api import (
     StoryDetail,
     StorySummary,
     Verdicts,
+    WriteRequest,
+    Writing,
 )
 
 LOCAL_HOSTS = ("localhost", "127.0.0.1")
@@ -100,11 +105,11 @@ LOCAL_HOSTS = ("localhost", "127.0.0.1")
 # trusted to approve.
 WEB_PORT = 3210
 WEB_ORIGINS = (f"http://localhost:{WEB_PORT}", f"http://127.0.0.1:{WEB_PORT}")
-STATUSES = ("queued", "approved", "published", "rejected")
+STATUSES = ("ready_to_write", "queued", "approved", "published", "rejected")
 # What an approval or rejection can run into, as the CLI reports them: answered as 409, never 500.
 ACTION_ERRORS = (QueueError, BeatPackError, FactSourceError, StoryFileError, OSError)
 
-Status = Literal["queued", "approved", "published", "rejected", "all"]
+Status = Literal["ready_to_write", "queued", "approved", "published", "rejected", "all"]
 log = logging.getLogger("newsroom.api")
 
 
@@ -238,7 +243,7 @@ def create_app(
     ) -> list[StorySummary]:
         statuses = STATUSES if status == "all" else (status,)
         rows = ledger.recent(statuses, beat=beat, limit=max(1, min(limit, 500)))
-        return [_summary(row) for row in rows]
+        return [_summary(row, row.frontmatter.id in in_flight()) for row in rows]
 
     @app.get("/api/stories/{story_id}")
     def story(story_id: str) -> StoryDetail:
@@ -258,7 +263,7 @@ def create_app(
         trace = [Event(at=_stamp(e.at) or "", status=e.status, note=e.note)
                  for e in events.history(story_id)]  # fmt: skip
         return StoryDetail(
-            summary=_summary(row),
+            summary=_summary(row, story_id in in_flight()),
             story=row.frontmatter.model_dump(mode="json", exclude_none=True),
             body=row.body,
             sources=sources,
@@ -268,6 +273,7 @@ def create_app(
 
     @app.post("/api/stories/{story_id}/approve")
     def approve(story_id: str, request: ApproveRequest) -> Approval:
+        not_while_writing(story_id)
         with one_at_a_time:
             desk = queue()
             try:
@@ -282,12 +288,76 @@ def create_app(
 
     @app.post("/api/stories/{story_id}/reject")
     def reject(story_id: str, request: RejectRequest) -> Rejection:
+        not_while_writing(story_id)
         with one_at_a_time:
             try:
                 queue().reject(story_id, datetime.now(UTC), by=editor, reason=request.reason)
             except ACTION_ERRORS as exc:
                 raise HTTPException(409, str(exc)) from exc
         return Rejection(status="rejected")
+
+    # Write article (ADR 0045): one story at a time, in the background, since writing and
+    # checking take minutes; the page polls the story until it isn't writing any more.
+    writers = ThreadPoolExecutor(max_workers=1, thread_name_prefix="write-article")
+    writes: dict[str, Future[None]] = {}
+    writes_lock = threading.Lock()
+    app.state.writes = writes  # for tests: wait for a write to finish
+
+    def in_flight() -> set[str]:
+        with writes_lock:
+            return {story_id for story_id, job in writes.items() if not job.done()}
+
+    def not_while_writing(story_id: str) -> None:
+        """A story being written can't be approved or rejected until it's done: the write
+        saves it and may still publish it through the gate (ADR 0045)."""
+        if story_id in in_flight():
+            raise HTTPException(409, f"{story_id} is being written; wait for it to finish")
+
+    def write_in_background(story_id: str, beat: str, outline: dict[str, Any] | None) -> None:
+        """Write a waiting story. A failure lands on its record as `write_failed` with the
+        reason, whether the pipeline got to log it (it does once writing starts) or not (a
+        sweep holding the beat, an outline citing what it can't), so the page can show it."""
+        now = datetime.now(UTC)
+        try:
+            pack = library.get(beat)
+            with beat_lock(home, beat):
+                gate = queue() if pack.beat.approval in GATE_ON else None
+                write_ready(pack, home, opened_models(), story_id, now, outline, queue=gate)
+        except Exception as exc:
+            log.warning("write %s: %s", story_id, exc)
+            history = events.history(story_id)
+            logged = history and history[-1].status == "write_failed"
+            if not logged and ledger.get(story_id) is not None:
+                events.record(story_id, "write_failed", now, reason=str(exc)[:300])
+
+    @app.post("/api/stories/{story_id}/write", status_code=202)
+    def write_article(story_id: str, request: WriteRequest) -> Writing:
+        """Write article for a story waiting as ready_to_write (ADR 0045): starts writing and
+        answers at once. A person's edit of the outline is checked for shape here and against
+        the story's own sources and quotes when writing starts."""
+        outline = request.outline.model_dump() if request.outline is not None else None
+        if outline is not None:
+            try:
+                Outline.from_json(outline)
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
+        with one_at_a_time, writes_lock:
+            row = ledger.get(story_id)
+            if row is None:
+                raise HTTPException(404, f"no story {story_id}")
+            if row.frontmatter.status != "ready_to_write":
+                raise HTTPException(
+                    409, f"{story_id} is {row.frontmatter.status}, not ready to write"
+                )
+            job = writes.get(story_id)
+            if job is not None and not job.done():
+                raise HTTPException(409, f"{story_id} is being written")
+            # Each try starts its own record, so its failure (or not) is its own.
+            events.record(story_id, "write_requested", datetime.now(UTC), by=editor,
+                          edited_outline=outline is not None)  # fmt: skip
+            writes[story_id] = writers.submit(write_in_background, story_id,
+                                              row.frontmatter.beat, outline)  # fmt: skip
+        return Writing(status="writing")
 
     def opened_models() -> Models:
         if not opened:
@@ -640,7 +710,7 @@ def _read_research(research: ResearchStore, store: EvidenceStore, story_id: str)
     return Research.model_validate({"notes": notes, "outline": outline, "labels": labels})
 
 
-def _summary(row: StoredStory) -> StorySummary:
+def _summary(row: StoredStory, writing: bool = False) -> StorySummary:
     front = row.frontmatter
     review = front.review
     verdicts = Counter(c.verdict for c in front.claims)
@@ -663,6 +733,7 @@ def _summary(row: StoredStory) -> StorySummary:
         sources=len(front.sources),
         problems=list(review.problems) if review else [],
         needs_human=list(review.needs_human) if review else [],
+        writing=writing,
     )
 
 

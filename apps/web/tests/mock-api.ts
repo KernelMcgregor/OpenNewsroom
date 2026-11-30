@@ -1,10 +1,23 @@
 import type { Page, Route } from "@playwright/test";
 import type { StorySummary } from "../src/lib/api-types";
-import { APPROVED, BEATS, BLOCKED, CLEAN, DETAILS, NOW, PUBLISHED, READY } from "./fixtures/queue";
+import {
+  APPROVED,
+  BEATS,
+  BLOCKED,
+  CLEAN,
+  DETAILS,
+  NOW,
+  PUBLISHED,
+  READY,
+  STALE_WAITING,
+  WAITING,
+} from "./fixtures/queue";
 
 export const API = "http://127.0.0.1:8210/api";
 
 export const ALL = [CLEAN, READY, BLOCKED, APPROVED, PUBLISHED];
+/** The desk with stories waiting to be written too (auto-write off, ADR 0045). */
+export const WITH_WAITING = [...ALL, WAITING, STALE_WAITING];
 
 /** The desk API, answered from fixtures with the clock on the fixtures' day; records the
  * actions the page sends. */
@@ -33,6 +46,9 @@ export async function mockApi(
         });
       }
       if (options.slowActions) await new Promise((done) => setTimeout(done, 1500));
+      if (url.pathname.endsWith("/write")) {
+        return route.fulfill({ status: 202, json: { status: "writing" } });
+      }
       return route.fulfill({
         json: approve
           ? { published: ["site_markdown"], failed: [], skipped: [], errors: {} }

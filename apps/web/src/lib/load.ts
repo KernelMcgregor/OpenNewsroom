@@ -13,8 +13,10 @@ export function asApiError(error: unknown): ApiError {
   return error instanceof ApiError ? error : new ApiError(String(error), 0);
 }
 
-/** Runs `fetch` whenever `deps` (plain values) change; only the newest answer lands. */
-export function useLoad<T>(fetch: () => Promise<T>, deps: unknown[]): Load<T> {
+/** Runs `fetch` whenever `deps` (plain values) change; only the newest answer lands. Bumping
+ * `refresh` fetches again without going back to loading: the last answer stays on screen until
+ * the next one lands (for following a story while it's written, ADR 0045). */
+export function useLoad<T>(fetch: () => Promise<T>, deps: unknown[], refresh = 0): Load<T> {
   const key = JSON.stringify(deps);
   const [load, setLoad] = useState<{ key: string; load: Load<T> }>({
     key,
@@ -30,7 +32,7 @@ export function useLoad<T>(fetch: () => Promise<T>, deps: unknown[]): Load<T> {
     return () => {
       live = false;
     };
-  }, [key]);
+  }, [key, refresh]);
   // An answer for other inputs is stale from the first render after they change.
   return load.key === key ? load.load : { state: "loading" };
 }

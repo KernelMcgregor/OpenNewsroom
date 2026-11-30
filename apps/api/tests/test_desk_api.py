@@ -261,11 +261,11 @@ def test_a_malformed_research_row_is_left_out_not_a_500(home: Home) -> None:
     assert response.status_code == 200 and response.json()["research"] is None
 
 
-def test_a_story_waiting_to_be_written_can_be_read(tmp_path: Path) -> None:
-    """Auto-write off (ADR 0044): its detail serves the research it waits with; the queue
-    list keeps to its statuses until the desk shows Ready to write (step 4b)."""
+def _waiting_home(tmp_path: Path) -> tuple[Home, str]:
+    """A home with one city-hall story waiting as ready_to_write (auto-write off)."""
     from dataclasses import replace
 
+    from newsroom_agents.scout import FixtureXSource, Scout
     from newsroom_core.pipeline import Pipeline
     from newsroom_memory.evidence import EvidenceStore
     from newsroom_schema.beat import Writing
@@ -274,8 +274,6 @@ def test_a_story_waiting_to_be_written_can_be_read(tmp_path: Path) -> None:
     BeatLibrary(home).import_folder(BEATS[0] / "city-hall", NOW)
     base = load_beat(BEATS[0] / "city-hall")
     pack = replace(base, beat=base.beat.model_copy(update={"writing": Writing(auto_write=False)}))
-    from newsroom_agents.scout import FixtureXSource, Scout
-
     assert pack.sources.x_fixture
     x = FixtureXSource(pack.root / pack.sources.x_fixture)
     [candidate] = (Scout(pack.sources, pack.index, EvidenceStore(home.engine), x=x)
@@ -284,8 +282,91 @@ def test_a_story_waiting_to_be_written_can_be_read(tmp_path: Path) -> None:
                            "outline": [C.OUTLINE]})  # fmt: skip
     result = Pipeline.open(pack, home.engine, model, model, notes=model,
                            outline=model).process(candidate, NOW)  # fmt: skip
+    assert result.story_id
+    return home, result.story_id
+
+
+def test_a_story_waiting_to_be_written_is_listed_and_read(tmp_path: Path) -> None:
+    home, story_id = _waiting_home(tmp_path)
     client = TestClient(create_app(home, BEATS, hosts=TEST_HOSTS))
-    detail = client.get(f"/api/stories/{result.story_id}").json()
-    assert detail["summary"]["status"] == "ready_to_write"
+    detail = client.get(f"/api/stories/{story_id}").json()
+    assert detail["summary"]["status"] == "ready_to_write" and not detail["summary"]["writing"]
     assert detail["research"]["outline"]["lede"] == C.OUTLINE["lede"]
-    assert client.get("/api/stories").json() == []
+    [listed] = client.get("/api/stories", params={"status": "ready_to_write"}).json()
+    assert listed["id"] == story_id
+    assert client.get("/api/stories").json() == []  # the default listing is the queue
+
+
+def _write_client(home: Home, answers: dict[str, Any]) -> TestClient:
+    model = ScriptedModel(answers)
+    return TestClient(create_app(home, BEATS, hosts=TEST_HOSTS, models=Models(model, model)))
+
+
+def _wait(client: TestClient, story_id: str) -> None:
+    client.app.state.writes[story_id].result(timeout=30)  # type: ignore[attr-defined]
+
+
+def test_write_article_writes_in_the_background_then_queues(tmp_path: Path) -> None:
+    home, story_id = _waiting_home(tmp_path)
+    client = _write_client(home, {"writer.write": [C.STORY]})
+    started = client.post(f"/api/stories/{story_id}/write", json={})
+    assert started.status_code == 202 and started.json() == {"status": "writing"}
+    _wait(client, story_id)
+    summary = client.get(f"/api/stories/{story_id}").json()["summary"]
+    assert summary["status"] == "queued" and not summary["writing"]
+    assert summary["headline"] == C.STORY["headline"]
+    again = client.post(f"/api/stories/{story_id}/write", json={})
+    assert again.status_code == 409 and "not ready to write" in again.json()["detail"]
+    assert client.post("/api/stories/st_nope/write", json={}).status_code == 404
+
+
+def test_write_article_takes_an_edited_outline_and_refuses_a_malformed_one(
+    tmp_path: Path,
+) -> None:
+    home, story_id = _waiting_home(tmp_path)
+    client = _write_client(home, {"writer.write": [C.STORY]})
+    malformed = {"outline": {"lede": "x", "points": []}}
+    bad = client.post(f"/api/stories/{story_id}/write", json=malformed)
+    assert bad.status_code == 422
+    edited = {"lede": "Moved to March 12.", "points": [{"text": "Date.", "via": [C.COUNCIL]}]}
+    assert client.post(f"/api/stories/{story_id}/write", json={"outline": edited}).is_success
+    _wait(client, story_id)
+    events = [e["status"] for e in client.get(f"/api/stories/{story_id}").json()["events"]]
+    assert "write_requested" in events and events[-1] == "queued"
+
+
+def test_a_failed_write_is_on_the_record_and_the_story_keeps_waiting(tmp_path: Path) -> None:
+    home, story_id = _waiting_home(tmp_path)
+    client = _write_client(home, {"writer.write": []})  # no answer: the model fails
+    assert client.post(f"/api/stories/{story_id}/write", json={}).is_success
+    _wait(client, story_id)
+    detail = client.get(f"/api/stories/{story_id}").json()
+    assert detail["summary"]["status"] == "ready_to_write"
+    assert detail["events"][-1]["status"] == "write_failed"
+    # A check that fails before writing starts is on the record too.
+    stray = {"lede": "x", "points": [{"text": "y", "via": ["ev_nowhere"]}]}
+    assert client.post(f"/api/stories/{story_id}/write", json={"outline": stray}).is_success
+    _wait(client, story_id)
+    last = client.get(f"/api/stories/{story_id}").json()["events"][-1]
+    assert last["status"] == "write_failed" and "ev_nowhere" in last["note"]["reason"]
+
+
+def test_a_story_being_written_cant_be_approved_or_rejected(tmp_path: Path) -> None:
+    home, story_id = _waiting_home(tmp_path)
+    release = threading.Event()
+
+    def slow(task: Any) -> dict[str, Any]:
+        release.wait(timeout=30)
+        return dict(C.STORY)
+
+    client = _write_client(home, {"writer.write": slow})
+    assert client.post(f"/api/stories/{story_id}/write", json={}).is_success
+    summary = client.get(f"/api/stories/{story_id}").json()["summary"]
+    assert summary["writing"] and summary["status"] == "ready_to_write"
+    rejected = client.post(f"/api/stories/{story_id}/reject", json={"reason": "no"})
+    assert rejected.status_code == 409 and "being written" in rejected.json()["detail"]
+    assert client.post(f"/api/stories/{story_id}/approve", json={}).status_code == 409
+    assert client.post(f"/api/stories/{story_id}/write", json={}).status_code == 409
+    release.set()
+    _wait(client, story_id)
+    assert client.get(f"/api/stories/{story_id}").json()["summary"]["status"] == "queued"

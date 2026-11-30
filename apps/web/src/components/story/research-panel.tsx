@@ -1,12 +1,28 @@
+"use client";
+
+import { X } from "lucide-react";
+import { useState } from "react";
 import { SectionHead } from "@/components/editorial";
-import type { Research } from "@/lib/api-types";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import type { Outline, Research } from "@/lib/api-types";
+
+/** Editing the outline before Write article (ADR 0045): the person's words for the lede and
+ * each point, and points left out. The sources a point rests on stay as they are. */
+export interface OutlineEdit {
+  outline: Outline;
+  edited: boolean;
+  disabled: boolean;
+  onChange: (outline: Outline | null) => void;
+}
 
 /** What a story was written from (ADRs 0041, 0042): the research summary, the outline, and
  * what each source gave it. Working notes, not the article: sans, on the page's solid surface.
  * Everything here is model output about scraped text, so it's plain text only; quotes shown
  * as quotes were checked against their source, and ones that failed are never shown as quotes. */
-export function ResearchPanel({ research }: { research: Research }) {
-  const { notes, outline, labels } = research;
+export function ResearchPanel({ research, edit }: { research: Research; edit?: OutlineEdit }) {
+  const { notes, labels } = research;
+  const outline = edit?.outline ?? research.outline;
   const name = (id: string) => labels[id] ?? id;
   const noted = notes?.sources ?? [];
   return (
@@ -24,24 +40,12 @@ export function ResearchPanel({ research }: { research: Research }) {
         </div>
       ) : null}
 
-      {outline ? (
+      {outline && edit ? (
+        <OutlineEditor edit={{ ...edit, outline }} name={name} />
+      ) : outline ? (
         <div className="hairline py-4">
           <h3 className="text-footnote font-semibold">Outline</h3>
-          <p className="mt-2 text-body">
-            <span className="text-caption text-muted-foreground">Lede · </span>
-            {outline.lede}
-          </p>
-          <ol className="mt-2 flex list-decimal flex-col gap-2 pl-6 text-body">
-            {outline.points.map((point, n) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: model output can repeat; a static list
-              <li key={`${n}:${point.text}`}>
-                {point.text}
-                <span className="block text-caption font-normal text-muted-foreground">
-                  {point.via.map(name).join(", ")}
-                </span>
-              </li>
-            ))}
-          </ol>
+          <OutlineView outline={outline} name={name} />
         </div>
       ) : null}
 
@@ -115,4 +119,112 @@ function Corroboration({ added, tried }: { added: string[]; tried: boolean | nul
 /** Unchecked words, with any quote marks of their own taken off: never shown as a quote. */
 function unquoted(text: string): string {
   return text.replace(/^["'“”‘’«»„]+|["'“”‘’«»„]+$/g, "");
+}
+
+function OutlineView({ outline, name }: { outline: Outline; name: (id: string) => string }) {
+  return (
+    <>
+      <p className="mt-2 text-body">
+        <span className="text-caption text-muted-foreground">Lede · </span>
+        {outline.lede}
+      </p>
+      <ol className="mt-2 flex list-decimal flex-col gap-2 pl-6 text-body">
+        {outline.points.map((point, n) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: model output can repeat; a static list
+          <li key={`${n}:${point.text}`}>
+            {point.text}
+            <span className="block text-caption font-normal text-muted-foreground">
+              {point.via.map(name).join(", ")}
+            </span>
+          </li>
+        ))}
+      </ol>
+    </>
+  );
+}
+
+function OutlineEditor({ edit, name }: { edit: OutlineEdit; name: (id: string) => string }) {
+  const [open, setOpen] = useState(false);
+  const { outline, onChange, disabled } = edit;
+  const setPoint = (at: number, text: string) =>
+    onChange({
+      ...outline,
+      points: outline.points.map((p, n) => (n === at ? { ...p, text } : p)),
+    });
+  return (
+    <div className="hairline py-4">
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="text-footnote font-semibold">
+          Outline
+          {edit.edited ? (
+            <span className="ml-2 font-normal text-muted-foreground">· edited</span>
+          ) : null}
+        </h3>
+        <div className="flex gap-2">
+          {edit.edited ? (
+            <Button size="xs" variant="ghost" disabled={disabled} onClick={() => onChange(null)}>
+              Undo changes
+            </Button>
+          ) : null}
+          <Button
+            size="xs"
+            variant="ghost"
+            disabled={disabled}
+            aria-expanded={open}
+            onClick={() => setOpen((o) => !o)}
+          >
+            {open ? "Done" : "Edit outline"}
+          </Button>
+        </div>
+      </div>
+      {open && !disabled ? (
+        <div className="mt-3 flex flex-col gap-3">
+          <div className="flex flex-col gap-1">
+            <span className="text-caption text-muted-foreground">Lede</span>
+            <Textarea
+              aria-label="Lede"
+              value={outline.lede}
+              maxLength={300}
+              onChange={(event) => onChange({ ...outline, lede: event.target.value })}
+            />
+          </div>
+          <ol className="flex flex-col gap-3">
+            {outline.points.map((point, n) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: points are edited in place, never reordered
+              <li key={n} className="flex flex-col gap-1">
+                <span className="flex items-center justify-between text-caption text-muted-foreground">
+                  <span>
+                    Point {n + 1} · {point.via.map(name).join(", ")}
+                  </span>
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label={`Leave out point ${n + 1}`}
+                    disabled={outline.points.length === 1}
+                    onClick={() =>
+                      onChange({ ...outline, points: outline.points.filter((_, at) => at !== n) })
+                    }
+                  >
+                    <X />
+                  </Button>
+                </span>
+                <Textarea
+                  aria-label={`Point ${n + 1}`}
+                  value={point.text}
+                  maxLength={300}
+                  onChange={(event) => setPoint(n, event.target.value)}
+                />
+              </li>
+            ))}
+          </ol>
+          <p className="text-caption font-normal text-muted-foreground">
+            Each point keeps its sources. A quote must match its source word for word, or the story
+            isn't written.
+          </p>
+        </div>
+      ) : (
+        <OutlineView outline={outline} name={name} />
+      )}
+    </div>
+  );
 }
