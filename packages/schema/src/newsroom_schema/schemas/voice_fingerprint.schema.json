@@ -5,59 +5,316 @@
   "description": "A beat's voice fingerprint (docs/beat-settings.md, ADR 0054): statistics of the writing samples its custom voice was built from, measured in code. A pack's voice.json; the beat's row keeps it. It holds no sample text: rates and counts only, plus the samples' most common connectors and paragraph-opening words.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["version", "samples", "words", "sentence_length", "paragraph_length", "punctuation", "connectors_per_1000_words", "openers", "ttr"],
+  "required": [
+    "version",
+    "samples",
+    "words",
+    "sentence_length",
+    "paragraph_length",
+    "punctuation",
+    "connectors_per_1000_words",
+    "openers",
+    "ttr"
+  ],
   "properties": {
-    "version": {"const": 1},
-    "samples": {"type": "integer", "minimum": 1, "description": "How many samples it was built from"},
-    "words": {"type": "integer", "minimum": 1, "description": "Words in the samples, quotes left out"},
+    "version": {
+      "const": 1
+    },
+    "samples": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "How many samples it was built from"
+    },
+    "words": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Words in the samples, quotes left out"
+    },
     "sentence_length": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["mean", "std", "p25", "p50", "p75"],
+      "required": [
+        "mean",
+        "std",
+        "p25",
+        "p50",
+        "p75"
+      ],
       "description": "Words per sentence",
       "properties": {
-        "mean": {"type": "number", "minimum": 0},
-        "std": {"type": "number", "minimum": 0},
-        "p25": {"type": "integer", "minimum": 0},
-        "p50": {"type": "integer", "minimum": 0},
-        "p75": {"type": "integer", "minimum": 0}
+        "mean": {
+          "type": "number",
+          "minimum": 0
+        },
+        "std": {
+          "type": "number",
+          "minimum": 0
+        },
+        "p25": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "p50": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "p75": {
+          "type": "integer",
+          "minimum": 0
+        }
       }
     },
     "paragraph_length": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["mean", "std"],
+      "required": [
+        "mean",
+        "std"
+      ],
       "description": "Words per paragraph",
       "properties": {
-        "mean": {"type": "number", "minimum": 0},
-        "std": {"type": "number", "minimum": 0}
+        "mean": {
+          "type": "number",
+          "minimum": 0
+        },
+        "std": {
+          "type": "number",
+          "minimum": 0
+        }
       }
     },
     "punctuation": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["commas_per_sentence", "colons_per_100_words", "semicolons_per_100_words", "parentheticals_per_100_words", "dashes_per_100_words", "questions_per_100_words"],
+      "required": [
+        "commas_per_sentence",
+        "colons_per_100_words",
+        "semicolons_per_100_words",
+        "parentheticals_per_100_words",
+        "dashes_per_100_words",
+        "questions_per_100_words"
+      ],
       "properties": {
-        "commas_per_sentence": {"type": "number", "minimum": 0},
-        "colons_per_100_words": {"type": "number", "minimum": 0},
-        "semicolons_per_100_words": {"type": "number", "minimum": 0},
-        "parentheticals_per_100_words": {"type": "number", "minimum": 0},
-        "dashes_per_100_words": {"type": "number", "minimum": 0, "description": "Em dashes, a double hyphen standing in for one, and spaced en dashes"},
-        "questions_per_100_words": {"type": "number", "minimum": 0}
+        "commas_per_sentence": {
+          "type": "number",
+          "minimum": 0
+        },
+        "colons_per_100_words": {
+          "type": "number",
+          "minimum": 0
+        },
+        "semicolons_per_100_words": {
+          "type": "number",
+          "minimum": 0
+        },
+        "parentheticals_per_100_words": {
+          "type": "number",
+          "minimum": 0
+        },
+        "dashes_per_100_words": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Em dashes, a double hyphen standing in for one, and spaced en dashes"
+        },
+        "questions_per_100_words": {
+          "type": "number",
+          "minimum": 0
+        }
       }
     },
     "connectors_per_1000_words": {
       "type": "object",
-      "description": "The samples' most used connectors (and, but, so, still...), at most 20, by rate",
+      "description": "The samples' most used connectors (and, but, so, still...), at most 20, by rate: only words from newsroom_agents.fingerprint.CONNECTORS",
       "maxProperties": 20,
-      "additionalProperties": {"type": "number", "minimum": 0}
+      "additionalProperties": {
+        "type": "number",
+        "minimum": 0
+      },
+      "propertyNames": {
+        "enum": [
+          "but",
+          "and",
+          "so",
+          "because",
+          "when",
+          "while",
+          "though",
+          "although",
+          "however",
+          "still",
+          "yet",
+          "also",
+          "even",
+          "just",
+          "maybe",
+          "anyway",
+          "sometimes",
+          "always",
+          "never",
+          "often",
+          "usually",
+          "actually",
+          "honestly",
+          "really",
+          "apparently",
+          "clearly",
+          "obviously",
+          "basically",
+          "essentially",
+          "ultimately",
+          "finally",
+          "suddenly",
+          "eventually",
+          "instead",
+          "otherwise",
+          "meanwhile",
+          "then",
+          "now",
+          "here",
+          "there",
+          "again",
+          "already",
+          "enough",
+          "only",
+          "both",
+          "either",
+          "neither",
+          "whether",
+          "until",
+          "unless",
+          "since",
+          "once",
+          "if",
+          "like"
+        ]
+      }
     },
     "openers": {
       "type": "object",
-      "description": "The words the samples' paragraphs most often start with, at most 20, by count: function words and connectors only, never a name or subject",
+      "description": "The words the samples' paragraphs most often start with, at most 20, by count: only function words and connectors from newsroom_agents.fingerprint.OPENERS, never a name or subject",
       "maxProperties": 20,
-      "additionalProperties": {"type": "integer", "minimum": 1}
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "propertyNames": {
+        "enum": [
+          "a",
+          "actually",
+          "after",
+          "again",
+          "already",
+          "also",
+          "although",
+          "always",
+          "an",
+          "and",
+          "anyway",
+          "apparently",
+          "as",
+          "at",
+          "basically",
+          "because",
+          "before",
+          "both",
+          "but",
+          "by",
+          "clearly",
+          "either",
+          "enough",
+          "essentially",
+          "even",
+          "eventually",
+          "everyone",
+          "everything",
+          "few",
+          "finally",
+          "first",
+          "for",
+          "from",
+          "he",
+          "her",
+          "here",
+          "his",
+          "honestly",
+          "how",
+          "however",
+          "i",
+          "if",
+          "in",
+          "instead",
+          "it",
+          "its",
+          "just",
+          "last",
+          "like",
+          "many",
+          "maybe",
+          "meanwhile",
+          "most",
+          "my",
+          "neither",
+          "never",
+          "next",
+          "no",
+          "nobody",
+          "not",
+          "nothing",
+          "now",
+          "obviously",
+          "of",
+          "often",
+          "on",
+          "once",
+          "one",
+          "only",
+          "otherwise",
+          "our",
+          "really",
+          "she",
+          "since",
+          "so",
+          "some",
+          "sometimes",
+          "still",
+          "suddenly",
+          "that",
+          "the",
+          "their",
+          "then",
+          "there",
+          "these",
+          "they",
+          "this",
+          "those",
+          "though",
+          "to",
+          "ultimately",
+          "unless",
+          "until",
+          "usually",
+          "we",
+          "what",
+          "when",
+          "whether",
+          "while",
+          "who",
+          "why",
+          "with",
+          "yet",
+          "you",
+          "your"
+        ]
+      }
     },
-    "ttr": {"type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "Type-token ratio over each sample's first 200 words, averaged; null when no sample has 50"}
+    "ttr": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1,
+      "description": "Type-token ratio over each sample's first 200 words, averaged; null when no sample has 50"
+    }
   }
 }

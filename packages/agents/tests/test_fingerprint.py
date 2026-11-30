@@ -126,3 +126,16 @@ def test_a_story_s_quotes_dont_count_against_its_voice() -> None:
 
 def test_copy_with_no_sentences_scores_zero() -> None:
     assert score("", build_fingerprint(PLAIN)).total == 0
+
+
+def test_the_schema_holds_a_voice_json_to_the_closed_word_lists() -> None:
+    """ADR 0054: a hand-made voice.json can't smuggle sample text in as a key."""
+    from newsroom_agents.fingerprint import CONNECTORS, OPENERS
+
+    schema = load_schema("voice_fingerprint")["properties"]
+    assert schema["connectors_per_1000_words"]["propertyNames"]["enum"] == list(CONNECTORS)
+    assert set(schema["openers"]["propertyNames"]["enum"]) == OPENERS
+    data = build_fingerprint(PLAIN).model_dump(mode="json")
+    data["openers"]["Lurie"] = 1
+    errors = list(Draft202012Validator(load_schema("voice_fingerprint")).iter_errors(data))
+    assert errors and "Lurie" in errors[0].message

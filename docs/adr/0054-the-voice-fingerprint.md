@@ -16,9 +16,9 @@ A custom voice is built from two to five samples of writing the owner likes. Adj
 - **The score, 0 to 100.** The fork names the weights (sentence length 30%, connectors 30%, punctuation 20%, Spanish ratio 20%), not the arithmetic. With the Spanish share dropped and the rest rescaled (30:30:20), the weights are 3:3:2, and each part runs from 0 to 1:
   - *Sentence length:* the copy's mean against the samples', in units of their spread (at least 2 words); two off scores 0.
   - *Connectors:* for the samples' top 10, each rate against the copy's, as (smaller + u) / (larger + u), where u is one use's worth in the copy (1,000 / its words). A short story isn't marked down for a connector it had no room for; a long one is.
-  - *Punctuation:* commas per sentence and dashes per 100 words, each 1 when equal and 0 once the gap reaches the samples' rate (or 1 comma, half a dash, if larger).
+  - *Punctuation:* commas per sentence and dashes per 100 words, each 1 when equal and 0 once the gap reaches the samples' rate (or 1 comma, half a dash, if larger). The other rates (colons, semicolons, parentheses, questions) are kept for humanize's anchoring and later evals, but not scored: in a short story they're mostly zero either way.
   - Copy with no sentences scores 0. In the tests, the samples score about 90 against their own fingerprint, and long, dash-heavy prose about 20.
-- **Contract and storage:** `voice_fingerprint.schema.json` in `packages/schema`, with its generated model. A `voice` JSON column on `beats` (migration 0013); a pack's optional `voice.json`, checked against the schema on import and on every load, and written on export only when the beat has one.
+- **Contract and storage:** `voice_fingerprint.schema.json` in `packages/schema`, with its generated model. A `voice` JSON column on `beats` (migration 0013); a pack's optional `voice.json`, checked against the schema on import and on every load, and written on export only when the beat has one. The schema holds its word keys to the code's closed lists (`CONNECTORS`, `OPENERS`), so a hand-made `voice.json` can't carry sample text in as a key, and `NaN` or `Infinity` is refused.
 
 ## Consequences
 - Nothing makes a fingerprint yet: a pack can carry one, hand-built or exported, until `voice-draft` builds them on step 1.

@@ -22,13 +22,8 @@ import statistics
 from collections import Counter
 from dataclasses import dataclass
 
-from newsroom_agents.quotes import decode, quote_spans
-from newsroom_schema.voice_fingerprint import (
-    ParagraphLength,
-    Punctuation,
-    SentenceLength,
-    VoiceFingerprint,
-)
+from newsroom_agents.quotes import without_quotes
+from newsroom_schema.voice_fingerprint import Punctuation, VoiceFingerprint
 
 MIN_WORDS = 60  # less than this, across the samples, says too little about a voice
 MIN_SENTENCES = 3
@@ -49,7 +44,7 @@ OPENERS = frozenset((*CONNECTORS, "the", "a", "an", "this", "that", "these", "th
     "its", "i", "we", "you", "he", "she", "they", "there", "here", "in", "on", "at", "for",
     "with", "after", "before", "as", "what", "who", "why", "how", "one", "some", "most", "many",
     "few", "no", "not", "nobody", "everyone", "nothing", "everything", "first", "last", "next",
-    "for", "of", "to", "by", "from", "my", "our", "your", "his", "her", "their"))  # fmt: skip
+    "of", "to", "by", "from", "my", "our", "your", "his", "her", "their"))  # fmt: skip
 _TOP = 20  # connectors and openers kept
 _SCORED_CONNECTORS = 10  # the fingerprint's most used connectors a score compares
 # The diff score's weights: the fork's 30:30:20 for these three, with its Spanish-ratio share
@@ -59,7 +54,6 @@ _WEIGHTS = {"sentence_length": 3, "connectors": 3, "punctuation": 2}
 _WORD = re.compile(r"\b[\w']+\b")
 _SENTENCE_END = re.compile(r"(?<=[.!?])[\"')\]]*\s+(?=[\"'(\[]?[A-Z0-9])")
 _PARAGRAPH = re.compile(r"\n\s*\n")
-_QUOTE_ENDING = re.compile(r"([.!?])\W*$")  # a quoted span's own sentence end
 # An em dash, two hyphens standing in for one (not a rule), or a spaced en dash used as one.
 _DASH = re.compile(r"\u2014|(?<!-)--(?!-)| \u2013 ")
 
@@ -106,25 +100,28 @@ def build_fingerprint(samples: list[str]) -> VoiceFingerprint:
     openers = Counter(o for m in measured for o in m.openers).most_common(_TOP)
     ttrs = [len(set(m.words[:200])) / len(m.words[:200]) for m in measured if len(m.words) >= 50]
     text = "\n\n".join(m.text for m in measured)
-    return VoiceFingerprint(
-        version=1,
-        samples=len(samples),
-        words=len(words),
-        sentence_length=SentenceLength(
-            mean=round(statistics.mean(sentences), 2),
-            std=round(statistics.pstdev(sentences), 2),
-            p25=_percentile(ordered, 25),
-            p50=_percentile(ordered, 50),
-            p75=_percentile(ordered, 75),
-        ),
-        paragraph_length=ParagraphLength(
-            mean=round(statistics.mean(paragraphs), 2),
-            std=round(statistics.pstdev(paragraphs), 2),
-        ),
-        punctuation=_punctuation(text, len(sentences), len(words)),
-        connectors_per_1000_words={c: round(rates[c], 2) for c in top},
-        openers=dict(openers),
-        ttr=round(statistics.mean(ttrs), 3) if ttrs else None,
+    # Validated as data: its word keys must be on the schema's closed lists (CONNECTORS, OPENERS).
+    return VoiceFingerprint.model_validate(
+        {
+            "version": 1,
+            "samples": len(samples),
+            "words": len(words),
+            "sentence_length": {
+                "mean": round(statistics.mean(sentences), 2),
+                "std": round(statistics.pstdev(sentences), 2),
+                "p25": _percentile(ordered, 25),
+                "p50": _percentile(ordered, 50),
+                "p75": _percentile(ordered, 75),
+            },
+            "paragraph_length": {
+                "mean": round(statistics.mean(paragraphs), 2),
+                "std": round(statistics.pstdev(paragraphs), 2),
+            },
+            "punctuation": _punctuation(text, len(sentences), len(words)),
+            "connectors_per_1000_words": {c: round(rates[c], 2) for c in top},
+            "openers": dict(openers),
+            "ttr": round(statistics.mean(ttrs), 3) if ttrs else None,
+        }
     )
 
 
@@ -168,7 +165,7 @@ def score(copy: str, fingerprint: VoiceFingerprint) -> VoiceScore:
 
 
 def _measure(copy: str) -> _Measured:
-    text = _plain(_unquoted(copy))
+    text = _plain(without_quotes(copy, keep_ends=True))
     sentences: list[int] = []
     paragraphs: list[int] = []
     openers: list[str] = []
@@ -185,20 +182,6 @@ def _measure(copy: str) -> _Measured:
                 sentences.append(count)
     return _Measured(sentences, paragraphs, [w.casefold() for w in _WORD.findall(text)],
                      openers, text)  # fmt: skip
-
-
-def _unquoted(copy: str) -> str:
-    """The decoded copy with every quoted span and blockquote line blanked out, by position. A
-    quote that ends its sentence ("...a disaster.") leaves that sentence's end behind, so the
-    sentence around it is still measured as one."""
-    text = decode(copy)
-    chars = list(text)
-    for start, end in quote_spans(text):
-        ending = _QUOTE_ENDING.search(text, start, end)
-        chars[start:end] = " " * (end - start)
-        if ending is not None:
-            chars[end - 1] = ending.group(1)
-    return "".join(chars)
 
 
 def _plain(text: str) -> str:
