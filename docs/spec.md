@@ -456,7 +456,7 @@ Ship a narrow MVP on one example beat first, then add memory and channels, then 
 
 ![Roadmap: 3 phases, 3 gates](images/roadmap.png)
 
-The MVP must run unattended on a real site before anything else is built. Gate targets are proposals to tune once there's real output to measure.
+The v0.1 gate in the image, two weeks live, is retired (ADR 0039): v0.1 is done when its build is, and zero fabricated quotes is a guarantee the verifier and its tests hold, not a run to wait for. The later gates are proposals to tune once there's real output to measure.
 
 **Where the editorial features land**
 
@@ -467,6 +467,7 @@ The MVP must run unattended on a real site before anything else is built. Gate t
 | Web UI: morning story list, queue, assignments (started early: the desk API, ADR 0031) | v0.2     |
 | Packages (leads and sub-leads)                      | v0.2     |
 | Editorial line per section (angle and voice)        | v0.2     |
+| Beat settings (`docs/beat-settings.md`): research notes, outline, auto-write, humanize, voices, settings on "Add a beat" (started early, `docs/build-plan.md`) | v0.2     |
 | Sections as desks with their own quotas             | v0.2     |
 | Live auto-updating developing stories               | v1.0     |
 | Corrections workflow across packages                | v1.0     |
