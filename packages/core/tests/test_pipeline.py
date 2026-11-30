@@ -1459,3 +1459,26 @@ def test_a_failed_perspective_step_only_loses_its_searches(setup) -> None:  # ty
     pipeline, _, events = _depth(setup, "deep", {"research.perspectives": []})
     assert pipeline.corroborator.options == [((), True)]
     assert any(e.status == "perspectives_failed" for e in events)
+
+
+def test_deep_asks_no_perspectives_where_corroboration_wouldnt_look(setup) -> None:  # type: ignore[no-untyped-def]
+    """ADR 0060: for now the step runs only where corroboration would: a story with two
+    outlets, or a high-trust one, spends no model call on it."""
+    from newsroom_agents.desk import DeskDecision
+    from newsroom_agents.scout import Candidate
+    from newsroom_schema.beat import Research
+
+    pack, engine, _ = setup
+    pack = replace(pack, beat=pack.beat.model_copy(update={"research": Research(depth="deep")}))
+    model = ScriptedModel({"research.perspectives": [PERSPECTIVES]})
+    pipeline = Pipeline.open(pack, engine, model, model, perspectives=model)
+    pipeline.corroborator = _FakeCorroborator(engine, [])
+    one = _store(engine, "https://c.example/1", "article", "medium", "C", "A plan.")
+    two = _store(engine, "https://d.example/1", "article", "medium", "D", "A plan.")
+    official = _store(engine, "https://x.com/official/2", "x_post", "high", "@Official", "Plan.")
+    for ids in [(one, two), (official,)]:
+        candidate = Candidate(("person/maria-alvarez",), ids, NOW, NOW, "medium")
+        decision = DeskDecision("pitch", "r", "breaking", "A plan.", None, ids)
+        stored = [e for e in map(EvidenceStore(engine).get, ids) if e is not None]
+        pipeline._corroborated(candidate, decision, stored, set(), NOW)
+    assert not any(t.name == "research.perspectives" for t in model.tasks)

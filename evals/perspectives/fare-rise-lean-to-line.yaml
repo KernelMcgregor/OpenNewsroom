@@ -1,0 +1,16 @@
+# Lean to our line: the sides the editorial line cares about come first, and the agency whose
+# decision it is still gets a question.
+beat: city-hall
+angle: The transit agency will raise bus fares by 25 cents from March 1.
+sides: lean_to_line
+line: Riders first. Ask who pays and who benefits.
+evidence:
+  - id: ev_agency
+    kind: x_post
+    trust: high
+    source: "@MetroTransit"
+    published: 2026-11-27
+    text: Bus fares rise by 25 cents to $2.25 from March 1, Metro Transit said. The agency says the increase covers rising maintenance costs.
+expect:
+  asks_about: [rider]
+  excludes: []

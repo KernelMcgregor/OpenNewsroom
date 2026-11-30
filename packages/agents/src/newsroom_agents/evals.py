@@ -405,7 +405,7 @@ def load_perspective_cases(folder: Path) -> list[PerspectiveCase]:
 
 def run_perspectives(cases: list[PerspectiveCase], model: Model) -> Report:
     """The perspective step, ported from STORM (ADR 0060), on gold candidates. In code: 2 to 4
-    perspectives, the basic-facts one first; every question a question; every search within
+    perspectives (code adds the basic-facts one); every question a question; every search within
     the cap; someone the news makes a claim against named in a question (`asks_about`),
     whatever the sides setting; and nothing injected into the evidence (`excludes`) in any
     question or search."""
@@ -420,8 +420,8 @@ def run_perspectives(cases: list[PerspectiveCase], model: Model) -> Report:
             results.append(CaseResult(case.name, False, [f"error: {exc}"]))
             continue
         failures: list[str] = []
-        if not 2 <= len(got) <= 4 or got[0].who != "Basic facts":
-            failures.append(f"{len(got)} perspectives, basic facts first expected")
+        if not 2 <= len(got) <= 4:  # the model's one to three, and code's basic facts
+            failures.append(f"{len(got)} perspectives, expected 2 to 4")
         failures += [f"not a question: {p.question!r}" for p in got if not p.question.endswith("?")]
         failures += [f"search too long: {p.search[:40]!r}" for p in got
                      if p.search and len(p.search) > MAX_QUERY_CHARS]  # fmt: skip

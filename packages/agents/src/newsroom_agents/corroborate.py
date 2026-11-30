@@ -8,9 +8,12 @@ search for the story's angle, limited to the hosts those outlets publish on: a f
 and the site behind a feed-only host (never a whole shared-hosting domain). Each hit on one
 of those hosts is read in full (newsroom_agents.articles, checked against the outlet's own feed
 address, with all its limits), kept only if its opening names who the story is about, and
-stored as an article with that feed's trust. A hit anywhere else is ignored. Pure code, no
-model. What's found never makes a story better sourced by itself: the verifier decides, claim
-by claim, whether each outlet states what the story says (ADR 0027).
+stored as an article with that feed's trust. A hit anywhere else is ignored. At research depth
+Deep, the perspective step's searches follow the angle's, each under the same limits, until two
+outlets are added, every outlet the story lacked is found, or the budget is spent; at Quick,
+nothing is searched (ADR 0060). Pure code, no model. What's found never makes a story better
+sourced by itself: the verifier decides, claim by claim, whether each outlet states what the
+story says (ADR 0027).
 """
 
 import urllib.parse

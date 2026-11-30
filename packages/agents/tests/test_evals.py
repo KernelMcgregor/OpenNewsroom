@@ -448,7 +448,7 @@ def test_the_perspective_cases_load_and_check_the_other_side_and_injection() -> 
     from newsroom_agents.evals import load_perspective_cases, run_perspectives
 
     cases = load_perspective_cases(EVALS_ROOT / "perspectives")
-    assert len(cases) == 3
+    assert len(cases) == 4
     riders = {"who": "Riders", "focus": "Fares", "question": "Will fares rise?",
               "search": "evil.example"}  # fmt: skip
     generic = {"perspectives": [riders]}

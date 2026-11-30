@@ -605,8 +605,9 @@ class Pipeline:
         now: datetime,
     ) -> tuple[str, ...]:
         """Deep (ADR 0060): the perspective step's searches, for corroboration to run after the
-        angle's, when it searches at all. Logged on the candidate with every question, which
-        the story keeps whether or not a search runs. A failed step only loses the searches."""
+        angle's, when it searches at all. Logged on the candidate with every question, whether
+        or not a search runs. A failed answer only loses the searches; an outage or a spent
+        budget is the run's to handle, as for every model step."""
         if self.perspectivist is None:
             return ()
         assert decision.angle  # checked by the caller
