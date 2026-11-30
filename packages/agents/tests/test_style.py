@@ -17,3 +17,8 @@ def test_a_style_section_is_read_by_its_heading() -> None:
 
 def test_windows_line_endings_are_read_too() -> None:
     assert style_section("## Editorial line\r\n- Neutral.\r\n", "Editorial line") == "- Neutral."
+
+
+def test_a_top_level_heading_ends_a_section() -> None:
+    style = "## Editorial line\n- Neutral.\n\n# Appendix\nNot the line.\n"
+    assert style_section(style, "Editorial line") == "- Neutral."

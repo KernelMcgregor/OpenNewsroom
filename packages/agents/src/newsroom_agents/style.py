@@ -5,8 +5,8 @@ import re
 
 
 def style_section(style: str, heading: str) -> str:
-    """The text under one `## <heading>` of a style.md, up to the next `##`; "" if it has none.
-    Headings match regardless of case, as owners write them."""
-    pattern = rf"^##[ \t]*{re.escape(heading)}[ \t]*\r?\n(.*?)(?=^##\s|\Z)"
+    """The text under one `## <heading>` of a style.md, up to the next `#` or `##` heading; ""
+    if it has none. Headings match regardless of case, as owners write them."""
+    pattern = rf"^##[ \t]*{re.escape(heading)}[ \t]*\r?\n(.*?)(?=^##?\s|\Z)"
     match = re.search(pattern, style, re.MULTILINE | re.DOTALL | re.IGNORECASE)
     return match.group(1).strip() if match else ""
