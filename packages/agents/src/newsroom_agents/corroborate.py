@@ -20,7 +20,7 @@ from typing import Protocol
 
 from newsroom_agents.articles import site
 from newsroom_agents.scout import ArticleSource
-from newsroom_agents.web_search import SearchError, WebSearch
+from newsroom_agents.web_search import SearchError, SearchResult, WebSearch
 from newsroom_memory.entities import EntityIndex
 from newsroom_memory.evidence import EvidenceItem, EvidenceStore, StoredEvidence, Trust
 from newsroom_schema.sources import Sources
@@ -46,6 +46,8 @@ class Corroborates(Protocol):
         have: list[StoredEvidence],
         now: datetime,
         exclude: frozenset[str] = frozenset(),
+        searches: tuple[str, ...] = (),
+        search: bool = True,
     ) -> Corroboration: ...
 
 
@@ -78,9 +80,13 @@ class Corroborator:
         have: list[StoredEvidence],
         now: datetime,
         exclude: frozenset[str] = frozenset(),
+        searches: tuple[str, ...] = (),
+        search: bool = True,
     ) -> Corroboration:
         """At most MAX_ADDED articles from outlets the story lacks. `exclude`: evidence our
-        stories already cite, which can't corroborate a new one."""
+        stories already cite, which can't corroborate a new one. `searches`: the perspective
+        step's questions as searches (Deep, ADR 0060), run after the angle's, each held to the
+        same limits, until enough is found. `search` False (Quick): stored articles only."""
         owned = {_site(e.item.url) for e in have}
         wanted = [s for s in self._outlets if s not in owned]
         if not wanted:
@@ -90,15 +96,37 @@ class Corroborator:
                   if (e.item.published_at or e.fetched_at or now) >= cutoff]  # fmt: skip
         # First what the beat's feeds already brought in: free, and already read in full.
         found = [e.id for e in self._usable(recent, subjects, owned, wanted, exclude)]
-        if found or self._search is None or self._articles is None:
+        if found or not search or self._search is None or self._articles is None:
             return Corroboration(tuple(found), ())
         hosts = self._hosts(wanted)
-        query = " ".join(angle.split())[:MAX_QUERY_CHARS]
-        try:
-            hits = self._search.search(query, DAYS, domains=sorted(set(hosts) - {""}))
-        except SearchError as exc:
-            return Corroboration((), (f"corroboration search: {exc}",))
         notes: list[str] = []
+        queries = dict.fromkeys(" ".join(q.split())[:MAX_QUERY_CHARS] for q in (angle, *searches))
+        for query in (q for q in queries if q):
+            if len(found) >= MAX_ADDED or owned >= set(wanted):
+                break  # enough, or every outlet it lacked is found: spend no more searches
+            try:
+                hits = self._search.search(query, DAYS, domains=sorted(set(hosts) - {""}))
+            except SearchError as exc:  # out of budget, or the provider failed: stop searching
+                notes.append(f"corroboration search: {exc}")
+                break
+            self._take(hits, hosts, owned, wanted, subjects, exclude, found, notes, now)
+        return Corroboration(tuple(found), tuple(notes))
+
+    def _take(
+        self,
+        hits: list[SearchResult],
+        hosts: dict[str, str],
+        owned: set[str],
+        wanted: list[str],
+        subjects: tuple[str, ...],
+        exclude: frozenset[str],
+        found: list[str],
+        notes: list[str],
+        now: datetime,
+    ) -> None:
+        """The hits from one search that corroborate, added to `found` (and their outlets to
+        `owned`), up to MAX_ADDED."""
+        assert self._articles is not None  # only searched with an article reader
         for hit in hits:
             outlet = hosts.get(_host(hit.url))
             if outlet is None or outlet in owned or len(found) >= MAX_ADDED:
@@ -122,7 +150,6 @@ class Corroborator:
                                 None, hit.published_at)  # fmt: skip
             found.append(self._store.add(item, fetched_at=now))
             owned.add(outlet)
-        return Corroboration(tuple(found), tuple(notes))
 
     def _usable(
         self,

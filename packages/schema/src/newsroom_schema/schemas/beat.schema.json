@@ -86,6 +86,23 @@
         }
       }
     },
+    "research": {
+      "description": "How much research a story gets before it's written (docs/beat-settings.md, research depth; ADR 0060). Optional; each setting has a safe default.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "depth": {
+          "description": "quick: stored articles only, no web search. standard (the default): corroboration with up to one search on the angle (ADR 0030). deep: also the perspective step, ported from STORM, and up to one search per perspective's question, inside searches_per_day, only when corroboration would search.",
+          "enum": ["quick", "standard", "deep"],
+          "default": "standard"
+        },
+        "perspectives": {
+          "description": "Which sides the perspective step looks from: full_picture (the default), lean_to_line or mostly_our_side. Whatever it says, someone the news makes a claim against gets a question for their response.",
+          "enum": ["full_picture", "lean_to_line", "mostly_our_side"],
+          "default": "full_picture"
+        }
+      }
+    },
     "max_stories_per_day": {
       "type": "integer",
       "minimum": 1

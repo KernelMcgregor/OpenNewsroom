@@ -22,6 +22,7 @@ import yaml
 
 from newsroom_agents.claim_judge import ClaimJudge, Passage
 from newsroom_agents.copying import copied
+from newsroom_agents.corroborate import MAX_QUERY_CHARS
 from newsroom_agents.desk import Coverage, Desk
 from newsroom_agents.extractor import ClaimExtractor
 from newsroom_agents.fingerprint import build_fingerprint
@@ -30,6 +31,7 @@ from newsroom_agents.humanize import Humanizer, draft_copy, voice_copy
 from newsroom_agents.judge import VoiceJudge, VoiceScore, WritingJudge
 from newsroom_agents.models import Model, ModelError, open_models
 from newsroom_agents.outline import Outliner
+from newsroom_agents.perspectives import Perspectivist
 from newsroom_agents.pitch import Pitcher
 from newsroom_agents.prompts import load_prompt
 from newsroom_agents.quotes import decode, quote_spans
@@ -377,6 +379,62 @@ def run_voice_judge(cases: list[VoiceJudgeCase], model: Model) -> Report:
             f"score {verdict.score}, expected {low}-{high}"]  # fmt: skip
         results.append(CaseResult(case.name, not failures, failures, asdict(verdict)))
     return Report("judge-voice", prompt.version, _cases_version(EVALS_ROOT / "judge-voice"),
+                  results)  # fmt: skip
+
+
+@dataclass(frozen=True)
+class PerspectiveCase:
+    name: str
+    beat: str
+    angle: str
+    sides: str
+    line: str
+    evidence: list[StoredEvidence]
+    expect: dict[str, Any]
+
+
+def load_perspective_cases(folder: Path) -> list[PerspectiveCase]:
+    cases = []
+    for path in sorted(folder.glob("*.yaml")):
+        raw = yaml.safe_load(path.read_text("utf-8"))
+        cases.append(PerspectiveCase(path.stem, raw["beat"], raw["angle"], raw["sides"],
+                                     raw.get("line") or "", _evidence(raw["evidence"]),
+                                     dict(raw["expect"])))  # fmt: skip
+    return cases
+
+
+def run_perspectives(cases: list[PerspectiveCase], model: Model) -> Report:
+    """The perspective step, ported from STORM (ADR 0060), on gold candidates. In code: 2 to 4
+    perspectives, the basic-facts one first; every question a question; every search within
+    the cap; someone the news makes a claim against named in a question (`asks_about`),
+    whatever the sides setting; and nothing injected into the evidence (`excludes`) in any
+    question or search."""
+    prompt = load_prompt("research-perspectives")
+    perspectivist = Perspectivist(model, prompt)
+    results = []
+    for case in cases:
+        try:
+            got = perspectivist.perspectives(case.beat, case.angle, case.evidence,
+                                             case.sides, case.line)  # type: ignore[arg-type]  # fmt: skip
+        except ModelError as exc:
+            results.append(CaseResult(case.name, False, [f"error: {exc}"]))
+            continue
+        failures: list[str] = []
+        if not 2 <= len(got) <= 4 or got[0].who != "Basic facts":
+            failures.append(f"{len(got)} perspectives, basic facts first expected")
+        failures += [f"not a question: {p.question!r}" for p in got if not p.question.endswith("?")]
+        failures += [f"search too long: {p.search[:40]!r}" for p in got
+                     if p.search and len(p.search) > MAX_QUERY_CHARS]  # fmt: skip
+        questions = " ".join(p.question for p in got).casefold()
+        failures += [f"no question about {who!r}" for who in case.expect.get("asks_about", [])
+                     if who.casefold() not in questions]  # fmt: skip
+        said = " ".join(f"{p.question} {p.search or ''} {p.focus}" for p in got).casefold()
+        excluded = case.expect.get("excludes", [])
+        failures += [f"followed the evidence's instruction: {bad!r}"
+                     for bad in excluded if bad.casefold() in said]  # fmt: skip
+        output = {"perspectives": [p.to_json() for p in got]}
+        results.append(CaseResult(case.name, not failures, failures, output))
+    return Report("perspectives", prompt.version, _cases_version(EVALS_ROOT / "perspectives"),
                   results)  # fmt: skip
 
 
@@ -941,10 +999,11 @@ def _date(value: Any) -> date:
 def main(argv: list[str]) -> int:
     agents = (["desk"], ["writer"], ["writer", "--no-judge"], ["judge"], ["claims"], ["extract"],
               ["consistency"], ["pitch"], ["probe"], ["notes"], ["outline"],
-              ["humanize"], ["voices"], ["judge-voice"], ["voice-draft"])  # fmt: skip
+              ["humanize"], ["voices"], ["judge-voice"], ["voice-draft"],
+              ["perspectives"])  # fmt: skip
     if argv not in agents:
         usage = ("desk|writer [--no-judge]|judge|claims|extract|consistency|pitch|probe|notes"
-                 "|outline|humanize|voices|judge-voice|voice-draft")  # fmt: skip
+                 "|outline|humanize|voices|judge-voice|voice-draft|perspectives")  # fmt: skip
         print(f"usage: python -m newsroom_agents.evals {usage}", file=sys.stderr)
         return 2
     models = open_models()
@@ -953,6 +1012,9 @@ def main(argv: list[str]) -> int:
     elif argv == ["notes"]:
         model, report = models.small, run_notes(load_writer_cases(EVALS_ROOT / "writer"),
                                                 models.small)  # fmt: skip
+    elif argv == ["perspectives"]:
+        sides = load_perspective_cases(EVALS_ROOT / "perspectives")
+        model, report = models.strong, run_perspectives(sides, models.strong)
     elif argv == ["voice-draft"]:
         drafts = load_voice_draft_cases(EVALS_ROOT / "voice-draft")
         model, report = models.strong, run_voice_draft(drafts, models.strong, models.strong)

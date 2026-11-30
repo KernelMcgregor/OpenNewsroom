@@ -15,6 +15,12 @@ Used for: the density pre-check that picks a light, mixed or full pass, and the 
 fingerprint's features and diff score (packages/agents/src/newsroom_agents/tells.py,
 fingerprint.py).
 
+stanford-oval/storm — https://github.com/stanford-oval/storm
+Copyright (c) 2024 Stanford Open Virtual Assistant Lab
+Used for: the perspective step, ported from its persona generator (GenPersona and the default
+"basic fact writer"), persona-guided question (AskQuestionWithPersona) and question-to-query
+steps (packages/agents/src/newsroom_agents/perspectives.py; prompts/research-perspectives/).
+
 conorbronsdon/avoid-ai-writing — https://github.com/conorbronsdon/avoid-ai-writing
 Copyright (c) 2026 Conor Bronsdon
 Used for: the weighted, length-normalised tells score (packages/agents/src/newsroom_agents/

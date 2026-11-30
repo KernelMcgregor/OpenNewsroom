@@ -207,7 +207,8 @@ def _pipeline(
     # humanizes a draft with tells (ADR 0049), inside the same budget; the small one writes
     # the research notes (ADR 0041).
     return Pipeline.open(pack, home.engine, small, strong, judge=strong, editor=strong,
-                         notes=small, outline=strong, humanize=strong)  # fmt: skip
+                         notes=small, outline=strong, humanize=strong,
+                         perspectives=strong)  # fmt: skip
 
 
 def write_ready(

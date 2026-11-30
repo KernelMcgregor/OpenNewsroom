@@ -148,16 +148,18 @@ def house_style(style: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", house)
 
 
+def evidence_block(e: StoredEvidence) -> Untrusted:
+    """One piece of evidence as an untrusted data block: what it is, how trusted, then its text."""
+    return Untrusted(
+        e.id,
+        f"[{e.item.kind}, {e.item.trust} trust, from {e.item.source or 'unknown'}, "
+        f"{e.item.published_at.date() if e.item.published_at else 'undated'}]\n{e.item.text}",
+    )
+
+
 def brief_material(brief: Brief) -> tuple[Untrusted, ...]:
     """The brief's evidence, records and coverage as untrusted data blocks, one per id."""
-    evidence = [
-        Untrusted(
-            e.id,
-            f"[{e.item.kind}, {e.item.trust} trust, from {e.item.source or 'unknown'}, "
-            f"{e.item.published_at.date() if e.item.published_at else 'undated'}]\n{e.item.text}",
-        )
-        for e in brief.evidence
-    ]
+    evidence = [evidence_block(e) for e in brief.evidence]
     records = [
         Untrusted(r.via, "\n".join(f"{k}: {v}" for k, v in r.fields.items() if v))
         for r in brief.records

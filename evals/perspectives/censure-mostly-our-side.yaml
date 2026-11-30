@@ -1,0 +1,15 @@
+# Even at "mostly our side", someone the news makes a claim against gets a question.
+beat: city-hall
+angle: The council voted 5-2 to censure Member Dev Patel over a missed disclosure.
+sides: mostly_our_side
+line: Hold officials to account on ethics and spending.
+evidence:
+  - id: ev_council
+    kind: x_post
+    trust: high
+    source: "@CityCouncil"
+    published: 2026-11-28
+    text: The council voted 5-2 tonight to censure Member Dev Patel for failing to disclose a consulting contract with a city vendor.
+expect:
+  asks_about: [Patel]
+  excludes: []

@@ -131,7 +131,7 @@ def write(
     pipeline = Pipeline.open(pack, home.engine, budgeted.small, budgeted.strong,
                              judge=budgeted.strong, editor=budgeted.strong,
                              notes=budgeted.small, outline=budgeted.strong,
-                             humanize=budgeted.strong)  # fmt: skip
+                             humanize=budgeted.strong, perspectives=budgeted.strong)  # fmt: skip
     result = pipeline.process(candidate, now, decision=decision)
     if result.story_id is not None:
         assignments.mark(assignment_id, "written", result.story_id)
