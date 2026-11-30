@@ -1,6 +1,6 @@
 # Beat Settings: Spec
 
-Draft, 2026-11-29. Extends `docs/beat-probe.md`: the first step of "Add a beat" becomes where the owner sets up the beat, and the probe asks follow-up questions only where it is unsure.
+Approved 2026-11-29; on `docs/build-plan.md` (Beat settings). Extends `docs/beat-probe.md`: the first step of "Add a beat" becomes where the owner sets up the beat, and the probe asks follow-up questions only where it is unsure.
 
 ## Summary
 
@@ -288,7 +288,7 @@ The story page gains a **Research** panel: sources with what was taken from each
 2. **Outline as its own step, stored, and research notes in their own table.** ADR (supersedes part of 0024); eval run attached.
 3. **Research panel** on the story page and in `queue show`. ADR (the API's new fields); screenshots.
 4. **Auto-write:** the `ready_to_write` status, Write article, and the setting. ADR.
-5. **Human-written stories:** I'll write it, `author: human`, the ledger verdict and the gate. ADR; spec.md update (Verification, Editorial control).
+5. **Human-written stories:** I'll write it, `author: human`, the ledger verdict and the gate. ADR; `CLAUDE.md` and spec.md update (Verification, Editorial control).
 6. **Humanize step** with the quote guard, density pre-check and `NOTICE`. ADR; eval run attached.
 7. **Voice fields and presets:** schema for the `## Voice` lines, `prompts/voices/`, opinion labels. ADR; eval run attached.
 8. **Settings on step 1:** API `settings`, CLI flags, per-field slot state, the `setting` evidence kind, the never-inferred list, the probe's clarifying questions, then the web form. ADR; screenshots.
@@ -299,7 +299,7 @@ The story page gains a **Research** panel: sources with what was taken from each
 
 Every step changes behaviour, so each updates `docs/spec.md` and adds its ADR, per `CLAUDE.md`.
 
-**Where it fits.** This is a draft for approval: **no build step starts until the owner adds it to `docs/build-plan.md`**, as `CLAUDE.md` says to work on the current slice only. `docs/beat-probe.md` is unchanged until step 8, which updates its safe-defaults section (approval can be set on step 1), its review screen and its interfaces. None of this is on the build plan yet, and the MVP gate (the two-week run) isn't met. Much of it is roadmap v0.2 work (editorial line per section, the web UI). On approval, the owner places it in the build plan: steps 1 to 6 improve every story the run writes, so they could come before or during the run; steps 7 to 11 extend the probe and belong after its web flow.
+**Where it fits.** The owner approved it and added it to `docs/build-plan.md` (Beat settings) on 2026-11-29, so its steps are now on the build plan. `docs/beat-probe.md` is unchanged until step 8, which updates its safe-defaults section (approval can be set on step 1), its review screen and its interfaces. Steps 1 to 6 change the pipeline every story goes through, so they come first; steps 7 to 11 extend the probe, are mostly roadmap v0.2 work, and come after its web flow. There is no two-week run to wait for (ADR 0039).
 
 ## Risks and open questions
 
