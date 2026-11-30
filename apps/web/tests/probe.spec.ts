@@ -67,6 +67,7 @@ async function mockProbe(page: Page) {
       chips: ["Pro racing", "Gear reviews"],
     },
     slots: slots(),
+    settings: [],
     examples: [],
     beat: null,
     problems: [],

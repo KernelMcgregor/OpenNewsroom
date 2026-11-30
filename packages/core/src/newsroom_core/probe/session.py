@@ -41,8 +41,10 @@ from newsroom_core.probe.profile import (
     next_slot,
     slot,
 )
+from newsroom_core.probe.settings import apply_settings, check_settings
 from newsroom_memory.probes import ProbeRow, ProbeStore
 from newsroom_schema import BeatProfile
+from newsroom_schema.beat_profile import Settings
 
 Status = Literal["asking", "reacting", "playback", "confirmed"]
 # A question written ahead of time for this slot and mode, or None (see ProbeSession.upcoming).
@@ -139,8 +141,11 @@ class ProbeSession:
         description: str,
         now: datetime | None = None,
         sweep: Sweep | None = None,
+        settings: Settings | None = None,
     ) -> "ProbeSession":
-        """Draft a profile from the owner's words and store the new session. The beat's slug
+        """Draft a profile from the owner's words and store the new session. `settings` are
+        the owner's step-1 choices (ADR 0052): checked first, then put over the draft, so the
+        probe asks only about what they left open. The beat's slug
         comes from its name and never clashes with a beat this newsroom has, or had. `sweep`
         finds example stories once the questions end (examples.DryRun); without one the
         questions lead straight to the playback."""
@@ -152,10 +157,13 @@ class ProbeSession:
             raise ProbeError(
                 f"keep the name under {MAX_NAME} characters and the description under {MAX_TEXT}"
             )
+        if settings is not None:
+            check_settings(settings)  # before a model call: a bad setting costs nothing
         base = slugify(name)
         if base == "story" and "story" not in name.casefold():  # nothing to make a slug from
             base = "beat"
-        profile = prober.draft(name, description, _free_slug(library, base))
+        profile = apply_settings(prober.draft(name, description, _free_slug(library, base)),
+                                 settings)  # fmt: skip
         session = cls(
             "pr_" + new_story_id(now)[3:],
             name,
@@ -286,14 +294,16 @@ class ProbeSession:
             raise ProbeError(f"{question_id} isn't the question waiting for an answer")
         # A tapped quick reply is the model's words: it never vouches for a source.
         typed = text.casefold() not in {chip.casefold() for chip in question.chips}
-        self.profile = self.prober.update(
-            self.profile,
-            question.slot,
-            question.text,
-            text,
-            question.id,
-            typed=typed,
-            offered=tuple(question.chips),
+        self.profile = apply_settings(  # the owner's settings always win (ADR 0052)
+            self.prober.update(
+                self.profile,
+                question.slot,
+                question.text,
+                text,
+                question.id,
+                typed=typed,
+                offered=tuple(question.chips),
+            )
         )
         question.answer = text
         if question.follow_up:  # settled: back to the example stories
@@ -368,8 +378,8 @@ class ProbeSession:
         profile, _ = apply_reaction(
             self.profile, reading.changes, example.id, note, example.story(), frozenset(keep)
         )
-        self.profile = react_to_source(
-            profile, example.source_ref, chosen, reasons, example.id, note
+        self.profile = apply_settings(
+            react_to_source(profile, example.source_ref, chosen, reasons, example.id, note)
         )
         example.reaction, example.reasons = chosen, reasons
         if follow_up is not None:
@@ -388,7 +398,8 @@ class ProbeSession:
         text = _text(text, "an edit")
         refs = [e.ref for s in FUNNEL for e in slot(self.profile, s).evidence or []]
         ref = f"edit-{sum(r.startswith('edit-') for r in refs) + 1}"
-        self.profile = self.prober.edit(self.profile, name, text, ref)
+        # The owner's newer word on this slot replaces their step-1 setting for it (ADR 0052).
+        self.profile = self.prober.edit(_without_settings_for(self.profile, name), name, text, ref)
         self._save(now)
 
     def confirm(self, now: datetime | None = None) -> list[str]:
@@ -492,3 +503,20 @@ def _status(value: str) -> Status:
     if value not in _STATUSES:
         raise ProbeError(f"unknown probe status {value!r}")
     return _STATUSES[value]
+
+
+# Which settings each slot holds (ADR 0052): an edit to the slot replaces them.
+_SLOT_SETTINGS = {
+    "editorial_line": ("editorial_line",),
+    "thin_sourcing": ("single_source_briefs",),
+    "volume_cadence": ("max_stories_per_day", "schedule", "fast_lane"),
+    # The preset voice has its own line in the playback: an audience edit keeps it.
+    "audience_voice": ("audience",),
+}
+
+
+def _without_settings_for(profile: BeatProfile, name: str) -> BeatProfile:
+    if profile.settings is None or name not in _SLOT_SETTINGS:
+        return profile
+    kept = profile.settings.model_copy(update=dict.fromkeys(_SLOT_SETTINGS[name]))
+    return profile.model_copy(update={"settings": kept})

@@ -813,6 +813,7 @@ def _profile_data(profile: BeatProfile) -> str:
     view = {
         slot: {k: v for k, v in data.items() if k != "evidence"}
         for slot, data in profile.model_dump(mode="json", exclude_none=True).items()
+        if slot != "settings"  # the owner's choices (ADR 0052): code applies them, not the model
     }
     return json.dumps(view, indent=1, ensure_ascii=False)
 
