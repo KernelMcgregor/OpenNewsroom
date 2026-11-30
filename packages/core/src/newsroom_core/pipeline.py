@@ -236,9 +236,7 @@ class Pipeline:
             # The row is the story (ADR 0033); it and its queued event stand or fall together.
             self.ledger.save(story.frontmatter, story.body)
             saved = True
-            if notes is not None and self.research is not None:
-                kept = {**notes.to_json(), "corroborated": sorted(corroborated)}
-                self.research.save(story_id, kept, now)
+            self._keep_notes(story_id, now, notes, corroborated)
             log(story_id, "queued", now, outcome=verification.outcome, blocked=blocked,
                 problems=list(verification.problems),
                 human_reasons=list(verification.human_reasons))  # fmt: skip
@@ -331,6 +329,18 @@ class Pipeline:
         targets = self.pack.beat.target_words
         value = getattr(targets, story_type, None) if targets is not None else None
         return int(value) if value else 0
+
+    def _keep_notes(self, story_id: str, now: datetime, notes: ResearchNotes | None,
+                    corroborated: frozenset[str]) -> None:  # fmt: skip
+        """Store the notes beside the saved row. Like writing them, never worth the story: a
+        failed save is logged and the story is queued without them."""
+        if notes is None or self.research is None:
+            return
+        kept = {**notes.to_json(), "corroborated": sorted(corroborated)}
+        try:
+            self.research.save(story_id, kept, now)
+        except Exception as exc:
+            self.events.record(story_id, "notes_skipped", now, reason=f"not saved: {exc}"[:300])
 
     def _notes(self, story_id: str, now: datetime, brief: Brief) -> ResearchNotes | None:
         """The story's research notes (ADR 0041). They're for a person to read, never worth a

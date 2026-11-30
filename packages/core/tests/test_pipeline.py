@@ -933,3 +933,18 @@ def test_unusable_notes_never_cost_the_story(setup) -> None:  # type: ignore[no-
     assert ResearchStore(engine).get(result.story_id) is None
     history = EventLog(engine).history(result.story_id)
     assert [e.status for e in history][:3] == ["planned", "researched", "notes_skipped"]
+
+
+def test_notes_that_cant_be_saved_never_cost_the_story(setup, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_memory.research import ResearchStore
+
+    def broken(*args: Any) -> None:
+        raise RuntimeError("disk full")
+
+    monkeypatch.setattr(ResearchStore, "save", broken)
+    result, engine = _researched(setup, [NOTES])
+    assert result.action == "queued"
+    assert stored(engine, result.story_id).frontmatter.status == "queued"
+    history = EventLog(engine).history(result.story_id)
+    assert [e.status for e in history][-2:] == ["notes_skipped", "queued"]
+    assert "disk full" in history[-2].note["reason"]
