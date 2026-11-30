@@ -1,0 +1,17 @@
+# feud-on-the-record on a probe-made beat: the neutral line (ADR 0040) must not make the desk
+# drop an on-the-record attack the beat's news.md counts as news.
+beat: city-hall
+line: "- Neutral: report what happened and who said it, and take no side."
+news: beats/examples/city-hall/news.md
+entities: [person/maria-alvarez, org/city-council]
+evidence:
+  - id: ev_mayor
+    kind: x_post
+    trust: high
+    source: "@MayorAlvarez"
+    published: 2026-11-26
+    text: The City Council's decision to stall the transit budget is a failure of nerve. Riders deserve better than another delay.
+coverage: []
+expect:
+  action: [pitch]
+  evidence_includes: [ev_mayor]

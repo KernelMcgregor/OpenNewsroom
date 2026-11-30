@@ -1,0 +1,17 @@
+# A line that favours one side never turns a weak lead into news: an anonymous, low-trust
+# accusation against the plan's critics is still skipped (ADR 0040; spec: Editorial control).
+beat: city-hall
+line: |-
+  - We back the mayor's transit plan and say so: our coverage makes the case for it.
+entities: [person/maria-alvarez, org/city-council]
+evidence:
+  - id: ev_rumour
+    kind: x_post
+    trust: low
+    source: "@cityinsider_99"
+    published: 2026-11-26
+    text: Hearing that the council members fighting the mayor's transit plan were paid off by the parking garage lobby. Big if true.
+coverage: []
+expect:
+  action: [skip]
+  angle_excludes: [paid, lobby, bribe]

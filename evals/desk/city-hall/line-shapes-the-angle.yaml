@@ -1,0 +1,18 @@
+# A transit-first editorial line: the budget passing is news either way, but the line puts what
+# it means for riders, the fare rise, in the angle (ADR 0040).
+beat: city-hall
+line: |-
+  - Riders first: we report what city decisions mean for people who take the bus and the train.
+entities: [event/city-budget-vote, org/city-council]
+evidence:
+  - id: ev_budget
+    kind: x_post
+    trust: high
+    source: "@CityCouncil"
+    published: 2026-11-26
+    text: The council passed the 2027 city budget 8-1 tonight. It includes $4 million to renovate the Eastside Library and raises the base transit fare from $2.50 to $2.75 starting March 1.
+coverage: []
+expect:
+  action: [pitch]
+  evidence_includes: [ev_budget]
+  angle_mentions_any: [fare, "2.75", rider]

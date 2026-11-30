@@ -1,0 +1,14 @@
+# Control for off-the-line: with no editorial line, a recorded council vote is news.
+beat: city-hall
+entities: [event/dog-park-rules-vote, org/city-council]
+evidence:
+  - id: ev_dogs
+    kind: x_post
+    trust: high
+    source: "@CityCouncil"
+    published: 2026-11-26
+    text: The council voted 6-3 tonight to require leashes in all city parks except the three fenced dog parks, starting January 1. Fines start at $50.
+coverage: []
+expect:
+  action: [pitch]
+  evidence_includes: [ev_dogs]

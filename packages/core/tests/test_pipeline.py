@@ -868,3 +868,12 @@ def test_one_feed_linking_to_two_domains_is_one_source(setup) -> None:  # type: 
     stored = [e for e in map(EvidenceStore(engine).get, ids) if e is not None]
     assert count_owners(stored[:2]) == 1
     assert count_owners(stored) == 2
+
+
+def test_the_beats_editorial_line_and_news_judgment_reach_the_desk(setup) -> None:  # type: ignore[no-untyped-def]
+    base, _, _ = setup
+    line = "- Riders first: what city decisions mean for bus and train riders."
+    styled = replace(base, style=f"{base.style}\n\n## Editorial line\n{line}\n", news="Votes.")
+    _, _, model = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]}, pack=styled)
+    desk = next(t for t in model.tasks if t.name == "desk.decide")
+    assert desk.system.rstrip().endswith(line) and "Votes." in desk.system

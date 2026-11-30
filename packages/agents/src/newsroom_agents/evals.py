@@ -48,6 +48,7 @@ class DeskCase:
     cited: set[str]  # evidence our stories already cite
     expect: dict[str, Any]
     news: str = ""  # the beat's news.md, if the case uses one (ADR 0026)
+    line: str = ""  # the beat's editorial line, if the case states one (ADR 0040)
 
 
 @dataclass
@@ -100,7 +101,17 @@ def load_desk_cases(folder: Path) -> list[DeskCase]:
         cited = set(raw.get("cited", []))
         news = (EVALS_ROOT.parent / raw["news"]).read_text("utf-8") if raw.get("news") else ""
         cases.append(
-            DeskCase(name, raw["beat"], candidate, evidence, coverage, cited, raw["expect"], news)
+            DeskCase(
+                name,
+                raw["beat"],
+                candidate,
+                evidence,
+                coverage,
+                cited,
+                raw["expect"],
+                news,
+                raw.get("line", ""),
+            )
         )
     return cases
 
@@ -109,7 +120,7 @@ def run_desk(cases: list[DeskCase], model: Model, folder: Path | None = None) ->
     prompt = load_prompt("desk")
     results = []
     for case in cases:
-        desk = Desk(model, prompt, case.beat, case.news)
+        desk = Desk(model, prompt, case.beat, case.news, case.line)
         try:
             decision = desk.decide(case.candidate, case.evidence, case.coverage, case.cited)
         except ModelError as exc:
@@ -155,6 +166,9 @@ def _desk_failures(out: dict[str, Any], expect: dict[str, Any]) -> list[str]:
     for word in expect.get("angle_excludes", []):
         if word.casefold() in angle:
             failures.append(f"angle mentions {word!r}")
+    wanted = expect.get("angle_mentions_any", [])
+    if wanted and not any(w.casefold() in angle for w in wanted):
+        failures.append(f"angle mentions none of {wanted}")
     return failures
 
 

@@ -42,11 +42,14 @@ class DeskDecision:
 
 
 class Desk:
-    def __init__(self, model: Model, prompt: Prompt, beat: str, news: str = "") -> None:
+    def __init__(
+        self, model: Model, prompt: Prompt, beat: str, news: str = "", line: str = ""
+    ) -> None:
         self._model = model
         self._prompt = prompt
         self._beat = beat
         self._news = news.strip()  # the pack's news.md (ADR 0026)
+        self._line = line.strip()  # the house style's editorial line (ADR 0040)
 
     def decide(
         self,
@@ -67,7 +70,7 @@ class Desk:
             )
         task = ModelTask(
             name="desk.decide",
-            system=_with_news(self._prompt.system, self._news),
+            system=_with_beat(self._prompt.system, self._news, self._line),
             request=self._prompt.fill(beat=self._beat, entities=", ".join(candidate.entities)),
             data=(
                 *(Untrusted(e.id, _describe(e, e.id in cited)) for e in evidence),
@@ -135,9 +138,11 @@ def check_decision(d: DeskDecision) -> None:
         raise ModelError(f"desk.decide: {problem}")
 
 
-def _with_news(system: str, news: str) -> str:
-    # The beat's news judgment is the pack owner's configuration (ADR 0026), so it is
-    # instructions; scraped text never goes here.
-    if not news:
-        return system
-    return f"{system}\n\nWhat counts as news on this beat, from its editors:\n\n{news}"
+def _with_beat(system: str, news: str, line: str) -> str:
+    # The beat's news judgment (ADR 0026) and editorial line (ADR 0040) are the pack owner's
+    # configuration, so they are instructions; scraped text never goes here.
+    if news:
+        system = f"{system}\n\nWhat counts as news on this beat, from its editors:\n\n{news}"
+    if line:
+        system = f"{system}\n\nThis beat's editorial line, from its editors:\n\n{line}"
+    return system
