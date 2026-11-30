@@ -454,7 +454,7 @@ The newsroom runs on its own by default, and the user steers it like an editor-i
 
 Ship a narrow MVP on one example beat first, then add memory and channels, then turn it into a framework other people can adopt. Each phase ends at a gate, not a date.
 
-![Roadmap: 3 phases, 3 gates](images/roadmap.png)
+![Roadmap: 3 phases; the v0.1 gate shown, two weeks live, is retired (ADR 0039)](images/roadmap.png)
 
 The v0.1 gate in the image, two weeks live, is retired (ADR 0039): v0.1 is done when its build is, and zero fabricated quotes is a guarantee the verifier and its tests hold, not a run to wait for. The later gates are proposals to tune once there's real output to measure.
 

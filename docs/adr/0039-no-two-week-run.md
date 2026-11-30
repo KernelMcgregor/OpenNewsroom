@@ -12,7 +12,7 @@ The owner decided (2026-11-29) that the newsroom won't do the two-week run.
 
 ## Decision
 - **The gate is gone.** v0.1 is done when slice 5's build is done, which it is. Work on the roadmap's later features, including beat settings (`docs/beat-settings.md`), follows the build plan without waiting for a run.
-- **Zero fabricated quotes stays, as a guarantee, not a measurement.** The hard rules hold for every story: quotes must match stored evidence exactly, and nothing publishes without the verifier or a person. Tests prove a fabricated quote is blocked (slice 4), and every prompt change still needs its eval run.
+- **Zero fabricated quotes stays, as a guarantee, not a measurement.** The hard rules hold for every story: quotes must match stored evidence exactly, and nothing publishes without the verifier or a person. Tests prove a fabricated quote is sent back and then blocked: `tests/test_slice4_run_once.py::test_a_story_with_a_fabricated_quote_is_blocked`, `packages/core/tests/test_pipeline.py::test_a_fabricated_quote_is_revised_away` and `::test_a_quote_still_fabricated_after_two_revisions_is_blocked`, and `packages/agents/tests/test_verifier.py::test_fabricated_quote_is_fixable_and_named`. Every prompt change still needs its eval run.
 - **Running a real beat is still how errors are found.** Owners run their beats as they like; anything found goes in the issue tracker. There is no fixed length or pass mark.
 - **The roadmap image** (`docs/images/roadmap.png`) still reads "Gate: 2 weeks live" under v0.1; the spec's text says that gate is retired until the image is redrawn.
 
