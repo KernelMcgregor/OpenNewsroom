@@ -96,6 +96,27 @@ def test_export_writes_a_folder_that_imports_back(home: Home, tmp_path: Path) ->
         library.export("city-hall", tmp_path / "out")
     other = BeatLibrary(open_home(tmp_path / "elsewhere"))
     assert other.import_folder(folder, NOW).beat == exported.beat
+    assert not (folder / "voice.json").exists()  # only a beat with a custom voice has one
+
+
+def test_a_voice_fingerprint_is_kept_on_the_row_and_exported(home: Home, tmp_path: Path) -> None:
+    """ADR 0054: the fingerprint lives on the beat's row, and travels with its pack."""
+    from newsroom_agents.fingerprint import build_fingerprint
+
+    voice = build_fingerprint(["The vote was close, but it passed. So the buses run later now. "
+                               "Riders asked for it. But the money is tight. So parks pay. "
+                               "Nobody likes a cut. But this one was coming, and it came. "
+                               "Still, the parks crowd is angry, and they will be back. The plan "
+                               "lasts a year. So the fight comes back in spring, and it will "
+                               "be louder."])  # fmt: skip
+    copy = Path(shutil.copytree(CITY_HALL, tmp_path / "packs" / "city-hall"))
+    (copy / "voice.json").write_text(voice.model_dump_json())
+    library = BeatLibrary(home)
+    library.import_folder(copy, NOW)
+    shutil.rmtree(copy)  # the row is the beat now
+    assert library.get("city-hall").voice == voice
+    folder = library.export("city-hall", tmp_path / "out")
+    assert load_beat(folder).voice == voice
 
 
 def test_entries_name_each_beat(home: Home, tmp_path: Path) -> None:

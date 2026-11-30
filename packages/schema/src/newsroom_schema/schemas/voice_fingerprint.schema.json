@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KernelMcgregor/OpenNewsroom/schemas/voice_fingerprint.schema.json",
+  "title": "VoiceFingerprint",
+  "description": "A beat's voice fingerprint (docs/beat-settings.md, ADR 0054): statistics of the writing samples its custom voice was built from, measured in code. A pack's voice.json; the beat's row keeps it. It holds no sample text: rates and counts only, plus the samples' most common connectors and paragraph-opening words.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "samples", "words", "sentence_length", "paragraph_length", "punctuation", "connectors_per_1000_words", "openers", "ttr"],
+  "properties": {
+    "version": {"const": 1},
+    "samples": {"type": "integer", "minimum": 1, "description": "How many samples it was built from"},
+    "words": {"type": "integer", "minimum": 1, "description": "Words in the samples, quotes left out"},
+    "sentence_length": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mean", "std", "p25", "p50", "p75"],
+      "description": "Words per sentence",
+      "properties": {
+        "mean": {"type": "number", "minimum": 0},
+        "std": {"type": "number", "minimum": 0},
+        "p25": {"type": "integer", "minimum": 0},
+        "p50": {"type": "integer", "minimum": 0},
+        "p75": {"type": "integer", "minimum": 0}
+      }
+    },
+    "paragraph_length": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mean", "std"],
+      "description": "Words per paragraph",
+      "properties": {
+        "mean": {"type": "number", "minimum": 0},
+        "std": {"type": "number", "minimum": 0}
+      }
+    },
+    "punctuation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["commas_per_sentence", "colons_per_100_words", "semicolons_per_100_words", "parentheticals_per_100_words", "dashes_per_100_words", "questions_per_100_words"],
+      "properties": {
+        "commas_per_sentence": {"type": "number", "minimum": 0},
+        "colons_per_100_words": {"type": "number", "minimum": 0},
+        "semicolons_per_100_words": {"type": "number", "minimum": 0},
+        "parentheticals_per_100_words": {"type": "number", "minimum": 0},
+        "dashes_per_100_words": {"type": "number", "minimum": 0, "description": "Em dashes, and a double hyphen standing in for one"},
+        "questions_per_100_words": {"type": "number", "minimum": 0}
+      }
+    },
+    "connectors_per_1000_words": {
+      "type": "object",
+      "description": "The samples' most used connectors (and, but, so, still...), at most 20, by rate",
+      "maxProperties": 20,
+      "additionalProperties": {"type": "number", "minimum": 0}
+    },
+    "openers": {
+      "type": "object",
+      "description": "The words the samples' paragraphs most often start with, at most 20, by count",
+      "maxProperties": 20,
+      "additionalProperties": {"type": "integer", "minimum": 1}
+    },
+    "ttr": {"type": ["number", "null"], "minimum": 0, "maximum": 1, "description": "Type-token ratio over each sample's first 200 words, averaged; null when no sample has 50"}
+  }
+}

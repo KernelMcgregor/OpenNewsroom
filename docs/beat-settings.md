@@ -259,7 +259,7 @@ The story page gains a **Research** panel: sources with what was taken from each
 
 - **`beat.yaml`** (`packages/schema`), all optional with the defaults above: `writing.auto_write`, `writing.humanize`, `research.depth`, `research.perspectives`, `timezone`, `quiet_hours`, `fast_lane_minutes`, `on_new_facts`, `breaking.approval`.
 - **`style.md`** `## Voice` gains three lines the probe writes and a parser reads: `Point of view:`, `Formality:` and `Opinion:`.
-- **Beat:** the custom voice fingerprint, stored on the beat's row as JSON (ADR 0034), exported with the pack as `voice.json`.
+- **Beat:** the custom voice fingerprint, stored on the beat's row as JSON (ADR 0034), exported with the pack as `voice.json`. As built (ADR 0054): its schema is `voice_fingerprint.schema.json`; it keeps sentence and paragraph lengths, punctuation rates, the samples' top connectors and paragraph openers, and type-token ratio, and leaves out the fork's Spanish ratio and top content words. Its 0 to 100 score weighs sentence length 3, connectors 3 and punctuation 2.
 - **Story file schema:** `story.schema.json` gains `author` (`agent` or `human`, default `agent`) and the status `ready_to_write`, and `schema_version` goes up to 3 (ADR 0003; 2 is ADR 0038's); old files read as `author: agent`.
 - **Research and outline** are internal working material, not part of the story file: they live in their own table keyed by story id, not in the row's file-shaped fields (ADR 0033), so they're never exported or published.
 - **Probe profile:** new optional slots (`research`, `writing`, `story_handling`, `breaking`), per-field state where a slot holds several settings, and the `setting` evidence kind, so existing profiles stay valid.

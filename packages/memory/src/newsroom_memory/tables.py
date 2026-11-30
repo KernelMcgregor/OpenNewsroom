@@ -205,6 +205,7 @@ beats = Table(
     Column("news", Text, nullable=False),  # news.md, "" when the beat has none
     Column("templates", JSON, nullable=False),  # story_types/<type>.md, by type
     Column("profile", JSON),  # the beat probe's confirmed profile, when a probe made it
+    Column("voice", JSON),  # voice.json: a custom voice's fingerprint (ADR 0054), if it has one
     Column("imported_from", Text),  # the folder it was imported from, if any
     # Removed by a person: kept as a row so its folder isn't imported again on its own.
     Column("removed", Boolean, nullable=False, default=False),

@@ -22,6 +22,7 @@ class BeatRow:
     templates: dict[str, str] = field(default_factory=dict)
     profile: dict[str, Any] | None = None
     imported_from: str | None = None
+    voice: dict[str, Any] | None = None  # voice.json (ADR 0054)
 
 
 class BeatRecords:
@@ -39,6 +40,7 @@ class BeatRecords:
             "templates": row.templates,
             "profile": row.profile,
             "imported_from": row.imported_from,
+            "voice": row.voice,
             "removed": False,
             "updated": now.astimezone(UTC),
         }
@@ -79,4 +81,5 @@ class BeatRecords:
 
 def _row(row: Any) -> BeatRow:
     return BeatRow(row.slug, dict(row.beat), dict(row.sources), list(row.entities), row.style,
-                   row.news, dict(row.templates), row.profile, row.imported_from)  # fmt: skip
+                   row.news, dict(row.templates), row.profile, row.imported_from,
+                   row.voice)  # fmt: skip

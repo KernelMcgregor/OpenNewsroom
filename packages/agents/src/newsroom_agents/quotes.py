@@ -78,6 +78,16 @@ def quote_spans(text: str) -> list[tuple[int, int]]:
     return sorted(spans)
 
 
+def without_quotes(copy: str) -> str:
+    """The decoded copy with every quoted span and blockquote line blanked out, by position, so
+    a source's own words are never counted as the writer's, and the writer's are."""
+    text = decode(copy)
+    chars = list(text)
+    for start, end in quote_spans(text):
+        chars[start:end] = " " * (end - start)
+    return "".join(chars)
+
+
 def extract_quotes(text: str) -> list[str]:
     """Every quoted span, in order, exactly as written (after `decode`)."""
     return [_group(m) for m in _QUOTES.finditer(decode(text))]
