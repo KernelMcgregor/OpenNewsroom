@@ -9,6 +9,7 @@ from typing import Any
 
 from newsroom_agents.style import style_section
 from newsroom_agents.voices import load_voice
+from newsroom_core.beat_settings import beat_with_settings
 from newsroom_core.beatpack import BeatPack, BeatPackError, PackSource, build_pack
 from newsroom_core.beats import BeatLibrary
 from newsroom_core.probe.profile import REQUIRED_SLOTS, has_value, slot
@@ -26,6 +27,8 @@ DEFAULT_BUDGET: dict[str, int | float] = {
 PUBLISH = ["site_markdown"]
 # Entity kinds that anchor story threads, when the beat has any of them.
 THREAD_KINDS = ("event",)
+# Settings the probe keeps in its slots (volume_cadence, thin_sourcing; settings.py).
+SLOT_SETTINGS = ("schedule", "max_stories_per_day", "fast_lane", "single_source_briefs")
 NEUTRAL_LINE = "Neutral: report what happened and who said it, and take no side."
 
 
@@ -108,24 +111,10 @@ def pack_from_profile(profile: BeatProfile) -> PackContent:
         "budget": dict(DEFAULT_BUDGET),
         "publish": list(chosen.publish or PUBLISH),
     }
-    writing = {k: v for k, v in (("auto_write", chosen.auto_write),
-                                 ("humanize", chosen.humanize)) if v is not None}  # fmt: skip
-    if writing:
-        beat["writing"] = writing
-    research = {k: v for k, v in (("depth", chosen.research_depth),
-                                  ("perspectives", chosen.research_perspectives))
-                if v is not None}  # fmt: skip
-    if research:  # ADR 0063
-        beat["research"] = research
-    if chosen.breaking_approval is not None:  # ADR 0064
-        beat["breaking"] = {"approval": chosen.breaking_approval}
-    # The owner's cadence beyond the schedule (ADR 0065, ADR 0066); never inferred.
-    if chosen.timezone is not None:
-        beat["timezone"] = chosen.timezone
-    if chosen.quiet_hours is not None:
-        beat["quiet_hours"] = chosen.quiet_hours.model_dump()
-    if chosen.fast_lane_minutes is not None and cadence.fast_lane:  # only for a lane that runs
-        beat["fast_lane_minutes"] = chosen.fast_lane_minutes
+    # The same mapping a beat's settings page saves with (ADR 0067): writing, research,
+    # breaking and the cadence beyond the schedule, each only when the owner chose it. The
+    # settings that live in slots come from the slots above, which have the final word.
+    beat = beat_with_settings(beat, chosen.model_copy(update=dict.fromkeys(SLOT_SETTINGS)))
 
     # Trust feeds corroboration, so high trust needs the user's own say-so about that source: it
     # names one of the user's answers in this slot. The caller builds answer evidence from the
