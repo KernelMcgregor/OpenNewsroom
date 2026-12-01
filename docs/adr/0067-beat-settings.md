@@ -3,7 +3,7 @@
 Date: 2026-12-01
 
 ## Status
-Accepted. Step 1 of `docs/memory.md`'s build order. Built so far: the engine and the CLI, the desk API, then the page. The rest of the beat (sources, entities, scope, `news.md`, budgets) come in later PRs that amend this ADR.
+Accepted. Step 1 of `docs/memory.md`'s build order. Built so far: the engine and the CLI, the desk API, the page, then the rest of the beat in the engine and API. Its place on the page comes in a later PR that amends this ADR.
 
 ## Context
 `docs/memory.md` (Settings pages) asks for a beat settings page holding everything chosen in Add a beat, editable later. Until now, a beat's settings could only be chosen once, on step 1 (ADR 0052 to 0066); after that, only by editing an exported `beat.yaml` and importing it again. Three things in the code made a naive edit unsafe:
@@ -37,6 +37,15 @@ Accepted. Step 1 of `docs/memory.md`'s build order. Built so far: the engine and
 - An audience the beat has can be changed, not emptied: the engine treats an unset audience as "keep it", so the page says so and holds Save rather than appear to clear it.
 - One Save for the whole set, enabled only when something would change, and Undo changes. A 409 says someone saved since and offers Reload; a 422 shows the problems.
 
+## The rest of the beat
+- `newsroom_core.beat_details`: the beat's name and description, `news.md` (scope, out of scope, what counts as news, story types: one markdown file, edited as text, as the probe writes it), its sources (watchlist with trust, feeds, search seeds), entities and budgets. `GET` and `POST /api/beats/{slug}/details`, with the same guarantees as the settings: every pack check and the data check first, 409 on a save made after someone else's, 422 with the problems.
+- **What stays the engine's.** Recorded posts and document folders are files, so they're neither sent nor editable. Each entity's `data_key`, its link to a fact row, travels with the entity, so renaming one, id included, keeps its row; the page carries it unchanged.
+- **Trust set here is the owner's word.** The probe caps a source's trust at medium unless the owner vouched for it in an answer (ADR 0052); on this page the owner sets each trust level directly, so it's stored as set, high included.
+- **No limits the pack doesn't have.** The save request caps nothing the pack schemas don't, so a beat imported with a long `news.md` can still change a budget.
+- **Written only when changed.** The name and description go into `beat.yaml` only when they differ from what the desk shows, and `news.md` only when its text changed, so saving as read changes nothing; a value that means what the stored one means (a feed's `full_text` default filled in, `5` read back as `5.0`) keeps the stored one. A changed `news.md` is said back (`news_changed`), and the page suggests a desk eval run (`uv run python -m newsroom_agents.evals desk`), since the desk reads it on every candidate.
+- **The probe profile isn't rewritten from these.** Scope, entities and sources are slots in a probe-made profile, but `news.md` is free text that can't be read back into them. So the profile keeps what the probe confirmed, and "Tune this beat", when it's built, must start from the beat's row, not regenerate from the profile.
+- No CLI for these: they're lists and text, edited on the page or by `newsroom beat export`, editing the files, and `beat import --replace`.
+
 ## Consequences
 - A running `newsroom run` reads its beat once, at start, so it uses changed settings from its next start; the CLI says so.
-- Not yet: "Tune this beat" (rerunning the probe on a beat), and the rest of the beat.
+- Not yet: "Tune this beat" (rerunning the probe on a beat), and the rest of the beat on the page.

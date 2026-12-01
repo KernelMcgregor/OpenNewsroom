@@ -447,6 +447,91 @@
         "settings": {"$ref": "#/$defs/StepSettings"},
         "updated": {"type": "string", "description": "BeatSettingsPage.updated, as read"}
       }
+    },
+    "BeatSources": {
+      "description": "The parts of a beat's sources.yaml the beat settings page edits (ADR 0067), copied from sources.schema.json; a test fails if they drift. Recorded posts and document folders are files, kept by the engine.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "x_watchlist": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["handle", "trust"],
+            "properties": {
+              "handle": {"type": "string", "pattern": "^@[A-Za-z0-9_]{1,15}$"},
+              "trust": {"enum": ["high", "medium", "low"]}
+            }
+          }
+        },
+        "rss": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["url", "trust"],
+            "properties": {
+              "url": {"type": "string", "pattern": "^https?://\\S+$"},
+              "trust": {"enum": ["high", "medium", "low"]},
+              "full_text": {"type": "boolean", "default": true, "description": "Read each new item's article page on the feed's own site for its full text (ADR 0025). False keeps only the feed's headline and summary."}
+            }
+          }
+        },
+        "search_seeds": {"type": "array", "items": {"type": "string", "minLength": 1}}
+      }
+    },
+    "BeatEntity": {
+      "description": "An entity as the beat settings page edits it (ADR 0067): entities.schema.json's Entity, copied; a test fails if they drift. data_key, its link to a fact row, travels with it, so renaming an entity keeps the link.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": {
+        "id": {"description": "kind/slug, e.g. person/maria-alvarez.", "type": "string", "pattern": "^[a-z]+/[a-z0-9][a-z0-9-]*$"},
+        "name": {"type": "string", "minLength": 1},
+        "aliases": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": true},
+        "x_handles": {"type": "array", "items": {"type": "string", "pattern": "^@[A-Za-z0-9_]{1,15}$"}, "uniqueItems": true},
+        "data_key": {"description": "Row id of this entity in the fact source.", "type": ["integer", "string"]}
+      }
+    },
+    "BeatBudget": {
+      "description": "A beat's daily budgets (beat.schema.json's budget, copied; a test fails if they drift).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["x_reads_per_day", "llm_usd_per_day"],
+      "properties": {
+        "x_reads_per_day": {"type": "integer", "minimum": 0},
+        "llm_usd_per_day": {"type": "number", "minimum": 0},
+        "searches_per_day": {"description": "Web searches a day (full sweeps run each search seed). Unset or 0: no web search.", "type": "integer", "minimum": 0}
+      }
+    },
+    "BeatDetailsPage": {
+      "description": "GET and POST /api/beats/{slug}/details (ADR 0067): the rest of a beat, as its files hold it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["beat", "name", "description", "news", "sources", "entities", "budget", "updated", "news_changed"],
+      "properties": {
+        "beat": {"type": "string", "description": "The beat's slug"},
+        "name": {"type": "string", "description": "How the desk shows the beat"},
+        "description": {"type": "string"},
+        "news": {"type": "string", "description": "news.md: scope, out of scope, what counts as news, story types"},
+        "sources": {"$ref": "#/$defs/BeatSources"},
+        "entities": {"type": "array", "items": {"$ref": "#/$defs/BeatEntity"}},
+        "budget": {"$ref": "#/$defs/BeatBudget"},
+        "updated": {"type": "string", "description": "When the beat was last saved: send it back unchanged with a change"},
+        "news_changed": {"type": "boolean", "description": "After a save: news.md changed, so the desk's evals are worth a run. Always false on a read."}
+      }
+    },
+    "BeatDetailsChange": {
+      "description": "POST /api/beats/{slug}/details (ADR 0067): the rest of a beat, whole.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "description", "news", "sources", "entities", "budget", "updated"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1, "description": "Checked as beat.yaml's name, only when it changed"},
+        "description": {"type": "string"},
+        "news": {"type": "string"},
+        "sources": {"$ref": "#/$defs/BeatSources"},
+        "entities": {"type": "array", "items": {"$ref": "#/$defs/BeatEntity"}},
+        "budget": {"$ref": "#/$defs/BeatBudget"},
+        "updated": {"type": "string", "description": "BeatDetailsPage.updated, as read"}
+      }
     }
   }
 }
