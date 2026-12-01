@@ -122,9 +122,9 @@ Example `beat.yaml` for the city-hall example pack:
 beat: city-hall
 schedule: "0 */3 * * *"        # every 3 hours
 fast_lane: true                 # watchlist polled between full sweeps
-fast_lane_minutes: 15           # how often: 5, 15 (default) or 30 (ADR 0065)
-timezone: America/Chicago       # the schedule and quiet hours are read here; UTC by default (ADR 0065)
-quiet_hours: {start: "23:00", end: "06:00"}   # optional: no sweeps; one due inside waits for the end
+# fast_lane_minutes: 15         # optional: how often, 5, 15 (default) or 30 (ADR 0065)
+# timezone: America/Chicago     # optional: the schedule and quiet hours are read here; UTC by default
+# quiet_hours: {start: "23:00", end: "06:00"}   # optional: no sweeps; one due inside waits for the end
 max_stories_per_day: 6         # today's (UTC) stories: waiting to be written, queued, approved, published; blocked ones count
 writing:
   auto_write: true              # false: stop after the research and outline, as ready_to_write, until Write article (ADR 0044)

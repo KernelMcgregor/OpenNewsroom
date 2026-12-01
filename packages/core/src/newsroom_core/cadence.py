@@ -4,7 +4,7 @@ waits for its end. A window may cross midnight (23:00 to 07:00)."""
 
 import re
 from dataclasses import dataclass
-from datetime import UTC, datetime, time, timedelta, tzinfo
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 _HHMM = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
@@ -52,4 +52,22 @@ class QuietHours:
         if not inside:
             return moment
         day = local.date() + timedelta(days=1) if crosses and now >= self.start else local.date()
-        return datetime.combine(day, self.end, tzinfo=zone).astimezone(UTC)
+        return _first_reaching(day, self.end, zone, moment)
+
+
+def _first_reaching(day: date, wall: time, zone: tzinfo, moment: datetime) -> datetime:
+    """The first instant after `moment` when the clock in `zone` reads `wall` on `day`, or, if a
+    clock change skips that time, when the clock jumps past it. A time a clock change repeats
+    has two instants: the first one after `moment` counts."""
+    for fold in (0, 1):
+        at = datetime.combine(day, wall, tzinfo=zone).replace(fold=fold).astimezone(UTC)
+        if at > moment and at.astimezone(zone).replace(tzinfo=None) == datetime.combine(day, wall):
+            return at
+    # Skipped by a clock change: step from just before the gap to the minute the clock passes it.
+    at = datetime.combine(day, wall, tzinfo=zone).replace(fold=1).astimezone(UTC)
+    for _ in range(24 * 60):
+        local = at.astimezone(zone)
+        if at > moment and (local.date(), local.time()) >= (day, wall):
+            return at
+        at += timedelta(minutes=1)
+    return at
