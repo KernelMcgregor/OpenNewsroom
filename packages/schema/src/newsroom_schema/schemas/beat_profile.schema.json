@@ -95,6 +95,8 @@
         "single_source_briefs": {"type": "boolean"},
         "auto_write": {"type": "boolean"},
         "humanize": {"type": "boolean"},
+        "research_depth": {"description": "beat.yaml research.depth (ADR 0060): quick, standard or deep. Never inferred.", "enum": ["quick", "standard", "deep"]},
+        "research_perspectives": {"description": "beat.yaml research.perspectives (ADR 0060): which sides the perspective step looks from. Never inferred.", "enum": ["full_picture", "lean_to_line", "mostly_our_side"]},
         "schedule": {"description": "When full sweeps run, as a 5-field cron.", "type": "string", "minLength": 9, "maxLength": 60},
         "max_stories_per_day": {"type": "integer", "minimum": 1, "maximum": 50},
         "fast_lane": {"type": "boolean"},

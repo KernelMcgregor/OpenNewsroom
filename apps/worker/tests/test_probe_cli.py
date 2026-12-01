@@ -241,3 +241,22 @@ def test_sample_files_become_a_custom_voice_s_samples(tmp_path: Path) -> None:
     settings = _probe_settings(args)
     assert settings is not None and settings.voice_samples == ["Sample 1 text.\n",
                                                                "Sample 2 text.\n"]  # fmt: skip
+
+
+def test_depth_and_sides_flags_become_research_settings(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import argparse
+
+    from newsroom_worker.cli import SETTING_ARGS, _probe_settings
+
+    given = {"research_depth": "deep", "research_perspectives": "mostly_our_side"}
+    args = argparse.Namespace(**{k: given.get(k) for k in SETTING_ARGS})
+    settings = _probe_settings(args)
+    assert settings is not None
+    assert (settings.research_depth, settings.research_perspectives) == ("deep", "mostly_our_side")
+    with pytest.raises(SystemExit):
+        cli.main(["beat", "probe", "--help"])
+    shown = capsys.readouterr().out
+    assert "--depth {quick,standard,deep}" in shown
+    assert "--sides {full_picture,lean_to_line,mostly_our_side}" in shown

@@ -43,6 +43,14 @@ class Settings(BaseModel):
     single_source_briefs: bool | None = None
     auto_write: bool | None = None
     humanize: bool | None = None
+    research_depth: Literal["quick", "standard", "deep"] | None = None
+    """
+    beat.yaml research.depth (ADR 0060): quick, standard or deep. Never inferred.
+    """
+    research_perspectives: Literal["full_picture", "lean_to_line", "mostly_our_side"] | None = None
+    """
+    beat.yaml research.perspectives (ADR 0060): which sides the perspective step looks from. Never inferred.
+    """
     schedule: Annotated[str | None, Field(max_length=60, min_length=9)] = None
     """
     When full sweeps run, as a 5-field cron.

@@ -128,6 +128,18 @@ def main(argv: list[str] | None = None) -> int:
         help="a line edit for drafts with AI tells (default on)",
     )
     chosen.add_argument(
+        "--depth",
+        dest="research_depth",
+        choices=("quick", "standard", "deep"),
+        help="research before writing: quick, standard (default) or deep (ADR 0060)",
+    )
+    chosen.add_argument(
+        "--sides",
+        dest="research_perspectives",
+        choices=("full_picture", "lean_to_line", "mostly_our_side"),
+        help="at deep, which sides to look from (default full_picture)",
+    )
+    chosen.add_argument(
         "--every",
         dest="schedule",
         help='full sweeps: hours (1, 3, 6, 12) or a cron, e.g. "0 */3 * * *"',
@@ -781,9 +793,8 @@ def run_beat_command(args: argparse.Namespace) -> int:
 
 
 SETTING_ARGS = ("voice", "voice_samples", "audience", "editorial_line", "single_source_briefs",
-                "auto_write",
-                "humanize", "schedule", "max_stories_per_day", "fast_lane", "approval",
-                "publish")  # fmt: skip
+                "auto_write", "humanize", "research_depth", "research_perspectives", "schedule",
+                "max_stories_per_day", "fast_lane", "approval", "publish")  # fmt: skip
 
 
 def _probe_settings(args: argparse.Namespace) -> Settings | None:

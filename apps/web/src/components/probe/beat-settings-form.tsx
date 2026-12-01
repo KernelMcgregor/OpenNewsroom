@@ -12,9 +12,11 @@ import {
   CHANNELS,
   type Channel,
   CUSTOM,
+  DEPTHS,
   EVERY,
   MAX_SAMPLES,
   MIN_SAMPLES,
+  SIDES,
   type StepSettings,
   shown,
 } from "@/lib/beat-settings";
@@ -134,6 +136,53 @@ export function BeatSettingsForm({
           onChange={(checked) => set("single_source_briefs", checked)}
           disabled={disabled}
         />
+      </Group>
+
+      <Group label="Research">
+        <Row
+          group
+          label="How much research"
+          help="Before a story is written. Deeper means more model calls and searches, inside the beat's budget."
+        >
+          {(id) => (
+            <RadioGroup
+              aria-labelledby={`${id}-label`}
+              aria-describedby={`${id}-help`}
+              value={shown(settings, "research_depth")}
+              onValueChange={(value) =>
+                set("research_depth", value as StepSettings["research_depth"])
+              }
+              disabled={disabled}
+            >
+              {DEPTHS.map((o) => (
+                <Choice key={o.value} id={`${id}-${o.value}`} value={o.value} label={o.label} />
+              ))}
+            </RadioGroup>
+          )}
+        </Row>
+        {shown(settings, "research_depth") === "deep" ? (
+          <Row
+            group
+            label="Sides to look from"
+            help="Whatever you choose, the research looks for the response of anyone a story makes a claim against."
+          >
+            {(id) => (
+              <RadioGroup
+                aria-labelledby={`${id}-label`}
+                aria-describedby={`${id}-help`}
+                value={shown(settings, "research_perspectives")}
+                onValueChange={(value) =>
+                  set("research_perspectives", value as StepSettings["research_perspectives"])
+                }
+                disabled={disabled}
+              >
+                {SIDES.map((o) => (
+                  <Choice key={o.value} id={`${id}-${o.value}`} value={o.value} label={o.label} />
+                ))}
+              </RadioGroup>
+            )}
+          </Row>
+        ) : null}
       </Group>
 
       <Group label="Cadence">

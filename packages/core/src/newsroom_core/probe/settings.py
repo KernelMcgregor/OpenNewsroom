@@ -51,6 +51,9 @@ def check_settings(settings: Settings) -> None:
             build_fingerprint(check_samples(settings.voice_samples))
         except (VoiceDraftError, FingerprintError) as exc:
             problems.append(f"voice_samples: {exc}")
+    if settings.research_perspectives is not None and settings.research_depth != "deep":
+        # The sides shape only the perspective step, which runs only at Deep (ADR 0063).
+        problems.append("research_perspectives: the sides apply only with research depth deep")
     if settings.schedule is not None:
         try:
             Cron.parse(settings.schedule)

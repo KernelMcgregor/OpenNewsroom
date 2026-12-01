@@ -306,7 +306,7 @@
       "additionalProperties": false,
       "required": ["name", "sentence", "chosen"],
       "properties": {
-        "name": {"enum": ["voice", "auto_write", "humanize", "approval", "publish"]},
+        "name": {"enum": ["voice", "auto_write", "humanize", "research", "approval", "publish"]},
         "sentence": {"type": "string"},
         "chosen": {"type": "boolean", "description": "The owner's choice; false: the safe default"}
       }
