@@ -203,7 +203,9 @@ def _run_desk(web: Path, *, dev: bool, open_browser: bool, serve: Callable[[], N
             print("the web app didn't build; see above.", file=sys.stderr)
             return 1
 
-    proc = start_process([pnpm, "run", "dev" if dev else "start"], web, dict(os.environ))
+    # The web app needs no database secret (ADR 0068): only the API reads one.
+    web_env = {k: v for k, v in os.environ.items() if not k.startswith("NEWSROOM_DB_")}
+    proc = start_process([pnpm, "run", "dev" if dev else "start"], web, web_env)
     try:
         # It answered, and it's ours: a process that exited lost the port to someone else.
         if not wait_until_up(WEB_URL, STARTUP_SECONDS, proc) or proc.poll() is not None:

@@ -1,0 +1,222 @@
+"""The newsroom's database connections (docs/memory.md Part 3, ADR 0068): made once for the whole
+newsroom, then attached to beats (step 3). Each one's settings are a row in the newsroom's
+database (connection.schema.json); its password or connection URL is a secret in the home's
+private settings.env, never in the row and never in os.environ.
+
+Read-only by contract, three ways: the owner is asked for a read-only user (and shown the SQL to
+make one), every query runs on a read-only connection or transaction, and the SQL checker lets
+through only one SELECT. Test says what a connection can see, and why it could write if it could.
+"""
+
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+from typing import Literal
+
+from newsroom_connectors.sql.checker import check_query
+from newsroom_connectors.sql.runners import (
+    DEFAULT_TIMEOUT,
+    PostgresRunner,
+    QueryFailed,
+    SqliteRunner,
+    postgres_conninfo,
+)
+from newsroom_core.home import Home
+from newsroom_core.settings import (
+    CONNECTION_NAME,
+    SecretKind,
+    SettingsError,
+    database_secret,
+    database_secret_from_environment,
+    redact_database,
+    save_database_secrets,
+)
+from newsroom_memory.connections import ConnectionRecords, ConnectionRow
+from newsroom_schema.connection import Connection
+
+Runner = SqliteRunner | PostgresRunner
+_POSTGRES_FIELDS = ("host", "port", "database", "user", "sslmode")
+
+# What Test reads to list what a connection can see: catalogs, never the owner's data.
+_TABLES: dict[str, str] = {
+    "sqlite": "SELECT name FROM sqlite_master WHERE type IN ('table', 'view') "
+    "AND name NOT LIKE 'sqlite_%' ORDER BY name",
+    "postgres": "SELECT concat(table_schema, '.', table_name) FROM information_schema.tables "
+    "WHERE table_schema NOT IN ('pg_catalog', 'information_schema') ORDER BY 1",
+}
+
+
+class ConnectionProblem(ValueError):
+    """A connection that can't be kept or used, and why, in plain words."""
+
+    def __init__(self, problems: list[str]) -> None:
+        self.problems = problems
+        super().__init__("; ".join(problems))
+
+
+@dataclass(frozen=True)
+class DatabaseCheck:
+    """What Test found: whether the connection is safe to use, why not if not, and what tables
+    and views it can see."""
+
+    ok: bool
+    problems: list[str] = field(default_factory=list)  # why it isn't safe to use yet
+    tables: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)  # worth knowing, never a reason to refuse
+
+
+class Connections:
+    def __init__(self, home: Home) -> None:
+        self._home = home
+        self._records = ConnectionRecords(home.engine)
+
+    def names(self) -> list[str]:
+        return self._records.names()
+
+    def get(self, name: str) -> Connection:
+        row = self._records.get(name)
+        if row is None:
+            raise ConnectionProblem([f"no connection {name!r}"])
+        return Connection.model_validate({"name": row.name, "kind": row.kind, **row.settings})
+
+    def add(self, settings: Connection, secret: str | None, now: datetime) -> Connection:
+        """Check a connection, then keep it: its settings as a row, its secret (a Postgres
+        password or connection URL) in settings.env. Adding a name again replaces it. Nothing is
+        kept if a check fails."""
+        settings = check_connection(settings, secret)
+        kind = _secret_kind(settings)
+        # One write: the secret its kind uses, the other cleared (a URL replacing a password).
+        secrets: dict[SecretKind, str] = {"password": "", "url": ""}
+        if kind is not None:
+            secrets[kind] = secret or ""
+        try:
+            save_database_secrets(self._home.root, settings.name, secrets)
+        except SettingsError as exc:
+            raise ConnectionProblem([str(exc)]) from exc
+        kept = settings.model_dump(mode="json", exclude_none=True, exclude={"name", "kind"})
+        self._records.save(ConnectionRow(settings.name, settings.kind, kept), now)
+        return settings
+
+    def remove(self, name: str) -> bool:
+        """Forget a connection and its secret. Beats that used it lose it (step 3)."""
+        if not CONNECTION_NAME.match(name) or not self._records.remove(name):
+            return False
+        save_database_secrets(self._home.root, name, {"password": "", "url": ""})
+        return True
+
+    def runner(self, name: str, timeout_seconds: float = DEFAULT_TIMEOUT) -> Runner:
+        """The read-only runner for a connection, with its secret."""
+        return self._runner(self.get(name), timeout_seconds)
+
+    def _runner(self, settings: Connection, timeout_seconds: float) -> Runner:
+        name = settings.name
+        if settings.kind == "sqlite":
+            return SqliteRunner(Path(settings.path or ""), timeout_seconds=timeout_seconds)
+        kind = _secret_kind(settings)
+        secret = database_secret(self._home.root, name, kind) if kind else None
+        if settings.secret == "url":
+            if not secret:
+                raise ConnectionProblem([f"{name}: its connection URL isn't saved"])
+            return PostgresRunner(secret, timeout_seconds=timeout_seconds)
+        url = postgres_conninfo(
+            settings.host or "", settings.database or "", settings.user or "", password=secret,
+            port=settings.port, sslmode=settings.sslmode,
+        )  # fmt: skip
+        return PostgresRunner(url, timeout_seconds=timeout_seconds)
+
+    def test(self, name: str, timeout_seconds: float = DEFAULT_TIMEOUT) -> DatabaseCheck:
+        """Open the connection, list what it can see, and say why it could write if it could
+        (Postgres can tell; a SQLite file is opened read-only whatever its permissions)."""
+        notes = []
+        try:
+            settings = self.get(name)
+            kind = _secret_kind(settings)
+            if kind and database_secret_from_environment(name, kind):
+                notes.append(
+                    f"its {kind} comes from the environment, which wins over the saved one"
+                )
+            runner = self._runner(settings, timeout_seconds)
+            seen = runner.run(check_query(_TABLES[settings.kind], settings.kind))
+            problems = runner.write_access() if isinstance(runner, PostgresRunner) else []
+        except (QueryFailed, ConnectionProblem) as exc:
+            reason = redact_database(self._home.root, str(exc))
+            return DatabaseCheck(ok=False, problems=[reason], notes=notes)
+        tables = [str(row[0]) for row in seen.rows]
+        if seen.truncated:
+            notes.append(f"it can see more than {len(tables)} tables; only those are listed")
+        return DatabaseCheck(ok=not problems, problems=problems, tables=tables, notes=notes)
+
+
+def read_only_role_sql(settings: Connection, schemas: tuple[str, ...] = ("public",)) -> str:
+    """The SQL an owner can run, as an admin, to make the read-only user this connection asks
+    for: it can connect and read, and nothing else. Names are quoted as identifiers; the two
+    steps that depend on the owner's own setup are written out as comments to fill in."""
+    user = _identifier(settings.user or "newsroom_reader")
+    database = _identifier(settings.database or "your_database")
+    lines = [
+        f"CREATE ROLE {user} LOGIN;",
+        "-- Then set its password at psql's prompt, kept out of logs and history:",
+        f"-- \\password {user}",
+        f"GRANT CONNECT ON DATABASE {database} TO {user};",
+    ]
+    for schema in map(_identifier, schemas):
+        lines += [
+            f"GRANT USAGE ON SCHEMA {schema} TO {user};",
+            f"GRANT SELECT ON ALL TABLES IN SCHEMA {schema} TO {user};",
+            "-- Tables made later: run as (or FOR ROLE) the role that creates them:",
+            f"-- ALTER DEFAULT PRIVILEGES FOR ROLE your_app_role IN SCHEMA {schema} "
+            f"GRANT SELECT ON TABLES TO {user};",
+        ]
+    lines += [
+        f"ALTER ROLE {user} SET default_transaction_read_only = on;",
+        "-- On Postgres 14 and older every role can create in public, and Test will say so.",
+        "-- If nothing else relies on that: REVOKE CREATE ON SCHEMA public FROM PUBLIC;",
+    ]
+    return "\n".join(lines)
+
+
+def _identifier(name: str) -> str:
+    """A name as SQL reads it, always quoted: a reserved word (user, order) is a name too, and
+    a quote in it can't add SQL."""
+    return '"' + name.replace('"', '""') + '"'
+
+
+def check_connection(settings: Connection, secret: str | None, asking: bool = False) -> Connection:
+    """The connection with a SQLite path made whole, or ConnectionProblem with every reason.
+    With `asking`, the secret is still to be asked for: everything else is checked first."""
+    problems = []
+    given = settings.model_dump(exclude_none=True)
+    if settings.kind == "sqlite":
+        extra = sorted(k for k in (*_POSTGRES_FIELDS, "secret") if k in given)
+        if extra:
+            problems.append(f"a SQLite connection takes only a path, not {', '.join(extra)}")
+        if not settings.path:
+            problems.append("path: give the SQLite database file")
+        else:
+            path = Path(settings.path).expanduser().resolve()
+            if not path.is_file():
+                problems.append(f"path: no database file at {path}")
+            settings = settings.model_copy(update={"path": str(path)})
+    elif settings.secret == "url":
+        extra = sorted(k for k in (*_POSTGRES_FIELDS, "path") if k in given)
+        if extra:
+            problems.append(f"the URL holds where to connect: leave out {', '.join(extra)}")
+        if not secret and not asking:
+            problems.append("give the connection URL (postgresql://user:password@host/db)")
+        elif secret and not secret.startswith(("postgresql://", "postgres://")):
+            problems.append("the connection URL must start postgresql:// or postgres://")
+    else:
+        if settings.path:
+            problems.append("a Postgres connection takes no path")
+        problems += [f"{key}: give the database's {key}" for key in ("host", "database", "user")
+                     if not getattr(settings, key)]  # fmt: skip
+    if problems:
+        raise ConnectionProblem(problems)
+    return settings
+
+
+def _secret_kind(settings: Connection) -> SecretKind | None:
+    if settings.kind == "sqlite":
+        return None
+    kind: Literal["password", "url"] = "url" if settings.secret == "url" else "password"
+    return kind

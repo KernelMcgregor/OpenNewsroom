@@ -255,6 +255,26 @@ FROM pg_roles r WHERE r.rolname = current_user
 """
 
 
+def postgres_conninfo(
+    host: str,
+    database: str,
+    user: str,
+    password: str | None = None,
+    port: int | None = None,
+    sslmode: str | None = None,
+) -> str:
+    """A libpq connection string from a connection's fields, each value quoted, so a password
+    with spaces or quotes can't add settings of its own."""
+    fields = {"host": host, "port": port, "dbname": database, "user": user,
+              "password": password, "sslmode": sslmode}  # fmt: skip
+    return " ".join(f"{k}={_quoted(v)}" for k, v in fields.items() if v not in (None, ""))
+
+
+def _quoted(value: object) -> str:
+    text = str(value).replace("\\", "\\\\").replace("'", "\\'")
+    return f"'{text}'"
+
+
 def _for_psycopg(sql: str) -> str:
     """With parameters bound, psycopg reads every % as a placeholder's start: every other one
     (a modulo, a LIKE pattern) is doubled so it stays itself. The placeholders are set aside
