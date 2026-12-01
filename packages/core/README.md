@@ -6,7 +6,9 @@ Must not: contain topic-specific logic; anything subject-specific belongs in a b
 
 Also owns the story format (`newsroom_core.storyfile`). A story's ledger row is the source of truth (ADR 0033); `validate_story` checks it against the story schema before every save. `export_story` writes a live story's markdown copy; `load_story`, `save_story`, `parse_story` and `render_story` read and write that format, keeping the body byte for byte.
 
-Also owns the home's saved settings (`newsroom_core.settings`, ADR 0037): the fixed list of known settings, their checks, and `<home>/settings.env` (0600, written atomically), loaded into the environment by `open_home` where the environment leaves a key unset. A secret is shown only as `hint` (its last four characters). Must not: save anything off the list, or return a secret whole.
+Also owns the home's saved settings (`newsroom_core.settings`, ADR 0037): the fixed list of known settings, their checks, and `<home>/settings.env` (0600, written atomically), loaded into the environment by `open_home` where the environment leaves a key unset. A secret is shown only as `hint` (its last four characters). Must not: save anything off the list, or return a secret whole. The one exception to the list is a database connection's password or URL (`NEWSROOM_DB_<NAME>_PASSWORD`/`_URL`, ADR 0068), kept in the same file and never loaded into the environment.
+
+Also owns the newsroom's database connections (`newsroom_core.connections`, ADR 0068): their settings as rows, their secrets in settings.env, the read-only runner for each, Test, and the SQL for a read-only user. Must not: keep a secret in the database, or put one in `os.environ`.
 
 Also owns beats (ADR 0034): `newsroom_core.beats.BeatLibrary` stores, lists, imports and exports the newsroom's beats, and `newsroom_core.beatpack.build_pack` checks any beat's configuration, from a row or a pack folder (`load_beat`), reporting every problem with its file and field, reading YAML through `newsroom_core.safeyaml`. Entity resolution lives in `packages/memory`, so the agents can use it without depending on core.
 

@@ -120,6 +120,13 @@ GROUPS: tuple[Group, ...] = (
 
 KNOWN: dict[str, Setting] = {f.key: f for g in GROUPS for f in g.fields}
 
+# A database connection's secret (ADR 0068): its password, or its whole connection URL, saved in
+# the same private file under a key made from the connection's name. Never shown on the Settings
+# page and never put in os.environ, where a model's subprocess could read it.
+CONNECTION_NAME = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
+_DATABASE_SECRET = re.compile(r"^NEWSROOM_DB_[A-Z][A-Z0-9_]{0,39}_(PASSWORD|URL)$")
+SecretKind = Literal["password", "url"]
+
 # What apply_settings or save_settings put into os.environ, per key: a key whose value there is
 # anything else came from the real environment, which wins.
 _from_file: dict[str, str] = {}
@@ -150,7 +157,7 @@ def read_settings(root: Path) -> dict[str, str]:
         if not line.strip() or line.lstrip().startswith("#") or "=" not in line:
             continue
         key, value = (part.strip() for part in line.split("=", 1))
-        if key in KNOWN and value:
+        if (key in KNOWN or _DATABASE_SECRET.match(key)) and value:
             saved[key] = value
     return saved
 
@@ -240,7 +247,7 @@ def redact(text: str) -> str:
 def apply_settings(root: Path) -> None:
     """Load the home's saved settings into os.environ for keys the environment leaves unset,
     and drop any an earlier home's file put there that this one doesn't have."""
-    saved = read_settings(root)
+    saved = {k: v for k, v in read_settings(root).items() if k in KNOWN}  # never a DB secret
     for key in list(_from_file):
         if key not in saved and os.environ.get(key) == _from_file[key]:
             del os.environ[key]
@@ -254,8 +261,12 @@ def apply_settings(root: Path) -> None:
 def save_settings(root: Path, changes: Mapping[str, str]) -> dict[str, str]:
     """Check every change first (nothing is written if one fails), then write the file
     atomically with mode 0600 and update os.environ for keys the environment doesn't own.
-    An empty value clears its key. Returns the saved settings."""
-    checked = {key: check(key, value) for key, value in changes.items()}
+    An empty value clears its key. Returns the saved settings. A database connection's secret
+    isn't a setting here: only `newsroom connect` changes one, after its own checks."""
+    return _save(root, {key: check(key, value) for key, value in changes.items()})
+
+
+def _save(root: Path, checked: Mapping[str, str]) -> dict[str, str]:
     owned = {key for key in checked if _environment_owns(key)}
     saved = read_settings(root)
     for key, value in checked.items():
@@ -265,7 +276,7 @@ def save_settings(root: Path, changes: Mapping[str, str]) -> dict[str, str]:
             saved.pop(key, None)
     _write(settings_path(root), saved)
     for key, value in checked.items():
-        if key in owned:
+        if key in owned or key not in KNOWN:  # a database secret stays out of os.environ
             continue
         if value:
             os.environ[key] = value
@@ -279,7 +290,9 @@ def save_settings(root: Path, changes: Mapping[str, str]) -> dict[str, str]:
 def _write(path: Path, saved: Mapping[str, str]) -> None:
     """A temp file beside the target, created 0600 (mkstemp), then renamed over it."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    lines = [f"{key}={saved[key]}\n" for key in KNOWN if key in saved]
+    keys = [key for key in KNOWN if key in saved]
+    keys += sorted(key for key in saved if _DATABASE_SECRET.match(key))
+    lines = [f"{key}={saved[key]}\n" for key in keys]
     fd, temp = tempfile.mkstemp(dir=path.parent, prefix=".settings.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as out:
@@ -291,6 +304,62 @@ def _write(path: Path, saved: Mapping[str, str]) -> None:
     except BaseException:
         Path(temp).unlink(missing_ok=True)
         raise
+
+
+def database_secret_key(name: str, kind: SecretKind) -> str:
+    if not CONNECTION_NAME.match(name):
+        raise SettingsError(f"{name!r} isn't a connection name: a-z, 0-9 and _, starting "
+                            "with a letter, at most 40")  # fmt: skip
+    return f"NEWSROOM_DB_{name.upper()}_{kind.upper()}"
+
+
+def database_secret(root: Path, name: str, kind: SecretKind) -> str | None:
+    """A connection's saved password or URL; set in the real environment, that wins."""
+    key = database_secret_key(name, kind)
+    return os.environ.get(key) or read_settings(root).get(key)
+
+
+def save_database_secrets(root: Path, name: str, secrets: Mapping[SecretKind, str]) -> None:
+    """Save a connection's password and URL ("" clears one) in the private settings.env, in one
+    write. Only `newsroom_core.connections` calls this, after checking the connection."""
+    _save(root, {database_secret_key(name, kind): _secret_value(value)
+                 for kind, value in secrets.items()})  # fmt: skip
+
+
+def database_secret_from_environment(name: str, kind: SecretKind) -> bool:
+    """Whether the real environment sets this secret, and so wins over the saved one."""
+    return bool(os.environ.get(database_secret_key(name, kind)))
+
+
+def redact_database(root: Path, text: str) -> str:
+    """`text` with every database secret taken out, saved or from the environment, for an error
+    that might repeat one."""
+    secrets = [v for k, v in read_settings(root).items() if _DATABASE_SECRET.match(k)]
+    secrets += [v for k, v in os.environ.items() if _DATABASE_SECRET.match(k)]
+    for value in list(secrets):  # a URL's password, as written and decoded, alone too
+        try:
+            password = urllib.parse.urlsplit(value).password
+        except ValueError:
+            password = None
+        if password:
+            secrets += [password, urllib.parse.unquote(password)]
+    for value in sorted(secrets, key=len, reverse=True):
+        if len(value) >= 4:
+            text = text.replace(value, "••••")
+    return text
+
+
+def _secret_value(value: str) -> str:
+    """A password or URL as given, never trimmed: one that starts or ends with a space would be
+    changed by the file's format, so it's refused with the reason rather than altered."""
+    if value != value.strip():
+        raise SettingsError("the password starts or ends with a space, which settings.env can't "
+                            "keep; set it as an environment variable instead")  # fmt: skip
+    if any(ord(c) < 32 or ord(c) == 127 for c in value):
+        raise SettingsError("the password or URL must be one line of plain text")
+    if len(value) > MAX_VALUE:
+        raise SettingsError(f"the password or URL is too long (at most {MAX_VALUE} characters)")
+    return value
 
 
 @dataclass(frozen=True)

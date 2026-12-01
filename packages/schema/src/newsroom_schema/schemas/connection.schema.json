@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KernelMcgregor/OpenNewsroom/schemas/connection.schema.json",
+  "title": "Connection",
+  "description": "A database connection, made once for the whole newsroom and attached to beats (docs/memory.md Part 3, ADR 0068). Read-only by contract. Its password or connection URL is a secret, kept in the home's settings.env, never here.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "kind"],
+  "properties": {
+    "name": {
+      "description": "How the newsroom names it: a-z, 0-9 and _, starting with a letter.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,39}$"
+    },
+    "kind": {"enum": ["sqlite", "postgres"]},
+    "path": {
+      "description": "sqlite: the database file, an absolute path. Opened read-only; never created.",
+      "type": "string",
+      "minLength": 1
+    },
+    "host": {"description": "postgres", "type": "string", "minLength": 1},
+    "port": {"description": "postgres; 5432 if unset", "type": "integer", "minimum": 1, "maximum": 65535},
+    "database": {"description": "postgres", "type": "string", "minLength": 1},
+    "user": {"description": "postgres: a read-only user, asked for and checked (Test)", "type": "string", "minLength": 1},
+    "sslmode": {
+      "description": "postgres: libpq's sslmode; prefer if unset",
+      "enum": ["disable", "allow", "prefer", "require", "verify-ca", "verify-full"]
+    },
+    "secret": {
+      "description": "postgres: what settings.env holds for it: a password beside these fields, or the whole connection URL instead of them.",
+      "enum": ["password", "url"]
+    }
+  }
+}

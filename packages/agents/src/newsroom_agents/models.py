@@ -283,7 +283,9 @@ def _litellm_cost(litellm: Any, response: Any) -> float | None:
 # headers) and CLAUDE_CODE_USE_* (Bedrock, Vertex) would bill or redirect the call; CLAUDECODE
 # marks a nested session. None reach the CLI. CLAUDE_CODE_OAUTH_TOKEN, a way to log in to the
 # user's own plan, does.
-_HIDDEN_PREFIXES = ("ANTHROPIC_", "CLAUDE_CODE_USE_")
+# NEWSROOM_DB_: a database connection's password or URL (ADR 0068), even when it's set in the
+# environment rather than saved.
+_HIDDEN_PREFIXES = ("ANTHROPIC_", "CLAUDE_CODE_USE_", "NEWSROOM_DB_")
 
 
 # The newsroom's own keys (saved in Settings, ADR 0037): `claude` never needs them.

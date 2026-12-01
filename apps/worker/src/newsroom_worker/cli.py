@@ -21,6 +21,13 @@ from newsroom_core.assignments import AssignmentError, TopicSearch, research, wr
 from newsroom_core.beat_settings import BeatSettings, change, overlay, view
 from newsroom_core.beatpack import BeatPack, BeatPackError, find_pack, load_beat
 from newsroom_core.beats import BeatLibrary, StaleBeat, check_data
+from newsroom_core.connections import (
+    ConnectionProblem,
+    Connections,
+    DatabaseCheck,
+    check_connection,
+    read_only_role_sql,
+)
 from newsroom_core.home import DEFAULT_HOME, Home, home_root, open_home
 from newsroom_core.probe.examples import DryRun
 from newsroom_core.probe.generate import ProfileError, save_profile
@@ -49,6 +56,7 @@ from newsroom_memory.research import Research, ResearchStore
 from newsroom_memory.usage import UsageLedger
 from newsroom_schema import BeatProfile
 from newsroom_schema.beat_profile import Settings
+from newsroom_schema.connection import Connection
 
 # Research older than this is marked stale: facts about the present move (ADR 0044).
 STALE = timedelta(hours=24)
@@ -232,11 +240,47 @@ def main(argv: list[str] | None = None) -> int:
     for sub in (listed_settings, set_setting, unset_setting):
         _home_option(sub)
 
+    connect = commands.add_parser(
+        "connect", help="the newsroom's databases, read-only (docs/memory.md; ADR 0068)"
+    )
+    connect_commands = connect.add_subparsers(dest="connect_command", required=True)
+    added = connect_commands.add_parser(
+        "add", help="connect a SQLite file or a Postgres database (a password is asked, hidden)"
+    )
+    added.add_argument("name", help="a-z, 0-9 and _, e.g. mma")
+    where = added.add_mutually_exclusive_group(required=True)
+    where.add_argument("--sqlite", metavar="FILE", help="a SQLite database file")
+    where.add_argument("--postgres", action="store_true", help="a Postgres database")
+    added.add_argument("--host")
+    added.add_argument("--port", type=int)
+    added.add_argument("--database")
+    added.add_argument("--user", help="a read-only user (the SQL to make one is shown)")
+    added.add_argument(
+        "--sslmode", choices=["disable", "allow", "prefer", "require", "verify-ca", "verify-full"]
+    )
+    added.add_argument(
+        "--url",
+        action="store_true",
+        help="give a whole postgresql:// URL instead of the fields (asked, hidden)",
+    )
+    added.add_argument("--no-password", action="store_true", help="the server asks for none")
+    tested = connect_commands.add_parser(
+        "test", help="open it, list what it sees, check it's read-only"
+    )
+    tested.add_argument("name")
+    listed_connections = connect_commands.add_parser("list", help="the newsroom's connections")
+    dropped = connect_commands.add_parser("remove", help="forget a connection and its password")
+    dropped.add_argument("name")
+    for sub in (added, tested, listed_connections, dropped):
+        _home_option(sub)
+
     args = parser.parse_args(argv)
     if args.command == "voices":
         return run_voices()
     if args.command == "settings":
         return run_settings(args)
+    if args.command == "connect":
+        return run_connect(args)
     if args.command == "serve":
         return run_serve(args)
     if args.command == "desk":
@@ -344,6 +388,95 @@ def _setting_options(chosen: "argparse._ArgumentGroup") -> None:
         choices=["site_markdown", "x_thread", "webhook"],
         help="where approved stories go; repeat for more (default: site)",
     )
+
+
+def run_connect(args: argparse.Namespace) -> int:
+    """`newsroom connect add|test|list|remove` (ADR 0068): database connections, read-only. A
+    password or URL is asked for hidden and kept in the home's settings.env, never echoed."""
+    home = open_home(args.home)
+    connections = Connections(home)
+    try:
+        if args.connect_command == "list":
+            names = connections.names()
+            if not names:
+                print("no connections yet: newsroom connect add NAME --sqlite FILE | --postgres")
+            for name in names:
+                c = connections.get(name)
+                where = c.path if c.kind == "sqlite" else (
+                    "a connection URL" if c.secret == "url"
+                    else f"{c.user}@{c.host}:{c.port or 5432}/{c.database}"
+                )  # fmt: skip
+                print(f"{name}  {c.kind}  {where}")
+            return 0
+        if args.connect_command == "remove":
+            if not connections.remove(args.name):
+                print(f"no connection {args.name!r}", file=sys.stderr)
+                return 3
+            print(f"{args.name}: removed, with its saved password")
+            return 0
+        if args.connect_command == "test":
+            if args.name not in connections.names():
+                print(f"no connection {args.name!r}", file=sys.stderr)
+                return 3
+            return _print_check(args.name, connections.test(args.name))
+        settings, secret = _connection_from(args)
+        connections.add(settings, secret, datetime.now(UTC))
+        print(f"{settings.name}: saved")
+        if settings.kind == "postgres" and settings.secret != "url":
+            print("\nAsk for a read-only user. As an admin, this makes one:\n")
+            print(read_only_role_sql(settings))
+            print()
+        # Saved either way: the test says whether it's safe to use yet, and why not.
+        _print_check(settings.name, connections.test(settings.name))
+        return 0
+    except ConnectionProblem as exc:
+        print("\n".join(exc.problems), file=sys.stderr)
+        return 1
+    except (ValueError, OSError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    finally:
+        home.engine.dispose()
+
+
+def _connection_from(args: argparse.Namespace) -> tuple[Connection, str | None]:
+    """The connection the flags describe, checked before its secret is asked for."""
+    fields = {k: getattr(args, k) for k in ("host", "port", "database", "user", "sslmode")}
+    given = {k: v for k, v in fields.items() if v}
+    if args.sqlite:
+        extra = [f"--{k}" for k in given] + [f for f in ("--url", "--no-password")
+                                            if getattr(args, f[2:].replace("-", "_"))]  # fmt: skip
+        if extra:
+            raise ConnectionProblem(
+                [f"a SQLite connection takes only a file, not {', '.join(extra)}"]
+            )
+        settings = Connection.model_validate({"name": args.name, "kind": "sqlite",
+                                              "path": args.sqlite})  # fmt: skip
+        return check_connection(settings, None), None
+    if args.url and args.no_password:
+        raise ConnectionProblem(["--url holds the password, if any: leave out --no-password"])
+    secret_kind = "url" if args.url else "password"
+    settings = Connection.model_validate({"name": args.name, "kind": "postgres", **given,
+                                          "secret": secret_kind})  # fmt: skip
+    check_connection(settings, None, asking=True)  # every other problem, before the prompt
+    if args.url:
+        return settings, getpass.getpass("Connection URL (postgresql://user:password@host/db): ")
+    password = None if args.no_password else getpass.getpass(f"Password for {args.user}: ")
+    return settings, password
+
+
+def _print_check(name: str, check: DatabaseCheck) -> int:
+    if check.ok:
+        print(f"{name}: connected, read-only; it sees {_count(len(check.tables), 'table')}")
+    else:
+        print(f"{name}: not safe to use yet", file=sys.stderr)
+    for problem in check.problems:
+        print(f"  - {problem}", file=sys.stderr)
+    for note in check.notes:
+        print(f"  note: {note}")
+    for table in check.tables[:50]:
+        print(f"  {table}")
+    return 0 if check.ok else 1
 
 
 def run_settings(args: argparse.Namespace) -> int:

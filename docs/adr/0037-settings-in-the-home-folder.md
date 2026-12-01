@@ -5,6 +5,9 @@ Date: 2026-11-28
 ## Status
 Accepted
 
+## Note
+Since ADR 0068, settings.env also keeps database connections' secrets (`NEWSROOM_DB_<NAME>_PASSWORD` or `_URL`), outside the fixed list: only `newsroom connect` writes them, they're never loaded into the environment or shown on the Settings page, and the Settings page and `newsroom settings set` refuse them.
+
 ## Context
 The owner works from the desk (ADR 0032), but model access and every API key were still set only as environment variables (`.env.example`), which means a terminal, a shell profile and a restart. The owner decided (2026-11-28) that the desk gets a **Settings** page, linked at the bottom of the sidebar, where they set their API keys and the Claude Code connection, and that saved keys live in a private file in the home folder. "The connection" is the Claude Code login the default backend runs on (ADR 0007), not MCP connectors.
 

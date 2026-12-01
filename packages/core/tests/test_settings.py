@@ -230,3 +230,71 @@ def test_secret_hints_show_only_the_last_four() -> None:
 def test_model_names_take_provider_paths() -> None:
     for name in ("haiku", "claude-sonnet-5", "anthropic/claude-haiku-4-5", "bedrock/a.b:1@x"):
         assert settings.check("NEWSROOM_SMALL_MODEL", name) == name
+
+
+def test_a_database_secret_is_kept_beside_the_settings_and_never_in_the_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ADR 0068: a connection's password or URL lives in settings.env, kept by every other
+    save, but never put in os.environ, where a model's subprocess could see it."""
+    from newsroom_core.settings import database_secret, save_database_secrets
+
+    monkeypatch.delenv("NEWSROOM_DB_MMA_PASSWORD", raising=False)
+    save_database_secrets(tmp_path, "mma", {"password": "hunter2-long"})
+    save_settings(tmp_path, {"TAVILY_API_KEY": "tvly-some-key-1234"})  # another save
+    assert database_secret(tmp_path, "mma", "password") == "hunter2-long"
+    assert read_settings(tmp_path)["NEWSROOM_DB_MMA_PASSWORD"] == "hunter2-long"
+    apply_settings(tmp_path)
+    assert "NEWSROOM_DB_MMA_PASSWORD" not in os.environ
+    assert "NEWSROOM_DB_MMA_PASSWORD" not in [row.key for row in current(tmp_path)]
+    save_database_secrets(tmp_path, "mma", {"password": ""})  # cleared
+    assert database_secret(tmp_path, "mma", "password") is None
+
+
+def test_a_database_secret_set_in_the_environment_wins(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from newsroom_core.settings import database_secret, save_database_secrets
+
+    save_database_secrets(tmp_path, "mma", {"url": "postgresql://saved"})
+    monkeypatch.setenv("NEWSROOM_DB_MMA_URL", "postgresql://from-environment")
+    assert database_secret(tmp_path, "mma", "url") == "postgresql://from-environment"
+
+
+def test_a_database_secret_is_redacted_from_error_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from newsroom_core.settings import redact_database, save_database_secrets
+
+    monkeypatch.delenv("NEWSROOM_DB_MMA_PASSWORD", raising=False)
+    save_database_secrets(tmp_path, "mma", {"password": "correct-horse"})
+    assert "correct-horse" not in redact_database(tmp_path, "auth failed for correct-horse")
+    monkeypatch.setenv("NEWSROOM_DB_UFC_URL", "postgresql://from-env-secret")
+    assert "from-env-secret" not in redact_database(tmp_path, "bad postgresql://from-env-secret")
+    save_database_secrets(tmp_path, "pg", {"url": "postgresql://reader:p%40ss-word@db/x"})
+    said = redact_database(tmp_path, "auth failed: p%40ss-word, that is p@ss-word")
+    assert "p%40ss-word" not in said and "p@ss-word" not in said
+
+
+@pytest.mark.parametrize("name", ["", "MMA", "mma-db", "9lives", "a" * 41])
+def test_a_database_secret_needs_a_plain_connection_name(tmp_path: Path, name: str) -> None:
+    from newsroom_core.settings import save_database_secrets
+
+    with pytest.raises(SettingsError):
+        save_database_secrets(tmp_path, name, {"password": "x"})
+
+
+def test_a_database_secret_is_never_a_setting_anyone_else_can_save(tmp_path: Path) -> None:
+    """Only `newsroom connect` changes one, after its own checks: never the Settings page or
+    `newsroom settings set`, which could point the agents at another server."""
+    for key in ("NEWSROOM_DB_MMA_URL", "NEWSROOM_DB_MMA_PASSWORD"):
+        with pytest.raises(SettingsError, match="not a setting"):
+            save_settings(tmp_path, {key: "postgresql://elsewhere.example/db"})
+    assert read_settings(tmp_path) == {}
+
+
+def test_a_password_the_file_would_change_is_refused_not_altered(tmp_path: Path) -> None:
+    from newsroom_core.settings import save_database_secrets
+
+    with pytest.raises(SettingsError, match="space"):
+        save_database_secrets(tmp_path, "mma", {"password": " pa ss "})

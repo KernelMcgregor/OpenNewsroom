@@ -19,6 +19,7 @@ SCHEMAS = {
     "desk_api.schema.json": "desk_api.py",
     "beat_profile.schema.json": "beat_profile.py",
     "voice_fingerprint.schema.json": "voice_fingerprint.py",
+    "connection.schema.json": "connection.py",
 }
 
 

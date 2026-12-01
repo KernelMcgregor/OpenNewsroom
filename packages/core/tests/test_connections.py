@@ -1,0 +1,177 @@
+"""Database connections (docs/memory.md Part 3, ADR 0068): made once for the newsroom, their
+settings in the database and their secret in the home's private settings.env, read-only by
+contract, and tested before they're trusted."""
+
+import os
+import sqlite3
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from newsroom_connectors.sql.runners import PostgresRunner, SqliteRunner
+from newsroom_core.connections import ConnectionProblem, Connections, read_only_role_sql
+from newsroom_core.home import Home, open_home
+from newsroom_core.settings import KNOWN, read_settings
+from newsroom_memory.connections import ConnectionRecords
+from newsroom_schema.connection import Connection
+
+NOW = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in [*KNOWN, *(k for k in os.environ if k.startswith("NEWSROOM_DB_"))]:
+        monkeypatch.delenv(key, raising=False)
+
+
+@pytest.fixture
+def home(tmp_path: Path) -> Home:
+    return open_home(tmp_path / "home")
+
+
+@pytest.fixture
+def mma(tmp_path: Path) -> Path:
+    path = tmp_path / "mma.db"
+    with sqlite3.connect(path) as db:
+        db.execute("CREATE TABLE fighters (id INTEGER PRIMARY KEY, name TEXT)")
+        db.execute("CREATE TABLE bouts (id INTEGER PRIMARY KEY, winner INT)")
+    return path
+
+
+def test_a_sqlite_connection_is_kept_and_tested(home: Home, mma: Path) -> None:
+    connections = Connections(home)
+    connections.add(Connection(name="mma", kind="sqlite", path=str(mma)), None, NOW)
+    assert connections.names() == ["mma"]
+    assert connections.get("mma").path == str(mma)
+    check = connections.test("mma")
+    assert check.ok and check.problems == [] and check.tables == ["bouts", "fighters"]
+    assert isinstance(connections.runner("mma"), SqliteRunner)
+
+
+def test_a_relative_sqlite_path_is_kept_whole_and_a_missing_file_refused(
+    home: Home, mma: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(mma.parent)
+    connections = Connections(home)
+    connections.add(Connection(name="mma", kind="sqlite", path="mma.db"), None, NOW)
+    assert connections.get("mma").path == str(mma.resolve())
+    with pytest.raises(ConnectionProblem, match="no database file"):
+        connections.add(Connection(name="gone", kind="sqlite", path="gone.db"), None, NOW)
+    assert not (mma.parent / "gone.db").exists()
+
+
+def test_a_postgres_connection_keeps_its_password_out_of_the_database(home: Home) -> None:
+    connections = Connections(home)
+    settings = Connection(name="ufc", kind="postgres", host="db.example", database="ufc",
+                          user="reader", secret="password")  # fmt: skip
+    connections.add(settings, "hunter2-long", NOW)
+    row = ConnectionRecords(home.engine).get("ufc")
+    assert row is not None and "hunter2" not in str(row.settings)
+    assert read_settings(home.root)["NEWSROOM_DB_UFC_PASSWORD"] == "hunter2-long"
+    assert "NEWSROOM_DB_UFC_PASSWORD" not in os.environ
+    assert isinstance(connections.runner("ufc"), PostgresRunner)
+
+
+@pytest.mark.parametrize(
+    ("settings", "why"),
+    [
+        (Connection(name="a", kind="postgres", host="h", user="u", secret="password"), "database"),
+        (Connection(name="a", kind="postgres", database="d", user="u", secret="password"), "host"),
+        (Connection(name="a", kind="postgres", host="h", database="d", secret="password"), "user"),
+        (Connection(name="a", kind="sqlite"), "path"),
+        (Connection(name="a", kind="sqlite", path="/x.db", host="h"), "only a path"),
+        (Connection(name="a", kind="postgres", secret="url", host="h"), "the URL holds"),
+    ],
+)
+def test_a_connection_missing_what_its_kind_needs_is_refused(
+    home: Home, settings: Connection, why: str
+) -> None:
+    with pytest.raises(ConnectionProblem, match=why):
+        Connections(home).add(settings, "x", NOW)
+    assert Connections(home).names() == []
+
+
+def test_a_postgres_secret_is_asked_for_when_its_kind_needs_one(home: Home) -> None:
+    by_url = Connection(name="u", kind="postgres", secret="url")
+    with pytest.raises(ConnectionProblem, match="URL"):
+        Connections(home).add(by_url, None, NOW)
+    with pytest.raises(ConnectionProblem, match="postgres"):
+        Connections(home).add(by_url, "mysql://x", NOW)
+
+
+def test_removing_a_connection_forgets_its_secret(home: Home) -> None:
+    connections = Connections(home)
+    connections.add(Connection(name="u", kind="postgres", secret="url"),
+                    "postgresql://reader:pw-long@db/x", NOW)  # fmt: skip
+    assert connections.remove("u") and not connections.remove("u")
+    assert "NEWSROOM_DB_U_URL" not in read_settings(home.root)
+    with pytest.raises(ConnectionProblem, match="no connection"):
+        connections.get("u")
+
+
+def test_a_failed_test_says_why_without_the_password(home: Home) -> None:
+    connections = Connections(home)
+    connections.add(Connection(name="down", kind="postgres", host="nowhere.invalid",
+                               database="x", user="reader", secret="password"),
+                    "secret-pw-123", NOW)  # fmt: skip
+    check = connections.test("down", timeout_seconds=2)
+    assert not check.ok and check.problems
+    assert "secret-pw-123" not in " ".join(check.problems)
+
+
+def test_the_read_only_role_sql_grants_only_select() -> None:
+    sql = read_only_role_sql(Connection(name="ufc", kind="postgres", host="h", database="ufc",
+                                        user="newsroom_reader", secret="password"))  # fmt: skip
+    assert 'CREATE ROLE "newsroom_reader"' in sql and "GRANT SELECT" in sql
+    assert "INSERT" not in sql and "UPDATE" not in sql
+    assert "PASSWORD '" not in sql and "\\password" in sql  # never a guessable one to paste
+    reserved_names = Connection(
+        name="x", kind="postgres", host="h", database="order", user="user", secret="password"
+    )
+    reserved = read_only_role_sql(reserved_names)
+    assert 'CREATE ROLE "user" LOGIN' in reserved and 'DATABASE "order"' in reserved
+    odd = read_only_role_sql(Connection(name="x", kind="postgres", host="h", database="My DB",
+                                        user='r"; DROP ROLE x; --', secret="password"))  # fmt: skip
+    assert 'GRANT CONNECT ON DATABASE "My DB"' in odd
+    assert 'CREATE ROLE "r""; DROP ROLE x; --" LOGIN' in odd
+
+
+@pytest.fixture
+def postgres() -> Iterator[str]:
+    url = os.environ.get("TEST_DATABASE_URL", "")
+    assert url, "TEST_DATABASE_URL must point at a throwaway Postgres database"
+    import psycopg
+
+    with psycopg.connect(url, autocommit=True) as db:
+        db.execute("DROP SCHEMA IF EXISTS conn_test CASCADE")
+        db.execute("CREATE SCHEMA conn_test")
+        db.execute("CREATE TABLE conn_test.fighters (id int)")
+    yield url
+    with psycopg.connect(url, autocommit=True) as db:
+        db.execute("DROP SCHEMA IF EXISTS conn_test CASCADE")
+
+
+@pytest.mark.postgres
+def test_a_postgres_test_lists_what_it_sees_and_says_it_could_write(
+    home: Home, postgres: str
+) -> None:
+    connections = Connections(home)
+    connections.add(Connection(name="pg", kind="postgres", secret="url"), postgres, NOW)
+    check = connections.test("pg")
+    assert "conn_test.fighters" in check.tables
+    assert not check.ok and any("superuser" in p for p in check.problems)  # the test login is
+
+
+def test_a_secret_from_the_environment_is_noted_and_never_shown(
+    home: Home, mma: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connections = Connections(home)
+    connections.add(Connection(name="down", kind="postgres", host="nowhere.invalid",
+                               database="x", user="reader", secret="password"),
+                    "saved-pw-1234", NOW)  # fmt: skip
+    monkeypatch.setenv("NEWSROOM_DB_DOWN_PASSWORD", "env-pw-5678")
+    check = connections.test("down", timeout_seconds=2)
+    assert any("environment" in note for note in check.notes)
+    assert "env-pw-5678" not in " ".join(check.problems + check.notes)

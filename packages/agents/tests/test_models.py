@@ -295,7 +295,9 @@ def test_claude_never_sees_the_newsroom_keys(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setenv("X_BEARER_TOKEN", "x-secret")
     monkeypatch.setenv("TAVILY_API_KEY", "t-secret")
     monkeypatch.setenv("WEBHOOK_SECRET", "w-secret")
+    monkeypatch.setenv("NEWSROOM_DB_MMA_PASSWORD", "db-secret")  # ADR 0068
     monkeypatch.setenv("PATH", "/usr/bin")
     env = _cli_env()
-    assert not {"X_BEARER_TOKEN", "TAVILY_API_KEY", "WEBHOOK_SECRET"} & set(env)
+    assert not {"X_BEARER_TOKEN", "TAVILY_API_KEY", "WEBHOOK_SECRET",
+                "NEWSROOM_DB_MMA_PASSWORD"} & set(env)  # fmt: skip
     assert env["PATH"] == "/usr/bin"

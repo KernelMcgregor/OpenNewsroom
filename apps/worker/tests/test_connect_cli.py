@@ -1,0 +1,97 @@
+"""`newsroom connect` (ADR 0068): add, test, list and remove the newsroom's database
+connections. A password is asked for hidden, never taken as a flag."""
+
+import os
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from newsroom_core.settings import read_settings
+from newsroom_worker.cli import main
+
+
+@pytest.fixture(autouse=True)
+def clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in [k for k in os.environ if k.startswith("NEWSROOM_DB_")]:
+        monkeypatch.delenv(key, raising=False)
+
+
+def run(args: list[str], capsys: pytest.CaptureFixture[str]) -> tuple[int, str]:
+    code = main(args)
+    out = capsys.readouterr()
+    return code, out.out + out.err
+
+
+def test_a_sqlite_connection_is_added_tested_listed_and_removed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    db = tmp_path / "mma.db"
+    with sqlite3.connect(db) as conn:
+        conn.execute("CREATE TABLE fighters (id INTEGER PRIMARY KEY)")
+    home = ["--home", str(tmp_path / "home")]
+    code, out = run(["connect", "add", "mma", "--sqlite", str(db), *home], capsys)
+    assert code == 0 and "mma: saved" in out and "1 table" in out
+    code, out = run(["connect", "list", *home], capsys)
+    assert code == 0 and f"mma  sqlite  {db}" in out
+    code, out = run(["connect", "test", "mma", *home], capsys)
+    assert code == 0 and "read-only" in out and "fighters" in out
+    code, out = run(["connect", "remove", "mma", *home], capsys)
+    assert code == 0 and "removed" in out
+    code, out = run(["connect", "test", "mma", *home], capsys)
+    assert code == 3 and "no connection 'mma'" in out
+
+
+def test_a_postgres_password_is_asked_for_hidden_and_the_role_sql_shown(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("getpass.getpass", lambda prompt: "hunter2-long")
+    home = ["--home", str(tmp_path / "home")]
+    code, out = run(["connect", "add", "ufc", "--postgres", "--host", "nowhere.invalid",
+                     "--database", "ufc", "--user", "newsroom_reader", *home], capsys)  # fmt: skip
+    assert code == 0 and "ufc: saved" in out and "not safe to use yet" in out
+    assert 'CREATE ROLE "newsroom_reader"' in out and "GRANT SELECT" in out
+    assert "hunter2" not in out  # never echoed
+    assert read_settings(tmp_path / "home")["NEWSROOM_DB_UFC_PASSWORD"] == "hunter2-long"
+    code, out = run(["connect", "test", "ufc", *home], capsys)  # nowhere to reach
+    assert code == 1 and "hunter2" not in out
+
+
+def test_a_connection_url_is_asked_for_hidden_too(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    url = "postgresql://r:pw@nowhere.invalid/x"
+    monkeypatch.setattr("getpass.getpass", lambda prompt: url)
+    home = ["--home", str(tmp_path / "home")]
+    code, out = run(["connect", "add", "pg", "--postgres", "--url", *home], capsys)
+    assert code == 0 and "pg: saved" in out and "pw@" not in out
+
+
+def test_a_connection_its_kind_cant_use_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    home = ["--home", str(tmp_path / "home")]
+    code, out = run(["connect", "add", "x", "--sqlite", str(tmp_path / "none.db"), *home], capsys)
+    assert code == 1 and "no database file" in out
+    code, out = run(["connect", "add", "Bad-Name", "--sqlite", "x.db", *home], capsys)
+    assert code == 1 and "name" in out
+    code, out = run(["connect", "list", *home], capsys)
+    assert code == 0 and "no connections yet" in out
+
+
+def test_what_the_flags_lack_is_said_before_the_password_is_asked(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def never(prompt: str) -> str:
+        raise AssertionError("asked for a password before checking the rest")
+
+    monkeypatch.setattr("getpass.getpass", never)
+    home = ["--home", str(tmp_path / "home")]
+    code, out = run(["connect", "add", "ufc", "--postgres", "--host", "h", "--database", "d",
+                     *home], capsys)  # fmt: skip
+    assert code == 1 and "user" in out
+    code, out = run(["connect", "add", "x", "--sqlite", "f.db", "--host", "h", *home], capsys)
+    assert code == 1 and "--host" in out
+    code, out = run(["connect", "add", "pg", "--postgres", "--url", "--no-password", *home],
+                    capsys)  # fmt: skip
+    assert code == 1 and "--no-password" in out

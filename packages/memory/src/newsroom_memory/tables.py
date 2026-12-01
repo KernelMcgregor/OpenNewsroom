@@ -213,6 +213,20 @@ beats = Table(
     Column("updated", DateTime(timezone=True), nullable=False),
 )
 
+# Database connections (docs/memory.md Part 3, ADR 0068): made once for the whole newsroom, then
+# attached to beats. The settings only; a password or connection URL is a secret, kept in the
+# home's private settings.env, never here.
+connections = Table(
+    "connections",
+    metadata,
+    Column("name", String, primary_key=True),
+    Column("kind", String, nullable=False),  # sqlite | postgres
+    Column("settings", JSON, nullable=False),  # connection.schema.json, without the secret
+    Column("removed", Boolean, nullable=False, default=False),
+    Column("created", DateTime(timezone=True), nullable=False),
+    Column("updated", DateTime(timezone=True), nullable=False),
+)
+
 # Beat probe sessions (docs/beat-probe.md, ADR 0035): the profile being built and the questions
 # asked, until the owner confirms it and it becomes a beat.
 probe_sessions = Table(
