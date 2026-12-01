@@ -272,3 +272,33 @@ def test_breaking_flag_becomes_the_breaking_approval() -> None:
         args = argparse.Namespace(**{k: given.get(k) for k in SETTING_ARGS})
         settings = _probe_settings(args)
         assert settings is not None and settings.breaking_approval == value
+
+
+def test_cadence_flags_become_settings() -> None:
+    import argparse
+
+    from newsroom_worker.cli import SETTING_ARGS, _probe_settings
+
+    given = {"timezone": "Europe/London", "quiet_hours": "23:00 - 07:00",
+             "fast_lane": True, "fast_lane_minutes": 30}  # fmt: skip
+    args = argparse.Namespace(**{k: given.get(k) for k in SETTING_ARGS})
+    settings = _probe_settings(args)
+    assert settings is not None and settings.timezone == "Europe/London"
+    assert settings.quiet_hours is not None
+    assert (settings.quiet_hours.start, settings.quiet_hours.end) == ("23:00", "07:00")
+    assert settings.fast_lane_minutes == 30
+
+
+BAD_CADENCE = [({"quiet_hours": "2300-0700"}, "--quiet takes"),
+               ({"timezone": " "}, "--timezone takes")]  # fmt: skip
+
+
+@pytest.mark.parametrize(("given", "problem"), BAD_CADENCE)
+def test_a_malformed_cadence_flag_is_one_plain_line(given: dict[str, str], problem: str) -> None:
+    import argparse
+
+    from newsroom_worker.cli import SETTING_ARGS, _probe_settings
+
+    args = argparse.Namespace(**{k: given.get(k) for k in SETTING_ARGS})
+    with pytest.raises(ValueError, match=problem):
+        _probe_settings(args)

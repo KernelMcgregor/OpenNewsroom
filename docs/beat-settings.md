@@ -87,7 +87,7 @@ sweep (full on schedule; fast lane between, if on)
 
 All on step 1, under the description, grouped, each with its default already chosen.
 
-**Never inferred.** Approval, breaking stories' approval, auto-write, humanize, research depth and sides (ADR 0063) and budgets are never inferred from the description or answers (beat probe: safe defaults). Each starts at its safe default unless the owner sets it on step 1 or the review screen. Every other setting left at its default stays a normal probe slot: inferred from the description, and asked about if the probe is unsure.
+**Never inferred.** Approval, breaking stories' approval, auto-write, humanize, research depth and sides (ADR 0063), the time zone, quiet hours and fast-lane interval (ADR 0066) and budgets are never inferred from the description or answers (beat probe: safe defaults). Each starts at its safe default unless the owner sets it on step 1 or the review screen. Every other setting left at its default stays a normal probe slot: inferred from the description, and asked about if the probe is unsure.
 
 | Group | Setting | Options | Default | Lands in | New? |
 | --- | --- | --- | --- | --- | --- |
@@ -102,6 +102,7 @@ All on step 1, under the description, grouped, each with its default already cho
 | Research | Single-source briefs | Off, on | Off | `beat.yaml` | Exists |
 | Writing | Auto-write | On, off | On | `beat.yaml` `writing.auto_write` | New |
 | Cadence | Sweep every | 1, 3, 6, 12 hours, or a cron | 3 hours | `schedule` | Exists |
+| Cadence | Time zone | An IANA name | UTC | `beat.yaml` `timezone` | New |
 | Cadence | Quiet hours | None, or a window | None | `beat.yaml` `quiet_hours` | New |
 | Cadence | Stories per day | 1 to 50 | 6 | `max_stories_per_day` | Exists |
 | Stories | New facts on a covered story | Follow-up story, update the original | Follow-up | `beat.yaml` `on_new_facts` | New (update is v1.0) |

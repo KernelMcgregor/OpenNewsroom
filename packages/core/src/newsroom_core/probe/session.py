@@ -560,7 +560,7 @@ def _status(value: str) -> Status:
 _SLOT_SETTINGS = {
     "editorial_line": ("editorial_line",),
     "thin_sourcing": ("single_source_briefs",),
-    "volume_cadence": ("max_stories_per_day", "schedule", "fast_lane"),
+    "volume_cadence": ("max_stories_per_day", "schedule", "fast_lane", "fast_lane_minutes"),
     # A preset or custom voice has its own line in the playback: an audience edit keeps it.
     "audience_voice": ("audience",),
 }

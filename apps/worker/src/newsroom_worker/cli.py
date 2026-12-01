@@ -4,6 +4,7 @@ import argparse
 import getpass
 import json
 import os
+import re
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -150,6 +151,17 @@ def main(argv: list[str] | None = None) -> int:
         action=argparse.BooleanOptionalAction,
         default=None,
         help="poll the watchlist between sweeps",
+    )
+    chosen.add_argument(
+        "--fast-lane-every",
+        dest="fast_lane_minutes",
+        type=int,
+        choices=[5, 15, 30],
+        help="minutes between fast-lane checks (default 15)",
+    )
+    chosen.add_argument("--timezone", help="the schedule's time zone, e.g. Europe/London")
+    chosen.add_argument(
+        "--quiet", dest="quiet_hours", metavar="HH:MM-HH:MM", help="no sweeps in this window"
     )
     chosen.add_argument(
         "--approval",
@@ -801,8 +813,8 @@ def run_beat_command(args: argparse.Namespace) -> int:
 
 SETTING_ARGS = ("voice", "voice_samples", "audience", "editorial_line", "single_source_briefs",
                 "auto_write", "humanize", "research_depth", "research_perspectives", "schedule",
-                "max_stories_per_day", "fast_lane", "approval", "breaking_approval",
-                "publish")  # fmt: skip
+                "max_stories_per_day", "fast_lane", "fast_lane_minutes", "timezone", "quiet_hours",
+                "approval", "breaking_approval", "publish")  # fmt: skip
 
 
 def _probe_settings(args: argparse.Namespace) -> Settings | None:
@@ -814,6 +826,13 @@ def _probe_settings(args: argparse.Namespace) -> Settings | None:
         if not 1 <= hours <= 23:
             raise ValueError("--every takes 1 to 23 hours, or a cron")
         given["schedule"] = f"0 */{hours} * * *" if hours > 1 else "0 * * * *"
+    if "quiet_hours" in given:  # "23:00-07:00" (ADR 0066)
+        match = re.fullmatch(r"\s*(\d\d:\d\d)\s*-\s*(\d\d:\d\d)\s*", given["quiet_hours"])
+        if match is None:
+            raise ValueError("--quiet takes HH:MM-HH:MM, e.g. 23:00-07:00")
+        given["quiet_hours"] = {"start": match.group(1), "end": match.group(2)}
+    if "timezone" in given and not given["timezone"].strip():
+        raise ValueError("--timezone takes an IANA name, e.g. Europe/London")
     if "breaking_approval" in given:  # the CLI's words for the schema's (ADR 0064)
         given["breaking_approval"] = {"wait": "queue", "follow": "follow_beat"}[
             given["breaking_approval"]

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CUSTOM, samplesProblem, shown, toSend } from "./beat-settings";
+import { CUSTOM, quietProblem, samplesProblem, shown, toSend } from "./beat-settings";
 
 describe("step-1 settings (ADR 0052)", () => {
   it("shows the default until the owner changes it", () => {
@@ -56,5 +56,29 @@ describe("step-1 settings (ADR 0052)", () => {
     expect(toSend({ approval: "queue", breaking_approval: "follow_beat" })).toEqual({
       approval: "queue",
     });
+  });
+
+  it("sends the cadence the owner set, the interval only with the fast lane (ADR 0066)", () => {
+    expect(
+      toSend({
+        fast_lane: true,
+        fast_lane_minutes: 5,
+        timezone: " Europe/London ",
+        quiet_hours: { start: "23:00", end: "07:00" },
+      }),
+    ).toEqual({
+      fast_lane: true,
+      fast_lane_minutes: 5,
+      timezone: "Europe/London",
+      quiet_hours: { start: "23:00", end: "07:00" },
+    });
+    expect(toSend({ fast_lane_minutes: 5, timezone: "  " })).toBeNull();
+  });
+
+  it("says why quiet hours can't start a beat yet", () => {
+    expect(quietProblem({})).toBeNull();
+    expect(quietProblem({ quiet_hours: { start: "23:00", end: "" } })).toMatch(/start and an end/);
+    expect(quietProblem({ quiet_hours: { start: "07:00", end: "07:00" } })).toMatch(/same time/);
+    expect(quietProblem({ quiet_hours: { start: "23:00", end: "07:00" } })).toBeNull();
   });
 });

@@ -21,6 +21,9 @@ export interface StepSettings {
   schedule?: string;
   max_stories_per_day?: number;
   fast_lane?: boolean;
+  fast_lane_minutes?: 5 | 15 | 30;
+  timezone?: string;
+  quiet_hours?: { start: string; end: string };
   approval?: "queue" | "auto_after_checks";
   breaking_approval?: "queue" | "follow_beat";
   publish?: Channel[];
@@ -49,6 +52,15 @@ export function samplesProblem(settings: StepSettings): string | null {
   return null;
 }
 
+/** Why the quiet hours can't start a beat yet, or null: both times, and not the same. */
+export function quietProblem(settings: StepSettings): string | null {
+  const quiet = settings.quiet_hours;
+  if (!quiet) return null;
+  if (!quiet.start || !quiet.end) return "Give quiet hours a start and an end time.";
+  if (quiet.start === quiet.end) return "Quiet hours can't start and end at the same time.";
+  return null;
+}
+
 /** What each setting is until the owner changes it. */
 export const DEFAULTS = {
   voice: "",
@@ -63,6 +75,9 @@ export const DEFAULTS = {
   schedule: "0 */3 * * *",
   max_stories_per_day: 6,
   fast_lane: false,
+  fast_lane_minutes: 15,
+  timezone: "",
+  quiet_hours: { start: "23:00", end: "07:00" },
   approval: "queue",
   breaking_approval: "queue",
   publish: ["site_markdown"] as Channel[],
@@ -122,6 +137,13 @@ export function toSend(settings: StepSettings): StepSettings | null {
   if (out.voice === "") delete out.voice;
   // The sides matter only at Deep: chosen, then the depth changed, they aren't sent.
   if (out.research_depth !== "deep") delete out.research_perspectives;
+  // The fast lane's interval matters only with the fast lane on (ADR 0066).
+  if (out.fast_lane !== true) delete out.fast_lane_minutes;
+  if (out.timezone !== undefined) {
+    const zone = out.timezone.trim();
+    if (zone) out.timezone = zone;
+    else delete out.timezone;
+  }
   // Breaking stories' own wait matters only when clean stories publish alone (ADR 0064).
   if (out.approval !== "auto_after_checks") delete out.breaking_approval;
   return Object.keys(out).length > 0 ? out : null;

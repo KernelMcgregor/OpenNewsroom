@@ -180,3 +180,50 @@ def test_breaking_approval_is_the_owners_and_said_back() -> None:
 def test_following_the_beat_without_the_gate_is_refused() -> None:
     with pytest.raises(SettingsError, match="only with approval auto_after_checks"):
         apply_settings(G._mma(), Settings(breaking_approval="follow_beat"))
+
+
+def test_the_cadence_is_the_owners_and_said_back() -> None:
+    """ADR 0066: time zone, quiet hours and the fast-lane interval, never inferred."""
+    plain = {line.name: line for line in setting_lines(G._mma())}["cadence"]
+    assert not plain.chosen and plain.sentence == "Sweeps follow UTC time."
+    quiet = {"start": "23:00", "end": "07:00"}
+    chosen = Settings.model_validate({"timezone": "Europe/London", "fast_lane": True,
+                                      "fast_lane_minutes": 5, "quiet_hours": quiet})  # fmt: skip
+    profile = apply_settings(G._mma(), chosen)
+    beat = pack_from_profile(profile).beat
+    assert beat["timezone"] == "Europe/London" and beat["fast_lane_minutes"] == 5
+    assert beat["quiet_hours"] == {"start": "23:00", "end": "07:00"}
+    line = {line.name: line for line in setting_lines(profile)}["cadence"]
+    assert line.chosen and line.sentence == ("Sweeps follow Europe/London time; none run from "
+                                             "23:00 to 07:00; the fast lane checks every 5 "
+                                             "minutes.")  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("given", "problem"),
+    [
+        ({"timezone": "Mars/Olympus"}, "timezone"),
+        ({"quiet_hours": {"start": "07:00", "end": "07:00"}}, "quiet_hours"),
+        ({"fast_lane": False, "fast_lane_minutes": 5}, "turn the fast lane on"),
+        ({"fast_lane_minutes": 5}, "turn the fast lane on"),
+    ],
+)
+def test_a_bad_cadence_setting_is_refused(given: dict[str, object], problem: str) -> None:
+    with pytest.raises(SettingsError, match=problem):
+        apply_settings(G._mma(), Settings.model_validate(given))
+
+
+def test_a_cadence_edit_drops_the_interval_with_the_fast_lane() -> None:
+    """The owner's newer word on the cadence slot replaces the interval too (ADR 0066): never an
+    interval said or written for a lane that may not run."""
+    from newsroom_core.probe.session import _without_settings_for
+
+    chosen = Settings(fast_lane=True, fast_lane_minutes=5)
+    edited = _without_settings_for(apply_settings(G._mma(), chosen), "volume_cadence")
+    assert edited.settings is not None and edited.settings.fast_lane_minutes is None
+    off = apply_settings(G._mma(), chosen)
+    assert off.volume_cadence.value is not None
+    off.volume_cadence.value.fast_lane = False  # as a model update could leave it
+    line = {line.name: line for line in setting_lines(off)}["cadence"]
+    assert "fast lane" not in line.sentence
+    assert "fast_lane_minutes" not in pack_from_profile(off).beat
