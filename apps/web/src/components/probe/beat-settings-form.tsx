@@ -243,6 +243,28 @@ export function BeatSettingsForm({
             </RadioGroup>
           )}
         </Row>
+        {shown(settings, "approval") === "auto_after_checks" ? (
+          <Row
+            group
+            label="Breaking stories"
+            help="They rest on the earliest reports, so by default they always wait for you, even when clean stories publish on their own."
+          >
+            {(id) => (
+              <RadioGroup
+                aria-labelledby={`${id}-label`}
+                aria-describedby={`${id}-help`}
+                value={shown(settings, "breaking_approval")}
+                onValueChange={(value) =>
+                  set("breaking_approval", value as StepSettings["breaking_approval"])
+                }
+                disabled={disabled}
+              >
+                <Choice id={`${id}-queue`} value="queue" label="Always wait for me" />
+                <Choice id={`${id}-follow`} value="follow_beat" label="Follow the approval above" />
+              </RadioGroup>
+            )}
+          </Row>
+        ) : null}
         <Row
           group
           label="Where approved stories go"

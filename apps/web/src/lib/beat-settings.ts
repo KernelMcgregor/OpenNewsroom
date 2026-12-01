@@ -22,6 +22,7 @@ export interface StepSettings {
   max_stories_per_day?: number;
   fast_lane?: boolean;
   approval?: "queue" | "auto_after_checks";
+  breaking_approval?: "queue" | "follow_beat";
   publish?: Channel[];
 }
 
@@ -63,6 +64,7 @@ export const DEFAULTS = {
   max_stories_per_day: 6,
   fast_lane: false,
   approval: "queue",
+  breaking_approval: "queue",
   publish: ["site_markdown"] as Channel[],
 } as const;
 
@@ -120,5 +122,7 @@ export function toSend(settings: StepSettings): StepSettings | null {
   if (out.voice === "") delete out.voice;
   // The sides matter only at Deep: chosen, then the depth changed, they aren't sent.
   if (out.research_depth !== "deep") delete out.research_perspectives;
+  // Breaking stories' own wait matters only when clean stories publish alone (ADR 0064).
+  if (out.approval !== "auto_after_checks") delete out.breaking_approval;
   return Object.keys(out).length > 0 ? out : null;
 }

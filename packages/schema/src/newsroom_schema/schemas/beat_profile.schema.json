@@ -101,6 +101,7 @@
         "max_stories_per_day": {"type": "integer", "minimum": 1, "maximum": 50},
         "fast_lane": {"type": "boolean"},
         "approval": {"enum": ["queue", "auto_after_checks"]},
+        "breaking_approval": {"description": "beat.yaml breaking.approval (ADR 0064): queue (breaking stories always wait) or follow_beat. Never inferred.", "enum": ["queue", "follow_beat"]},
         "publish": {"type": "array", "items": {"enum": ["site_markdown", "x_thread", "webhook"]}, "minItems": 1, "uniqueItems": true}
       }
     },

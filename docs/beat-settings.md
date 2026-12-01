@@ -244,7 +244,7 @@ The two existing modes, in plain words: **I approve everything** (`queue`) and *
 Today breaking news is the fast lane (a watchlist sweep 15 minutes after the last one, without the search seeds, ADRs 0012, 0014; corroboration can still search on it, ADR 0030), the `breaking` story type (120 words, inverted pyramid) and threads, which turn anything further on the story into follow-ups. The settings add:
 
 - **Fast-lane interval:** 5, 15 or 30 minutes. A shorter interval costs more X reads, and each story it finds can also spend corroboration searches and model calls; the review screen estimates all three against the beat's budgets.
-- **Breaking stories' approval:** by default a breaking story always waits for a person, even on a beat that publishes clean stories alone, because breaking stories are the likeliest to rest on one early report. The owner can let them follow the beat's approval setting.
+- **Breaking stories' approval:** by default a breaking story always waits for a person, even on a beat that publishes clean stories alone, because breaking stories are the likeliest to rest on one early report. The owner can let them follow the beat's approval setting. As built (ADR 0064): a story saved as type breaking waits in the publish gate unless `breaking.approval` is `follow_beat`; follow_beat can be chosen only with `auto_after_checks`, and on step 1 the choice shows only then.
 - **Auto-write and breaking:** with auto-write off, a breaking story waits as Ready to write like any other, marked Breaking at the top of Needs you.
 
 ## Interfaces

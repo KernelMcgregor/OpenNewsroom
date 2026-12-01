@@ -117,6 +117,8 @@ def pack_from_profile(profile: BeatProfile) -> PackContent:
                 if v is not None}  # fmt: skip
     if research:  # ADR 0063
         beat["research"] = research
+    if chosen.breaking_approval is not None:  # ADR 0064
+        beat["breaking"] = {"approval": chosen.breaking_approval}
 
     # Trust feeds corroboration, so high trust needs the user's own say-so about that source: it
     # names one of the user's answers in this slot. The caller builds answer evidence from the

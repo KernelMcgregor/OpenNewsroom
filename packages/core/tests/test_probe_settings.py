@@ -162,3 +162,21 @@ def test_sides_without_deep_are_refused(depth: str | None) -> None:
     with pytest.raises(SettingsError, match="only with research depth deep"):
         apply_settings(G._mma(), Settings(research_depth=depth,  # type: ignore[arg-type]
                                           research_perspectives="lean_to_line"))  # fmt: skip
+
+
+def test_breaking_approval_is_the_owners_and_said_back() -> None:
+    """ADR 0064: breaking stories wait by default; only the owner lets them follow the gate."""
+    gated = apply_settings(G._mma(), Settings(approval="auto_after_checks"))
+    assert "breaking" not in pack_from_profile(gated).beat
+    line = {line.name: line for line in setting_lines(gated)}["approval"]
+    assert "and every breaking story" in line.sentence
+    follow = apply_settings(G._mma(), Settings(approval="auto_after_checks",
+                                               breaking_approval="follow_beat"))  # fmt: skip
+    assert pack_from_profile(follow).beat["breaking"] == {"approval": "follow_beat"}
+    line = {line.name: line for line in setting_lines(follow)}["approval"]
+    assert "breaking ones too" in line.sentence and line.chosen
+
+
+def test_following_the_beat_without_the_gate_is_refused() -> None:
+    with pytest.raises(SettingsError, match="only with approval auto_after_checks"):
+        apply_settings(G._mma(), Settings(breaking_approval="follow_beat"))

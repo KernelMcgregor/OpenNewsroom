@@ -47,4 +47,14 @@ describe("step-1 settings (ADR 0052)", () => {
       research_depth: "quick",
     });
   });
+
+  it("sends breaking stories' approval only when clean stories publish alone (ADR 0064)", () => {
+    expect(toSend({ approval: "auto_after_checks", breaking_approval: "follow_beat" })).toEqual({
+      approval: "auto_after_checks",
+      breaking_approval: "follow_beat",
+    });
+    expect(toSend({ approval: "queue", breaking_approval: "follow_beat" })).toEqual({
+      approval: "queue",
+    });
+  });
 });

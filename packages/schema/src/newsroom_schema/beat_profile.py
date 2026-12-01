@@ -58,6 +58,10 @@ class Settings(BaseModel):
     max_stories_per_day: Annotated[int | None, Field(ge=1, le=50)] = None
     fast_lane: bool | None = None
     approval: Literal["queue", "auto_after_checks"] | None = None
+    breaking_approval: Literal["queue", "follow_beat"] | None = None
+    """
+    beat.yaml breaking.approval (ADR 0064): queue (breaking stories always wait) or follow_beat. Never inferred.
+    """
     publish: Annotated[
         list[Literal["site_markdown", "x_thread", "webhook"]] | None, Field(min_length=1)
     ] = None

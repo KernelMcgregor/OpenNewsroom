@@ -582,3 +582,23 @@ test("research depth on step 1: the sides appear at Deep and both are sent", asy
     settings: { research_depth: "deep", research_perspectives: "lean_to_line" },
   });
 });
+
+test("breaking stories' approval shows only when clean stories publish alone", async ({ page }) => {
+  test.slow(); // step 1 is a long form; tight under parallel workers
+  const sent = await mockProbe(page);
+  await page.goto("/beats/new");
+  await page.getByLabel("Name it").fill("Hill Club Racing");
+  await page.getByLabel("Describe your beat in your own words").fill("Our cycling club's racing.");
+  await expect(page.getByText("Breaking stories", { exact: true })).toHaveCount(0);
+  await page.getByRole("radio", { name: "Publish clean stories, I approve the rest" }).click();
+  await expect(page.getByRole("radio", { name: "Always wait for me" })).toBeChecked();
+  await page.getByRole("radio", { name: "Follow the approval above" }).click();
+  await shoot(page, "probe-name-breaking");
+  await page.getByRole("button", { name: "Start" }).click();
+  await expect(page.getByText("What should this beat never cover?")).toBeVisible();
+  expect(sent[0]?.body).toEqual({
+    name: "Hill Club Racing",
+    description: "Our cycling club's racing.",
+    settings: { approval: "auto_after_checks", breaking_approval: "follow_beat" },
+  });
+});

@@ -54,6 +54,10 @@ def check_settings(settings: Settings) -> None:
     if settings.research_perspectives is not None and settings.research_depth != "deep":
         # The sides shape only the perspective step, which runs only at Deep (ADR 0063).
         problems.append("research_perspectives: the sides apply only with research depth deep")
+    if settings.breaking_approval == "follow_beat" and settings.approval != "auto_after_checks":
+        # It only lifts breaking news's own wait: with every story waiting, it would do nothing.
+        problems.append("breaking_approval: follow_beat applies only with approval "
+                        "auto_after_checks")  # fmt: skip
     if settings.schedule is not None:
         try:
             Cron.parse(settings.schedule)

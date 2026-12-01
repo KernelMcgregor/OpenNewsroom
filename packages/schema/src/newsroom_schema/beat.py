@@ -59,6 +59,20 @@ class Research(BaseModel):
     """
 
 
+class Breaking(BaseModel):
+    """
+    Breaking news (docs/beat-settings.md; ADR 0064). Optional.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    approval: Literal["queue", "follow_beat"] | None = "queue"
+    """
+    queue (the default): a breaking story always waits for a person, even when the beat's approval lets clean stories publish on their own, because breaking stories are the likeliest to rest on one early report. follow_beat: a breaking story follows the beat's approval like any other. Never inferred by the beat probe.
+    """
+
+
 class Budget(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -147,6 +161,10 @@ class Beat(BaseModel):
     research: Research | None = None
     """
     How much research a story gets before it's written (docs/beat-settings.md, research depth; ADR 0060). Optional; each setting has a safe default.
+    """
+    breaking: Breaking | None = None
+    """
+    Breaking news (docs/beat-settings.md; ADR 0064). Optional.
     """
     max_stories_per_day: Annotated[int, Field(ge=1)]
     approval: Literal["queue", "auto", "auto_after_checks"]
