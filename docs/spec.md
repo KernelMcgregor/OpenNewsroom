@@ -169,6 +169,8 @@ The fact connector exposes a small interface the verifier calls: `get_entity(id)
 
 Grounding data is whatever the user already has, not just tables. A beat pack can attach any mix of **fact sources** (tables, APIs) and **document sources** (past articles, notes, PDFs, transcripts in a folder, blob storage or a CMS). Documents need an index with embeddings, but embeddings alone aren't enough to verify against.
 
+The detailed design, with research memory, recall, database connections with editable column meanings, checking claims against them and the build order, is in `docs/memory.md`.
+
 **Two connector kinds**
 
 | Kind            | Examples                                                                              | Interface                                                    | Answers                                     |
@@ -233,6 +235,8 @@ So far, full sweeps run the pack's `search_seeds` through web search as low-trus
 ## Newsroom memory
 
 Newsroom memory is the headline feature. Every published story and the research behind it are stored and indexed, so the next related story starts from what we already know. This gives three wins: automatic "as we reported last week" links, less repeat research, and no contradicting ourselves.
+
+The detailed design, with research memory, recall, database connections with editable column meanings, checking claims against them and the build order, is in `docs/memory.md`.
 
 **What gets stored (one SQLite or Postgres database)**
 
