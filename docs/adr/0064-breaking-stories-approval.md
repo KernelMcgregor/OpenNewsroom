@@ -10,7 +10,7 @@ With the publish gate on, a story that passes every check with no doubt, and res
 
 ## Decision
 - **`beat.yaml` `breaking.approval`:** `queue` (the default) or `follow_beat`.
-- **In the gate.** `_may_publish_alone` gains one more reason to wait: a story saved as type `breaking`, unless the beat's `breaking.approval` is `follow_beat`. It can only make the gate stricter: with the gate off, or a story that isn't clean, nothing publishes alone whatever this says. The pipeline's result now carries the story's saved type, so the gate reads what was saved, not what was planned (a breaking story on one source is saved as a brief, and already waits as thin).
+- **In the gate.** `_may_publish_alone` gains one more reason to wait: a story saved as type `breaking`, unless the beat's `breaking.approval` is `follow_beat`. It can only make the gate stricter: with the gate off, or a story that isn't clean, nothing publishes alone whatever this says. The pipeline's result now carries the story's saved type, so the gate reads what was saved, not what was planned (a breaking story on one source is saved as a brief, and already waits as thin). A story whose type isn't known waits too: the gate never assumes a story isn't breaking.
 - **Never inferred.** `settings.breaking_approval` joins the profile's never-inferred settings. `follow_beat` is accepted only with `approval: auto_after_checks`, where it changes something. The playback's approval sentence says whether breaking stories wait.
 - **Step 1.** Under Approval, when clean stories publish on their own, "Breaking stories": "Always wait for me" (default) or "Follow the approval above". Sent only then.
 - **CLI.** `newsroom beat probe --breaking {wait,follow}`.

@@ -647,3 +647,40 @@ def test_write_article_writes_a_waiting_story_and_applies_the_beats_gate(
     assert report.published == 1
     stored = StoryLedger(home.engine).get(story_id)
     assert stored is not None and stored.frontmatter.status == "published"
+
+
+def test_write_article_keeps_a_breaking_story_waiting(tmp_path: Path, monkeypatch: Any) -> None:
+    """ADR 0064 on the Write article path: the same gate, the same wait."""
+    from newsroom_agents.verifier import Verification
+    from newsroom_core.queue import Queue
+    from newsroom_core.run import write_ready
+
+    monkeypatch.setattr(Verification, "auto_publishable", property(lambda self: True))
+    pack = _no_auto_write("auto_after_checks")
+    home = open_home(tmp_path / "home")
+    run_once(pack, home, models({"desk.decide": [C.PITCH]}), NOW, offline=True)
+    [story_id] = StoryLedger(home.engine).ids_with_status("ready_to_write")
+    report = write_ready(pack, home, models({"writer.write": [C.STORY]}), story_id, NOW,
+                         queue=Queue(home.engine, home.stories, home.site))  # fmt: skip
+    assert report.published == 0
+    stored = StoryLedger(home.engine).get(story_id)
+    assert stored is not None and stored.frontmatter.status == "queued"
+
+
+def test_a_story_of_unknown_type_waits(tmp_path: Path) -> None:
+    from newsroom_agents.verifier import Verification
+    from newsroom_core.pipeline import Result
+    from newsroom_core.run import RunReport, _may_publish_alone
+
+    pack = load_beat(CITY_HALL)
+    pack = replace(pack, beat=pack.beat.model_copy(update={"approval": "auto_after_checks"}))
+
+    class Clean(Verification):
+        @property
+        def auto_publishable(self) -> bool:
+            return True
+
+    clean = Clean("pass", (), (), (), True, True)
+    report = RunReport()
+    assert not _may_publish_alone(pack, Result("queued", "st_x", clean, "r"), report)
+    assert any("story type is unknown" in line for line in report.lines)

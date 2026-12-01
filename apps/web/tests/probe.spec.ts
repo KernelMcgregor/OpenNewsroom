@@ -472,7 +472,7 @@ test("step 1's settings start at their defaults, and only what you change is sen
   // The beat's last screen says the same.
   await page.getByRole("button", { name: "Confirm and create the beat" }).click();
   await expect(page.getByRole("heading", { name: "Ready" })).toBeVisible();
-  await expect(page.getByText("aren't clean enough to publish on their own")).toBeVisible();
+  await expect(page.getByText("any that don't publish on their own")).toBeVisible();
   await expect(page.getByText("each one waits for you in Needs you")).toHaveCount(0);
 });
 

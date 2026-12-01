@@ -286,6 +286,9 @@ def _may_publish_alone(pack: BeatPack, result: Result, report: RunReport) -> boo
     if result.thin:
         report.lines.append(f"  {result.story_id} waits for a person: it rests on one source")
         return False
+    if result.story_type is None:  # unknown: never assume it isn't breaking news
+        report.lines.append(f"  {result.story_id} waits for a person: its story type is unknown")
+        return False
     breaking = pack.beat.breaking.approval if pack.beat.breaking else None
     if result.story_type == "breaking" and (breaking or "queue") != "follow_beat":
         # Breaking news rests on early reports: it waits unless the owner says (ADR 0064).

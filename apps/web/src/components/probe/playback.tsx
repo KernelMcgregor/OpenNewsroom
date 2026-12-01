@@ -127,7 +127,9 @@ export function Playback({
         </Button>
         <span className="text-footnote text-muted-foreground">
           {probe.publishes_alone
-            ? "Clean, well-sourced stories publish on their own; you approve the rest."
+            ? // The API's own sentence: it knows whether breaking stories wait (ADR 0064).
+              (probe.settings.find((s) => s.name === "approval")?.sentence ??
+              "Clean, well-sourced stories publish on their own; you approve the rest.")
             : "Every story still waits for you to approve it."}
         </span>
       </div>
@@ -142,7 +144,7 @@ export function Created({ probe }: { probe: Probe }) {
       <p className="font-serif text-dek">
         {probe.name} is a beat now. Its stories arrive after its first sweep,{" "}
         {probe.publishes_alone
-          ? "and any that aren't clean enough to publish on their own wait for you in Needs you."
+          ? "and any that don't publish on their own wait for you in Needs you."
           : "and each one waits for you in Needs you."}
       </p>
       {probe.beat ? (
