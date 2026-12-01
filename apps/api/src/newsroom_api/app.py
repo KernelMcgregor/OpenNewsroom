@@ -766,6 +766,10 @@ def _read_research(research: ResearchStore, store: EvidenceStore, story_id: str)
                                 "corroborated": [], "corroboration_tried": None,
                                 "questions": []}  # fmt: skip
     notes = None if kept.notes is None else {k: kept.notes.get(k, v) for k, v in defaults.items()}
+    if notes is not None:  # an odd question is left out; the rest of the panel stays
+        notes["questions"] = [q for q in notes["questions"] if isinstance(q, dict)
+                              and isinstance(q.get("question"), str)
+                              and isinstance(q.get("answered"), bool)]  # fmt: skip
     ids: list[str] = [s["id"] for s in (notes or defaults)["sources"]]
     ids += (notes or defaults)["corroborated"]
     ids += [v for p in (kept.outline or {}).get("points", []) for v in p["via"]]
