@@ -83,7 +83,7 @@ function FieldRow({
             id={id}
             aria-describedby={helpId}
             type={field.secret ? "password" : field.kind === "url" ? "url" : "text"}
-            autoComplete="off"
+            autoComplete={field.secret ? "new-password" : "off"}
             spellCheck={false}
             maxLength={2048}
             value={draft ?? startOf(field)}

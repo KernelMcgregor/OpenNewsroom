@@ -4,6 +4,7 @@ import { Suspense, useState } from "react";
 import { toast } from "sonner";
 import { DeskShell } from "@/components/desk-shell";
 import { Problem } from "@/components/problem";
+import { ConnectionsSection } from "@/components/settings/connections";
 import { SettingsSection } from "@/components/settings/section";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getSettings, saveSettings, testModel } from "@/lib/api";
@@ -86,6 +87,7 @@ function SettingsPage() {
                 />
               ))
             : null}
+          {settings ? <ConnectionsSection /> : null}
         </div>
       </main>
     </DeskShell>
