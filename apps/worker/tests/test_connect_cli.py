@@ -132,3 +132,33 @@ def test_a_connections_structure_is_shown_and_checked(
         conn.execute("ALTER TABLE members ADD COLUMN phone TEXT")
     code, out = run(["connect", "check", "hall", *home], capsys)
     assert code == 2 and "added column members.phone" in out
+
+
+def test_the_owners_choices_are_made_and_shown_from_the_cli(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """ADR 0069: sampling off until turned on; a column off is never queried; an excluded
+    table is as if it didn't exist; a broken join is said."""
+    sql = Path(__file__).parents[3] / "beats" / "examples" / "city-hall" / "data" / "city-hall.sql"
+    db = tmp_path / "hall.db"
+    with sqlite3.connect(db) as conn:
+        conn.executescript(sql.read_text())
+    home = ["--home", str(tmp_path / "home")]
+    run(["connect", "add", "hall", "--sqlite", str(db), *home], capsys)
+    run(["connect", "check", "hall", *home], capsys)
+    code, out = run(["connect", "usage", "hall", *home], capsys)
+    assert code == 0 and "sampling: off" in out and "turn on sampling" in out
+    assert run(["connect", "sampling", "hall", "on", *home], capsys)[0] == 0
+    assert run(["connect", "column", "hall", "members.email", "off", *home], capsys)[0] == 0
+    assert run(["connect", "exclude", "hall", "member_votes", *home], capsys)[0] == 0
+    code, out = run(["connect", "usage", "hall", *home], capsys)
+    assert "sampling: on" in out and "members: id, name, title, ward" in out
+    assert "off: members.email" in out and "excluded: member_votes" in out
+    assert "members and votes can no longer be joined through member_votes" in out
+    code, out = run(["connect", "exclude", "hall", "nope", *home], capsys)
+    assert code == 1 and "no table nope" in out
+    # Everything back on for the whole connection, at once
+    assert run(["connect", "include", "hall", *home], capsys)[0] == 2
+    code, out = run(["connect", "include", "hall", "--all", *home], capsys)
+    assert code == 0 and "off:" not in out and "excluded:" not in out
+    assert "members: id, name, title, ward, email" in out

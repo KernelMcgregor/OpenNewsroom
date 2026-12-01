@@ -291,3 +291,110 @@ def test_a_check_keeps_a_read_only_when_the_structure_changed(home: Home, tmp_pa
     connections.read_schema("hall", NOW.replace(hour=13))
     latest = SchemaReads(home.engine).latest("hall")
     assert latest is not None and latest.taken == NOW and latest.fingerprint == first.fingerprint
+
+
+@pytest.fixture
+def hall(home: Home, tmp_path: Path) -> Connections:
+    path = tmp_path / "hall.db"
+    with sqlite3.connect(path) as db:
+        db.executescript(CITY_HALL_SQL.read_text())
+    connections = Connections(home)
+    connections.add(Connection(name="hall", kind="sqlite", path=str(path)), None, NOW)
+    connections.read_schema("hall", NOW)
+    return connections
+
+
+def test_nothing_is_read_until_sampling_is_turned_on(hall: Connections) -> None:
+    from newsroom_connectors.sql.checker import UnsafeQuery, check_query
+
+    usage = hall.usage("hall")
+    assert not usage.policy.sampling and usage.usable == {}
+    assert any("turn on sampling" in note.lower() for note in usage.notes)
+    with pytest.raises(UnsafeQuery, match="turn on sampling"):
+        hall.runner("hall").run(check_query("SELECT name FROM members", "sqlite"))
+    hall.set_sampling("hall", True, NOW)
+    assert hall.runner("hall").run(check_query("SELECT name FROM members", "sqlite")).rows
+
+
+def test_choices_are_kept_and_enforced(hall: Connections) -> None:
+    from newsroom_connectors.sql.checker import UnsafeQuery, check_query
+
+    hall.set_sampling("hall", True, NOW)
+    hall.switch_column("hall", "members.email", False, NOW)
+    hall.exclude_table("hall", "member_votes", NOW)
+    usage = hall.usage("hall")
+    assert "email" not in usage.usable["members"] and "member_votes" not in usage.usable
+    assert usage.broken_joins == ["members and votes can no longer be joined through member_votes"]
+    runner = hall.runner("hall")
+    for sql in ("SELECT email FROM members", "SELECT count(*) FROM member_votes"):
+        with pytest.raises(UnsafeQuery):
+            runner.run(check_query(sql, "sqlite"))
+    hall.include_table("hall", "member_votes", NOW)
+    hall.switch_column("hall", "members.email", True, NOW)
+    assert "member_votes" in hall.usage("hall").usable
+
+
+def test_an_unknown_name_is_refused(hall: Connections) -> None:
+    with pytest.raises(ConnectionProblem, match="no table"):
+        hall.exclude_table("hall", "nope", NOW)
+    with pytest.raises(ConnectionProblem, match="no column"):
+        hall.switch_column("hall", "members.nope", False, NOW)
+
+
+def test_names_found_after_sampling_wait_for_review_and_choices_outlive_changes(
+    hall: Connections, tmp_path: Path
+) -> None:
+    hall.set_sampling("hall", True, NOW)
+    hall.switch_column("hall", "members.email", False, NOW)
+    with sqlite3.connect(tmp_path / "hall.db") as db:
+        db.execute("ALTER TABLE members ADD COLUMN phone TEXT")
+        db.execute("CREATE TABLE wards (id INTEGER PRIMARY KEY)")
+    hall.read_schema("hall", NOW)
+    usage = hall.usage("hall")
+    assert set(usage.policy.pending) == {"members.phone", "wards"}
+    assert "phone" not in usage.usable["members"] and "wards" not in usage.usable
+    assert "email" not in usage.usable["members"]  # still off after the change
+    hall.switch_column("hall", "members.phone", True, NOW)  # reviewed: on
+    hall.exclude_table("hall", "wards", NOW)  # reviewed: excluded
+    after = hall.usage("hall")
+    assert after.policy.pending == frozenset() and "phone" in after.usable["members"]
+
+
+def test_removing_a_connection_forgets_its_policy(hall: Connections) -> None:
+    hall.set_sampling("hall", True, NOW)
+    hall.remove("hall")
+    assert not hall._policies.get("hall").sampling
+
+
+def test_sampling_needs_the_structure_read_first(home: Home, mma: Path) -> None:
+    connections = Connections(home)
+    connections.add(Connection(name="mma", kind="sqlite", path=str(mma)), None, NOW)
+    with pytest.raises(ConnectionProblem, match="read its structure first"):
+        connections.set_sampling("mma", True, NOW)
+
+
+def test_names_found_while_sampling_is_paused_still_wait_for_review(
+    hall: Connections, tmp_path: Path
+) -> None:
+    hall.set_sampling("hall", True, NOW)
+    hall.set_sampling("hall", False, NOW)  # paused
+    with sqlite3.connect(tmp_path / "hall.db") as db:
+        db.execute("ALTER TABLE members ADD COLUMN ssn TEXT")
+    hall.read_schema("hall", NOW)
+    hall.set_sampling("hall", True, NOW)
+    usage = hall.usage("hall")
+    assert "members.ssn" in usage.policy.pending and "ssn" not in usage.usable["members"]
+
+
+def test_a_waiting_name_since_dropped_can_still_be_cleared(
+    hall: Connections, tmp_path: Path
+) -> None:
+    hall.set_sampling("hall", True, NOW)
+    with sqlite3.connect(tmp_path / "hall.db") as db:
+        db.execute("CREATE TABLE wards (id INTEGER PRIMARY KEY)")
+    hall.read_schema("hall", NOW)
+    with sqlite3.connect(tmp_path / "hall.db") as db:
+        db.execute("DROP TABLE wards")
+    hall.read_schema("hall", NOW)
+    hall.exclude_table("hall", "wards", NOW)  # still allowed: it's a kept name
+    assert hall.usage("hall").policy.pending == frozenset()

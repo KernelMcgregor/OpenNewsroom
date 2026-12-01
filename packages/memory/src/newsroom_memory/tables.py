@@ -239,6 +239,21 @@ connection_schemas = Table(
     Column("snapshot", JSON, nullable=False),  # database_schema.schema.json
 )
 
+# The owner's usage policy for each connection (ADR 0069): kept by name, apart from any read
+# of the schema, so the choices outlive its changes.
+connection_policies = Table(
+    "connection_policies",
+    metadata,
+    Column("connection", String, primary_key=True),
+    Column("sampling", Boolean, nullable=False, default=False),
+    # Sampling was on at some time: names found since then wait for review, even while paused.
+    Column("ever_sampled", Boolean, nullable=False, default=False),
+    Column("excluded_tables", JSON, nullable=False),  # names
+    Column("off_columns", JSON, nullable=False),  # "table.column"
+    Column("pending", JSON, nullable=False),  # names found since sampling was on, to review
+    Column("updated", DateTime(timezone=True), nullable=False),
+)
+
 # Beat probe sessions (docs/beat-probe.md, ADR 0035): the profile being built and the questions
 # asked, until the owner confirms it and it becomes a beat.
 probe_sessions = Table(

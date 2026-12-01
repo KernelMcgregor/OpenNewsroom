@@ -8,13 +8,18 @@ make one), every query runs on a read-only connection or transaction, and the SQ
 through only one SELECT. Test says what a connection can see, and why it could write if it could.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
-from newsroom_connectors.sql.checker import check_query
-from newsroom_connectors.sql.introspect import SchemaChanges, fingerprint, schema_changes
+from newsroom_connectors.sql.introspect import (
+    SchemaChanges,
+    fingerprint,
+    schema_changes,
+    table_name,
+)
+from newsroom_connectors.sql.policy import UsagePolicy, broken_joins, usable
 from newsroom_connectors.sql.runners import (
     DEFAULT_TIMEOUT,
     PostgresRunner,
@@ -33,20 +38,18 @@ from newsroom_core.settings import (
     save_database_secrets,
     saved_database_secret,
 )
-from newsroom_memory.connections import ConnectionRecords, ConnectionRow, SchemaRead, SchemaReads
+from newsroom_memory.connections import (
+    ConnectionPolicies,
+    ConnectionRecords,
+    ConnectionRow,
+    SchemaRead,
+    SchemaReads,
+)
 from newsroom_schema.connection import Connection
-from newsroom_schema.database_schema import DatabaseSchema
+from newsroom_schema.database_schema import DatabaseSchema, Table
 
 Runner = SqliteRunner | PostgresRunner
 _POSTGRES_FIELDS = ("host", "port", "database", "user", "sslmode")
-
-# What Test reads to list what a connection can see: catalogs, never the owner's data.
-_TABLES: dict[str, str] = {
-    "sqlite": "SELECT name FROM sqlite_master WHERE type IN ('table', 'view') "
-    "AND name NOT LIKE 'sqlite_%' ORDER BY name",
-    "postgres": "SELECT concat(table_schema, '.', table_name) FROM information_schema.tables "
-    "WHERE table_schema NOT IN ('pg_catalog', 'information_schema') ORDER BY 1",
-}
 
 
 class ConnectionProblem(ValueError):
@@ -69,6 +72,17 @@ class DatabaseCheck:
 
 
 @dataclass(frozen=True)
+class Usage:
+    """What a connection may be read for, under the owner's policy (ADR 0069): the policy, what
+    it leaves usable (by table, with its columns), the joins it breaks, and notes."""
+
+    policy: UsagePolicy
+    usable: dict[str, list[str]]
+    broken_joins: list[str]
+    notes: list[str]
+
+
+@dataclass(frozen=True)
 class SchemaReport:
     """A fresh read of a connection's structure (ADR 0069): what it holds, never a value; its
     fingerprint; and what changed since the read before, None for the first."""
@@ -83,6 +97,7 @@ class Connections:
         self._home = home
         self._records = ConnectionRecords(home.engine)
         self._reads = SchemaReads(home.engine)
+        self._policies = ConnectionPolicies(home.engine)
 
     def names(self) -> list[str]:
         return self._records.names()
@@ -136,6 +151,7 @@ class Connections:
         if not CONNECTION_NAME.match(name) or not self._records.remove(name):
             return False
         self._reads.forget(name)  # a name added again is a new database, with no history
+        self._policies.forget(name)
         save_database_secrets(self._home.root, name, {"password": "", "url": ""})
         return True
 
@@ -143,21 +159,32 @@ class Connections:
         """The read-only runner for a connection, with its secret."""
         return self._runner(self.get(name), timeout_seconds)
 
-    def _runner(self, settings: Connection, timeout_seconds: float) -> Runner:
+    def _runner(self, settings: Connection, timeout_seconds: float, policy: bool = True) -> Runner:
         name = settings.name
+        # What the owner's policy leaves readable: nothing until sampling is on, nothing until
+        # the structure has been read (ADR 0069). Without `policy`, for reading the catalog only.
+        can: dict[str, list[str]] | None = None
+        structure = None  # the read `can` comes from: Postgres runs only while it's current
+        if policy:
+            schema = self.schema(name)
+            can = usable(schema, self.policy(name), settings.kind) if schema is not None else {}
+            structure = fingerprint(schema) if schema is not None else None
         if settings.kind == "sqlite":
-            return SqliteRunner(Path(settings.path or ""), timeout_seconds=timeout_seconds)
+            return SqliteRunner(Path(settings.path or ""), timeout_seconds=timeout_seconds,
+                                usable=can)  # fmt: skip
         kind = _secret_kind(settings)
         secret = database_secret(self._home.root, name, kind) if kind else None
         if settings.secret == "url":
             if not secret:
                 raise ConnectionProblem([f"{name}: its connection URL isn't saved"])
-            return PostgresRunner(secret, timeout_seconds=timeout_seconds)
+            return PostgresRunner(secret, timeout_seconds=timeout_seconds, usable=can,
+                                  structure=structure)  # fmt: skip
         url = postgres_conninfo(
             settings.host or "", settings.database or "", settings.user or "", password=secret,
             port=settings.port, sslmode=settings.sslmode,
         )  # fmt: skip
-        return PostgresRunner(url, timeout_seconds=timeout_seconds)
+        return PostgresRunner(url, timeout_seconds=timeout_seconds, usable=can,
+                              structure=structure)  # fmt: skip
 
     def read_schema(
         self,
@@ -171,21 +198,114 @@ class Connections:
         check moves the baseline, and the first read always becomes it). ConnectionProblem,
         keeping nothing, if it can't be read."""
         try:
-            schema = self.runner(name, timeout_seconds).read_schema()
+            # Structure only: the catalog, never the policy's tables, so no policy is needed.
+            schema = self._runner(self.get(name), timeout_seconds, policy=False).read_schema()
         except QueryFailed as exc:
             raise ConnectionProblem([redact_database(self._home.root, str(exc))]) from exc
         before = self._reads.latest(name)
         printed = fingerprint(schema)
-        # The baseline moves only when the structure did: a daily check doesn't grow history.
-        if before is None or (keep and before.fingerprint != printed):
-            snapshot = schema.model_dump(mode="json", by_alias=True)
-            self._reads.add(SchemaRead(name, now, printed, snapshot))
         changes = (
             None
             if before is None
             else schema_changes(DatabaseSchema.model_validate(before.snapshot), schema)
         )
+        if changes and keep:
+            self._hold_new_names(name, changes, now)
+        # The baseline moves only when the structure did: a daily check doesn't grow history.
+        if before is None or (keep and before.fingerprint != printed):
+            snapshot = schema.model_dump(mode="json", by_alias=True)
+            self._reads.add(SchemaRead(name, now, printed, snapshot))
         return SchemaReport(schema, printed, changes)
+
+    def policy(self, name: str) -> UsagePolicy:
+        row = self._policies.get(name)
+        return UsagePolicy(row.sampling, frozenset(row.excluded_tables),
+                           frozenset(row.off_columns), frozenset(row.pending))  # fmt: skip
+
+    def usage(self, name: str) -> Usage:
+        """What the owner's policy leaves usable on this connection, and what it breaks."""
+        settings, policy = self.get(name), self.policy(name)
+        schema = self.schema(name)
+        notes = []
+        if schema is None:
+            notes.append("its structure hasn't been read yet: newsroom connect check")
+            return Usage(policy, {}, [], notes)
+        can = usable(schema, policy, settings.kind)
+        if not policy.sampling:
+            notes.append("turn on sampling to use this connection: until then nothing is read")
+        elif not any(can.values()):
+            notes.append("nothing is usable: include a table, or switch a column on")
+        if policy.pending:
+            notes.append(f"{len(policy.pending)} new names wait for review before they're used")
+        return Usage(policy, can, broken_joins(schema, policy), notes)
+
+    def set_sampling(self, name: str, on: bool, now: datetime) -> UsagePolicy:
+        """Turn sampling on or off for the whole connection. Off, nothing is read. On only once
+        its structure has been read: the owner sees every name before any is used."""
+        self.get(name)
+        if on and self.schema(name) is None:
+            raise ConnectionProblem([f"{name}: read its structure first (newsroom connect check)"])
+        row = self._policies.get(name)
+        self._policies.save(replace(row, sampling=on, ever_sampled=row.ever_sampled or on), now)
+        return self.policy(name)
+
+    def exclude_table(self, name: str, table: str, now: datetime) -> UsagePolicy:
+        """Exclude a table: never sampled, never queried, as if it didn't exist."""
+        return self._choose(name, table, now, exclude=True)
+
+    def include_table(self, name: str, table: str, now: datetime) -> UsagePolicy:
+        return self._choose(name, table, now, exclude=False)
+
+    def include_everything(self, name: str, now: datetime) -> UsagePolicy:
+        """Every table included and every column switched back on, names waiting for review
+        too: the owner's choice for the whole connection. Sampling itself stays as it is."""
+        row = self._policies.get(name)
+        self._policies.save(replace(row, excluded_tables=(), off_columns=(), pending=()), now)
+        return self.policy(name)
+
+    def switch_column(self, name: str, column: str, on: bool, now: datetime) -> UsagePolicy:
+        """Switch a column's sampling on or off: off, it's never sampled and never queried."""
+        row = self._policies.get(name)
+        if column not in (*row.off_columns, *row.pending):  # a kept name can always be cleared
+            table, _, field_name = column.rpartition(".")
+            found = self._table(name, table)
+            if field_name not in {c.name for c in found.columns}:
+                raise ConnectionProblem([f"no column {column} in its structure"])
+        off = set(row.off_columns)
+        (off.discard if on else off.add)(column)
+        pending = set(row.pending) - {column}  # a choice is a review
+        self._policies.save(replace(row, off_columns=tuple(off), pending=tuple(pending)), now)
+        return self.policy(name)
+
+    def _choose(self, name: str, table: str, now: datetime, exclude: bool) -> UsagePolicy:
+        row = self._policies.get(name)
+        if table not in (*row.excluded_tables, *row.pending):  # a kept name can always be cleared
+            self._table(name, table)
+        excluded = set(row.excluded_tables)
+        (excluded.add if exclude else excluded.discard)(table)
+        pending = set(row.pending) - {table}
+        self._policies.save(replace(row, excluded_tables=tuple(excluded), pending=tuple(pending)),
+                            now)  # fmt: skip
+        return self.policy(name)
+
+    def _table(self, name: str, table: str) -> Table:
+        schema = self.schema(name)
+        if schema is None:
+            raise ConnectionProblem([f"{name}: read its structure first (newsroom connect check)"])
+        found = next((t for t in schema.tables if table_name(t) == table), None)
+        if found is None:
+            raise ConnectionProblem([f"no table {table} in its structure"])
+        return found
+
+    def _hold_new_names(self, name: str, changes: SchemaChanges, now: datetime) -> None:
+        """Names found since sampling was turned on wait for the owner's review, unused: a
+        renamed column is one of them, so no choice carries over to it unasked."""
+        row = self._policies.get(name)
+        if not row.ever_sampled:
+            return  # nothing has been read yet: the owner looks at everything when turning it on
+        new = set(changes.added_tables) | set(changes.added_columns)
+        if new:
+            self._policies.save(replace(row, pending=tuple(set(row.pending) | new)), now)
 
     def schema(self, name: str) -> DatabaseSchema | None:
         """The connection's structure as last read, or None if it never was."""
@@ -193,8 +313,9 @@ class Connections:
         return None if read is None else DatabaseSchema.model_validate(read.snapshot)
 
     def test(self, name: str, timeout_seconds: float = DEFAULT_TIMEOUT) -> DatabaseCheck:
-        """Open the connection, list what it can see, and say why it could write if it could
-        (Postgres can tell; a SQLite file is opened read-only whatever its permissions)."""
+        """Open the connection, list what it holds (its structure, never a value), and say why
+        it could write if it could (Postgres can tell; a SQLite file is opened read-only
+        whatever its permissions)."""
         notes = []
         try:
             settings = self.get(name)
@@ -203,15 +324,13 @@ class Connections:
                 notes.append(
                     f"its {kind} comes from the environment, which wins over the saved one"
                 )
-            runner = self._runner(settings, timeout_seconds)
-            seen = runner.run(check_query(_TABLES[settings.kind], settings.kind))
+            runner = self._runner(settings, timeout_seconds, policy=False)
+            seen = runner.read_schema()
             problems = runner.write_access() if isinstance(runner, PostgresRunner) else []
         except (QueryFailed, ConnectionProblem) as exc:
             reason = redact_database(self._home.root, str(exc))
             return DatabaseCheck(ok=False, problems=[reason], notes=notes)
-        tables = [str(row[0]) for row in seen.rows]
-        if seen.truncated:
-            notes.append(f"it can see more than {len(tables)} tables; only those are listed")
+        tables = sorted(table_name(t) for t in seen.tables)
         return DatabaseCheck(ok=not problems, problems=problems, tables=tables, notes=notes)
 
 

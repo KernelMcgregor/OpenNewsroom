@@ -120,6 +120,43 @@ def test_postgres_structure_is_read_with_schemas_keys_and_comments(postgres: str
     assert {fk.table for fk in bridge.foreign_keys} == {"members", "votes"}
     assert all(fk.schema_ == "hall" for fk in bridge.foreign_keys)
     assert "m@city.example" not in schema.model_dump_json()
+    import psycopg
+
+    with psycopg.connect(postgres, autocommit=True) as db:
+        db.execute("CREATE VIEW hall.who AS SELECT m.name FROM hall.members m")
+    views = {t.name: t for t in PostgresRunner(postgres).read_schema().tables}
+    assert views["who"].kind == "view" and views["who"].reads == ["hall.members"]
+    with psycopg.connect(postgres, autocommit=True) as db:
+        # A function of the owner's can read anything, unseen: the view is never usable.
+        db.execute("CREATE FUNCTION hall.peek() RETURNS text LANGUAGE sql AS 'SELECT 1::text'")
+        db.execute("CREATE VIEW hall.peeks AS SELECT hall.peek() AS p, upper('x') AS u")
+    views = {t.name: t for t in PostgresRunner(postgres).read_schema().tables}
+    assert views["peeks"].reads == ["?"]
+    with psycopg.connect(postgres, autocommit=True) as db:
+        # A built-in that runs SQL reads what it likes, unseen, too.
+        db.execute("CREATE VIEW hall.xml AS SELECT query_to_xml('SELECT 1', true, true, '') AS x")
+        # A table others inherit from reads their rows: it's usable only while they are.
+        db.execute("CREATE TABLE hall.notes (id int)")
+        db.execute("CREATE TABLE hall.private_notes (who text) INHERITS (hall.notes)")
+    found = {t.name: t for t in PostgresRunner(postgres).read_schema().tables}
+    assert found["xml"].reads == ["?"]
+    with psycopg.connect(postgres, autocommit=True) as db:
+        db.execute("CREATE VIEW hall.words AS SELECT w.word FROM "
+                   "ts_stat('SELECT to_tsvector(name) FROM hall.members') w")  # fmt: skip
+        db.execute("CREATE TABLE hall.g (id int, secret text, "
+                   "up text GENERATED ALWAYS AS (upper(secret)) STORED)")  # fmt: skip
+    found = {t.name: t for t in PostgresRunner(postgres).read_schema().tables}
+    assert found["words"].reads == ["?"]
+    assert [c.generated for c in found["g"].columns] == [False, False, True]
+    assert found["notes"].reads == ["hall.private_notes"]
+    assert found["private_notes"].reads is None
+    from newsroom_connectors.sql.policy import UsagePolicy, usable
+
+    schema = PostgresRunner(postgres).read_schema()
+    on = usable(schema, UsagePolicy(sampling=True), "postgres")
+    assert "hall.notes" in on
+    hidden = UsagePolicy(sampling=True, excluded_tables=frozenset({"hall.private_notes"}))
+    assert "hall.notes" not in usable(schema, hidden, "postgres")
 
 
 @pytest.mark.postgres
@@ -210,3 +247,9 @@ def test_a_stale_view_never_stops_the_read(tmp_path: Path) -> None:
                          "CREATE VIEW v AS SELECT a FROM t; DROP TABLE t;")  # fmt: skip
     tables = {t.name: t for t in SqliteRunner(path).read_schema().tables}
     assert tables["v"].columns == [] and tables["kept"].columns
+
+
+def test_a_view_says_which_tables_it_reads(city_hall: Path) -> None:
+    tables = {t.name: t for t in SqliteRunner(city_hall).read_schema().tables}
+    assert tables["vote_tallies"].reads == ["member_votes"]
+    assert tables["members"].reads is None

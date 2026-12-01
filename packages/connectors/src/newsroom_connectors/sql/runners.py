@@ -32,13 +32,13 @@ import sqlglot
 from sqlglot import exp
 
 from newsroom_connectors.sql.checker import MAX_ROWS, CheckedQuery, check_query, first_line
-from newsroom_connectors.sql.introspect import read_postgres, read_sqlite
+from newsroom_connectors.sql.introspect import fingerprint, read_postgres, read_sqlite
 from newsroom_schema.database_schema import DatabaseSchema
 
 Params = Sequence[Any] | Mapping[str, Any]
-# Whether a table's column may be read (step 3 sets it per beat). The column is "" when a query
-# touches the table but reads no column (`SELECT count(*) FROM t`): that's the table-level check.
-Readable = Callable[[str, str], bool]
+# What may be read under the owner's usage policy (ADR 0069): each table by name (schema.table on
+# Postgres), with its columns. None reads anything (no policy: tests and catalog reads only).
+Usable = Mapping[str, Sequence[str]]
 
 DEFAULT_TIMEOUT = 10.0  # seconds
 # The most one value may be (SQLite refuses to build a bigger one), and the most an answer may
@@ -68,16 +68,16 @@ class SqliteRunner:
         self,
         path: Path,
         timeout_seconds: float = DEFAULT_TIMEOUT,
-        readable: Readable | None = None,
+        usable: Usable | None = None,
     ) -> None:
         self._path = path
         self._timeout = _seconds(timeout_seconds)
-        self._readable = readable
+        self._usable = usable
 
     def run(self, query: CheckedQuery, params: Params = ()) -> QueryResult:
         if query.dialect != "sqlite":
             raise QueryFailed(f"a {query.dialect} query can't run on a SQLite database")
-        return self._execute(check_query(query.sql, "sqlite").sql, params)
+        return self._execute(check_query(query.sql, "sqlite", readable=self._usable).sql, params)
 
     def _execute(self, sql: str, params: Params = ()) -> QueryResult:
         """Run SQL on the read-only connection, checked or not: the engine's own locks alone."""
@@ -143,14 +143,26 @@ class SqliteRunner:
             db.close()
 
     def _authorizer(self, refused: list[str]) -> Callable[..., int]:
-        readable = self._readable
+        allowed = (
+            None
+            if self._usable is None
+            else {t.lower(): {c.lower() for c in cs} for t, cs in self._usable.items()}
+        )
+
+        def readable(table: str, column: str) -> bool:
+            """The table may be read, and the column if one is named ("" when a query touches
+            a table without reading a column, as `SELECT count(*)` does)."""
+            if allowed is None:
+                return True
+            columns = allowed.get(table.lower())
+            return columns is not None and (not column or column.lower() in columns)
 
         def authorize(action: int, arg1: str | None, arg2: str | None, *_: object) -> int:
             if action == sqlite3.SQLITE_READ:
                 table, column = arg1 or "", arg2 or ""
-                if readable is not None and not readable(table, column):
+                if not readable(table, column):
                     what = f"{table}.{column}" if column else table
-                    refused.append(f"{what} can't be read on this beat")
+                    refused.append(f"{what} can't be read under the connection's usage policy")
                     return sqlite3.SQLITE_DENY
                 return sqlite3.SQLITE_OK
             if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_FUNCTION, sqlite3.SQLITE_RECURSIVE):
@@ -162,17 +174,27 @@ class SqliteRunner:
 
 
 class PostgresRunner:
-    def __init__(self, url: str, timeout_seconds: float = DEFAULT_TIMEOUT) -> None:
+    def __init__(
+        self,
+        url: str,
+        timeout_seconds: float = DEFAULT_TIMEOUT,
+        usable: Usable | None = None,
+        structure: str | None = None,
+    ) -> None:
+        """`usable` comes from a read of the structure whose fingerprint is `structure`: a query
+        runs only while the structure is still that one."""
         self._url = url
         self._timeout = _seconds(timeout_seconds)
+        self._usable = usable
+        self._structure = structure
 
     def run(self, query: CheckedQuery, params: Params = ()) -> QueryResult:
         if query.dialect != "postgres":
             raise QueryFailed(f"a {query.dialect} query can't run on a Postgres database")
-        sql = check_query(query.sql, "postgres").sql
-        return self._execute(_for_psycopg(sql) if params else sql, params)
+        sql = check_query(query.sql, "postgres", readable=self._usable).sql
+        return self._execute(_for_psycopg(sql) if params else sql, params, self._structure)
 
-    def _execute(self, sql: str, params: Params = ()) -> QueryResult:
+    def _execute(self, sql: str, params: Params = (), structure: str | None = None) -> QueryResult:
         """Run SQL in a read-only transaction, checked or not: the database's own locks alone."""
         psycopg = _psycopg()
         try:
@@ -188,6 +210,13 @@ class PostgresRunner:
                 cursor.execute("SELECT set_config('search_path', "
                                "'pg_catalog, ' || current_setting('search_path') || ', pg_temp', "
                                "true)")  # fmt: skip
+                # Postgres has no authorizer: a view redefined since the structure was read
+                # could read what the policy hides, so the structure must still be that one.
+                if structure is not None and fingerprint(read_postgres(cursor)) != structure:
+                    raise QueryFailed(
+                        "its structure changed since it was last read: run "
+                        "`newsroom connect check` and review what changed"
+                    )
                 # One statement on the extended protocol, which Postgres runs alone and refuses a
                 # second; streamed a row at a time, so a big answer is never held whole.
                 rows = _fetch(cursor.stream(sql, params or None))

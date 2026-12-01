@@ -18,6 +18,10 @@ class Column(BaseModel):
     """
     nullable: bool
     primary_key: bool
+    generated: bool | None = False
+    """
+    Computed from other columns of its row (a generated column), so it can show them (ADR 0069)
+    """
     comment: str | None = None
 
 
@@ -48,6 +52,10 @@ class Table(BaseModel):
     comment: str | None = None
     """
     The database's own comment on it, if any
+    """
+    reads: list[str] | None = None
+    """
+    A view: the tables it reads (schema.table where it has one), so excluding a table also hides the views over it; ["?"] if they can't be known; a Postgres table others inherit from: those tables, whose rows it reads too (ADR 0069). Null otherwise
     """
     columns: list[Column]
     foreign_keys: list[ForeignKey]

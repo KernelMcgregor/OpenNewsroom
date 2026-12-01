@@ -27,6 +27,7 @@ from newsroom_core.connections import (
     Connections,
     DatabaseCheck,
     SchemaReport,
+    Usage,
     check_connection,
     read_only_role_sql,
     where,
@@ -283,9 +284,35 @@ def main(argv: list[str] | None = None) -> int:
         "if anything did; each change is reported once, then it's the new baseline)",
     )
     checked_schema.add_argument("name")
+    usage = connect_commands.add_parser(
+        "usage", help="what the owner's choices leave usable, and the joins they break"
+    )
+    usage.add_argument("name")
+    sampling = connect_commands.add_parser(
+        "sampling", help="turn sampling on or off for the whole connection (off: nothing is read)"
+    )
+    sampling.add_argument("name")
+    sampling.add_argument("state", choices=["on", "off"])
+    excluded = connect_commands.add_parser(
+        "exclude", help="exclude a table: never sampled, never queried, as if it didn't exist"
+    )
+    excluded.add_argument("name")
+    excluded.add_argument("table")
+    included = connect_commands.add_parser("include", help="include an excluded table again")
+    included.add_argument("name")
+    included.add_argument("table", nargs="?")
+    included.add_argument("--all", action="store_true", dest="everything",
+                          help="include every table and switch every column back on")  # fmt: skip
+    column = connect_commands.add_parser(
+        "column", help="switch a column's sampling on or off (off: never sampled or queried)"
+    )
+    column.add_argument("name")
+    column.add_argument("column", help="table.column")
+    column.add_argument("state", choices=["on", "off"])
     dropped = connect_commands.add_parser("remove", help="forget a connection and its password")
     dropped.add_argument("name")
-    for sub in (added, tested, listed_connections, dropped, shown_schema, checked_schema):
+    for sub in (added, tested, listed_connections, dropped, shown_schema, checked_schema, usage,
+                sampling, excluded, included, column):  # fmt: skip
         _home_option(sub)
 
     args = parser.parse_args(argv)
@@ -425,6 +452,26 @@ def run_connect(args: argparse.Namespace) -> int:
                 return 3
             print(f"{args.name}: removed, with its saved password")
             return 0
+        if args.connect_command in ("usage", "sampling", "exclude", "include", "column"):
+            if args.name not in connections.names():
+                print(f"no connection {args.name!r}", file=sys.stderr)
+                return 3
+            now = datetime.now(UTC)
+            if args.connect_command == "sampling":
+                connections.set_sampling(args.name, args.state == "on", now)
+            elif args.connect_command == "exclude":
+                connections.exclude_table(args.name, args.table, now)
+            elif args.connect_command == "include" and args.everything == bool(args.table):
+                print("name a table, or --all for the whole connection", file=sys.stderr)
+                return 2
+            elif args.connect_command == "include" and args.everything:
+                connections.include_everything(args.name, now)
+            elif args.connect_command == "include":
+                connections.include_table(args.name, args.table, now)
+            elif args.connect_command == "column":
+                connections.switch_column(args.name, args.column, args.state == "on", now)
+            _print_usage(connections.usage(args.name))
+            return 0
         if args.connect_command in ("schema", "check"):
             if args.name not in connections.names():
                 print(f"no connection {args.name!r}", file=sys.stderr)
@@ -490,6 +537,21 @@ def _connection_from(args: argparse.Namespace) -> tuple[Connection, str | None]:
     return settings, getpass.getpass(
         f"Password for {args.user} (blank keeps the saved one): "
     ) or None
+
+
+def _print_usage(usage: Usage) -> None:
+    policy = usage.policy
+    print(f"sampling: {'on' if policy.sampling else 'off'}")
+    for table, columns in sorted(usage.usable.items()):
+        print(f"  {table}: {', '.join(columns) if columns else '(no columns)'}")
+    for label, names in (("excluded", policy.excluded_tables), ("off", policy.off_columns),
+                         ("waiting for review", policy.pending)):  # fmt: skip
+        if names:
+            print(f"{label}: {', '.join(sorted(names))}")
+    for warning in usage.broken_joins:
+        print(f"note: {warning}")
+    for note in usage.notes:
+        print(f"note: {note}")
 
 
 def _print_schema(schema: DatabaseSchema) -> None:

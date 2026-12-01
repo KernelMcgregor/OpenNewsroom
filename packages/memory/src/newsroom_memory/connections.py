@@ -9,7 +9,7 @@ from typing import Any
 from sqlalchemy import Engine, select, update
 
 from newsroom_memory.ledger import _dialect
-from newsroom_memory.tables import connection_schemas, connections
+from newsroom_memory.tables import connection_policies, connection_schemas, connections
 
 
 @dataclass(frozen=True)
@@ -114,3 +114,55 @@ class SchemaReads:
             return None
         taken = row.taken if row.taken.tzinfo else row.taken.replace(tzinfo=UTC)
         return SchemaRead(row.connection, taken, row.fingerprint, dict(row.snapshot))
+
+
+@dataclass(frozen=True)
+class PolicyRow:
+    """The owner's usage policy for one connection (ADR 0069), as kept."""
+
+    connection: str
+    sampling: bool = False
+    excluded_tables: tuple[str, ...] = ()
+    off_columns: tuple[str, ...] = ()
+    pending: tuple[str, ...] = ()
+    ever_sampled: bool = False
+
+
+class ConnectionPolicies:
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+
+    def get(self, connection: str) -> PolicyRow:
+        """The policy kept for a connection, or the starting one: sampling off, nothing else."""
+        with self._engine.connect() as conn:
+            row = conn.execute(
+                select(connection_policies).where(connection_policies.c.connection == connection)
+            ).first()
+        if row is None:
+            return PolicyRow(connection)
+        return PolicyRow(connection, bool(row.sampling), tuple(row.excluded_tables),
+                         tuple(row.off_columns), tuple(row.pending),
+                         bool(row.ever_sampled))  # fmt: skip
+
+    def save(self, policy: PolicyRow, now: datetime) -> None:
+        values: dict[str, Any] = {
+            "sampling": policy.sampling,
+            "ever_sampled": policy.ever_sampled or policy.sampling,
+            "excluded_tables": sorted(policy.excluded_tables),
+            "off_columns": sorted(policy.off_columns),
+            "pending": sorted(policy.pending),
+            "updated": now.astimezone(UTC),
+        }
+        with self._engine.begin() as conn:
+            conn.execute(
+                _dialect(conn)
+                .insert(connection_policies)
+                .values(connection=policy.connection, **values)
+                .on_conflict_do_update(index_elements=["connection"], set_=values)
+            )
+
+    def forget(self, connection: str) -> None:
+        with self._engine.begin() as conn:
+            conn.execute(
+                connection_policies.delete().where(connection_policies.c.connection == connection)
+            )
