@@ -47,18 +47,21 @@ class ResearchNotes:
     questions: tuple[QuestionNote, ...] = ()  # what the story should answer, and if it can
 
     def render(self) -> str:
-        """As the outline and the writer read them."""
+        """As the outline and the writer read them: never the questions, which reach only the
+        outline, with their answer state (`asked`), so the writer can't guess at an open one."""
         lines = []
         for s in self.sources:
             lines.append(f"From {s.id}:")
             for t in s.takeaways:
                 quotes = "".join(f' Quote: "{q}"' for q in t.quotes)
                 lines.append(f"- {t.fact}{quotes}")
-        asked = [f"{i}. {q.question} ({'the sources answer it' if q.answered else 'open'})"
-                 for i, q in enumerate(self.questions, 1)]  # fmt: skip
-        if asked:
-            asked = ["", "Questions this story should answer:", *asked]
-        return "\n".join([*lines, "", f"Summary: {self.summary}", *asked])
+        return "\n".join([*lines, "", f"Summary: {self.summary}"])
+
+    def asked(self) -> tuple[str, ...]:
+        """The perspective step's questions, each with whether the sources answer it: the
+        outline's questions once the notes are written (ADR 0061)."""
+        return tuple(f"{q.question} ({'the sources answer it' if q.answered else 'open'})"
+                     for q in self.questions)  # fmt: skip
 
     def to_json(self) -> dict[str, Any]:
         """As stored: plain JSON, lists for tuples."""

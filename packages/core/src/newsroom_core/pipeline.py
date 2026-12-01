@@ -249,8 +249,10 @@ class Pipeline:
         self.events.record(story_id, "researched", now, evidence=[e.id for e in material],
                            records=[r.via for r in brief.records])  # fmt: skip
         notes = self._notes(story_id, now, brief)
-        if notes is not None:
-            brief = replace(brief, notes=notes.render())
+        if notes is not None:  # the outline's questions now say which the sources answer
+            brief = replace(brief, notes=notes.render(), questions=notes.asked() or brief.questions)
+        else:  # no notes to say: every question is open, so the outline guesses at none
+            brief = replace(brief, questions=tuple(f"{q} (open)" for q in brief.questions))
         outline = self._outline(story_id, now, brief)
         if outline is not None:
             brief = replace(brief, outline=outline.render())
@@ -302,8 +304,6 @@ class Pipeline:
         coverage = self._with_followed(coverage, decision.follows)
         thin, thread = bool(plan.get("thin")), plan.get("thread")
         brief = self._brief(candidate, decision, evidence, coverage, thin)
-        if notes is not None:  # the perspective step's questions, kept with the notes (ADR 0061)
-            brief = replace(brief, questions=tuple(q.question for q in notes.questions))
         chosen = Outline.from_json(outline) if outline is not None else stored_outline
         if chosen is not None:
             citable = {e.id for e in evidence} | {r.via for r in brief.records}
@@ -575,8 +575,7 @@ class Pipeline:
         other outlets before it's written (ADR 0030). What's found joins its evidence, as
         material for the writer and sources the verifier may find state its claims; the ids
         added (fourth value) never count for the sourcing rule. The fifth says whether it looked."""
-        used = [e for e in evidence if e.id in decision.evidence_ids
-                and e.item.kind != "search_result" and e.item.trust != "low"]  # fmt: skip
+        used = _usable(evidence, decision)
         owners = count_owners(used)
         nothing: frozenset[str] = frozenset()
         if self.corroborator is None or not used or owners >= 2:
@@ -616,8 +615,7 @@ class Pipeline:
         spent budget is the run's to handle, as for every model step."""
         if self.perspectivist is None or (self._research().depth or "standard") != "deep":
             return ()
-        used = [e for e in evidence if e.id in decision.evidence_ids
-                and e.item.kind != "search_result" and e.item.trust != "low"]  # fmt: skip
+        used = _usable(evidence, decision)
         assert decision.angle  # checked by the caller
         research = self._research()
         try:
@@ -945,6 +943,13 @@ def _plan(
             "entities": list(candidate.entities), "named": list(candidate.named),
             "thread": thread, "thin": thin, "corroborated": sorted(corroborated),
             "corroboration_tried": tried}  # fmt: skip
+
+
+def _usable(evidence: list[StoredEvidence], decision: DeskDecision) -> list[StoredEvidence]:
+    """The decision's own evidence that can stand behind a story: never a search result, never
+    low trust (ADRs 0015, 0030)."""
+    return [e for e in evidence if e.id in decision.evidence_ids
+            and e.item.kind != "search_result" and e.item.trust != "low"]  # fmt: skip
 
 
 def _notes_json(notes: ResearchNotes | None, plan: dict[str, Any]) -> dict[str, Any] | None:

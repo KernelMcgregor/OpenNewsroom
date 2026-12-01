@@ -3,7 +3,7 @@
 Date: 2026-11-30
 
 ## Status
-Accepted; extended by ADR 0061 (the step runs on every story at Deep, and its questions reach the notes and the outline). Step 10 of `docs/beat-settings.md`, first part: the depth setting and the perspective step with its searches. The questions reaching the research notes, the outline and the Research panel, and the settings on step 1, follow in their own change.
+Accepted; extended by ADR 0061 (the step runs on every story at Deep, and its questions reach the notes and the outline). Step 10 of `docs/beat-settings.md`, first part: the depth setting and the perspective step with its searches. The Research panel and the settings on step 1 follow in their own change.
 
 ## Context
 The spec reuses research rather than building it ("Build the orchestration, memory, verification and publishing layers. Reuse research"), and names STORM for perspective-guided question planning. `docs/beat-settings.md` describes the perspective step as STORM's method cut down for news. ADR 0030 already rejected installing STORM (`knowledge-storm`): a pinned old DSPy, PyTorch, sentence-transformers and Qdrant, and its own model layer, which doesn't fit the provider-agnostic one (and the Claude Code backend). The owner chose, on 2026-11-30, to port STORM's code: it's MIT, and the spec's licence table says copy, modify, ship, keeping the notice.

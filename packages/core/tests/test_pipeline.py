@@ -1515,13 +1515,46 @@ def test_a_deep_storys_questions_reach_its_notes_and_outline(setup) -> None:  # 
     pipeline = Pipeline.open(pack, engine, model, model, notes=model, outline=model,
                              perspectives=model)  # fmt: skip
     result = pipeline.process(candidate, NOW)
-    for name in ("research.notes", "outline"):
-        task = next(t for t in model.tasks if t.name == name)
-        [asked] = [d for d in task.data if d.id == "questions"]
-        assert "1. What exactly happened" in asked.text and "2. Will fares rise?" in asked.text
+    notes_task = next(t for t in model.tasks if t.name == "research.notes")
+    [asked] = [d for d in notes_task.data if d.id == "questions"]
+    assert "1. What exactly happened" in asked.text and "2. Will fares rise?" in asked.text
+    outline_task = next(t for t in model.tasks if t.name == "outline")
+    [planned] = [d for d in outline_task.data if d.id == "questions"]
+    assert "2. Will fares rise? (open)" in planned.text  # with what the notes found
+    assert "(the sources answer it)" in planned.text
+    # The writer never sees the questions: it can't guess at an open one.
+    write = next(t for t in model.tasks if t.name == "writer.write")
+    assert not any("Will fares rise" in d.text for d in write.data)
+    assert "Will fares rise" not in write.system + write.request
     kept = ResearchStore(engine).get(result.story_id or "")
     assert kept is not None and kept.notes is not None
     assert [(q["question"], q["answered"]) for q in kept.notes["questions"]] == [
         ("What exactly happened, when, and who confirms it?", True),
         ("Will fares rise?", False),
     ]
+
+
+def test_without_notes_every_question_reaches_the_outline_as_open(setup) -> None:  # type: ignore[no-untyped-def]
+    """ADR 0061: if the research notes fail, nothing says which questions the sources answer,
+    so the outline gets them all marked open and plans no guess."""
+    from newsroom_schema.beat import Research
+
+    base, engine, _ = setup
+    pack = replace(base, beat=base.beat.model_copy(update={"research": Research(depth="deep")}))
+    store = EvidenceStore(engine)
+    assert pack.sources.x_fixture
+    x = FixtureXSource(pack.root / pack.sources.x_fixture)
+    [candidate] = (Scout(pack.sources, pack.index, store, x=x)
+                   .sweep(datetime(2026, 11, 24, tzinfo=UTC), NOW).candidates)  # fmt: skip
+    outline = {"lede": "The council vote moves to March 12.",
+               "points": [{"text": "The vote moves to March 12.", "via": [COUNCIL]}]}  # fmt: skip
+    model = ScriptedModel({"desk.decide": [PITCH], "research.perspectives": [PERSPECTIVES],
+                           "research.notes": [], "outline": [outline],
+                           "writer.write": [STORY]})  # fmt: skip
+    pipeline = Pipeline.open(pack, engine, model, model, notes=model, outline=model,
+                             perspectives=model)  # fmt: skip
+    pipeline.process(candidate, NOW)
+    task = next(t for t in model.tasks if t.name == "outline")
+    [planned] = [d for d in task.data if d.id == "questions"]
+    assert "1. What exactly happened, when, and who confirms it? (open)" in planned.text
+    assert "2. Will fares rise? (open)" in planned.text

@@ -297,9 +297,9 @@ def _with_notes(brief: Brief, model: Model | None) -> Brief:
         return brief
     try:
         notes = Researcher(model, load_prompt("research-notes")).notes(brief)
-    except ModelError:
-        return brief
-    return replace(brief, notes=notes.render())
+    except ModelError:  # as the pipeline: with no notes, every question is open
+        return replace(brief, questions=tuple(f"{q} (open)" for q in brief.questions))
+    return replace(brief, notes=notes.render(), questions=notes.asked() or brief.questions)
 
 
 def run_humanize(cases: list[WriterCase], model: Model) -> Report:
