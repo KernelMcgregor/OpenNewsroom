@@ -198,7 +198,7 @@ Grounding data is whatever the user already has, not just tables. A beat pack ca
 
 Sourcing uses two layers: a cheap curated watchlist catches most breaking news, and agentic search expands only when something spikes. This keeps X costs bounded, which matters because X's API is now pay-per-use (about \$0.005 per post read, so a 100-post search costs about \$0.50).
 
-**Layer 1: watchlist (fast lane, every 15 minutes)**
+**Layer 1: watchlist (fast lane, every `fast_lane_minutes`, 15 by default; ADR 0065)**
 
 - X timelines of known reporters, official accounts, and the people and organizations the beat covers, from `sources.yaml`.
 

@@ -1,6 +1,7 @@
 """The beat's `schedule`: standard five-field cron, evaluated in UTC."""
 
 from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -64,8 +65,6 @@ def test_a_naive_time_is_refused() -> None:
 
 
 # --- the beat's time zone (ADR 0065) ---
-
-from zoneinfo import ZoneInfo  # noqa: E402
 
 LONDON = ZoneInfo("Europe/London")
 NEW_YORK = ZoneInfo("America/New_York")

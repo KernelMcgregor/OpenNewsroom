@@ -5,7 +5,8 @@ waits for its end. A window may cross midnight (23:00 to 07:00)."""
 import re
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from functools import lru_cache
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 _HHMM = re.compile(r"^([01]\d|2[0-3]):([0-5]\d)$")
 
@@ -14,10 +15,17 @@ class CadenceError(ValueError):
     pass
 
 
+@lru_cache(maxsize=1)
+def _names() -> frozenset[str]:
+    return frozenset(available_timezones())
+
+
 def zone(name: str | None) -> tzinfo:
     """The beat's time zone, an IANA name ("Europe/London"); UTC when it has none."""
     if not name or name == "UTC":
         return UTC
+    if name not in _names():  # exactly, case and all: a case-insensitive disk would let "utc" by
+        raise CadenceError(f"{name!r} is not a time zone (an IANA name, e.g. Europe/London)")
     try:
         return ZoneInfo(name)
     except (ZoneInfoNotFoundError, ValueError) as exc:

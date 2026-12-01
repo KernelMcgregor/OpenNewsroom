@@ -3,7 +3,7 @@
 Date: 2026-11-26
 
 ## Status
-Accepted
+Accepted; partly superseded by ADR 0065 (time zone, quiet hours, fast-lane interval).
 
 ## Context
 The spec runs a full sweep on the beat's cron `schedule` plus a 15-minute fast lane on the watchlist, and named APScheduler for it. The daily budgets (ADR 0011) check today's spend and then record it, which is only safe if one process sweeps a beat at a time. X bills every post read, so a sweep should not re-read what an earlier sweep already read. And a candidate should go to the desk once, not once per sweep that happens to read its posts.
@@ -19,7 +19,7 @@ The spec runs a full sweep on the beat's cron `schedule` plus a 15-minute fast l
 
 ## Consequences
 - Both lanes run the same layer-1 sweep for now. The full sweep is where agentic expansion (web search, layer 2) will go.
-- The schedule is in UTC; a beat time zone can come later.
+- The schedule is in UTC; a beat time zone can come later. (Partly superseded by ADR 0065: the schedule is read in the beat's `timezone`, the fast lane runs every `fast_lane_minutes`, and quiet hours hold sweeps.)
 - Hosting more than one beat means one `newsroom run` process per beat.
 - GitHub Actions cron (spec: an option for zero-infra users) can call `newsroom run <beat> --once` (without `--hours` it reads from the cursor), as long as the home folder persists between runs.
 - X recent search has no end time set, so a post made during a sweep can be read (and paid for) again by the next one, together with the one-minute overlap. The inbox keeps it from becoming a second candidate.

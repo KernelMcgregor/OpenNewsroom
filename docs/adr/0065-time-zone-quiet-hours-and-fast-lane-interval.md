@@ -16,4 +16,6 @@ A beat's cron schedule was read in UTC (ADR 0012), the fast lane ran every 15 mi
 
 ## Consequences
 - A beat with none of these set runs exactly as before.
+- "Runs once" and "skipped" are literal. A schedule every 15 minutes runs no full sweep in the repeated hour the night clocks go back (its times there have already run once), and a daily 02:30 sweep in a zone that skips 02:00-03:00 doesn't run that night (cron implementations that run it right after the jump differ).
+- Time zone names must be IANA names exactly, case and all: "utc" or "europe/london" are refused, so a pack that checks on one machine checks on every machine.
 - A shorter interval spends more X reads, inside the beat's daily budget; the budget still decides.

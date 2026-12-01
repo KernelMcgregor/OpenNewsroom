@@ -178,3 +178,41 @@ def test_the_schedule_follows_the_beats_time_zone(tmp_path: Path) -> None:
     _with(tmp_path, clock, _recorder(clock, runs), schedule="0 9 * * *", fast_lane=False,
           timezone="America/New_York").run(until=until)  # fmt: skip
     assert runs == [("full", datetime(2026, 11, 24, 14, 0, tzinfo=UTC))]  # 9:00 EST
+
+
+def test_no_sweep_runs_in_quiet_hours_through_the_repeated_hour(tmp_path: Path) -> None:
+    """Adversarial (ADR 0065): London's clocks go back on 25 October 2026; a window ending in
+    the repeated hour must still hold every sweep, on both passes, with no burst at its end."""
+    from zoneinfo import ZoneInfo
+
+    from newsroom_schema.beat import QuietHours
+
+    london = ZoneInfo("Europe/London")
+    clock = Clock(datetime(2026, 10, 24, 21, 0, tzinfo=UTC))
+    runs: list[tuple[str, datetime]] = []
+
+    def sweep(pack: Any, home: Any, models: Any, now: datetime, **kw: Any) -> RunReport:
+        runs.append((kw["lane"], now))
+        clock.at += timedelta(seconds=30)
+        return RunReport()
+
+    _with(tmp_path, clock, sweep, fast_lane=True, quiet_hours=QuietHours(start="23:00",
+          end="01:30"), timezone="Europe/London").run(
+        until=datetime(2026, 10, 25, 3, 0, tzinfo=UTC))  # fmt: skip
+    for _, at in runs:
+        wall = at.astimezone(london).time()
+        assert not (wall.hour >= 23 or (wall.hour, wall.minute) < (1, 30)), at
+    assert len(runs) < 15  # no burst: before the fix it was dozens
+
+
+def test_a_full_and_a_fast_sweep_due_at_a_window_end_run_once_each(tmp_path: Path) -> None:
+    from newsroom_schema.beat import QuietHours
+
+    clock = Clock(datetime(2026, 11, 24, 22, 50, tzinfo=UTC))
+    runs: list[tuple[str, datetime]] = []
+    _with(tmp_path, clock, _recorder(clock, runs), schedule="0 7 * * *", fast_lane=True,
+          quiet_hours=QuietHours(start="23:00", end="07:00"), timezone="UTC").run(
+        until=datetime(2026, 11, 25, 7, 40, tzinfo=UTC))  # fmt: skip
+    after = [(lane, t) for lane, t in runs if t >= datetime(2026, 11, 25, 7, 0, tzinfo=UTC)]
+    assert after[0] == ("full", datetime(2026, 11, 25, 7, 0, tzinfo=UTC))
+    assert after[1][0] == "fast" and after[1][1] >= datetime(2026, 11, 25, 7, 15, tzinfo=UTC)

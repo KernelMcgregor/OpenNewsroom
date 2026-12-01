@@ -65,3 +65,11 @@ def test_a_window_whose_end_is_skipped_ends_when_the_clock_jumps() -> None:
     quiet = QuietHours.parse("23:00", "02:30")
     late = datetime(2026, 3, 8, 5, 0, tzinfo=UTC)  # 00:00 EST
     assert quiet.after(late, NEW_YORK) == datetime(2026, 3, 8, 7, 0, tzinfo=UTC)  # 03:00 EDT
+
+
+@pytest.mark.parametrize("name", ["utc", "europe/london", "America", "../etc", "posixrules "])
+def test_a_time_zone_must_be_an_iana_name_exactly(name: str) -> None:
+    from newsroom_core.cadence import zone
+
+    with pytest.raises(CadenceError, match="not a time zone"):
+        zone(name)
