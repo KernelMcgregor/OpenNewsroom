@@ -1,4 +1,6 @@
-"""The beat's `schedule` (beat.yaml): a standard five-field cron expression, read in UTC.
+"""The beat's `schedule` (beat.yaml): a standard five-field cron expression, read in the beat's
+time zone (`timezone`, UTC by default; ADR 0065). On a clock change, a time that doesn't exist
+that day is skipped, and one that happens twice runs once, the first time.
 
     minute hour day-of-month month day-of-week
 
@@ -9,7 +11,7 @@ with `*`), a day matching either one runs, as in Vixie cron. Names (JAN, MON) an
 """
 
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, tzinfo
 
 _FIELDS = (("minute", 0, 59), ("hour", 0, 23), ("day of month", 1, 31), ("month", 1, 12),
            ("day of week", 0, 7))  # fmt: skip
@@ -52,18 +54,24 @@ class Cron:
             raise CronError(f"{expr!r}: never runs")
         return cron
 
-    def next_after(self, moment: datetime) -> datetime:
-        """The first run strictly after `moment`, in UTC."""
+    def next_after(self, moment: datetime, zone: tzinfo = UTC) -> datetime:
+        """The first run strictly after `moment`, read in `zone`, returned in UTC."""
         if moment.tzinfo is None:
             raise ValueError("pass a time with a time zone (UTC), not a naive datetime")
-        moment = moment.astimezone(UTC).replace(second=0, microsecond=0) + timedelta(minutes=1)
-        day: date | None = moment.date()
+        local = moment.astimezone(zone).replace(tzinfo=None, second=0, microsecond=0)
+        start = local + timedelta(minutes=1)
+        day: date | None = start.date()
         while day is not None:
             if self._runs_on(day):
                 for hour in sorted(self.hours):
                     for minute in sorted(self.minutes):
-                        at = datetime(day.year, day.month, day.day, hour, minute, tzinfo=UTC)
-                        if at >= moment:
+                        wall = datetime(day.year, day.month, day.day, hour, minute)
+                        if wall < start:
+                            continue
+                        at = wall.replace(tzinfo=zone, fold=0).astimezone(UTC)
+                        if at.astimezone(zone).replace(tzinfo=None) != wall:
+                            continue  # skipped by a clock change: not a time that day
+                        if at > moment:  # a wall time that happens twice runs the first time
                             return at
             day = self._next_day(day + timedelta(days=1))
         raise CronError("no run found")  # parse() guarantees one exists

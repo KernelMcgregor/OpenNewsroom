@@ -1,5 +1,7 @@
-"""The scheduler (spec: Architecture): a full sweep on the beat's cron `schedule`, and, when the
-beat turns on `fast_lane`, a watchlist sweep 15 minutes after the last one ended. Sweeps run
+"""The scheduler (spec: Architecture): a full sweep on the beat's cron `schedule`, read in its
+`timezone`, and, when the beat turns on `fast_lane`, a watchlist sweep `fast_lane_minutes`
+(15 by default) after the last one ended. Nothing runs in the beat's `quiet_hours`: a sweep due
+inside them waits for their end (ADR 0065). Sweeps run
 one after another in this one process, and a lock per beat keeps a second scheduler or a
 `newsroom run --once` from sweeping the same beat at the same time, so the daily budgets'
 check-then-record holds (ADR 0011, ADR 0012).
@@ -17,11 +19,12 @@ from typing import IO
 
 from newsroom_agents.models import Models
 from newsroom_core.beatpack import BeatPack
+from newsroom_core.cadence import QuietHours, zone
 from newsroom_core.cron import Cron
 from newsroom_core.home import Home
 from newsroom_core.run import RunReport, run_once
 
-FAST_LANE_EVERY = timedelta(minutes=15)
+FAST_LANE_EVERY = timedelta(minutes=15)  # unless the beat sets fast_lane_minutes
 MAX_SLEEP = timedelta(minutes=1)
 
 
@@ -91,14 +94,25 @@ class Scheduler:
         self._clock, self._sleep = clock, sleep or time.sleep
         self._sweep, self._log = sweep, log
         self._cron = Cron.parse(pack.beat.schedule)
+        self._zone = zone(pack.beat.timezone)
+        q = pack.beat.quiet_hours
+        self._quiet = QuietHours.parse(q.start, q.end) if q is not None else None
+        minutes = pack.beat.fast_lane_minutes
+        self._every = timedelta(minutes=minutes) if minutes else FAST_LANE_EVERY
+
+    def _full_after(self, now: datetime) -> datetime:
+        return self._outside_quiet(self._cron.next_after(now, self._zone))
+
+    def _outside_quiet(self, at: datetime) -> datetime:
+        return self._quiet.after(at, self._zone) if self._quiet is not None else at
 
     def run(self, until: datetime | None = None) -> None:
         """Sweep on the timetable until `until` (forever by default; stop it with Ctrl-C)."""
         beat = self.pack.beat.beat
         with beat_lock(self.home, beat):
             now = self._clock()
-            next_full = self._cron.next_after(now)
-            next_fast = now + FAST_LANE_EVERY
+            next_full = self._full_after(now)
+            next_fast = self._outside_quiet(now + self._every)
             first = min(next_full, next_fast) if self.pack.beat.fast_lane else next_full
             self._log(f"{_stamp(now)} {beat}: first sweep {_stamp(first)}, "
                       f"next full sweep {_stamp(next_full)}")  # fmt: skip
@@ -114,8 +128,8 @@ class Scheduler:
                 self._run_sweep(lane, now)
                 now = self._clock()
                 if lane == "full":
-                    next_full = self._cron.next_after(now)
-                next_fast = now + FAST_LANE_EVERY
+                    next_full = self._full_after(now)
+                next_fast = self._outside_quiet(now + self._every)
 
     def _run_sweep(self, lane: str, now: datetime) -> None:
         try:

@@ -222,3 +222,28 @@ def test_a_voice_file_with_nan_or_infinity_is_a_problem(pack: Path) -> None:
     good = _fingerprint_json()
     (pack / "voice.json").write_text(good.replace('"std":', '"std":NaN,"_":', 1))
     assert any("NaN is not a number JSON allows" in p for p in _problems(pack))
+
+
+@pytest.mark.parametrize(
+    ("lines", "problem"),
+    [
+        ("timezone: Mars/Olympus\n", "beat.yaml: timezone: 'Mars/Olympus' is not a time zone"),
+        ("quiet_hours: {start: '07:00', end: '07:00'}\n", "beat.yaml: quiet_hours: quiet hours "
+         "can't start and end at the same time"),
+        ("quiet_hours: {start: '7am', end: '08:00'}\n", "beat.yaml: quiet_hours.start"),
+        ("fast_lane_minutes: 10\n", "beat.yaml: fast_lane_minutes"),
+    ],
+)  # fmt: skip
+def test_a_bad_cadence_is_a_problem(pack: Path, lines: str, problem: str) -> None:
+    """ADR 0065: the time zone, quiet hours and fast-lane interval are checked with the pack."""
+    beat = pack / "beat.yaml"
+    beat.write_text(beat.read_text() + lines)
+    assert any(p.startswith(problem) for p in _problems(pack)), _problems(pack)
+
+
+def test_a_good_cadence_loads(pack: Path) -> None:
+    beat = pack / "beat.yaml"
+    beat.write_text(beat.read_text() + "timezone: Europe/London\nfast_lane_minutes: 5\n"
+                    "quiet_hours: {start: '23:00', end: '07:00'}\n")  # fmt: skip
+    loaded = load_beat(pack).beat
+    assert (loaded.timezone, loaded.fast_lane_minutes) == ("Europe/London", 5)

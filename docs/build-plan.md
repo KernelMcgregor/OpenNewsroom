@@ -94,7 +94,7 @@ After the probe's web flow (the web UI's item 6):
 8. Settings on step 1 of "Add a beat". Ships as two PRs: the engine, API and CLI (ADR 0052), then the web form (ADR 0053). Left over: an API to change a probe's settings, so the playback can edit them, and the confirm question for an ambiguous editorial line.
 9. Custom voice: `voice-draft` and the voice fingerprint. Ships in parts: the fingerprint in code, on the beat's row and as `voice.json` (ADR 0054); the copy guard, in the verifier (ADR 0055); `voice-draft` and its evals (ADR 0056); the probe's use of it, with its voice questions (ADR 0057); humanize anchored to the fingerprint (ADR 0058); then the paste field on step 1 (ADR 0059).
 10. Research depth and the perspective step. Ships in parts: the depth setting and the perspective step, ported from STORM, with its searches (ADR 0060); then the questions into the notes and the outline (ADR 0061); then the Research panel (ADR 0062); then the settings on step 1 (ADR 0063).
-11. Cadence and breaking: time zone, quiet hours, fast-lane interval, breaking approval. Ships in parts: breaking stories' approval, in the publish gate and on step 1 (ADR 0064); then the cadence.
+11. Cadence and breaking: time zone, quiet hours, fast-lane interval, breaking approval. Ships in parts: breaking stories' approval, in the publish gate and on step 1 (ADR 0064); the cadence in the scheduler (ADR 0065); then the cadence settings on step 1.
 
 "Update the original" waits for live stories (v1.0).
 

@@ -1,6 +1,7 @@
 """The beat's `schedule`: standard five-field cron, evaluated in UTC."""
 
 from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -61,3 +62,35 @@ def test_bad_expressions_are_refused(expr: str) -> None:
 def test_a_naive_time_is_refused() -> None:
     with pytest.raises(ValueError, match="time zone"):
         Cron.parse("* * * * *").next_after(datetime(2026, 11, 24, 18, 0))
+
+
+# --- the beat's time zone (ADR 0065) ---
+
+LONDON = ZoneInfo("Europe/London")
+NEW_YORK = ZoneInfo("America/New_York")
+
+
+def test_a_schedule_is_read_in_the_beats_time_zone() -> None:
+    nine = Cron.parse("0 9 * * *")
+    # 9:00 in New York is 14:00 UTC in winter (EST, UTC-5)...
+    winter = nine.next_after(datetime(2026, 1, 10, 12, 0, tzinfo=UTC), NEW_YORK)
+    assert winter == datetime(2026, 1, 10, 14, 0, tzinfo=UTC)
+    # ...and 13:00 UTC in summer (EDT, UTC-4).
+    summer = nine.next_after(datetime(2026, 7, 10, 12, 0, tzinfo=UTC), NEW_YORK)
+    assert summer == datetime(2026, 7, 10, 13, 0, tzinfo=UTC)
+
+
+def test_a_time_that_doesnt_exist_on_a_clock_change_is_skipped() -> None:
+    # London skips 01:00-02:00 on 29 March 2026: a 01:30 run that day doesn't happen.
+    half_one = Cron.parse("30 1 * * *")
+    after = half_one.next_after(datetime(2026, 3, 28, 12, 0, tzinfo=UTC), LONDON)
+    assert after == datetime(2026, 3, 30, 0, 30, tzinfo=UTC)  # 01:30 BST the next day
+
+
+def test_a_time_that_happens_twice_runs_once() -> None:
+    # London repeats 01:00-02:00 on 25 October 2026: a 01:30 run runs at the first one.
+    half_one = Cron.parse("30 1 * * *")
+    first = half_one.next_after(datetime(2026, 10, 24, 12, 0, tzinfo=UTC), LONDON)
+    assert first == datetime(2026, 10, 25, 0, 30, tzinfo=UTC)  # 01:30 BST
+    second = half_one.next_after(first, LONDON)
+    assert second == datetime(2026, 10, 26, 1, 30, tzinfo=UTC)  # not 01:30 GMT the same night

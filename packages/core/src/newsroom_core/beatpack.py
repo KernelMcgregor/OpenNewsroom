@@ -15,6 +15,7 @@ from pydantic import BaseModel, ValidationError
 
 from newsroom_agents.desk import STORY_TYPES as DESK_TYPES
 from newsroom_agents.style import style_section
+from newsroom_core.cadence import CadenceError, QuietHours, zone
 from newsroom_core.cron import Cron, CronError
 from newsroom_core.safeyaml import safe_load
 from newsroom_memory.entities import EntityIndex, collisions
@@ -128,6 +129,15 @@ def build_pack(root: Path, source: PackSource, problems: list[str] | None = None
             Cron.parse(beat.schedule)
         except CronError as exc:
             problems.append(f"beat.yaml: schedule: {exc}")
+        try:
+            zone(beat.timezone)
+        except CadenceError as exc:
+            problems.append(f"beat.yaml: timezone: {exc}")
+        if beat.quiet_hours is not None:
+            try:
+                QuietHours.parse(beat.quiet_hours.start, beat.quiet_hours.end)
+            except CadenceError as exc:
+                problems.append(f"beat.yaml: quiet_hours: {exc}")
     if beat is not None and beat.data_connector is not None:
         label = "beat.yaml: data_connector.dir"
         folder = _pack_path(root, beat.data_connector.dir, label, problems)

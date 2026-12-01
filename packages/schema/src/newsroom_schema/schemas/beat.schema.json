@@ -39,8 +39,30 @@
       "pattern": "^\\S+( \\S+){4}$"
     },
     "fast_lane": {
-      "description": "Poll the watchlist every 15 minutes.",
+      "description": "Poll the watchlist between full sweeps, every fast_lane_minutes.",
       "type": "boolean"
+    },
+    "fast_lane_minutes": {
+      "description": "How often the fast lane polls, in minutes (ADR 0065): 5, 15 (the default) or 30. Shorter costs more X reads.",
+      "enum": [5, 15, 30],
+      "default": 15
+    },
+    "timezone": {
+      "description": "The time zone the schedule and quiet hours are read in, an IANA name such as Europe/London (ADR 0065). UTC by default.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "default": "UTC"
+    },
+    "quiet_hours": {
+      "description": "A daily window with no sweeps, in the beat's time zone (ADR 0065); a sweep due inside it waits for its end. It may cross midnight.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "end"],
+      "properties": {
+        "start": {"type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"},
+        "end": {"type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"}
+      }
     },
     "thread_kinds": {
       "description": "Entity kinds that anchor story threads (default [event]). A candidate naming one joins that entity's thread; once the thread has a story, new stories on it are follow-ups. [] turns threads off.",
