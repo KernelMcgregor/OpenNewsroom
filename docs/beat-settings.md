@@ -87,7 +87,7 @@ sweep (full on schedule; fast lane between, if on)
 
 All on step 1, under the description, grouped, each with its default already chosen.
 
-**Never inferred.** Approval, breaking stories' approval, auto-write, humanize and budgets are never inferred from the description or answers (beat probe: safe defaults). Each starts at its safe default unless the owner sets it on step 1 or the review screen. Every other setting left at its default stays a normal probe slot: inferred from the description, and asked about if the probe is unsure.
+**Never inferred.** Approval, breaking stories' approval, auto-write, humanize, research depth and sides (ADR 0063) and budgets are never inferred from the description or answers (beat probe: safe defaults). Each starts at its safe default unless the owner sets it on step 1 or the review screen. Every other setting left at its default stays a normal probe slot: inferred from the description, and asked about if the probe is unsure.
 
 | Group | Setting | Options | Default | Lands in | New? |
 | --- | --- | --- | --- | --- | --- |

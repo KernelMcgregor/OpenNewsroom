@@ -74,8 +74,8 @@ export const EVERY: { value: string; label: string }[] = [
 ];
 
 export const DEPTHS: { value: NonNullable<StepSettings["research_depth"]>; label: string }[] = [
-  { value: "quick", label: "Quick: what the sweep found" },
-  { value: "standard", label: "Standard: one search for a second outlet" },
+  { value: "quick", label: "Quick: what the newsroom already has" },
+  { value: "standard", label: "Standard: a search for a second outlet when needed" },
   { value: "deep", label: "Deep: look from several sides first" },
 ];
 

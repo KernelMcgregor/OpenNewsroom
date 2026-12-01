@@ -269,10 +269,11 @@ def setting_lines(profile: BeatProfile) -> list[SettingLine]:
              "mostly_our_side": "mostly the sides the editorial line cares about"}[
         s.research_perspectives or "full_picture"]  # fmt: skip
     researched = {
-        "quick": "Stories are written from what the sweep found, with no extra searching.",
-        "standard": "A story with one outlet gets one search for a second.",
-        "deep": f"Each story is looked at from {sides} first, with a question for each; a "
-        "story with one outlet gets a search per question for a second.",
+        "quick": "Stories are written from what the newsroom already has, with no extra searching.",
+        "standard": "A story with only one outlet, none high trust, may get one search for a "
+        "second.",
+        "deep": f"Each story is looked at from {sides} first, with a question for each; when "
+        "a story needs a second outlet, each question can get a search.",
     }[depth]
     lines.append(SettingLine("research", researched,
                              s.research_depth is not None

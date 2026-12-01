@@ -164,7 +164,7 @@ export function BeatSettingsForm({
           <Row
             group
             label="Sides to look from"
-            help="Whatever you choose, someone a story makes a claim against is asked for their response."
+            help="Whatever you choose, the research looks for the response of anyone a story makes a claim against."
           >
             {(id) => (
               <RadioGroup

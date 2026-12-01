@@ -61,6 +61,11 @@ const SETTINGS: ProbeSetting[] = [
     sentence: "Drafts with AI tells get a line edit before checking.",
     chosen: false,
   },
+  {
+    name: "research",
+    sentence: "A story with only one outlet, none high trust, may get one search for a second.",
+    chosen: false,
+  },
   { name: "approval", sentence: "Every story waits for your approval.", chosen: false },
   { name: "publish", sentence: "Approved stories go to the site.", chosen: false },
 ];
