@@ -211,3 +211,19 @@ def test_the_cadence_is_the_owners_and_said_back() -> None:
 def test_a_bad_cadence_setting_is_refused(given: dict[str, object], problem: str) -> None:
     with pytest.raises(SettingsError, match=problem):
         apply_settings(G._mma(), Settings.model_validate(given))
+
+
+def test_a_cadence_edit_drops_the_interval_with_the_fast_lane() -> None:
+    """The owner's newer word on the cadence slot replaces the interval too (ADR 0066): never an
+    interval said or written for a lane that may not run."""
+    from newsroom_core.probe.session import _without_settings_for
+
+    chosen = Settings(fast_lane=True, fast_lane_minutes=5)
+    edited = _without_settings_for(apply_settings(G._mma(), chosen), "volume_cadence")
+    assert edited.settings is not None and edited.settings.fast_lane_minutes is None
+    off = apply_settings(G._mma(), chosen)
+    assert off.volume_cadence.value is not None
+    off.volume_cadence.value.fast_lane = False  # as a model update could leave it
+    line = {line.name: line for line in setting_lines(off)}["cadence"]
+    assert "fast lane" not in line.sentence
+    assert "fast_lane_minutes" not in pack_from_profile(off).beat

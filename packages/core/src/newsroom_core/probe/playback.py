@@ -281,7 +281,8 @@ def setting_lines(profile: BeatProfile) -> list[SettingLine]:
     parts = [f"Sweeps follow {s.timezone or 'UTC'} time"]
     if s.quiet_hours is not None:
         parts.append(f"none run from {s.quiet_hours.start} to {s.quiet_hours.end}")
-    if s.fast_lane_minutes is not None:
+    lane = profile.volume_cadence.value
+    if s.fast_lane_minutes is not None and lane is not None and lane.fast_lane:
         parts.append(f"the fast lane checks every {s.fast_lane_minutes} minutes")
     chosen_cadence = any(v is not None for v in (s.timezone, s.quiet_hours, s.fast_lane_minutes))
     lines.append(SettingLine("cadence", "; ".join(parts) + ".", chosen_cadence))

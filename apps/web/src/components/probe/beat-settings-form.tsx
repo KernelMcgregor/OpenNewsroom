@@ -255,6 +255,9 @@ export function BeatSettingsForm({
                 aria-describedby={`${id}-help`}
                 value={settings.timezone ?? ""}
                 maxLength={64}
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
                 placeholder="UTC"
                 onChange={(event) => set("timezone", event.target.value)}
                 disabled={disabled}
@@ -289,13 +292,14 @@ export function BeatSettingsForm({
           disabled={disabled}
         />
         {settings.quiet_hours ? (
-          <Row label="From and to" help="It may run past midnight, like 23:00 to 07:00.">
+          <Row label="From and to" help="It may run past midnight: from late evening to morning.">
             {(id) => (
               <div className="flex items-center gap-2">
                 <Input
                   id={id}
                   type="time"
                   aria-label="Quiet from"
+                  aria-describedby={`${id}-help`}
                   value={settings.quiet_hours?.start ?? ""}
                   onChange={(event) =>
                     set("quiet_hours", {
@@ -309,6 +313,7 @@ export function BeatSettingsForm({
                 <Input
                   type="time"
                   aria-label="Quiet until"
+                  aria-describedby={`${id}-help`}
                   value={settings.quiet_hours?.end ?? ""}
                   onChange={(event) =>
                     set("quiet_hours", {

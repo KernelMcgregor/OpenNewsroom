@@ -102,6 +102,7 @@ All on step 1, under the description, grouped, each with its default already cho
 | Research | Single-source briefs | Off, on | Off | `beat.yaml` | Exists |
 | Writing | Auto-write | On, off | On | `beat.yaml` `writing.auto_write` | New |
 | Cadence | Sweep every | 1, 3, 6, 12 hours, or a cron | 3 hours | `schedule` | Exists |
+| Cadence | Time zone | An IANA name | UTC | `beat.yaml` `timezone` | New |
 | Cadence | Quiet hours | None, or a window | None | `beat.yaml` `quiet_hours` | New |
 | Cadence | Stories per day | 1 to 50 | 6 | `max_stories_per_day` | Exists |
 | Stories | New facts on a covered story | Follow-up story, update the original | Follow-up | `beat.yaml` `on_new_facts` | New (update is v1.0) |
