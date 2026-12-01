@@ -269,7 +269,8 @@ def test_values_the_settings_cant_hold_are_kept_as_written(library: BeatLibrary)
         library, "city-hall", _with(shown.settings, auto_write=False), LATER + timedelta(hours=1)
     )
     pack = library.get("city-hall")
-    assert pack.beat.max_stories_per_day == 80 and long_line.strip() in pack.style
+    assert pack.beat.max_stories_per_day == 80
+    assert style_section(pack.style, "Editorial line") == style_section(style, "Editorial line")
 
 
 def test_a_save_racing_another_is_refused_at_the_database(library: BeatLibrary) -> None:
@@ -321,3 +322,17 @@ def test_a_change_runs_the_beats_data_check(library: BeatLibrary) -> None:
 
     with pytest.raises(BeatPackError, match="votes"):
         change(library, "city-hall", _with(current, auto_write=False), LATER)
+
+
+def test_overlay_clearing_nothing_is_a_no_op_and_a_given_interval_is_checked(
+    library: BeatLibrary,
+) -> None:
+    current = view(library, "city-hall").settings
+    assert current.quiet_hours is None
+    assert overlay(current, {"quiet_hours": None}) == current  # `--quiet off` with none set
+    off = overlay(current, {"fast_lane": False})
+    # An interval given with the lane off is the owner's word: refused, never dropped silently.
+    chosen = overlay(off, {"fast_lane_minutes": 5, "schedule": "0 */6 * * *"})
+    assert chosen.fast_lane_minutes == 5
+    with pytest.raises(SettingsError, match="turn the fast lane on"):
+        change(library, "city-hall", chosen, LATER)

@@ -68,7 +68,10 @@ def change(
 ) -> BeatSettings:
     """Save `chosen`, every setting of the beat, over what it has. Raises SettingsError or
     BeatPackError, storing nothing, if a check fails; StaleBeat if the beat was saved after
-    `updated`, the time its settings were read, or while this change was being made."""
+    `updated`, the time its settings were read, or while this change was being made.
+
+    Pass `updated` from the `view` the change was made on: without it, only a save landing
+    during this call is caught, not one since the settings were shown."""
     if chosen.voice_samples is not None:
         raise SettingsError(["voice_samples: a custom voice from samples can't be changed here "
                              "yet; pick a preset, or edit the beat's style.md"])  # fmt: skip
