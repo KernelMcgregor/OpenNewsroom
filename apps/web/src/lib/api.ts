@@ -5,6 +5,7 @@
 import type {
   Approval,
   Beat,
+  BeatDetailsPage,
   BeatSettingsPage,
   ConnectionCheck,
   HandDraft,
@@ -203,6 +204,23 @@ export function saveBeatSettings(
   return call(`/api/beats/${encodeURIComponent(slug)}/settings`, {
     method: "POST",
     body: JSON.stringify({ settings, updated }),
+  });
+}
+
+/** The rest of a beat: name, description, news.md, sources, entities, budgets (ADR 0067). */
+export function getBeatDetails(slug: string): Promise<BeatDetailsPage> {
+  return call(`/api/beats/${encodeURIComponent(slug)}/details`);
+}
+
+/** Save the rest of a beat whole; `updated` as read, like the settings (409 if stale). */
+export function saveBeatDetails(
+  slug: string,
+  details: Omit<BeatDetailsPage, "beat" | "updated" | "news_changed">,
+  updated: string,
+): Promise<BeatDetailsPage> {
+  return call(`/api/beats/${encodeURIComponent(slug)}/details`, {
+    method: "POST",
+    body: JSON.stringify({ ...details, updated }),
   });
 }
 
