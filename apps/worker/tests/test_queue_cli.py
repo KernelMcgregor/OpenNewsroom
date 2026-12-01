@@ -361,3 +361,28 @@ def test_voices_list(capsys: pytest.CaptureFixture[str]) -> None:
     code, out = cli(["voices", "list"], capsys)
     assert code == 0 and "columnist: Columnist (first person, labelled Opinion)" in out
     assert "wire: Wire (third person, no label)" in out
+
+
+def test_show_prints_the_perspective_questions(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from datetime import UTC, datetime
+
+    from newsroom_core.home import open_home
+    from newsroom_memory.research import ResearchStore
+
+    answers = {"desk.decide": [C.PITCH], "writer.write": [C.STORY], "research.notes": [C.NOTES],
+               "outline": [C.OUTLINE]}  # fmt: skip
+    root, story_id = queue_one(tmp_path, answers)
+    store = ResearchStore(open_home(root).engine)
+    kept = store.get(story_id)
+    assert kept is not None and kept.notes is not None
+    asked = [{"question": "When is the vote?", "answered": True},
+             {"question": "Why was it moved?", "answered": False}]  # fmt: skip
+    store.save(story_id, datetime.now(UTC), notes={**kept.notes, "questions": asked},
+               outline=kept.outline)  # fmt: skip
+    code, out = cli(["queue", "show", story_id, "--home", str(root), "--beats-dir",
+                     str(REPO / "beats")], capsys)  # fmt: skip
+    assert code == 0
+    assert "question (answered by the sources): When is the vote?" in out
+    assert "question (open): Why was it moved?" in out

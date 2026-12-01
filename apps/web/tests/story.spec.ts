@@ -125,6 +125,11 @@ test("the Research panel shows what each source gave and the outline", async ({ 
     "“The full council vote on the transit budget moves to March 12.”",
   );
   await expect(research).toContainText("votes 5521, @CityCouncil"); // a point's sources, named
+  // The perspective step's questions (ADRs 0060, 0061), each answered or open.
+  const asked = research.getByRole("listitem").filter({ hasText: "Why was the full council" });
+  await expect(asked).toContainText("Open");
+  const answered = research.getByRole("listitem").filter({ hasText: "What has the mayor said" });
+  await expect(answered).toContainText("Answered by the sources");
   // A quote its source doesn't hold is listed as unchecked text, never as a quote.
   await expect(research).toContainText("Not found in its source");
   await expect(research).toContainText("Riders won this round.");

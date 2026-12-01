@@ -81,6 +81,17 @@ class Event(BaseModel):
     note: dict[str, Any]
 
 
+class NotedQuestion(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    question: str
+    """
+    Model output about scraped text: show as plain text only
+    """
+    answered: bool
+
+
 class Takeaway(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -497,6 +508,10 @@ class ResearchNotes(BaseModel):
     corroboration_tried: bool | None
     """
     Whether corroboration looked for another outlet; null for notes kept before this was recorded
+    """
+    questions: list[NotedQuestion]
+    """
+    The perspective step's questions at research depth Deep, and whether the sources answer each (ADRs 0060, 0061); empty otherwise
     """
 
 

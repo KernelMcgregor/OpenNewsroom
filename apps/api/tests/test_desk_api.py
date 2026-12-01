@@ -432,3 +432,24 @@ def test_the_voice_presets_are_listed(client: TestClient) -> None:
     columnist = next(v for v in voices if v["slug"] == "columnist")
     assert columnist["point_of_view"] == "first" and columnist["opinion"] == "opinion"
     assert columnist["example"] and len(columnist["version"]) == 12
+
+
+def test_the_research_carries_the_perspective_questions(tmp_path: Path) -> None:
+    """ADRs 0060, 0061: the questions a Deep story was researched with, and whether its
+    sources answer each; notes kept before them read as none."""
+    from newsroom_memory.research import ResearchStore
+
+    answers = {"desk.decide": [C.PITCH], "writer.write": [C.STORY], "research.notes": [C.NOTES],
+               "outline": [C.OUTLINE]}  # fmt: skip
+    home = _home(tmp_path, answers)
+    client = TestClient(create_app(home, BEATS, hosts=TEST_HOSTS))
+    story_id = _only(client)["id"]
+    assert client.get(f"/api/stories/{story_id}").json()["research"]["notes"]["questions"] == []
+    store = ResearchStore(home.engine)
+    kept = store.get(story_id)
+    assert kept is not None and kept.notes is not None
+    asked = [{"question": "When is the vote?", "answered": True},
+             {"question": "Why was it moved?", "answered": False}]  # fmt: skip
+    store.save(story_id, NOW, notes={**kept.notes, "questions": asked}, outline=kept.outline)
+    notes = client.get(f"/api/stories/{story_id}").json()["research"]["notes"]
+    assert notes["questions"] == asked

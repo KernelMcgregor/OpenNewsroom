@@ -763,7 +763,8 @@ def _read_research(research: ResearchStore, store: EvidenceStore, story_id: str)
     # Only the known keys, with defaults for notes kept before a key existed: one odd row never
     # costs the whole story page.
     defaults: dict[str, Any] = {"sources": [], "summary": "", "dropped_quotes": [],
-                                "corroborated": [], "corroboration_tried": None}  # fmt: skip
+                                "corroborated": [], "corroboration_tried": None,
+                                "questions": []}  # fmt: skip
     notes = None if kept.notes is None else {k: kept.notes.get(k, v) for k, v in defaults.items()}
     ids: list[str] = [s["id"] for s in (notes or defaults)["sources"]]
     ids += (notes or defaults)["corroborated"]

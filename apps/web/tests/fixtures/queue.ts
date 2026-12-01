@@ -108,6 +108,10 @@ export const DETAILS: Record<string, StoryDetail> = {
         dropped_quotes: ["Riders won this round."],
         corroborated: ["ev_ledger"],
         corroboration_tried: true,
+        questions: [
+          { question: "Why was the full council vote moved to March 12?", answered: false },
+          { question: "What has the mayor said about the delay?", answered: true },
+        ],
       },
       outline: {
         lede: "The full council vote on the transit budget moves to March 12.",
