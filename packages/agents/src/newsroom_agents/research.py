@@ -34,13 +34,21 @@ class SourceNotes:
 
 
 @dataclass(frozen=True)
+class QuestionNote:
+    question: str  # a perspective step's question (ADR 0060)
+    answered: bool  # whether the story's sources answer it
+
+
+@dataclass(frozen=True)
 class ResearchNotes:
     sources: tuple[SourceNotes, ...]
     summary: str
     dropped_quotes: tuple[str, ...] = ()  # quotes the model gave that its source doesn't hold
+    questions: tuple[QuestionNote, ...] = ()  # what the story should answer, and if it can
 
     def render(self) -> str:
-        """As the outline and the writer read them."""
+        """As the outline and the writer read them: never the questions, which reach only the
+        outline, with their answer state (`asked`), so the writer can't guess at an open one."""
         lines = []
         for s in self.sources:
             lines.append(f"From {s.id}:")
@@ -48,6 +56,12 @@ class ResearchNotes:
                 quotes = "".join(f' Quote: "{q}"' for q in t.quotes)
                 lines.append(f"- {t.fact}{quotes}")
         return "\n".join([*lines, "", f"Summary: {self.summary}"])
+
+    def asked(self) -> tuple[str, ...]:
+        """The perspective step's questions, each with whether the sources answer it: the
+        outline's questions once the notes are written (ADR 0061)."""
+        return tuple(f"{q.question} ({'the sources answer it' if q.answered else 'open'})"
+                     for q in self.questions)  # fmt: skip
 
     def to_json(self) -> dict[str, Any]:
         """As stored: plain JSON, lists for tuples."""
@@ -63,7 +77,9 @@ class ResearchNotes:
             )
             for s in data["sources"]
         )
-        return cls(sources, data["summary"], tuple(data.get("dropped_quotes", ())))
+        questions = tuple(QuestionNote(str(q["question"]), bool(q["answered"]))
+                          for q in data.get("questions", ()))  # fmt: skip
+        return cls(sources, data["summary"], tuple(data.get("dropped_quotes", ())), questions)
 
 
 class Researcher:
@@ -75,12 +91,13 @@ class Researcher:
         ids = [e.id for e in brief.evidence] + [r.via for r in brief.records]
         if not ids:
             raise ValueError("research notes need material to read")
+        asked = (Untrusted("questions", numbered(brief.questions)),) if brief.questions else ()
         task = ModelTask(
             name="research.notes",
             system=self._prompt.system,
             request=self._prompt.fill(beat=brief.beat, story_type=brief.story_type),
-            data=(Untrusted("angle", brief.angle), *brief_material(brief)),
-            schema=_schema(ids),
+            data=(Untrusted("angle", brief.angle), *asked, *brief_material(brief)),
+            schema=_schema(ids, len(brief.questions)),
         )
         out = self._model.complete(task).output
         texts = {e.id: e.item.text for e in brief.evidence}
@@ -97,10 +114,18 @@ class Researcher:
                 dropped += [q for q in t["quotes"] if q not in kept]
                 takeaways.append(Takeaway(t["fact"], kept))
             sources.append(SourceNotes(source["id"], tuple(takeaways)))
-        return ResearchNotes(tuple(sources), out["summary"], tuple(dropped))
+        answered = set(out.get("answered", []))
+        questions = tuple(QuestionNote(q, i in answered)
+                          for i, q in enumerate(brief.questions, 1))  # fmt: skip
+        return ResearchNotes(tuple(sources), out["summary"], tuple(dropped), questions)
 
 
-def _schema(ids: list[str]) -> dict[str, Any]:
+def numbered(questions: tuple[str, ...]) -> str:
+    """The questions as the notes and the outline read them."""
+    return "\n".join(f"{i}. {q}" for i, q in enumerate(questions, 1))
+
+
+def _schema(ids: list[str], questions: int = 0) -> dict[str, Any]:
     takeaway = {
         "type": "object",
         "additionalProperties": False,
@@ -114,7 +139,7 @@ def _schema(ids: list[str]) -> dict[str, Any]:
             },
         },
     }
-    return {
+    schema: dict[str, Any] = {
         "type": "object",
         "additionalProperties": False,
         "required": ["sources", "summary"],
@@ -140,3 +165,11 @@ def _schema(ids: list[str]) -> dict[str, Any]:
             "summary": {"type": "string", "minLength": 1, "maxLength": 600},
         },
     }
+    if questions:  # which of the perspective step's questions the sources answer, by number
+        schema["required"].append("answered")
+        schema["properties"]["answered"] = {
+            "type": "array",
+            "uniqueItems": True,
+            "items": {"type": "integer", "minimum": 1, "maximum": questions},
+        }
+    return schema

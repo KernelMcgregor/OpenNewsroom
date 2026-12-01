@@ -123,3 +123,46 @@ def test_notes_are_plain_json() -> None:
 def test_notes_round_trip_from_storage() -> None:
     result, _ = notes(NOTES)
     assert ResearchNotes.from_json({**result.to_json(), "corroborated": []}) == result
+
+
+# --- the perspective step's questions (ADR 0061) ---
+
+QUESTIONS = ("When is the vote?", "Why was it moved?")
+
+
+def _with_questions(answered: list[int]) -> tuple[ResearchNotes, ScriptedModel]:
+    model = ScriptedModel({"research.notes": [{**NOTES, "answered": answered}]})
+    notes = Researcher(model, load_prompt("research-notes")).notes(
+        replace(BRIEF, questions=QUESTIONS)
+    )
+    return notes, model
+
+
+def test_the_notes_say_which_questions_the_sources_answer() -> None:
+    notes, model = _with_questions([1])
+    [task] = model.tasks
+    [asked] = [d for d in task.data if d.id == "questions"]
+    assert asked.text == "1. When is the vote?\n2. Why was it moved?"
+    assert [(q.question, q.answered) for q in notes.questions] == [
+        ("When is the vote?", True), ("Why was it moved?", False)]  # fmt: skip
+    assert notes.asked() == ("When is the vote? (the sources answer it)",
+                             "Why was it moved? (open)")  # fmt: skip
+    # The writer reads render(): never the questions, so it can't guess at an open one.
+    assert "Why was it moved" not in notes.render()
+    assert ResearchNotes.from_json(notes.to_json()) == notes  # stored and read back
+
+
+@pytest.mark.parametrize("answered", [[3], [0], [1, 1]])
+def test_a_question_number_that_doesnt_exist_is_refused(answered: list[int]) -> None:
+    with pytest.raises(ModelError, match="schema"):
+        _with_questions(answered)
+
+
+def test_without_questions_the_notes_ask_nothing_about_them() -> None:
+    model = ScriptedModel({"research.notes": [NOTES]})
+    notes = Researcher(model, load_prompt("research-notes")).notes(BRIEF)
+    assert notes.questions == () and "answered" not in model.tasks[0].schema["properties"]
+    assert not any(d.id == "questions" for d in model.tasks[0].data)
+    with pytest.raises(ModelError, match="schema"):  # no questions, no answered field
+        Researcher(ScriptedModel({"research.notes": [{**NOTES, "answered": [1]}]}),
+                   load_prompt("research-notes")).notes(BRIEF)  # fmt: skip

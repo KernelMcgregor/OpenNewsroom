@@ -102,3 +102,18 @@ def test_an_outline_round_trips_and_a_bad_one_is_refused() -> None:
                 {"lede": "x", "points": "nope"}):  # fmt: skip
         with pytest.raises(ValueError):
             Outline.from_json(bad)
+
+
+def test_the_questions_reach_the_outline_as_data_with_their_answer_state() -> None:
+    """ADR 0061: what the story should answer, and whether its sources do, never instructions."""
+    asked = ("When is the vote? (the sources answer it)", "Why was it moved? (open)")
+    _, model = outline(ANSWER, replace(BRIEF, questions=asked))
+    [task] = model.tasks
+    [block] = [d for d in task.data if d.id == "questions"]
+    assert block.text == "1. When is the vote? (the sources answer it)\n2. Why was it moved? (open)"
+    assert "Why was it moved" not in task.system + task.request
+
+
+def test_without_questions_the_outline_has_no_questions_block() -> None:
+    _, model = outline(ANSWER)
+    assert not any(d.id == "questions" for d in model.tasks[0].data)

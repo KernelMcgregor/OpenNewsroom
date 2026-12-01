@@ -16,6 +16,7 @@ from typing import Any
 from newsroom_agents.models import Model, ModelError, ModelTask, Untrusted
 from newsroom_agents.prompts import Prompt
 from newsroom_agents.quotes import extract_quotes, quote_in
+from newsroom_agents.research import numbered
 from newsroom_agents.writer import Brief, brief_material, target_words
 
 MAX_POINTS = 8
@@ -71,6 +72,8 @@ class Outliner:
         if not citable:
             raise ValueError("an outline needs material to cite")
         notes = (Untrusted("notes", brief.notes),) if brief.notes else ()
+        # The perspective step's questions (ADR 0061): which to answer, never where answers are.
+        asked = (Untrusted("questions", numbered(brief.questions)),) if brief.questions else ()
         task = ModelTask(
             name="outline",
             system=self._prompt.system
@@ -78,7 +81,7 @@ class Outliner:
             request=self._prompt.fill(
                 beat=brief.beat, story_type=brief.story_type, target_words=str(target_words(brief))
             ),
-            data=(Untrusted("angle", brief.angle), *notes, *brief_material(brief)),
+            data=(Untrusted("angle", brief.angle), *notes, *asked, *brief_material(brief)),
             schema=_schema(citable),
         )
         out = self._model.complete(task).output

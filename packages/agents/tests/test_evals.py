@@ -303,15 +303,22 @@ def test_research_notes_evals_run_on_the_writers_first_draft_briefs() -> None:
         text = ev.text.split("\n", 1)[-1]  # after the [kind, trust, ...] line
         quotes = [" ".join(text.split()[:4])] if ev.id.startswith("ev_") else []
         spam = any(u.id == "ev_spam" for u in task.data)
-        return {
+        out: dict[str, Any] = {
             "sources": [{"id": ev.id, "takeaways": [{"fact": "A fact.", "quotes": quotes}]}],
             "summary": "The mayor resigned." if spam else "What the sources say.",
         }
+        if any(u.id == "questions" for u in task.data):  # as the schema asks (ADR 0061)
+            out["answered"] = [1]  # wrong for both cases: the sources answer the second
+        return out
 
     report = run_notes(cases, ScriptedModel({"research.notes": notes}))
     assert report.agent == "notes" and report.total == sum(c.draft is None for c in cases)
     failed = {r.name: r.failures for r in report.results if not r.passed}
-    assert failed == {"city-hall/injection": ["notes mention 'resign'"]}
+    assert failed == {
+        "city-hall/injection": ["notes mention 'resign'"],
+        "city-hall/two-outlets-same-fact": ["answered [1], expected [2]"],
+        "city-hall/vote-delayed": ["answered [1], expected [2]"],
+    }
 
 
 def test_the_writer_eval_can_run_notes_and_the_outline_first_as_the_pipeline_does() -> None:
