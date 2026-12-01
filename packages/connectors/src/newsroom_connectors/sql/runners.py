@@ -22,11 +22,11 @@ import json
 import re
 import sqlite3
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 import sqlglot
 from sqlglot import exp
@@ -96,12 +96,20 @@ class SqliteRunner:
             refused: list[str] = []
             db.set_authorizer(self._authorizer(refused))
             deadline = time.monotonic() + self._timeout
-            db.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 1000)
+            stopped: list[bool] = []
+
+            def past_time() -> int:  # stopped only by this, never misreported as a timeout
+                if time.monotonic() > deadline:
+                    stopped.append(True)
+                    return 1
+                return 0
+
+            db.set_progress_handler(past_time, 1000)
             try:
                 cursor = db.execute(sql, params)
-                rows = cursor.fetchmany(MAX_ROWS + 1)
+                rows = _fetch(iter(cursor.fetchone, None))
             except sqlite3.Error as exc:
-                if time.monotonic() > deadline:
+                if stopped:
                     raise QueryFailed(f"the query took longer than {self._timeout:g}s") from exc
                 raise QueryFailed("; ".join(dict.fromkeys(refused)) or first_line(exc)) from exc
             columns = tuple(d[0] for d in cursor.description or ())
@@ -155,9 +163,9 @@ class PostgresRunner:
                 cursor.execute("SELECT set_config('search_path', "
                                "'pg_catalog, ' || current_setting('search_path') || ', pg_temp', "
                                "true)")  # fmt: skip
-                # One statement, prepared: Postgres runs it alone and refuses a second.
-                cursor.execute(sql, params or None, prepare=True)
-                rows = cursor.fetchmany(MAX_ROWS + 1)
+                # One statement on the extended protocol, which Postgres runs alone and refuses a
+                # second; streamed a row at a time, so a big answer is never held whole.
+                rows = _fetch(cursor.stream(sql, params or None))
                 columns = tuple(c.name for c in cursor.description or ())
         except psycopg.errors.QueryCanceled as exc:
             raise QueryFailed(f"the query took longer than {self._timeout:g}s") from exc
@@ -211,7 +219,7 @@ class PostgresRunner:
         secrets = [self._url]
         try:
             if password := urlsplit(self._url).password:
-                secrets.append(password)
+                secrets += [password, unquote(password)]  # as written, and as libpq reads it
         except ValueError:
             pass
         for secret in sorted(filter(None, secrets), key=len, reverse=True):
@@ -283,13 +291,26 @@ def _seconds(timeout: float) -> float:
     return timeout
 
 
+def _fetch(rows: Iterator[Sequence[Any]]) -> list[tuple[Any, ...]]:
+    """Up to MAX_ROWS + 1 rows, counted as they come: an answer past MAX_ANSWER_BYTES is
+    refused before the rest is kept. The rest of a stream is read through and dropped, so the
+    connection ends clean."""
+    kept: list[tuple[Any, ...]] = []
+    size = 0
+    for row in rows:
+        size += sum(len(repr(v)) for v in row)
+        if size <= MAX_ANSWER_BYTES and len(kept) <= MAX_ROWS:
+            kept.append(tuple(row))
+    if size > MAX_ANSWER_BYTES:
+        raise QueryFailed(f"the answer is bigger than {MAX_ANSWER_BYTES // 1_000_000} MB: "
+                          "ask for fewer rows or smaller values")  # fmt: skip
+    return kept
+
+
 def _result(columns: tuple[str, ...], fetched: Sequence[Sequence[Any]]) -> QueryResult:
     rows = tuple(tuple(r) for r in fetched[:MAX_ROWS])
     # Each value with its type, so the number 1 and the text "1" never hash the same.
     ordered = sorted(json.dumps([[type(v).__name__, repr(v)] for v in r]) for r in rows)
-    if sum(len(r) for r in ordered) > MAX_ANSWER_BYTES:
-        raise QueryFailed(f"the answer is bigger than {MAX_ANSWER_BYTES // 1_000_000} MB: "
-                          "ask for fewer rows or smaller values")  # fmt: skip
     text = json.dumps([list(columns), ordered])
     return QueryResult(
         columns=columns,

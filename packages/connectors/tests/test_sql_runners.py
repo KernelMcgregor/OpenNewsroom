@@ -330,3 +330,31 @@ def test_a_quoted_password_never_comes_back_in_part() -> None:
     with pytest.raises(QueryFailed) as failed:
         runner.run(check_query("SELECT 1", "postgres"))
     assert "a b c" not in str(failed.value) and "b c" not in str(failed.value)
+
+
+def test_an_answer_too_big_in_all_is_refused_as_it_comes(fighters: Path) -> None:
+    """200 rows of 100 KB each would be 20 MB: refused while fetching, not after."""
+    query = check_query("SELECT printf('%.*c', 100000, 'x') FROM fighters", "sqlite")
+    with pytest.raises(QueryFailed, match="bigger than"):
+        SqliteRunner(fighters).run(query)
+
+
+def test_a_refusal_after_the_time_limit_is_still_called_a_refusal(fighters: Path) -> None:
+    import time
+
+    slow = SqliteRunner(fighters, timeout_seconds=0.05, readable=lambda t, c: c != "email")
+
+    def blocked(table: str, column: str) -> bool:
+        time.sleep(0.1)  # the deadline passes during the check itself
+        return column != "email"
+
+    slow._readable = blocked
+    with pytest.raises(QueryFailed, match="email can't be read"):
+        slow.run(check_query("SELECT email FROM fighters", "sqlite"))
+
+
+def test_a_percent_encoded_password_never_comes_back_decoded() -> None:
+    runner = PostgresRunner("postgress://bob:p%40ss%2Fword@localhost/db")
+    with pytest.raises(QueryFailed) as failed:
+        runner.run(check_query("SELECT 1", "postgres"))
+    assert "p@ss/word" not in str(failed.value) and "p%40ss" not in str(failed.value)
