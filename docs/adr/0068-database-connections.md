@@ -3,7 +3,7 @@
 Date: 2026-12-01
 
 ## Status
-Accepted. Step 2 of `docs/memory.md`'s build order. Built so far: the SQL checker. The read-only runners, the connection and its secrets with `newsroom connect`, the API and the Connections section on Settings come in later PRs that amend this ADR. Amends ADR 0005: connections are added to the engine and belong to the newsroom, not to a beat pack.
+Accepted. Step 2 of `docs/memory.md`'s build order. Built so far: the SQL checker, then the read-only runners. The connection and its secrets with `newsroom connect`, the API and the Connections section on Settings come in later PRs that amend this ADR. Amends ADR 0005: connections are added to the engine and belong to the newsroom, not to a beat pack.
 
 ## Context
 `docs/memory.md` (Part 3) connects the owner's own SQLite or Postgres database once for the whole newsroom, and lets agents read it with SQL to research and check claims. The owner's data must never be written to, and a model writes the queries, so "read-only" can't rest on a prompt.
@@ -27,9 +27,19 @@ Accepted. Step 2 of `docs/memory.md`'s build order. Built so far: the SQL checke
 - **It can't be argued out of its limits.** The row cap asked for must be 1 to 200; a query nested past what the parser can walk is refused, not a crash.
 - **Every problem at once**, in plain words, so the SQL writer's one retry (Part 4) has all of them.
 
+## The runners
+`newsroom_connectors.sql.runners`: where a checked query meets the owner's database.
+- **The checker is never optional.** `run` checks every query again, whatever the caller hands it. A read-only transaction doesn't stop everything: Postgres allows `COPY … TO PROGRAM` in one, which a superuser login could use. Under the checker, each database refuses to write on its own; the tests prove each lock alone, with SQL the checker never saw.
+- **SQLite** (`SqliteRunner`) opens the file as `file:…?mode=ro` (a missing file is never created), sets `PRAGMA query_only`, and installs an authorizer that allows only reads, functions and recursive WITHs, so a write, `ATTACH`, `PRAGMA` or a schema change is denied inside the engine. The authorizer takes `readable(table, column)`, the backstop for a beat's allow-list (step 3), asked with an empty column when a query touches a table without reading a column (`SELECT count(*) FROM t`), so a hidden table can't even be counted. A progress handler stops a query past its time limit (10 seconds by default, at most 600), and a locked database is waited on only that long, not SQLite's default five seconds.
+- **Postgres** (`PostgresRunner`) runs each query in its own transaction: `SET TRANSACTION READ ONLY`, `SET LOCAL statement_timeout` (at least 1 ms: 0 would mean none), `SET LOCAL standard_conforming_strings = on`, pg_catalog first on the search path (so a built-in name can't reach the database's own function of that name) and pg_temp last, then the query as one statement on the extended protocol, which Postgres runs alone and refuses more (`COMMIT; DELETE …` can't leave the transaction), streamed a row at a time. Parameters are bound, never pasted in, and every other `%` (a modulo, a LIKE pattern) is kept as itself. A dropped network can't hang a query past its time: the connection uses TCP keepalives. psycopg is an optional extra (`newsroom-connectors[postgres]`), imported only when a Postgres connection is used; it was already the memory package's Postgres driver.
+- **`write_access()`** says why a login could write, for Test connection: a superuser, a login that can create roles or databases, tables it can change through any of its roles or PUBLIC (owned, or with insert, update, delete, truncate or trigger, column grants included), sequences it can move, schemas or a database it can create in (every login can create in `public` on Postgres 14 and older unless that's revoked), or membership of `pg_write_all_data`, `pg_write_server_files` or `pg_execute_server_program`.
+- **Answers can't exhaust memory.** SQLite refuses to build any one value over 1 MB (`printf` could otherwise make hundreds of megabytes before the time limit is next checked), and an answer over 5 MB in all is refused on either database, counted while the rows arrive, so no more than one row past the cap is ever held; Postgres has no per-value limit, so a big value there is bounded only by the statement timeout before the answer cap catches it.
+- **Answers** are capped at 200 rows, say whether they were cut, and carry a sha256 of the columns and rows as read, in a fixed order (a query without ORDER BY may return the same rows in another order), each value with its type (the number 1 and the text "1" never hash the same), so a later re-run (the publish gate, step 5) can tell the data changed. A cut answer's rows can differ between runs, so step 5 compares only whole answers.
+- **Errors** are the database's own first line, with the connection's address and password taken out: libpq repeats a mistyped address whole.
+
 ## Left to the next steps
-- The runners (next PR): Postgres sessions set `standard_conforming_strings = on`, `statement_timeout` and a read-only transaction, and send one statement on the extended protocol.
-- The beat's allow-list (step 3) must refuse system catalogs (`sqlite_master`, `pg_catalog`, `information_schema`), which the checker lets through as reads, and resolve a bare table name to its schema rather than trust the session's `search_path`.
+- The beat's allow-list (step 3) must hold in the checker, before a query runs: Postgres has no read authorizer like SQLite's, and a failed query's error can quote a value it read (a failed cast does).
+- The beat's allow-list (step 3) must also refuse system catalogs (`sqlite_master`, `pg_catalog`, `information_schema`), which the checker lets through as reads, and resolve a bare table name to its schema rather than trust the session's `search_path`.
 
 ## Consequences
 - The checker refuses some harmless SQL (an unknown but pure function). The list grows only with a test that the function only computes.

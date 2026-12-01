@@ -124,7 +124,7 @@ def _checked(sql: str, dialect: Dialect, limit: int) -> CheckedQuery:
     try:
         statements = [s for s in sqlglot.parse(sql, read=dialect) if s is not None]
     except SqlglotError as exc:
-        raise UnsafeQuery([f"can't read this as SQL ({_first_line(exc)})"]) from exc
+        raise UnsafeQuery([f"can't read this as SQL ({first_line(exc)})"]) from exc
     if len(statements) != 1:
         raise UnsafeQuery([f"one statement only, not {len(statements)}"])
     root = statements[0]
@@ -203,7 +203,7 @@ def _tables(root: exp.Query, dialect: Dialect) -> frozenset[str]:
         resolved = [src for scope in traverse_scope(root) for src in scope.sources.values()
                     if isinstance(src, exp.Table)]  # fmt: skip
     except SqlglotError as exc:
-        raise UnsafeQuery([f"can't tell which tables this reads ({_first_line(exc)})"]) from exc
+        raise UnsafeQuery([f"can't tell which tables this reads ({first_line(exc)})"]) from exc
     own = {cte.alias_or_name.lower() for cte in root.find_all(exp.CTE)}
     named = [t for t in root.find_all(exp.Table) if t.name.lower() not in own]
     return frozenset(_qualified(t, dialect) for t in [*resolved, *named] if t.name)
@@ -220,5 +220,7 @@ def _identifier(part: exp.Identifier, dialect: Dialect) -> str:
     return part.name if part.quoted and dialect == "postgres" else part.name.lower()
 
 
-def _first_line(exc: Exception) -> str:
-    return str(exc).splitlines()[0][:120] if str(exc) else type(exc).__name__
+def first_line(exc: Exception, limit: int = 300) -> str:
+    """An error's first line, for a message the agent or the owner reads."""
+    text = str(exc).strip()
+    return text.splitlines()[0][:limit] if text else type(exc).__name__
