@@ -547,6 +547,135 @@ class BeatSettingsChange(BaseModel):
     """
 
 
+class XWatchlistItem(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    handle: Annotated[str, Field(pattern="^@[A-Za-z0-9_]{1,15}$")]
+    trust: Literal["high", "medium", "low"]
+
+
+class RssItem(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    url: Annotated[str, Field(pattern="^https?://\\S+$")]
+    trust: Literal["high", "medium", "low"]
+    full_text: bool | None = True
+    """
+    Read each new item's article page on the feed's own site for its full text (ADR 0025). False keeps only the feed's headline and summary.
+    """
+
+
+class BeatSources(BaseModel):
+    """
+    The parts of a beat's sources.yaml the beat settings page edits (ADR 0067), copied from sources.schema.json; a test fails if they drift. Recorded posts and document folders are files, kept by the engine.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    x_watchlist: list[XWatchlistItem] | None = None
+    rss: list[RssItem] | None = None
+    search_seeds: list[Annotated[str, StringConstraints(min_length=1)]] | None = None
+
+
+class BeatEntity(BaseModel):
+    """
+    An entity as the beat settings page edits it (ADR 0067): entities.schema.json's Entity, copied; a test fails if they drift. data_key, its link to a fact row, travels with it, so renaming an entity keeps the link.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Annotated[str, Field(pattern="^[a-z]+/[a-z0-9][a-z0-9-]*$")]
+    """
+    kind/slug, e.g. person/maria-alvarez.
+    """
+    name: Annotated[str, Field(min_length=1)]
+    aliases: list[Annotated[str, StringConstraints(min_length=1)]] | None = None
+    x_handles: list[Annotated[str, StringConstraints(pattern=r"^@[A-Za-z0-9_]{1,15}$")]] | None = (
+        None
+    )
+    data_key: int | str | None = None
+    """
+    Row id of this entity in the fact source.
+    """
+
+
+class BeatBudget(BaseModel):
+    """
+    A beat's daily budgets (beat.schema.json's budget, copied; a test fails if they drift).
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    x_reads_per_day: Annotated[int, Field(ge=0)]
+    llm_usd_per_day: Annotated[float, Field(ge=0.0)]
+    searches_per_day: Annotated[int | None, Field(ge=0)] = None
+    """
+    Web searches a day (full sweeps run each search seed). Unset or 0: no web search.
+    """
+
+
+class BeatDetailsPage(BaseModel):
+    """
+    GET and POST /api/beats/{slug}/details (ADR 0067): the rest of a beat, as its files hold it.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    beat: str
+    """
+    The beat's slug
+    """
+    name: str
+    """
+    How the desk shows the beat
+    """
+    description: str
+    news: str
+    """
+    news.md: scope, out of scope, what counts as news, story types
+    """
+    sources: BeatSources
+    entities: list[BeatEntity]
+    budget: BeatBudget
+    updated: str
+    """
+    When the beat was last saved: send it back unchanged with a change
+    """
+    news_changed: bool
+    """
+    After a save: news.md changed, so the desk's evals are worth a run. Always false on a read.
+    """
+
+
+class BeatDetailsChange(BaseModel):
+    """
+    POST /api/beats/{slug}/details (ADR 0067): the rest of a beat, whole.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: Annotated[str, Field(min_length=1)]
+    """
+    Checked as beat.yaml's name, only when it changed
+    """
+    description: str
+    news: str
+    sources: BeatSources
+    entities: list[BeatEntity]
+    budget: BeatBudget
+    updated: str
+    """
+    BeatDetailsPage.updated, as read
+    """
+
+
 class NotedSource(BaseModel):
     model_config = ConfigDict(
         extra="forbid",

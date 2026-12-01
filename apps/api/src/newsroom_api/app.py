@@ -51,6 +51,8 @@ from newsroom_agents.outline import Outline
 from newsroom_agents.probe import REASONS, AskedQuestion, Prober
 from newsroom_agents.voices import list_voices
 from newsroom_connectors import FactSourceError
+from newsroom_core.beat_details import BeatDetails as ShownDetails
+from newsroom_core.beat_details import Details, change_details, details
 from newsroom_core.beat_settings import BeatSettings as ShownSettings
 from newsroom_core.beat_settings import change, view
 from newsroom_core.beatpack import BeatPackError, display_name
@@ -84,8 +86,13 @@ from newsroom_schema.beat_profile import Settings as BeatSettings
 from newsroom_schema.desk_api import (
     Approval,
     Beat,
+    BeatBudget,
+    BeatDetailsChange,
+    BeatDetailsPage,
+    BeatEntity,
     BeatSettingsChange,
     BeatSettingsPage,
+    BeatSources,
     BeatVoice,
     ClaudeCodeStatus,
     ConnectionCheck,
@@ -270,12 +277,7 @@ def create_app(
     def save_beat_settings(slug: str, request: BeatSettingsChange) -> BeatSettingsPage:
         """Save every step-1 setting at once, after the probe's checks, the pack's and the
         data check (422 with the problems); 409 if the beat was saved since `updated`."""
-        try:
-            updated = datetime.fromisoformat(request.updated)
-        except ValueError:
-            updated = None
-        if updated is None or updated.tzinfo is None:  # never the row's time: say so, not 409
-            raise HTTPException(422, "updated: send back BeatSettingsPage.updated as read")
+        updated = _version(request.updated)
         chosen = BeatSettings.model_validate(request.settings.model_dump(exclude_none=True))
         with one_at_a_time:
             if slug not in library.slugs():
@@ -287,6 +289,43 @@ def create_app(
             except (BeatSettingsError, BeatPackError) as exc:
                 raise HTTPException(422, "; ".join(exc.problems)) from exc
         return _settings_page(library, shown)
+
+    @app.get("/api/beats/{slug}/details")
+    def beat_details(slug: str) -> BeatDetailsPage:
+        """The rest of a beat: name, description, news.md, sources, entities, budgets (ADR
+        0067). A beat that no longer checks out answers 422 with its problems."""
+        if slug not in library.slugs():
+            raise HTTPException(404, f"no beat {slug}")
+        try:
+            return _details_page(slug, details(library, slug), news_changed=False)
+        except BeatPackError as exc:
+            raise HTTPException(422, "; ".join(exc.problems)) from exc
+
+    @app.post("/api/beats/{slug}/details")
+    def save_beat_details(slug: str, request: BeatDetailsChange) -> BeatDetailsPage:
+        """Save the rest of a beat whole, after every pack check and the data check (422 with
+        the problems); 409 if the beat was saved since `updated`."""
+        updated = _version(request.updated)
+        changed = Details(
+            name=request.name,
+            description=request.description,
+            news=request.news,
+            sources=request.sources.model_dump(mode="json", exclude_none=True),
+            entities=[e.model_dump(mode="json", exclude_none=True) for e in request.entities],
+            budget=request.budget.model_dump(mode="json", exclude_none=True),
+        )
+        with one_at_a_time:
+            if slug not in library.slugs():
+                raise HTTPException(404, f"no beat {slug}")
+            try:
+                shown, news_changed = change_details(
+                    library, slug, changed, datetime.now(UTC), updated
+                )
+            except StaleBeat as exc:
+                raise HTTPException(409, str(exc)) from exc
+            except BeatPackError as exc:
+                raise HTTPException(422, "; ".join(exc.problems)) from exc
+        return _details_page(slug, shown, news_changed)
 
     @app.get("/api/stories")
     def stories(
@@ -690,6 +729,32 @@ def _settings_page(library: BeatLibrary, shown: ShownSettings) -> BeatSettingsPa
         kept=list(shown.kept),
         # The exact time, microseconds and zone: it's sent back to match the row's (ADR 0067).
         updated=_saved(shown).isoformat(),
+    )
+
+
+def _version(updated: str) -> datetime:
+    """A page's `updated`, sent back: the row's exact save time, or 422 (never a 409 for a value
+    that could never match)."""
+    try:
+        moment = datetime.fromisoformat(updated)
+    except ValueError:
+        moment = None
+    if moment is None or moment.tzinfo is None:
+        raise HTTPException(422, "updated: send back the page's `updated` as read")
+    return moment
+
+
+def _details_page(slug: str, shown: ShownDetails, news_changed: bool) -> BeatDetailsPage:
+    return BeatDetailsPage(
+        beat=slug,
+        name=shown.name,
+        description=shown.description,
+        news=shown.news,
+        sources=BeatSources.model_validate(shown.sources),
+        entities=[BeatEntity.model_validate(e) for e in shown.entities],
+        budget=BeatBudget.model_validate(shown.budget),
+        updated=shown.updated.isoformat(),
+        news_changed=news_changed,
     )
 
 

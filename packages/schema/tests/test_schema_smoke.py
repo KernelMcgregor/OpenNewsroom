@@ -15,3 +15,29 @@ def test_the_desks_step_settings_are_the_profiles_settings() -> None:
     desk.pop("description", None)
     profile.pop("description", None)
     assert desk == profile
+
+
+def _resolved(node: object, defs: dict[str, object]) -> object:
+    """A schema with its local $refs written out, to compare copies across files."""
+    if isinstance(node, dict):
+        ref = node.get("$ref")
+        if isinstance(ref, str) and ref.startswith("#/$defs/"):
+            return _resolved(defs[ref.removeprefix("#/$defs/")], defs)
+        return {k: _resolved(v, defs) for k, v in node.items() if k != "description"}
+    if isinstance(node, list):
+        return [_resolved(v, defs) for v in node]
+    return node
+
+
+def test_the_desks_beat_details_are_the_packs_own_shapes() -> None:
+    """desk_api's BeatSources, BeatEntity and BeatBudget copy the pack schemas (ADR 0067)."""
+    from newsroom_schema import load_schema
+
+    desk = load_schema("desk_api")["$defs"]
+    sources, entities = load_schema("sources"), load_schema("entities")
+    beat = load_schema("beat")
+    edited = {k: sources["properties"][k] for k in ("x_watchlist", "rss", "search_seeds")}
+    assert _resolved(desk["BeatSources"]["properties"], desk) == _resolved(edited, sources["$defs"])
+    entity = entities["$defs"]["Entity"]
+    assert _resolved(desk["BeatEntity"], desk) == _resolved(entity, entities["$defs"])
+    assert _resolved(desk["BeatBudget"], desk) == _resolved(beat["properties"]["budget"], {})

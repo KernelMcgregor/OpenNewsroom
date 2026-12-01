@@ -44,6 +44,11 @@ StepSettings?: StepSettings
 BeatVoice?: BeatVoice
 BeatSettingsPage?: BeatSettingsPage
 BeatSettingsChange?: BeatSettingsChange
+BeatSources?: BeatSources
+BeatEntity?: BeatEntity
+BeatBudget?: BeatBudget
+BeatDetailsPage?: BeatDetailsPage
+BeatDetailsChange?: BeatDetailsChange
 }
 export interface Verdicts {
 pass: number
@@ -547,6 +552,98 @@ export interface BeatSettingsChange {
 settings: StepSettings
 /**
  * BeatSettingsPage.updated, as read
+ */
+updated: string
+}
+/**
+ * The parts of a beat's sources.yaml the beat settings page edits (ADR 0067), copied from sources.schema.json; a test fails if they drift. Recorded posts and document folders are files, kept by the engine.
+ */
+export interface BeatSources {
+x_watchlist?: {
+handle: string
+trust: ("high" | "medium" | "low")
+}[]
+rss?: {
+url: string
+trust: ("high" | "medium" | "low")
+/**
+ * Read each new item's article page on the feed's own site for its full text (ADR 0025). False keeps only the feed's headline and summary.
+ */
+full_text?: boolean
+}[]
+search_seeds?: string[]
+}
+/**
+ * An entity as the beat settings page edits it (ADR 0067): entities.schema.json's Entity, copied; a test fails if they drift. data_key, its link to a fact row, travels with it, so renaming an entity keeps the link.
+ */
+export interface BeatEntity {
+/**
+ * kind/slug, e.g. person/maria-alvarez.
+ */
+id: string
+name: string
+aliases?: string[]
+x_handles?: string[]
+/**
+ * Row id of this entity in the fact source.
+ */
+data_key?: (number | string)
+}
+/**
+ * A beat's daily budgets (beat.schema.json's budget, copied; a test fails if they drift).
+ */
+export interface BeatBudget {
+x_reads_per_day: number
+llm_usd_per_day: number
+/**
+ * Web searches a day (full sweeps run each search seed). Unset or 0: no web search.
+ */
+searches_per_day?: number
+}
+/**
+ * GET and POST /api/beats/{slug}/details (ADR 0067): the rest of a beat, as its files hold it.
+ */
+export interface BeatDetailsPage {
+/**
+ * The beat's slug
+ */
+beat: string
+/**
+ * How the desk shows the beat
+ */
+name: string
+description: string
+/**
+ * news.md: scope, out of scope, what counts as news, story types
+ */
+news: string
+sources: BeatSources
+entities: BeatEntity[]
+budget: BeatBudget
+/**
+ * When the beat was last saved: send it back unchanged with a change
+ */
+updated: string
+/**
+ * After a save: news.md changed, so the desk's evals are worth a run. Always false on a read.
+ */
+news_changed: boolean
+}
+/**
+ * POST /api/beats/{slug}/details (ADR 0067): the rest of a beat, whole.
+ */
+export interface BeatDetailsChange {
+/**
+ * Checked as beat.yaml's name, only when it changed
+ */
+name: string
+description: string
+news: string
+sources: BeatSources
+entities: BeatEntity[]
+budget: BeatBudget
+/**
+ * BeatDetailsPage.updated, as read
  */
 updated: string
 }
