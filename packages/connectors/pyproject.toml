@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "newsroom-schema",
+    "sqlglot>=30.36,<31",
 ]
 
 [build-system]

@@ -173,6 +173,8 @@ Grounding data is whatever the user already has, not just tables. A beat pack ca
 
 The detailed design, with research memory, recall, database connections with editable column meanings, checking claims against them and the build order, is in `docs/memory.md`.
 
+A database connection is read-only three ways (ADR 0068): a read-only database user, a read-only connection and transaction, and a SQL checker that lets through only one SELECT, checked on its whole parsed tree (a write can hide inside a SELECT), with an allow-list of functions and a row limit.
+
 **Two connector kinds**
 
 | Kind            | Examples                                                                              | Interface                                                    | Answers                                     |
