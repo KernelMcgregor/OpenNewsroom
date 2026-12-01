@@ -36,6 +36,42 @@ If a request conflicts with the spec, stop and ask. If a decision changes the sp
 6. **Branch and PR.** `git pull origin main` first, work on a short-lived branch, open a PR into `main`. Never push to `main` directly.
 7. **Review before opening the PR.** Run the `spec-reviewer` agent on the diff (and `/code-review` for bug-hunting). Resolve blockers first; CI and the Claude review on the PR come after.
 
+## Issues
+
+Work is tracked in GitHub issues. Each issue has an **area label** (one project board per area), a **milestone** (the build order: lower numbers first; if a milestone and `docs/build-plan.md` disagree, the build plan wins, so flag it), and often a parent issue, sub-issues and "blocked by" links.
+
+| Area label | Covers |
+| --- | --- |
+| `area: memory & data` | Memory, recall, database connections, column meanings (`docs/memory.md`) |
+| `area: research & sourcing` | Scout, desk editor, corroboration, perspectives, X and web search |
+| `area: writing & voice` | Writer, outline, editor pass, humanize, voices, their prompts and evals |
+| `area: verifier` | Claim checks, quotes, copy guard, the publish gate |
+| `area: desk app` | The web desk (`apps/web`, `packages/ui`) and the desk API |
+| `area: beats & setup` | Add a beat, the beat probe, beat settings |
+| `area: publishing & media` | Publishers, embeds, images |
+| `area: packages & live stories` | Packages, sections, live stories, corrections |
+| `area: project & launch` | Licence, README, benchmark, demo, example beats |
+
+Other labels: `epic` (a parent issue; its sub-issues are the PRs), `status: agent working` (an agent is on it now), `needs owner` (a decision or action only the owner can take).
+
+**Before you plan:**
+- Find the issues for the task: search open issues by keyword and area label (`gh api -X GET search/issues -f q='repo:KernelMcgregor/OpenNewsroom is:issue is:open label:"area: verifier" quote'`). Read the issue, its parent, its sub-issues, its "blocked by" links and the docs it cites. Name the issues in your plan.
+- An issue may have sub-issues. Work on one sub-issue per PR, in the order their "blocked by" links set.
+- Don't start an issue that is blocked by an open issue, or labelled `needs owner`: say so and stop.
+- If no issue exists for the task, propose one in your plan and file it once the plan is approved (format below).
+
+**While you work:**
+- Add `status: agent working` to the issue when you start. Remove it if you stop; whoever merges the PR removes it then.
+- If an issue turns out to be more than one small PR, split it: create sub-issues and link them (`gh api -X POST repos/KernelMcgregor/OpenNewsroom/issues/<parent>/sub_issues -F sub_issue_id=<child id>`, where the id is the issue's numeric `id`, not its number: `gh api repos/KernelMcgregor/OpenNewsroom/issues/<N> --jq .id`). Make the parent an `epic`.
+
+**Link issues and PRs both ways:**
+- The PR body says `Closes #N` for each issue it finishes and `Part of #N` for the epic or an issue it only advances.
+- Comment on each issue with the PR's link when you open it (`gh api repos/KernelMcgregor/OpenNewsroom/issues/<N>/comments -f body='PR #<pr>'`), so the issue shows what is fixing it.
+
+**Record everything you find:** open an issue for any outstanding work, out-of-scope bug, follow-up, review finding you didn't fix, or deferred decision, even if it's small. Never leave it only in a PR description, a code comment or a TODO. Give it an area label and a milestone, link it as a sub-issue or with "blocked by" where it belongs (`gh api -X POST repos/KernelMcgregor/OpenNewsroom/issues/<N>/dependencies/blocked_by -F issue_id=<blocker id>`), and mention it in your PR.
+
+**Issue format:** a title that says the problem or the thing to build; a short context paragraph citing the spec, ADR or file; **Fix:** or the list of what to build; **Blocked by:** if any; **Done when:** with the tests, evals, ADR and screenshots it needs.
+
 ## Hard rules (the product's trust guarantees)
 
 - Nothing publishes without passing the verifier, or an explicit human approval. A story a person writes themselves skips the verifier and publishes only on a person's approval, never through the publish gate (ADR 0046).
