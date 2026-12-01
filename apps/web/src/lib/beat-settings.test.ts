@@ -37,4 +37,14 @@ describe("step-1 settings (ADR 0052)", () => {
     );
     expect(samplesProblem({ voice: CUSTOM, voice_samples: [long, long] })).toBeNull();
   });
+
+  it("sends the research sides only at Deep (ADR 0063)", () => {
+    expect(toSend({ research_depth: "deep", research_perspectives: "lean_to_line" })).toEqual({
+      research_depth: "deep",
+      research_perspectives: "lean_to_line",
+    });
+    expect(toSend({ research_depth: "quick", research_perspectives: "lean_to_line" })).toEqual({
+      research_depth: "quick",
+    });
+  });
 });

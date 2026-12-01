@@ -16,6 +16,8 @@ export interface StepSettings {
   single_source_briefs?: boolean;
   auto_write?: boolean;
   humanize?: boolean;
+  research_depth?: "quick" | "standard" | "deep";
+  research_perspectives?: "full_picture" | "lean_to_line" | "mostly_our_side";
   schedule?: string;
   max_stories_per_day?: number;
   fast_lane?: boolean;
@@ -55,6 +57,8 @@ export const DEFAULTS = {
   single_source_briefs: false,
   auto_write: true,
   humanize: true,
+  research_depth: "standard",
+  research_perspectives: "full_picture",
   schedule: "0 */3 * * *",
   max_stories_per_day: 6,
   fast_lane: false,
@@ -68,6 +72,19 @@ export const EVERY: { value: string; label: string }[] = [
   { value: "0 */6 * * *", label: "Every 6 hours" },
   { value: "0 */12 * * *", label: "Every 12 hours" },
 ];
+
+export const DEPTHS: { value: NonNullable<StepSettings["research_depth"]>; label: string }[] = [
+  { value: "quick", label: "Quick: what the sweep found" },
+  { value: "standard", label: "Standard: one search for a second outlet" },
+  { value: "deep", label: "Deep: look from several sides first" },
+];
+
+export const SIDES: { value: NonNullable<StepSettings["research_perspectives"]>; label: string }[] =
+  [
+    { value: "full_picture", label: "Every side with a stake" },
+    { value: "lean_to_line", label: "The sides our line cares about first" },
+    { value: "mostly_our_side", label: "Mostly the sides our line cares about" },
+  ];
 
 export const CHANNELS: { value: Channel; label: string }[] = [
   { value: "site_markdown", label: "The site" },
@@ -101,5 +118,7 @@ export function toSend(settings: StepSettings): StepSettings | null {
     delete out.voice_samples; // pasted, then a preset chosen after all
   }
   if (out.voice === "") delete out.voice;
+  // The sides matter only at Deep: chosen, then the depth changed, they aren't sent.
+  if (out.research_depth !== "deep") delete out.research_perspectives;
   return Object.keys(out).length > 0 ? out : null;
 }

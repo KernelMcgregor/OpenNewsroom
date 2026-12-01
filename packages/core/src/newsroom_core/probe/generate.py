@@ -112,6 +112,11 @@ def pack_from_profile(profile: BeatProfile) -> PackContent:
                                  ("humanize", chosen.humanize)) if v is not None}  # fmt: skip
     if writing:
         beat["writing"] = writing
+    research = {k: v for k, v in (("depth", chosen.research_depth),
+                                  ("perspectives", chosen.research_perspectives))
+                if v is not None}  # fmt: skip
+    if research:  # ADR 0063
+        beat["research"] = research
 
     # Trust feeds corroboration, so high trust needs the user's own say-so about that source: it
     # names one of the user's answers in this slot. The caller builds answer evidence from the

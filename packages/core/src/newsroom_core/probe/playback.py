@@ -214,7 +214,7 @@ def _lower_first(text: str) -> str:
 class SettingLine:
     """A step-1 setting that belongs to no slot (ADR 0052), as the playback says it."""
 
-    name: Literal["voice", "auto_write", "humanize", "approval", "publish"]
+    name: Literal["voice", "auto_write", "humanize", "research", "approval", "publish"]
     sentence: str
     chosen: bool  # the owner's, or the safe default
 
@@ -263,6 +263,20 @@ def setting_lines(profile: BeatProfile) -> list[SettingLine]:
     lines.append(SettingLine("humanize", "Drafts with AI tells get a line edit before checking."
                              if humanize else "Drafts go to the fact-check as written, with no "
                              "line edit.", s.humanize is not None))  # fmt: skip
+    depth = s.research_depth or "standard"
+    sides = {"full_picture": "every side with a stake",
+             "lean_to_line": "the sides the editorial line cares about first",
+             "mostly_our_side": "mostly the sides the editorial line cares about"}[
+        s.research_perspectives or "full_picture"]  # fmt: skip
+    researched = {
+        "quick": "Stories are written from what the sweep found, with no extra searching.",
+        "standard": "A story with one outlet gets one search for a second.",
+        "deep": f"Each story is looked at from {sides} first, with a question for each; a "
+        "story with one outlet gets a search per question for a second.",
+    }[depth]
+    lines.append(SettingLine("research", researched,
+                             s.research_depth is not None
+                             or s.research_perspectives is not None))  # fmt: skip
     gate = s.approval == "auto_after_checks"
     lines.append(SettingLine("approval", "Clean, well-sourced stories publish on their own; you "
                              "approve the rest." if gate else "Every story waits for your "

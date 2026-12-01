@@ -134,3 +134,18 @@ def test_settings_never_reach_the_model() -> None:
 
     profile = apply_settings(G._mma(), Settings(approval="auto_after_checks"))
     assert "auto_after_checks" not in _profile_data(profile)
+
+
+def test_research_depth_and_sides_are_the_owners_and_said_back() -> None:
+    """ADR 0063: never inferred; on step 1 they go into beat.yaml's research block."""
+    assert "research" not in pack_from_profile(G._mma()).beat
+    plain = {line.name: line for line in setting_lines(G._mma())}["research"]
+    assert not plain.chosen and "one search for a second" in plain.sentence
+    profile = apply_settings(G._mma(), Settings(research_depth="deep",
+                                                research_perspectives="lean_to_line"))  # fmt: skip
+    beat = pack_from_profile(profile).beat
+    assert beat["research"] == {"depth": "deep", "perspectives": "lean_to_line"}
+    line = {line.name: line for line in setting_lines(profile)}["research"]
+    assert line.chosen and "editorial line cares about first" in line.sentence
+    quick = apply_settings(G._mma(), Settings(research_depth="quick"))
+    assert pack_from_profile(quick).beat["research"] == {"depth": "quick"}
