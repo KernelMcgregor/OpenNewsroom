@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CUSTOM, samplesProblem, shown, toSend } from "./beat-settings";
+import { CUSTOM, quietProblem, samplesProblem, shown, toSend } from "./beat-settings";
 
 describe("step-1 settings (ADR 0052)", () => {
   it("shows the default until the owner changes it", () => {
@@ -73,5 +73,12 @@ describe("step-1 settings (ADR 0052)", () => {
       quiet_hours: { start: "23:00", end: "07:00" },
     });
     expect(toSend({ fast_lane_minutes: 5, timezone: "  " })).toBeNull();
+  });
+
+  it("says why quiet hours can't start a beat yet", () => {
+    expect(quietProblem({})).toBeNull();
+    expect(quietProblem({ quiet_hours: { start: "23:00", end: "" } })).toMatch(/start and an end/);
+    expect(quietProblem({ quiet_hours: { start: "07:00", end: "07:00" } })).toMatch(/same time/);
+    expect(quietProblem({ quiet_hours: { start: "23:00", end: "07:00" } })).toBeNull();
   });
 });

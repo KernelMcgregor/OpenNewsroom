@@ -69,8 +69,9 @@ def check_settings(settings: Settings) -> None:
             QuietHours.parse(settings.quiet_hours.start, settings.quiet_hours.end)
         except CadenceError as exc:
             problems.append(f"quiet_hours: {exc}")
-    if settings.fast_lane_minutes is not None and settings.fast_lane is False:
-        problems.append("fast_lane_minutes: the fast lane is off; turn it on to set how often")
+    if settings.fast_lane_minutes is not None and settings.fast_lane is not True:
+        # Only with the fast lane turned on here: never an interval for a lane that may not run.
+        problems.append("fast_lane_minutes: turn the fast lane on (fast_lane) to set how often")
     if settings.schedule is not None:
         try:
             Cron.parse(settings.schedule)

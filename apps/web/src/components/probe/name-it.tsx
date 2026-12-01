@@ -6,7 +6,7 @@ import { BeatSettingsForm } from "@/components/probe/beat-settings-form";
 import { Button } from "@/components/ui/button";
 import { listVoices } from "@/lib/api";
 import type { Voice } from "@/lib/api-types";
-import { type StepSettings, samplesProblem } from "@/lib/beat-settings";
+import { quietProblem, type StepSettings, samplesProblem } from "@/lib/beat-settings";
 
 /**
  * Step 1: the beat's name in large serif, the owner's description in their own words, and the
@@ -27,7 +27,7 @@ export function NameIt({
     // Without the presets the probe still decides the voice, so a failed fetch only hides them.
     listVoices().then(setVoices, () => setVoices([]));
   }, []);
-  const problem = samplesProblem(settings);
+  const problem = samplesProblem(settings) ?? quietProblem(settings);
   const ready = name.trim() !== "" && description.trim() !== "" && problem === null;
   return (
     <form

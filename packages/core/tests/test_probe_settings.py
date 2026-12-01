@@ -204,7 +204,8 @@ def test_the_cadence_is_the_owners_and_said_back() -> None:
     [
         ({"timezone": "Mars/Olympus"}, "timezone"),
         ({"quiet_hours": {"start": "07:00", "end": "07:00"}}, "quiet_hours"),
-        ({"fast_lane": False, "fast_lane_minutes": 5}, "fast lane is off"),
+        ({"fast_lane": False, "fast_lane_minutes": 5}, "turn the fast lane on"),
+        ({"fast_lane_minutes": 5}, "turn the fast lane on"),
     ],
 )
 def test_a_bad_cadence_setting_is_refused(given: dict[str, object], problem: str) -> None:

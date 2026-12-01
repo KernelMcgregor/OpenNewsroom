@@ -52,6 +52,15 @@ export function samplesProblem(settings: StepSettings): string | null {
   return null;
 }
 
+/** Why the quiet hours can't start a beat yet, or null: both times, and not the same. */
+export function quietProblem(settings: StepSettings): string | null {
+  const quiet = settings.quiet_hours;
+  if (!quiet) return null;
+  if (!quiet.start || !quiet.end) return "Give quiet hours a start and an end time.";
+  if (quiet.start === quiet.end) return "Quiet hours can't start and end at the same time.";
+  return null;
+}
+
 /** What each setting is until the owner changes it. */
 export const DEFAULTS = {
   voice: "",
