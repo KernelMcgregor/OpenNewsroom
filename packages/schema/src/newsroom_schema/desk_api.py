@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from typing import Annotated, Any, Literal
-from pydantic import BaseModel, ConfigDict, Field, RootModel
+from pydantic import BaseModel, ConfigDict, Field, RootModel, StringConstraints
 
 
 class DeskApi(RootModel[Any]):
@@ -411,6 +411,139 @@ class ConnectionCheck(BaseModel):
     message: str
     """
     Plain words for the page
+    """
+
+
+class QuietHours(BaseModel):
+    """
+    beat.yaml quiet_hours (ADR 0065, ADR 0066). Never inferred.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    start: Annotated[str, Field(pattern="^([01][0-9]|2[0-3]):[0-5][0-9]$")]
+    end: Annotated[str, Field(pattern="^([01][0-9]|2[0-3]):[0-5][0-9]$")]
+
+
+class StepSettings(BaseModel):
+    """
+    A beat's step-1 settings (ADR 0052, ADR 0067): beat_profile.schema.json's Settings, copied so the web app's types come from this contract. A test fails if the two drift.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    voice: Annotated[str | None, Field(pattern="^[a-z][a-z0-9-]*$")] = None
+    """
+    A voice preset's slug (prompts/voices/; ADR 0051).
+    """
+    voice_samples: Annotated[
+        list[Annotated[str, StringConstraints(min_length=1, max_length=8000)]] | None,
+        Field(max_length=5, min_length=2),
+    ] = None
+    """
+    A custom voice instead of a preset: 2 to 5 samples of writing the owner likes, drafted into a voice by voice-draft (ADR 0056, ADR 0057). Never with `voice`.
+    """
+    audience: Annotated[str | None, Field(max_length=300, min_length=1)] = None
+    editorial_line: Annotated[str | None, Field(max_length=600)] = None
+    """
+    The owner's line in their own words; empty for neutral.
+    """
+    single_source_briefs: bool | None = None
+    auto_write: bool | None = None
+    humanize: bool | None = None
+    research_depth: Literal["quick", "standard", "deep"] | None = None
+    """
+    beat.yaml research.depth (ADR 0060): quick, standard or deep. Never inferred.
+    """
+    research_perspectives: Literal["full_picture", "lean_to_line", "mostly_our_side"] | None = None
+    """
+    beat.yaml research.perspectives (ADR 0060): which sides the perspective step looks from. Never inferred.
+    """
+    schedule: Annotated[str | None, Field(max_length=60, min_length=9)] = None
+    """
+    When full sweeps run, as a 5-field cron.
+    """
+    max_stories_per_day: Annotated[int | None, Field(ge=1, le=50)] = None
+    fast_lane: bool | None = None
+    fast_lane_minutes: Literal[5, 15, 30] | None = None
+    """
+    beat.yaml fast_lane_minutes (ADR 0065, ADR 0066). Never inferred.
+    """
+    timezone: Annotated[str | None, Field(max_length=64, min_length=1)] = None
+    """
+    beat.yaml timezone, an IANA name (ADR 0065, ADR 0066). Never inferred.
+    """
+    quiet_hours: QuietHours | None = None
+    """
+    beat.yaml quiet_hours (ADR 0065, ADR 0066). Never inferred.
+    """
+    approval: Literal["queue", "auto_after_checks"] | None = None
+    breaking_approval: Literal["queue", "follow_beat"] | None = None
+    """
+    beat.yaml breaking.approval (ADR 0064): queue (breaking stories always wait) or follow_beat. Never inferred.
+    """
+    publish: Annotated[
+        list[Literal["site_markdown", "x_thread", "webhook"]] | None, Field(min_length=1)
+    ] = None
+
+
+class BeatVoice(BaseModel):
+    """
+    How a beat's voice came about (ADR 0067): a preset as it is, a preset edited by hand, a custom voice from samples, or one written by hand.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["preset", "edited", "custom", "own"]
+    preset: str | None
+    """
+    The preset, for preset and edited
+    """
+
+
+class BeatSettingsPage(BaseModel):
+    """
+    GET and POST /api/beats/{slug}/settings (ADR 0067): every step-1 setting, defaults filled in.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    beat: str
+    """
+    The beat's slug
+    """
+    name: str
+    """
+    How the desk shows the beat
+    """
+    settings: StepSettings
+    voice: BeatVoice
+    kept: list[str]
+    """
+    Settings the beat holds in a form these can't show (written by hand): unset in settings, kept as written
+    """
+    updated: str
+    """
+    When the beat was last saved: send it back unchanged with a change, so the change never overwrites a save you haven't seen
+    """
+
+
+class BeatSettingsChange(BaseModel):
+    """
+    POST /api/beats/{slug}/settings (ADR 0067): every step-1 setting to save; one left out means its default.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    settings: StepSettings
+    updated: str
+    """
+    BeatSettingsPage.updated, as read
     """
 
 

@@ -3,7 +3,7 @@
 Date: 2026-12-01
 
 ## Status
-Accepted. Step 1 of `docs/memory.md`'s build order, first part: the engine and the CLI. The API, the page and the rest of the beat (sources, entities, scope, `news.md`, budgets) come in later PRs that amend this ADR.
+Accepted. Step 1 of `docs/memory.md`'s build order. Built so far: the engine and the CLI, then the desk API. The page and the rest of the beat (sources, entities, scope, `news.md`, budgets) come in later PRs that amend this ADR.
 
 ## Context
 `docs/memory.md` (Settings pages) asks for a beat settings page holding everything chosen in Add a beat, editable later. Until now, a beat's settings could only be chosen once, on step 1 (ADR 0052 to 0066); after that, only by editing an exported `beat.yaml` and importing it again. Three things in the code made a naive edit unsafe:
@@ -26,6 +26,11 @@ Accepted. Step 1 of `docs/memory.md`'s build order, first part: the engine and t
 - **Every change is validated.** `newsroom beat validate`'s fact-source check moves to `newsroom_core.beats.check_data`, and a change runs it before saving, as `docs/memory.md` asks.
 - **The CLI.** `newsroom beat settings <slug>` shows every setting; the same flags as `beat probe` change them, and `--quiet off` clears quiet hours.
 
+## The desk API
+- `GET /api/beats/{slug}/settings` answers `BeatSettingsPage`: every setting with its default, how the voice came about, what's `kept` as written, and `updated`, the exact time the beat was last saved (ISO 8601, microseconds and zone).
+- `POST /api/beats/{slug}/settings` takes `BeatSettingsChange`, every setting plus that `updated`, required, so a page can't skip the stale check by accident. It answers the new page; 422 with the problems a check found; 409 if the beat was saved since; 404 for no such beat. It goes through the same JSON-and-origin guard as every other action.
+- The contract's `StepSettings` is a copy of `beat_profile.schema.json`'s `Settings`, so the web app's types are generated from `desk_api.schema.json` like the rest; a test fails if the two drift.
+
 ## Consequences
 - A running `newsroom run` reads its beat once, at start, so it uses changed settings from its next start; the CLI says so.
-- Not yet: the desk API and page, "Tune this beat" (rerunning the probe on a beat), and the rest of the beat.
+- Not yet: the page, "Tune this beat" (rerunning the probe on a beat), and the rest of the beat.

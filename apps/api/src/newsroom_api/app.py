@@ -51,8 +51,10 @@ from newsroom_agents.outline import Outline
 from newsroom_agents.probe import REASONS, AskedQuestion, Prober
 from newsroom_agents.voices import list_voices
 from newsroom_connectors import FactSourceError
-from newsroom_core.beatpack import BeatPackError
-from newsroom_core.beats import BeatLibrary
+from newsroom_core.beat_settings import BeatSettings as ShownSettings
+from newsroom_core.beat_settings import change, view
+from newsroom_core.beatpack import BeatPackError, display_name
+from newsroom_core.beats import BeatLibrary, StaleBeat
 from newsroom_core.home import Home
 from newsroom_core.pipeline import quote_warnings
 from newsroom_core.probe.examples import DryRun, Example, Sweep
@@ -82,6 +84,9 @@ from newsroom_schema.beat_profile import Settings as BeatSettings
 from newsroom_schema.desk_api import (
     Approval,
     Beat,
+    BeatSettingsChange,
+    BeatSettingsPage,
+    BeatVoice,
     ClaudeCodeStatus,
     ConnectionCheck,
     Event,
@@ -101,6 +106,7 @@ from newsroom_schema.desk_api import (
     SettingOption,
     Settings,
     Source,
+    StepSettings,
     StoryDetail,
     StorySummary,
     Verdicts,
@@ -247,6 +253,40 @@ def create_app(
             for e in library.entries()
             if e.pack is not None
         ]
+
+    @app.get("/api/beats/{slug}/settings")
+    def beat_settings(slug: str) -> BeatSettingsPage:
+        """Every step-1 setting of a beat, defaults filled in (ADR 0067). A beat whose stored
+        configuration no longer checks out answers 422 with its problems, as the beat list
+        reports them: fix it with `newsroom beat import --replace`."""
+        if slug not in library.slugs():
+            raise HTTPException(404, f"no beat {slug}")
+        try:
+            return _settings_page(library, view(library, slug))
+        except BeatPackError as exc:
+            raise HTTPException(422, "; ".join(exc.problems)) from exc
+
+    @app.post("/api/beats/{slug}/settings")
+    def save_beat_settings(slug: str, request: BeatSettingsChange) -> BeatSettingsPage:
+        """Save every step-1 setting at once, after the probe's checks, the pack's and the
+        data check (422 with the problems); 409 if the beat was saved since `updated`."""
+        try:
+            updated = datetime.fromisoformat(request.updated)
+        except ValueError:
+            updated = None
+        if updated is None or updated.tzinfo is None:  # never the row's time: say so, not 409
+            raise HTTPException(422, "updated: send back BeatSettingsPage.updated as read")
+        chosen = BeatSettings.model_validate(request.settings.model_dump(exclude_none=True))
+        with one_at_a_time:
+            if slug not in library.slugs():
+                raise HTTPException(404, f"no beat {slug}")
+            try:
+                shown = change(library, slug, chosen, datetime.now(UTC), updated=updated)
+            except StaleBeat as exc:
+                raise HTTPException(409, str(exc)) from exc
+            except (BeatSettingsError, BeatPackError) as exc:
+                raise HTTPException(422, "; ".join(exc.problems)) from exc
+        return _settings_page(library, shown)
 
     @app.get("/api/stories")
     def stories(
@@ -639,6 +679,24 @@ def _failed(backend: str, exc: Exception) -> str:
             "terminal and log in, then test again."
         )
     return f"The model didn't answer: {reason}"
+
+
+def _settings_page(library: BeatLibrary, shown: ShownSettings) -> BeatSettingsPage:
+    return BeatSettingsPage(
+        beat=shown.slug,
+        name=display_name(library.get(shown.slug).beat),
+        settings=StepSettings.model_validate(shown.settings.model_dump(exclude_none=True)),
+        voice=BeatVoice(kind=shown.voice.kind, preset=shown.voice.preset),
+        kept=list(shown.kept),
+        # The exact time, microseconds and zone: it's sent back to match the row's (ADR 0067).
+        updated=_saved(shown).isoformat(),
+    )
+
+
+def _saved(shown: ShownSettings) -> datetime:
+    if shown.updated is None:  # a stored row always has one (beats.updated is not null)
+        raise HTTPException(500, f"{shown.slug}: the beat's row has no save time")
+    return shown.updated
 
 
 def _settings(root: Path) -> Settings:
