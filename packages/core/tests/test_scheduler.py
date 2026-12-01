@@ -122,3 +122,59 @@ def test_a_beat_runs_in_one_process_at_a_time(tmp_path: Path) -> None:
             pass
     with beat_lock(home, "city-hall"):  # released
         pass
+
+
+# --- cadence (ADR 0065): time zone, quiet hours, fast-lane interval ---
+
+
+def _with(tmp_path: Path, clock: Clock, sweep: Callable[..., RunReport], **beat: Any) -> Scheduler:
+    from dataclasses import replace
+
+    model = ScriptedModel({})
+    pack = load_beat(CITY_HALL)
+    pack = replace(pack, beat=pack.beat.model_copy(update=beat))
+    return Scheduler(pack, open_home(tmp_path / "home"), Models(model, model),
+                     clock=clock, sleep=clock.sleep, sweep=sweep)  # fmt: skip
+
+
+def _recorder(clock: Clock, runs: list[tuple[str, datetime]]) -> Callable[..., RunReport]:
+    def sweep(pack: Any, home: Any, models: Any, now: datetime, **kw: Any) -> RunReport:
+        runs.append((kw["lane"], now))
+        clock.at += timedelta(minutes=1)
+        return RunReport()
+
+    return sweep
+
+
+def test_the_fast_lane_runs_at_the_beats_interval(tmp_path: Path) -> None:
+    clock = Clock(START)
+    runs: list[tuple[str, datetime]] = []
+    _with(tmp_path, clock, _recorder(clock, runs), fast_lane=True,
+          fast_lane_minutes=5).run(until=datetime(2026, 11, 24, 18, 20, tzinfo=UTC))  # fmt: skip
+    fast = [t for lane, t in runs if lane == "fast"]
+    # Five minutes after the start, then five after each sweep ends (each takes a minute).
+    assert fast[:3] == [datetime(2026, 11, 24, 17, 55, tzinfo=UTC),
+                        datetime(2026, 11, 24, 18, 6, tzinfo=UTC),
+                        datetime(2026, 11, 24, 18, 12, tzinfo=UTC)]  # fmt: skip
+
+
+def test_nothing_runs_in_quiet_hours_and_a_due_sweep_waits_for_their_end(tmp_path: Path) -> None:
+    from newsroom_schema.beat import QuietHours
+
+    clock = Clock(datetime(2026, 11, 24, 22, 50, tzinfo=UTC))
+    runs: list[tuple[str, datetime]] = []
+    quiet = QuietHours(start="23:00", end="07:00")
+    _with(tmp_path, clock, _recorder(clock, runs), fast_lane=True, quiet_hours=quiet,
+          timezone="UTC").run(until=datetime(2026, 11, 25, 7, 30, tzinfo=UTC))  # fmt: skip
+    inside = [t for _, t in runs if t.hour >= 23 or t.hour < 7]
+    assert inside == []
+    assert ("full", datetime(2026, 11, 25, 7, 0, tzinfo=UTC)) in runs  # the 0:00 one, at 07:00
+
+
+def test_the_schedule_follows_the_beats_time_zone(tmp_path: Path) -> None:
+    clock = Clock(datetime(2026, 11, 24, 12, 0, tzinfo=UTC))
+    runs: list[tuple[str, datetime]] = []
+    until = datetime(2026, 11, 24, 15, 0, tzinfo=UTC)
+    _with(tmp_path, clock, _recorder(clock, runs), schedule="0 9 * * *", fast_lane=False,
+          timezone="America/New_York").run(until=until)  # fmt: skip
+    assert runs == [("full", datetime(2026, 11, 24, 14, 0, tzinfo=UTC))]  # 9:00 EST

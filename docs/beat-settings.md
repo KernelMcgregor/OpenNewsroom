@@ -226,7 +226,7 @@ A story the owner writes themselves, from "I'll write it", is the owner's work:
 
 ### Cadence
 
-The sweep options write the same cron `schedule` the scheduler reads (ADR 0012). Quiet hours skip full sweeps and the fast lane inside the window; a sweep due inside the window waits for its end. Beats have no time zone today (cron is read in UTC), so the beat gains a `timezone` field (IANA name, default UTC) that both the schedule and quiet hours are read in. Stories per day stays the desk's cap; budgets stay on the review screen at their safe defaults (beat probe: never inferred).
+The sweep options write the same cron `schedule` the scheduler reads (ADR 0012). Quiet hours skip full sweeps and the fast lane inside the window; a sweep due inside the window waits for its end. Beats have no time zone today (cron is read in UTC), so the beat gains a `timezone` field (IANA name, default UTC) that both the schedule and quiet hours are read in. As built (ADR 0065): the scheduler reads the cron in the beat's time zone (a time a clock change skips doesn't run; one it repeats runs once), keeps every sweep out of quiet hours (a due one waits for the window's end, which may be past midnight), and runs the fast lane every `fast_lane_minutes`; a manual `newsroom run --once` isn't held by quiet hours. Stories per day stays the desk's cap; budgets stay on the review screen at their safe defaults (beat probe: never inferred).
 
 ### Story handling: follow-up or update
 

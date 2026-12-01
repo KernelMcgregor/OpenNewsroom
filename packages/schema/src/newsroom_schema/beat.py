@@ -7,6 +7,18 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 
+class QuietHours(BaseModel):
+    """
+    A daily window with no sweeps, in the beat's time zone (ADR 0065); a sweep due inside it waits for its end. It may cross midnight.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    start: Annotated[str, Field(pattern="^([01][0-9]|2[0-3]):[0-5][0-9]$")]
+    end: Annotated[str, Field(pattern="^([01][0-9]|2[0-3]):[0-5][0-9]$")]
+
+
 class TargetWords(BaseModel):
     """
     Target length per story type, in words (the writer aims for it when the material supports it, and never pads). Unset types use the defaults: breaking 120, follow_up 200, preview 250, recap 300, stat_feature 300, brief 60 (also the length of any single-source story).
@@ -140,7 +152,19 @@ class Beat(BaseModel):
     """
     fast_lane: bool | None = None
     """
-    Poll the watchlist every 15 minutes.
+    Poll the watchlist between full sweeps, every fast_lane_minutes.
+    """
+    fast_lane_minutes: Literal[5, 15, 30] | None = 15
+    """
+    How often the fast lane polls, in minutes (ADR 0065): 5, 15 (the default) or 30. Shorter costs more X reads.
+    """
+    timezone: Annotated[str | None, Field(max_length=64, min_length=1)] = "UTC"
+    """
+    The time zone the schedule and quiet hours are read in, an IANA name such as Europe/London (ADR 0065). UTC by default.
+    """
+    quiet_hours: QuietHours | None = None
+    """
+    A daily window with no sweeps, in the beat's time zone (ADR 0065); a sweep due inside it waits for its end. It may cross midnight.
     """
     thread_kinds: list[Annotated[str, StringConstraints(pattern=r"^[a-z]+$")]] | None = None
     """
