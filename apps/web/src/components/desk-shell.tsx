@@ -14,6 +14,7 @@ import {
   SidebarHeader,
   SidebarInset,
   SidebarMenu,
+  SidebarMenuAction,
   SidebarMenuBadge,
   SidebarMenuButton,
   SidebarMenuItem,
@@ -27,8 +28,8 @@ import { beatDot } from "@/lib/desk";
 import { useLoad } from "@/lib/load";
 import { cn } from "@/lib/utils";
 
-function Count({ n }: { n: number }) {
-  return n > 0 ? <SidebarMenuBadge>{n}</SidebarMenuBadge> : null;
+function Count({ n, className }: { n: number; className?: string }) {
+  return n > 0 ? <SidebarMenuBadge className={className}>{n}</SidebarMenuBadge> : null;
 }
 
 /**
@@ -96,7 +97,20 @@ export function DeskShell({ children, refresh = 0 }: { children: ReactNode; refr
                             {beat.name}
                           </Link>
                         </SidebarMenuButton>
-                        <Count n={waiting(beat.beat)} />
+                        {/* The beat's settings (ADR 0067) take the count's place on hover or
+                            focus; on touch screens, with no hover, they sit side by side. */}
+                        <Count
+                          n={waiting(beat.beat)}
+                          className="end-7 md:end-1 md:group-focus-within/menu-item:opacity-0 md:group-hover/menu-item:opacity-0"
+                        />
+                        <SidebarMenuAction asChild showOnHover>
+                          <Link
+                            href={`/beats/settings?beat=${encodeURIComponent(beat.beat)}`}
+                            aria-label={`${beat.name} settings`}
+                          >
+                            <Gear />
+                          </Link>
+                        </SidebarMenuAction>
                       </SidebarMenuItem>
                     ))}
                     <SidebarMenuItem>

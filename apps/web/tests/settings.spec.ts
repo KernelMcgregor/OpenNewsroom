@@ -176,10 +176,13 @@ async function mockSettings(
 test("settings: three sections, secrets only as hints, environment notes", async ({ page }) => {
   await mockSettings(page);
   await page.goto("/");
-  await page.getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
   await expect(page).toHaveURL(/\/settings$/);
   await expect(page.getByRole("heading", { level: 1, name: "Settings" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Settings" })).toHaveAttribute("data-active", "true");
+  await expect(page.getByRole("link", { name: "Settings", exact: true })).toHaveAttribute(
+    "data-active",
+    "true",
+  );
   for (const label of ["Model", "Sources", "Publishing"]) {
     await expect(page.getByRole("heading", { level: 2, name: label })).toBeVisible();
   }
