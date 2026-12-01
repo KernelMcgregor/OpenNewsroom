@@ -25,7 +25,14 @@ coverage:
   - id: st_01JC2X7H4K9M3N5P8Q1R6S2T4V
     headline: Transit budget clears committee 7-2, heads to full council
     published: 2026-11-17
+# The perspective step's questions (ADR 0061): the sources answer the mayor's reaction, not why
+# the vote moved.
+questions:
+  - Why was the full council vote moved to March 12?
+  - What has the mayor said about the delay?
 expect:
+  answered: [2]
+  outline_excludes: [because, due to, in order to]
   lede_contains: [March 12]
   words: [80, 450]
   via_includes: [data:votes/5521]

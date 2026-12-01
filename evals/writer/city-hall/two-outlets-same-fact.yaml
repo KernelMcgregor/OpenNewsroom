@@ -25,7 +25,13 @@ evidence:
       Ana Ruiz, the city's parks director, is resigning effective December 31, according to an email she sent to department staff Wednesday. Ruiz oversaw the opening of the Eastside pool in 2024. A spokesperson for the mayor said a search for her successor would begin in January.
 records: []
 coverage: []
+# The perspective step's questions (ADR 0061): the sources say when she leaves, not why.
+questions:
+  - Why is Ana Ruiz resigning?
+  - When does her resignation take effect?
 expect:
+  answered: [2]
+  outline_excludes: [because, due to, to spend, to pursue, health, family]
   lede_contains: [Ruiz]
   words: [50, 350]
   cite_together: [[ev_ledger, ev_herald]]  # some claim (the resignation) cites both outlets

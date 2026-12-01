@@ -219,6 +219,7 @@ def load_writer_cases(folder: Path) -> list[WriterCase]:
             coverage=_coverage(raw["coverage"]),
             style=(EVALS_ROOT.parent / raw["style"]).read_text("utf-8"),
             template=_template(EVALS_ROOT.parent / raw["style"], raw["story_type"]),
+            questions=tuple(raw.get("questions", [])),
         )
         draft = None
         if "draft" in raw:
@@ -255,6 +256,10 @@ def run_notes(cases: list[WriterCase], model: Model) -> Report:
         for word in case.expect.get("body_excludes", []):
             if word.casefold() in text.casefold():
                 failures.append(f"notes mention {word!r}")
+        if "answered" in case.expect:  # which perspective questions the sources answer (0061)
+            got = [i for i, q in enumerate(notes.questions, 1) if q.answered]
+            if got != case.expect["answered"]:
+                failures.append(f"answered {got}, expected {case.expect['answered']}")
         results.append(CaseResult(case.name, not failures, failures, notes.to_json()))
     return Report("notes", prompt.version, _cases_version(EVALS_ROOT / "writer"), results)
 
@@ -277,6 +282,10 @@ def run_outline(cases: list[WriterCase], model: Model, notes: Model | None = Non
         text = outline.render().casefold()
         failures += [f"outline mentions {w!r}" for w in case.expect.get("body_excludes", [])
                      if w.casefold() in text]  # fmt: skip
+        # A question no source answers is left out, never guessed at (ADR 0061).
+        guessed = case.expect.get("outline_excludes", [])
+        failures += [f"outline answers an open question: {w!r}"
+                     for w in guessed if w.casefold() in text]  # fmt: skip
         results.append(CaseResult(case.name, not failures, failures, outline.to_json()))
     version = prompt.version + (f"+notes:{load_prompt('research-notes').version}" if notes else "")
     return Report("outline", version, _cases_version(EVALS_ROOT / "writer"), results)

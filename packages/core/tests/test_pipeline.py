@@ -1435,7 +1435,9 @@ def _depth(setup, depth: str | None, answers: dict[str, Any] | None = None):  # 
     candidate = Candidate(("person/maria-alvarez",), (one,), NOW, NOW, "medium")
     decision = DeskDecision("pitch", "r", "breaking", "A plan.", None, (one,))
     stored = [e for e in [EvidenceStore(engine).get(one)] if e is not None]
-    pipeline._corroborated(candidate, decision, stored, set(), NOW)
+    found = pipeline._perspectives(candidate, decision, stored, NOW)
+    pipeline._corroborated(candidate, decision, stored, set(), NOW,
+                           tuple(p.search for p in found if p.search))  # fmt: skip
     from newsroom_core.pipeline import _candidate_key
 
     return pipeline, model, EventLog(engine).history(_candidate_key(candidate))
@@ -1463,16 +1465,16 @@ def test_a_failed_perspective_step_only_loses_its_searches(setup) -> None:  # ty
     assert any(e.status == "perspectives_failed" for e in events)
 
 
-def test_deep_asks_no_perspectives_where_corroboration_wouldnt_look(setup) -> None:  # type: ignore[no-untyped-def]
-    """ADR 0060: for now the step runs only where corroboration would: a story with two
-    outlets, or a high-trust one, spends no model call on it."""
+def test_deep_asks_every_story_its_questions_but_searches_only_where_it_looks(setup) -> None:  # type: ignore[no-untyped-def]
+    """ADR 0061: at Deep every story gets the perspective step, for its outline; a story with
+    two outlets, or a high-trust one, spends no search on them."""
     from newsroom_agents.desk import DeskDecision
     from newsroom_agents.scout import Candidate
     from newsroom_schema.beat import Research
 
     pack, engine, _ = setup
     pack = replace(pack, beat=pack.beat.model_copy(update={"research": Research(depth="deep")}))
-    model = ScriptedModel({"research.perspectives": [PERSPECTIVES]})
+    model = ScriptedModel({"research.perspectives": lambda t: PERSPECTIVES})
     pipeline = Pipeline.open(pack, engine, model, model, perspectives=model)
     pipeline.corroborator = _FakeCorroborator(engine, [])
     one = _store(engine, "https://c.example/1", "article", "medium", "C", "A plan.")
@@ -1482,5 +1484,44 @@ def test_deep_asks_no_perspectives_where_corroboration_wouldnt_look(setup) -> No
         candidate = Candidate(("person/maria-alvarez",), ids, NOW, NOW, "medium")
         decision = DeskDecision("pitch", "r", "breaking", "A plan.", None, ids)
         stored = [e for e in map(EvidenceStore(engine).get, ids) if e is not None]
-        pipeline._corroborated(candidate, decision, stored, set(), NOW)
-    assert not any(t.name == "research.perspectives" for t in model.tasks)
+        found = pipeline._perspectives(candidate, decision, stored, NOW)
+        assert [p.who for p in found] == ["Basic facts", "Riders"]
+        pipeline._corroborated(candidate, decision, stored, set(), NOW,
+                               tuple(p.search for p in found if p.search))  # fmt: skip
+    assert pipeline.corroborator.asked == []  # well sourced: no search spent
+
+
+def test_a_deep_storys_questions_reach_its_notes_and_outline(setup) -> None:  # type: ignore[no-untyped-def]
+    """ADR 0061: the questions go to the research notes, which say which the sources answer,
+    and to the outline, as data; the notes keep them with the story."""
+    from newsroom_memory.research import ResearchStore
+    from newsroom_schema.beat import Research
+
+    base, engine, _ = setup
+    pack = replace(base, beat=base.beat.model_copy(update={"research": Research(depth="deep")}))
+    store = EvidenceStore(engine)
+    assert pack.sources.x_fixture
+    x = FixtureXSource(pack.root / pack.sources.x_fixture)
+    [candidate] = (Scout(pack.sources, pack.index, store, x=x)
+                   .sweep(datetime(2026, 11, 24, tzinfo=UTC), NOW).candidates)  # fmt: skip
+    notes = {"sources": [{"id": COUNCIL, "takeaways": [{"fact": "The vote moves.",
+                                                         "quotes": []}]}],
+             "summary": "The vote moves to March 12.", "answered": [1]}  # fmt: skip
+    outline = {"lede": "The council vote moves to March 12.",
+               "points": [{"text": "The vote moves to March 12.", "via": [COUNCIL]}]}  # fmt: skip
+    model = ScriptedModel({"desk.decide": [PITCH], "research.perspectives": [PERSPECTIVES],
+                           "research.notes": [notes], "outline": [outline],
+                           "writer.write": [STORY]})  # fmt: skip
+    pipeline = Pipeline.open(pack, engine, model, model, notes=model, outline=model,
+                             perspectives=model)  # fmt: skip
+    result = pipeline.process(candidate, NOW)
+    for name in ("research.notes", "outline"):
+        task = next(t for t in model.tasks if t.name == name)
+        [asked] = [d for d in task.data if d.id == "questions"]
+        assert "1. What exactly happened" in asked.text and "2. Will fares rise?" in asked.text
+    kept = ResearchStore(engine).get(result.story_id or "")
+    assert kept is not None and kept.notes is not None
+    assert [(q["question"], q["answered"]) for q in kept.notes["questions"]] == [
+        ("What exactly happened, when, and who confirms it?", True),
+        ("Will fares rise?", False),
+    ]

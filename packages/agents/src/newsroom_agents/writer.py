@@ -34,6 +34,9 @@ class Brief:
     # notes and the outline to write to. The writer gets them as data, never as instructions.
     notes: str = ""
     outline: str = ""
+    # The perspective step's questions (ADR 0060, ADR 0061): what the story should answer. Model
+    # output about scraped text, given to the notes and the outline as data.
+    questions: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -34,7 +34,7 @@ from newsroom_agents.humanize import Humanizer, draft_copy, voice_copy
 from newsroom_agents.judge import WritingJudge
 from newsroom_agents.models import Model, ModelError, ModelUnavailable
 from newsroom_agents.outline import Outline, Outliner, check_quotes
-from newsroom_agents.perspectives import Perspectivist
+from newsroom_agents.perspectives import Perspective, Perspectivist
 from newsroom_agents.prompts import load_prompt
 from newsroom_agents.quotes import extract_quotes, quote_in, quote_problems
 from newsroom_agents.research import Researcher, ResearchNotes
@@ -205,8 +205,9 @@ class Pipeline:
         if not (decision.story_type and decision.angle):
             raise ValueError("the desk pitched a story without a type or angle")
         thread, decision = self._thread(candidate, decision, threads)
+        found = self._perspectives(candidate, decision, evidence, now)
         candidate, decision, evidence, added, tried = self._corroborated(
-            candidate, decision, evidence, cited, now
+            candidate, decision, evidence, cited, now, tuple(p.search for p in found if p.search)
         )
         decision, lead, thin = self._sourcing(candidate, decision, evidence, added)
         if lead:
@@ -220,7 +221,8 @@ class Pipeline:
                            follows=decision.follows, thread=thread)  # fmt: skip
         try:
             return self._write_and_check(story_id, now, candidate, decision, evidence, coverage,
-                                         thread, thin, added, tried)  # fmt: skip
+                                         thread, thin, added, tried,
+                                         tuple(p.question for p in found))  # fmt: skip
         except Exception as exc:
             with contextlib.suppress(Exception):  # never let logging hide the original error
                 self.events.record(story_id, "rejected", now, reason=f"error: {exc}")
@@ -238,10 +240,12 @@ class Pipeline:
         thin: bool = False,
         corroborated: frozenset[str] = frozenset(),
         corroboration_tried: bool = False,
+        questions: tuple[str, ...] = (),
     ) -> Result:
         assert decision.story_type and decision.angle  # checked by the caller; for mypy
         material = [e for e in evidence if e.id in decision.evidence_ids]
-        brief = self._brief(candidate, decision, material, coverage, thin)
+        brief = replace(self._brief(candidate, decision, material, coverage, thin),
+                        questions=questions)  # fmt: skip
         self.events.record(story_id, "researched", now, evidence=[e.id for e in material],
                            records=[r.via for r in brief.records])  # fmt: skip
         notes = self._notes(story_id, now, brief)
@@ -298,6 +302,8 @@ class Pipeline:
         coverage = self._with_followed(coverage, decision.follows)
         thin, thread = bool(plan.get("thin")), plan.get("thread")
         brief = self._brief(candidate, decision, evidence, coverage, thin)
+        if notes is not None:  # the perspective step's questions, kept with the notes (ADR 0061)
+            brief = replace(brief, questions=tuple(q.question for q in notes.questions))
         chosen = Outline.from_json(outline) if outline is not None else stored_outline
         if chosen is not None:
             citable = {e.id for e in evidence} | {r.via for r in brief.records}
@@ -563,6 +569,7 @@ class Pipeline:
         evidence: list[StoredEvidence],
         cited: set[str],
         now: datetime,
+        searches: tuple[str, ...] = (),
     ) -> tuple[Candidate, DeskDecision, list[StoredEvidence], frozenset[str], bool]:
         """A story with one outlet (none high trust) looks for the same news at the beat's
         other outlets before it's written (ADR 0030). What's found joins its evidence, as
@@ -578,13 +585,9 @@ class Pipeline:
             return candidate, decision, evidence, nothing, False
         assert decision.angle  # checked by the caller
         depth = self._research().depth or "standard"
-
-        def searches() -> tuple[str, ...]:  # asked only when corroboration is about to search
-            return self._perspective_searches(candidate, decision, used, now)
-
         found = self.corroborator.find(decision.angle, candidate.entities, used, now,
                                        exclude=frozenset(cited),
-                                       searches=searches if depth == "deep" else None,
+                                       searches=(lambda: searches) if searches else None,
                                        search=depth != "quick")  # fmt: skip
         self.events.record(_candidate_key(candidate), "corroborated", now,
                            evidence=list(found.evidence_ids), notes=list(found.notes),
@@ -600,19 +603,21 @@ class Pipeline:
     def _research(self) -> ResearchSettings:
         return self.pack.beat.research or ResearchSettings()
 
-    def _perspective_searches(
+    def _perspectives(
         self,
         candidate: Candidate,
         decision: DeskDecision,
-        used: list[StoredEvidence],
+        evidence: list[StoredEvidence],
         now: datetime,
-    ) -> tuple[str, ...]:
-        """Deep (ADR 0060): the perspective step's searches, for corroboration to run after the
-        angle's; it calls this only when it's about to search. Logged on the candidate with
-        every question. A failed answer only loses the searches; an outage or a spent budget
-        is the run's to handle, as for every model step."""
-        if self.perspectivist is None:
+    ) -> tuple[Perspective, ...]:
+        """Deep (ADR 0060, ADR 0061): the perspective step, on every story at Deep, before
+        corroboration; its searches go to corroboration and its questions to the notes and
+        the outline. Logged on the candidate. A failed answer loses only them; an outage or a
+        spent budget is the run's to handle, as for every model step."""
+        if self.perspectivist is None or (self._research().depth or "standard") != "deep":
             return ()
+        used = [e for e in evidence if e.id in decision.evidence_ids
+                and e.item.kind != "search_result" and e.item.trust != "low"]  # fmt: skip
         assert decision.angle  # checked by the caller
         research = self._research()
         try:
@@ -628,7 +633,7 @@ class Pipeline:
             return ()
         self.events.record(_candidate_key(candidate), "perspectives", now,
                            perspectives=[p.to_json() for p in found])  # fmt: skip
-        return tuple(p.search for p in found if p.search)
+        return found
 
     def _sourcing(
         self,
