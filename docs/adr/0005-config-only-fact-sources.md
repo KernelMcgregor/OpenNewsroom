@@ -8,6 +8,8 @@ Accepted. A beat without a `data_connector` gets an empty fact source (2026-11-2
 ## Note
 Since ADR 0034 a beat is a database row; its data files are copied into `<home>/beats/<slug>/` on import, and the paths below are kept inside that folder.
 
+Since ADR 0068, database connections (SQLite, Postgres) are built into the engine as this ADR expected, but belong to the newsroom: made once and attached to beats, never named in a beat pack. The CSV kind stays as it is (issue #117).
+
 ## Context
 The spec had each beat pack ship a `connector.py`, with `beat.yaml` naming a class in it (`data_connector: connector.CouncilRecordsConnector`). The engine would import and run that code. Sharing beat packs is how the project is meant to grow, so installing someone's pack would mean running their Python with the newsroom's credentials and data.
 
