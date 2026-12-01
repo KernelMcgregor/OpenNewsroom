@@ -1,6 +1,6 @@
-# AI Newsroom: Project Overview & Spec
+# Open Newsroom: Project Overview & Spec
 
-*Last updated Nov 26, 2026*
+*Last updated Dec 1, 2026*
 
 ## Overview
 
@@ -486,17 +486,19 @@ The v0.1 gate in the image, two weeks live, is retired (ADR 0039): v0.1 is done 
 
 **Where the editorial features land**
 
-| Feature                                             | Phase    |
-|-----------------------------------------------------|----------|
-| Daily story target, cron sweeps, approval queue     | v0.1 MVP |
-| "Research this topic" assignments with a pitch step | v0.1 MVP |
-| Web UI: morning story list, queue, assignments (started early: the desk API, ADR 0031) | v0.2     |
-| Packages (leads and sub-leads)                      | v0.2     |
-| Editorial line per section (angle and voice)        | v0.2     |
-| Beat settings (`docs/beat-settings.md`): research notes, outline, auto-write, humanize, voices, settings on "Add a beat" (started early, `docs/build-plan.md`) | v0.2     |
-| Sections as desks with their own quotas             | v0.2     |
-| Live auto-updating developing stories               | v1.0     |
-| Corrections workflow across packages                | v1.0     |
+Status as of 2026-12-01:
+
+| Feature | Phase | Status |
+| --- | --- | --- |
+| Daily story target, cron sweeps, approval queue | v0.1 MVP | Built; the target is each beat's daily cap (`max_stories_per_day`) |
+| "Research this topic" assignments with a pitch step | v0.1 MVP | Built for the CLI (ADR 0023); not yet on the desk |
+| Web UI: morning story list, queue, assignments | v0.2 | Mostly built, started early: the desk API (ADR 0031), `newsroom desk` (ADR 0032), Today with Needs you, the queue and the story page, Add a beat (the probe's web flow), Write (ADRs 0046, 0047), Published and Settings (ADR 0037). Still to do: assignments and the agent activity trace on the desk |
+| Packages (leads and sub-leads) | v0.2 | Not started |
+| Editorial line per section (angle and voice) | v0.2 | Built per beat: the desk reads the line (ADR 0040), and voices set the writing (ADRs 0050 to 0059) |
+| Beat settings (`docs/beat-settings.md`): research notes, outline, auto-write, humanize, voices, research depth, cadence, breaking approval, settings on "Add a beat" | v0.2 | Built, started early (ADRs 0040 to 0066), except two leftovers: an API to change a probe's settings so the playback can edit them, and the confirm question for an ambiguous editorial line. "Update the original" waits for live stories (v1.0) |
+| Sections as desks with their own quotas | v0.2 | Not started as its own feature; each beat already has its own daily cap |
+| Live auto-updating developing stories | v1.0 | Not started |
+| Corrections workflow across packages | v1.0 | Not started |
 
 ## Risks and open questions
 
@@ -514,15 +516,15 @@ The biggest risk is being mistaken for another AI slop generator. The project's 
 
 **Open questions**
 
-- Project name. Working ideas: Beatdesk, Wirehouse, Ledger.
-
-- Python-only, or a TypeScript publisher/UI layer for web developers?
-
-- Which beat is the first example pack? It needs public data and an active X presence.
-
 - How do we measure quality publicly? A small benchmark of claim accuracy and duplicate rate would make a strong README section.
 
-- Second reference beat for v1, to prove the framework is topic-agnostic (F1 or an AI-news beat)?
+- A real, public beat for a live demo, and a second reference beat in another domain (F1 or an AI-news beat) to prove the framework is topic-agnostic. Both need public data and an active X presence.
+
+**Settled**
+
+- **Name:** Open Newsroom, as in the README and the desk's nameplate (PR #67).
+- **Languages:** Python for the engine, the API and the publishers; TypeScript only for the web desk (`apps/web`, `packages/ui`), as the Stack section of `CLAUDE.md` and `docs/monorepo.md` already set out.
+- **First example pack:** `beats/examples/city-hall`, a fictional city-hall desk with its own data and fixtures, so it runs offline.
 
 ## Sources
 

@@ -1,4 +1,4 @@
-# AI Newsroom: Design Direction
+# Open Newsroom: Design Direction
 
 The UI should feel like a calm, Apple-style editor's desk: soft rounded surfaces, pill controls, generous spacing, and motion that explains what the agents are doing. This brief is written for the agents that will build the frontend.
 
