@@ -40,6 +40,10 @@ SettingGroup?: SettingGroup
 ClaudeCodeStatus?: ClaudeCodeStatus
 Settings?: Settings
 ConnectionCheck?: ConnectionCheck
+StepSettings?: StepSettings
+BeatVoice?: BeatVoice
+BeatSettingsPage?: BeatSettingsPage
+BeatSettingsChange?: BeatSettingsChange
 }
 export interface Verdicts {
 pass: number
@@ -440,4 +444,109 @@ ok: boolean
  * Plain words for the page
  */
 message: string
+}
+/**
+ * A beat's step-1 settings (ADR 0052, ADR 0067): beat_profile.schema.json's Settings, copied so the web app's types come from this contract. A test fails if the two drift.
+ */
+export interface StepSettings {
+/**
+ * A voice preset's slug (prompts/voices/; ADR 0051).
+ */
+voice?: string
+/**
+ * A custom voice instead of a preset: 2 to 5 samples of writing the owner likes, drafted into a voice by voice-draft (ADR 0056, ADR 0057). Never with `voice`.
+ * 
+ * @minItems 2
+ * @maxItems 5
+ */
+voice_samples?: [string, string]|[string, string, string]|[string, string, string, string]|[string, string, string, string, string]
+audience?: string
+/**
+ * The owner's line in their own words; empty for neutral.
+ */
+editorial_line?: string
+single_source_briefs?: boolean
+auto_write?: boolean
+humanize?: boolean
+/**
+ * beat.yaml research.depth (ADR 0060): quick, standard or deep. Never inferred.
+ */
+research_depth?: ("quick" | "standard" | "deep")
+/**
+ * beat.yaml research.perspectives (ADR 0060): which sides the perspective step looks from. Never inferred.
+ */
+research_perspectives?: ("full_picture" | "lean_to_line" | "mostly_our_side")
+/**
+ * When full sweeps run, as a 5-field cron.
+ */
+schedule?: string
+max_stories_per_day?: number
+fast_lane?: boolean
+/**
+ * beat.yaml fast_lane_minutes (ADR 0065, ADR 0066). Never inferred.
+ */
+fast_lane_minutes?: (5 | 15 | 30)
+/**
+ * beat.yaml timezone, an IANA name (ADR 0065, ADR 0066). Never inferred.
+ */
+timezone?: string
+/**
+ * beat.yaml quiet_hours (ADR 0065, ADR 0066). Never inferred.
+ */
+quiet_hours?: {
+start: string
+end: string
+}
+approval?: ("queue" | "auto_after_checks")
+/**
+ * beat.yaml breaking.approval (ADR 0064): queue (breaking stories always wait) or follow_beat. Never inferred.
+ */
+breaking_approval?: ("queue" | "follow_beat")
+/**
+ * @minItems 1
+ */
+publish?: [("site_markdown" | "x_thread" | "webhook"), ...(("site_markdown" | "x_thread" | "webhook"))[]]
+}
+/**
+ * How a beat's voice came about (ADR 0067): a preset as it is, a preset edited by hand, a custom voice from samples, or one written by hand.
+ */
+export interface BeatVoice {
+kind: ("preset" | "edited" | "custom" | "own")
+/**
+ * The preset, for preset and edited
+ */
+preset: (string | null)
+}
+/**
+ * GET and POST /api/beats/{slug}/settings (ADR 0067): every step-1 setting, defaults filled in.
+ */
+export interface BeatSettingsPage {
+/**
+ * The beat's slug
+ */
+beat: string
+/**
+ * How the desk shows the beat
+ */
+name: string
+settings: StepSettings
+voice: BeatVoice
+/**
+ * Settings the beat holds in a form these can't show (written by hand): unset in settings, kept as written
+ */
+kept: string[]
+/**
+ * When the beat was last saved: send it back unchanged with a change, so the change never overwrites a save you haven't seen
+ */
+updated: string
+}
+/**
+ * POST /api/beats/{slug}/settings (ADR 0067): every step-1 setting to save; one left out means its default.
+ */
+export interface BeatSettingsChange {
+settings: StepSettings
+/**
+ * BeatSettingsPage.updated, as read
+ */
+updated: string
 }
