@@ -309,7 +309,7 @@ class ProbeSetting(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    name: Literal["voice", "auto_write", "humanize", "research", "approval", "publish"]
+    name: Literal["voice", "auto_write", "humanize", "research", "cadence", "approval", "publish"]
     sentence: str
     chosen: bool
     """

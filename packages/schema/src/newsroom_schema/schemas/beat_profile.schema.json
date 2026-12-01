@@ -100,6 +100,9 @@
         "schedule": {"description": "When full sweeps run, as a 5-field cron.", "type": "string", "minLength": 9, "maxLength": 60},
         "max_stories_per_day": {"type": "integer", "minimum": 1, "maximum": 50},
         "fast_lane": {"type": "boolean"},
+        "fast_lane_minutes": {"description": "beat.yaml fast_lane_minutes (ADR 0065, ADR 0066). Never inferred.", "enum": [5, 15, 30]},
+        "timezone": {"description": "beat.yaml timezone, an IANA name (ADR 0065, ADR 0066). Never inferred.", "type": "string", "minLength": 1, "maxLength": 64},
+        "quiet_hours": {"description": "beat.yaml quiet_hours (ADR 0065, ADR 0066). Never inferred.", "type": "object", "additionalProperties": false, "required": ["start", "end"], "properties": {"start": {"type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"}, "end": {"type": "string", "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"}}},
         "approval": {"enum": ["queue", "auto_after_checks"]},
         "breaking_approval": {"description": "beat.yaml breaking.approval (ADR 0064): queue (breaking stories always wait) or follow_beat. Never inferred.", "enum": ["queue", "follow_beat"]},
         "publish": {"type": "array", "items": {"enum": ["site_markdown", "x_thread", "webhook"]}, "minItems": 1, "uniqueItems": true}

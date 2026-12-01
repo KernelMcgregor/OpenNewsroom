@@ -16,6 +16,7 @@ from typing import Any
 from newsroom_agents.fingerprint import FingerprintError, build_fingerprint
 from newsroom_agents.voice_draft import VoiceDraftError, check_samples
 from newsroom_agents.voices import load_voice
+from newsroom_core.cadence import CadenceError, QuietHours, zone
 from newsroom_core.cron import Cron, CronError
 from newsroom_schema import BeatProfile
 from newsroom_schema.beat_profile import Settings
@@ -58,6 +59,18 @@ def check_settings(settings: Settings) -> None:
         # It only lifts breaking news's own wait: with every story waiting, it would do nothing.
         problems.append("breaking_approval: follow_beat applies only with approval "
                         "auto_after_checks")  # fmt: skip
+    if settings.timezone is not None:
+        try:
+            zone(settings.timezone)
+        except CadenceError as exc:
+            problems.append(f"timezone: {exc}")
+    if settings.quiet_hours is not None:
+        try:
+            QuietHours.parse(settings.quiet_hours.start, settings.quiet_hours.end)
+        except CadenceError as exc:
+            problems.append(f"quiet_hours: {exc}")
+    if settings.fast_lane_minutes is not None and settings.fast_lane is False:
+        problems.append("fast_lane_minutes: the fast lane is off; turn it on to set how often")
     if settings.schedule is not None:
         try:
             Cron.parse(settings.schedule)

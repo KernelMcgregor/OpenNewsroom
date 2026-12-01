@@ -20,6 +20,18 @@ class CustomVoice(BaseModel):
     open: list[Literal["point_of_view", "opinion"]]
 
 
+class QuietHours(BaseModel):
+    """
+    beat.yaml quiet_hours (ADR 0065, ADR 0066). Never inferred.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    start: Annotated[str, Field(pattern="^([01][0-9]|2[0-3]):[0-5][0-9]$")]
+    end: Annotated[str, Field(pattern="^([01][0-9]|2[0-3]):[0-5][0-9]$")]
+
+
 class Settings(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -57,6 +69,18 @@ class Settings(BaseModel):
     """
     max_stories_per_day: Annotated[int | None, Field(ge=1, le=50)] = None
     fast_lane: bool | None = None
+    fast_lane_minutes: Literal[5, 15, 30] | None = None
+    """
+    beat.yaml fast_lane_minutes (ADR 0065, ADR 0066). Never inferred.
+    """
+    timezone: Annotated[str | None, Field(max_length=64, min_length=1)] = None
+    """
+    beat.yaml timezone, an IANA name (ADR 0065, ADR 0066). Never inferred.
+    """
+    quiet_hours: QuietHours | None = None
+    """
+    beat.yaml quiet_hours (ADR 0065, ADR 0066). Never inferred.
+    """
     approval: Literal["queue", "auto_after_checks"] | None = None
     breaking_approval: Literal["queue", "follow_beat"] | None = None
     """

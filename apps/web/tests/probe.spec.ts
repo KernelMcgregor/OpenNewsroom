@@ -602,3 +602,31 @@ test("breaking stories' approval shows only when clean stories publish alone", a
     settings: { approval: "auto_after_checks", breaking_approval: "follow_beat" },
   });
 });
+
+test("the cadence on step 1: interval, time zone and quiet hours", async ({ page }) => {
+  test.slow(); // step 1 is a long form; tight under parallel workers
+  const sent = await mockProbe(page);
+  await page.goto("/beats/new");
+  await page.getByLabel("Name it").fill("Hill Club Racing");
+  await page.getByLabel("Describe your beat in your own words").fill("Our cycling club's racing.");
+  await expect(page.getByRole("radio", { name: "Every 5 minutes" })).toHaveCount(0);
+  await page.getByRole("checkbox", { name: "Fast lane for breaking news" }).click();
+  await page.getByRole("radio", { name: "Every 5 minutes" }).click();
+  await page.getByLabel("Time zone").fill("Europe/London");
+  await page.getByRole("checkbox", { name: "Quiet hours" }).click();
+  await expect(page.getByLabel("Quiet from")).toHaveValue("23:00");
+  await page.getByLabel("Quiet until").fill("06:30");
+  await shoot(page, "probe-name-cadence");
+  await page.getByRole("button", { name: "Start" }).click();
+  await expect(page.getByText("What should this beat never cover?")).toBeVisible();
+  expect(sent[0]?.body).toEqual({
+    name: "Hill Club Racing",
+    description: "Our cycling club's racing.",
+    settings: {
+      fast_lane: true,
+      fast_lane_minutes: 5,
+      timezone: "Europe/London",
+      quiet_hours: { start: "23:00", end: "06:30" },
+    },
+  });
+});

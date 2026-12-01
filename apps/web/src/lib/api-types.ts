@@ -366,7 +366,7 @@ beat: (string | null)
 problems: string[]
 }
 export interface ProbeSetting {
-name: ("voice" | "auto_write" | "humanize" | "research" | "approval" | "publish")
+name: ("voice" | "auto_write" | "humanize" | "research" | "cadence" | "approval" | "publish")
 sentence: string
 /**
  * The owner's choice; false: the safe default

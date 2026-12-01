@@ -57,4 +57,21 @@ describe("step-1 settings (ADR 0052)", () => {
       approval: "queue",
     });
   });
+
+  it("sends the cadence the owner set, the interval only with the fast lane (ADR 0066)", () => {
+    expect(
+      toSend({
+        fast_lane: true,
+        fast_lane_minutes: 5,
+        timezone: " Europe/London ",
+        quiet_hours: { start: "23:00", end: "07:00" },
+      }),
+    ).toEqual({
+      fast_lane: true,
+      fast_lane_minutes: 5,
+      timezone: "Europe/London",
+      quiet_hours: { start: "23:00", end: "07:00" },
+    });
+    expect(toSend({ fast_lane_minutes: 5, timezone: "  " })).toBeNull();
+  });
 });

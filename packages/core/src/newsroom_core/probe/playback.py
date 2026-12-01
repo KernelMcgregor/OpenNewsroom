@@ -214,7 +214,7 @@ def _lower_first(text: str) -> str:
 class SettingLine:
     """A step-1 setting that belongs to no slot (ADR 0052), as the playback says it."""
 
-    name: Literal["voice", "auto_write", "humanize", "research", "approval", "publish"]
+    name: Literal["voice", "auto_write", "humanize", "research", "cadence", "approval", "publish"]
     sentence: str
     chosen: bool  # the owner's, or the safe default
 
@@ -278,6 +278,13 @@ def setting_lines(profile: BeatProfile) -> list[SettingLine]:
     lines.append(SettingLine("research", researched,
                              s.research_depth is not None
                              or s.research_perspectives is not None))  # fmt: skip
+    parts = [f"Sweeps follow {s.timezone or 'UTC'} time"]
+    if s.quiet_hours is not None:
+        parts.append(f"none run from {s.quiet_hours.start} to {s.quiet_hours.end}")
+    if s.fast_lane_minutes is not None:
+        parts.append(f"the fast lane checks every {s.fast_lane_minutes} minutes")
+    chosen_cadence = any(v is not None for v in (s.timezone, s.quiet_hours, s.fast_lane_minutes))
+    lines.append(SettingLine("cadence", "; ".join(parts) + ".", chosen_cadence))
     gate = s.approval == "auto_after_checks"
     follow = s.breaking_approval == "follow_beat"
     approved = ("Clean, well-sourced stories publish on their own" + (

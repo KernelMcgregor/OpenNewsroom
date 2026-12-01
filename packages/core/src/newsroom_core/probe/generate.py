@@ -119,6 +119,13 @@ def pack_from_profile(profile: BeatProfile) -> PackContent:
         beat["research"] = research
     if chosen.breaking_approval is not None:  # ADR 0064
         beat["breaking"] = {"approval": chosen.breaking_approval}
+    # The owner's cadence beyond the schedule (ADR 0065, ADR 0066); never inferred.
+    if chosen.timezone is not None:
+        beat["timezone"] = chosen.timezone
+    if chosen.quiet_hours is not None:
+        beat["quiet_hours"] = chosen.quiet_hours.model_dump()
+    if chosen.fast_lane_minutes is not None:
+        beat["fast_lane_minutes"] = chosen.fast_lane_minutes
 
     # Trust feeds corroboration, so high trust needs the user's own say-so about that source: it
     # names one of the user's answers in this slot. The caller builds answer evidence from the

@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { SectionHead } from "@/components/editorial";
 import { FieldTextarea } from "@/components/field";
 import { Button } from "@/components/ui/button";
@@ -12,6 +12,7 @@ import {
   CHANNELS,
   type Channel,
   CUSTOM,
+  DEFAULTS,
   DEPTHS,
   EVERY,
   MAX_SAMPLES,
@@ -42,6 +43,7 @@ export function BeatSettingsForm({
     onChange({ ...settings, [key]: value });
   const voice = voices.find((v) => v.slug === shown(settings, "voice"));
   const channels = shown(settings, "publish");
+  const here = useHere();
   return (
     <div className="flex flex-col gap-10">
       <Group label="Voice">
@@ -218,6 +220,108 @@ export function BeatSettingsForm({
           onChange={(checked) => set("fast_lane", checked)}
           disabled={disabled}
         />
+        {shown(settings, "fast_lane") ? (
+          <Row group label="How often" help="Shorter catches news sooner and spends more X reads.">
+            {(id) => (
+              <RadioGroup
+                aria-labelledby={`${id}-label`}
+                aria-describedby={`${id}-help`}
+                value={String(shown(settings, "fast_lane_minutes"))}
+                onValueChange={(value) =>
+                  set("fast_lane_minutes", Number(value) as StepSettings["fast_lane_minutes"])
+                }
+                disabled={disabled}
+              >
+                {[5, 15, 30].map((m) => (
+                  <Choice
+                    key={m}
+                    id={`${id}-${m}`}
+                    value={String(m)}
+                    label={`Every ${m} minutes`}
+                  />
+                ))}
+              </RadioGroup>
+            )}
+          </Row>
+        ) : null}
+        <Row
+          label="Time zone"
+          help="The schedule and quiet hours follow it. An IANA name, like Europe/London; UTC if left empty."
+        >
+          {(id) => (
+            <div className="flex w-full flex-col gap-2">
+              <Input
+                id={id}
+                aria-describedby={`${id}-help`}
+                value={settings.timezone ?? ""}
+                maxLength={64}
+                placeholder="UTC"
+                onChange={(event) => set("timezone", event.target.value)}
+                disabled={disabled}
+              />
+              {here && here !== (settings.timezone ?? "") ? (
+                <div className="flex">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={disabled}
+                    onClick={() => set("timezone", here)}
+                  >
+                    Use {here}
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          )}
+        </Row>
+        <Toggle
+          label="Quiet hours"
+          help="No sweeps in this window, in the beat's time zone; one due inside it waits for the end."
+          checked={settings.quiet_hours !== undefined}
+          onChange={(checked) =>
+            onChange(
+              checked
+                ? { ...settings, quiet_hours: DEFAULTS.quiet_hours }
+                : { ...settings, quiet_hours: undefined },
+            )
+          }
+          disabled={disabled}
+        />
+        {settings.quiet_hours ? (
+          <Row label="From and to" help="It may run past midnight, like 23:00 to 07:00.">
+            {(id) => (
+              <div className="flex items-center gap-2">
+                <Input
+                  id={id}
+                  type="time"
+                  aria-label="Quiet from"
+                  value={settings.quiet_hours?.start ?? ""}
+                  onChange={(event) =>
+                    set("quiet_hours", {
+                      start: event.target.value,
+                      end: settings.quiet_hours?.end ?? "",
+                    })
+                  }
+                  disabled={disabled}
+                />
+                <span className="text-footnote text-muted-foreground">to</span>
+                <Input
+                  type="time"
+                  aria-label="Quiet until"
+                  value={settings.quiet_hours?.end ?? ""}
+                  onChange={(event) =>
+                    set("quiet_hours", {
+                      start: settings.quiet_hours?.start ?? "",
+                      end: event.target.value,
+                    })
+                  }
+                  disabled={disabled}
+                />
+              </div>
+            )}
+          </Row>
+        ) : null}
       </Group>
 
       <Group label="Publishing">
@@ -487,4 +591,17 @@ function Samples({
       ) : null}
     </div>
   );
+}
+
+/** This computer's time zone, offered on step 1 (ADR 0066); read once on the client. */
+function useHere(): string {
+  const [here, setHere] = useState("");
+  useEffect(() => {
+    try {
+      setHere(Intl.DateTimeFormat().resolvedOptions().timeZone ?? "");
+    } catch {
+      setHere("");
+    }
+  }, []);
+  return here;
 }
