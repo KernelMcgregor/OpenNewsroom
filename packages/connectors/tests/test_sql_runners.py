@@ -104,17 +104,19 @@ def test_a_query_that_runs_too_long_is_stopped(fighters: Path) -> None:
 
 def test_the_engine_enforces_which_tables_and_columns_may_be_read(fighters: Path) -> None:
     """The allow-list as a backstop inside SQLite itself (step 3 sets it per beat)."""
-    no_email = SqliteRunner(fighters, readable=lambda table, column: column != "email")
+    no_email = SqliteRunner(fighters, usable={"fighters": ["id", "name", "wins"]})
     assert no_email.run(check_query("SELECT name FROM fighters LIMIT 1", "sqlite")).rows
-    with pytest.raises(QueryFailed, match="email"):
+    with pytest.raises((QueryFailed, UnsafeQuery), match="email"):
         no_email.run(check_query("SELECT email FROM fighters", "sqlite"))
-    with pytest.raises(QueryFailed, match="email"):
-        no_email.run(check_query("SELECT * FROM fighters", "sqlite"))
+    with pytest.raises(QueryFailed, match="email"):  # the engine alone, without the checker
+        no_email._execute("SELECT * FROM fighters")
     # A table the beat can't see can't even be counted.
-    hidden = SqliteRunner(fighters, readable=lambda table, column: table != "fighters")
+    hidden = SqliteRunner(fighters, usable={"other": ["id"]})
     for sql in ("SELECT count(*) FROM fighters", "SELECT 1 FROM fighters LIMIT 1"):
-        with pytest.raises(QueryFailed, match="fighters can't be read"):
+        with pytest.raises((QueryFailed, UnsafeQuery), match="fighters can't be read"):
             hidden.run(check_query(sql, "sqlite"))
+        with pytest.raises(QueryFailed, match="fighters can't be read"):
+            hidden._execute(sql)
 
 
 def test_a_forged_checked_query_is_checked_again(fighters: Path) -> None:
@@ -342,15 +344,24 @@ def test_an_answer_too_big_in_all_is_refused_as_it_comes(fighters: Path) -> None
 def test_a_refusal_after_the_time_limit_is_still_called_a_refusal(fighters: Path) -> None:
     import time
 
-    slow = SqliteRunner(fighters, timeout_seconds=0.05, readable=lambda t, c: c != "email")
+    slow = SqliteRunner(fighters, timeout_seconds=0.05)
+    original = slow._authorizer
 
-    def blocked(table: str, column: str) -> bool:
-        time.sleep(0.1)  # the deadline passes during the check itself
-        return column != "email"
+    def slow_authorizer(refused: list[str]):  # type: ignore[no-untyped-def]
+        inner = original(refused)
 
-    slow._readable = blocked
+        def authorize(action: int, *args: object) -> int:
+            if action == sqlite3.SQLITE_READ and args[1] == "email":
+                time.sleep(0.1)  # the deadline passes during the check itself
+                refused.append("fighters.email can't be read under the connection's usage policy")
+                return sqlite3.SQLITE_DENY
+            return inner(action, *args)
+
+        return authorize
+
+    slow._authorizer = slow_authorizer  # type: ignore[method-assign]
     with pytest.raises(QueryFailed, match="email can't be read"):
-        slow.run(check_query("SELECT email FROM fighters", "sqlite"))
+        slow._execute("SELECT email FROM fighters")
 
 
 def test_a_percent_encoded_password_never_comes_back_decoded() -> None:
@@ -358,3 +369,23 @@ def test_a_percent_encoded_password_never_comes_back_decoded() -> None:
     with pytest.raises(QueryFailed) as failed:
         runner.run(check_query("SELECT 1", "postgres"))
     assert "p@ss/word" not in str(failed.value) and "p%40ss" not in str(failed.value)
+
+
+@pytest.mark.postgres
+def test_postgres_runs_only_on_the_structure_its_policy_came_from(postgres: str) -> None:
+    """Postgres has no authorizer: a view redefined to read a hidden table must not slip by."""
+    import psycopg
+
+    from newsroom_connectors.sql.introspect import fingerprint
+
+    with psycopg.connect(postgres, autocommit=True) as db:
+        db.execute("CREATE TABLE mma.secrets (id int, note text)")
+        db.execute("CREATE VIEW mma.top AS SELECT name FROM mma.fighters")
+    seen = fingerprint(PostgresRunner(postgres).read_schema())
+    can = {"mma.fighters": ["id", "name", "wins"], "mma.top": ["name"]}
+    runner = PostgresRunner(postgres, usable=can, structure=seen)
+    assert runner.run(check_query("SELECT name FROM mma.top", "postgres", readable=can)).rows
+    with psycopg.connect(postgres, autocommit=True) as db:
+        db.execute("CREATE OR REPLACE VIEW mma.top AS SELECT note AS name FROM mma.secrets")
+    with pytest.raises(QueryFailed, match="structure changed"):
+        runner.run(check_query("SELECT name FROM mma.top", "postgres", readable=can))

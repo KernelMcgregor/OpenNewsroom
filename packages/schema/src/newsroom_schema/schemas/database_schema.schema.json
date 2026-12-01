@@ -20,6 +20,7 @@
         "kind": {"enum": ["table", "view"]},
         "rows": {"description": "How many rows; an estimate on Postgres; null if unknown", "type": ["integer", "null"], "minimum": 0},
         "comment": {"description": "The database's own comment on it, if any", "type": ["string", "null"]},
+        "reads": {"description": "A view: the tables it reads (schema.table where it has one), so excluding a table also hides the views over it; [\"?\"] if they can't be known; a Postgres table others inherit from: those tables, whose rows it reads too (ADR 0069). Null otherwise", "type": ["array", "null"], "items": {"type": "string"}},
         "columns": {"type": "array", "items": {"$ref": "#/$defs/Column"}},
         "foreign_keys": {"type": "array", "items": {"$ref": "#/$defs/ForeignKey"}}
       }
@@ -33,6 +34,7 @@
         "type": {"description": "As the database names it, e.g. INTEGER, text, timestamp with time zone", "type": "string"},
         "nullable": {"type": "boolean"},
         "primary_key": {"type": "boolean"},
+        "generated": {"description": "Computed from other columns of its row (a generated column), so it can show them (ADR 0069)", "type": "boolean", "default": false},
         "comment": {"type": ["string", "null"]}
       }
     },

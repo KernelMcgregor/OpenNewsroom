@@ -68,7 +68,7 @@ X_BEARER_TOKEN=... uv run newsroom run city-hall --once   # live X, inside the b
 uv run newsroom run city-hall    # keep sweeping on the beat's schedule + fast lane (Ctrl-C stops)
 uv run newsroom queue list       # stories waiting for a person (also: show, approve, reject)
 uv run newsroom settings list    # saved settings, secrets masked (also: set KEY [VALUE], unset KEY; the desk's Settings page; ADR 0037)
-uv run newsroom connect add mma --sqlite ./mma.db   # a database, read-only (also: --postgres --host --database --user, password asked hidden; test, list, remove, schema, check; ADR 0068, 0069)
+uv run newsroom connect add mma --sqlite ./mma.db   # a database, read-only (also: --postgres --host --database --user, password asked hidden; test, list, remove, schema, check, usage, sampling, exclude, include [--all], column; ADR 0068, 0069)
 uv run newsroom voices list      # the voice presets a beat can start from (ADR 0051)
 uv run newsroom desk             # the web desk: builds and starts the web app and API, opens the browser
 uv run newsroom desk --dev       # the same with the web app's dev server (also: pnpm dev)

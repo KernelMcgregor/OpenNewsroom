@@ -48,3 +48,16 @@ def test_each_read_of_a_structure_is_kept_and_the_newest_is_current(engine: Engi
     reads.add(SchemaRead("other", LATER, "ccc", {"tables": []}))
     latest = reads.latest("mma")
     assert latest is not None and latest.fingerprint == "bbb" and latest.taken == LATER
+
+
+def test_a_policy_starts_closed_and_is_kept_by_name(engine: Engine) -> None:
+    from newsroom_memory.connections import ConnectionPolicies, PolicyRow
+
+    migrate(engine)
+    policies = ConnectionPolicies(engine)
+    assert policies.get("hall") == PolicyRow("hall")  # sampling off, nothing excluded
+    chosen = PolicyRow("hall", True, ("member_votes",), ("members.email",), ("wards",), True)
+    policies.save(chosen, NOW)
+    assert policies.get("hall") == chosen
+    policies.forget("hall")
+    assert policies.get("hall") == PolicyRow("hall")

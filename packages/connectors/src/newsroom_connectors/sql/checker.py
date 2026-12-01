@@ -11,13 +11,16 @@ Parsed with sqlglot (MIT, no dependencies of its own).
 """
 
 import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 
 import sqlglot
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
+from sqlglot.optimizer.qualify import qualify
 from sqlglot.optimizer.scope import traverse_scope
+from sqlglot.schema import MappingSchema
 
 Dialect = Literal["sqlite", "postgres"]
 
@@ -64,7 +67,7 @@ SAFE_FUNCTIONS = frozenset({
     "Sum", "TimeToStr", "TimestampTrunc", "ToChar", "Trim", "TryCast", "TsOrDsToDate",
     "TsOrDsToTimestamp", "Typeof", "Upper", "Variance",
     # Operators sqlglot types as functions: AND, OR, COLLATE, regex matches, JSON reads.
-    "And", "Or", "Xor", "Collate", "RegexpLike", "RegexpILike", "JSONExtract",
+    "And", "Or", "Xor", "Collate", "Exists", "RegexpLike", "RegexpILike", "JSONExtract",
     "JSONExtractScalar", "JSONBExtract", "JSONBExtractScalar", "JSONBContains",
 })  # fmt: skip
 # And every function call, as written out for the database, must name one of that database's own
@@ -72,7 +75,7 @@ SAFE_FUNCTIONS = frozenset({
 # (Postgres looks in pg_catalog first, then the search path), which can do anything.
 BUILTINS: dict[str, frozenset[str]] = {
     "postgres": frozenset({
-        "abs", "age", "array_agg", "avg", "bool_and", "bool_or", "btrim", "cast", "ceil",
+        "abs", "age", "array_agg", "avg", "bool_and", "bool_or", "btrim", "cast", "ceil", "exists",
         "ceiling", "coalesce", "concat", "count", "date_part", "date_trunc", "dense_rank",
         "every", "exp", "extract", "floor", "greatest", "initcap", "lag", "lead", "least", "left",
         "length", "ln", "log", "lower", "ltrim", "max", "min", "now", "nullif", "position", "power",
@@ -82,6 +85,7 @@ BUILTINS: dict[str, frozenset[str]] = {
     }),
     "sqlite": frozenset({
         "abs", "avg", "cast", "ceil", "ceiling", "coalesce", "concat", "count", "date", "datetime",
+        "exists",
         "dense_rank", "exp", "floor", "group_concat", "ifnull", "iif", "instr", "julianday", "lag",
         "lead", "length", "ln", "log", "lower", "ltrim", "max", "min", "nullif", "pow", "power",
         "printf", "format", "rank", "replace", "round", "row_number", "rtrim", "sign", "sqrt",
@@ -107,18 +111,27 @@ class CheckedQuery:
     dialect: Dialect
 
 
-def check_query(sql: str, dialect: Dialect, limit: int = MAX_ROWS) -> CheckedQuery:
+def check_query(
+    sql: str,
+    dialect: Dialect,
+    limit: int = MAX_ROWS,
+    readable: Mapping[str, Sequence[str]] | None = None,
+) -> CheckedQuery:
     """`sql` if it's one read-only SELECT, with a row limit of at most `limit` (+1 to show a cut);
-    UnsafeQuery with every problem otherwise."""
+    UnsafeQuery with every problem otherwise. With `readable` (the owner's usage policy, ADR
+    0069: each table that may be read, by name, with its columns), it may read only those, and
+    `*` is written out as exactly those columns."""
     if not 1 <= limit <= MAX_ROWS:
         raise ValueError(f"limit: 1 to {MAX_ROWS}, not {limit}")
     try:
-        return _checked(sql, dialect, limit)
+        return _checked(sql, dialect, limit, readable)
     except RecursionError as exc:  # nested past what a parser can walk: no real query is
         raise UnsafeQuery(["the query is nested too deeply to check"]) from exc
 
 
-def _checked(sql: str, dialect: Dialect, limit: int) -> CheckedQuery:
+def _checked(
+    sql: str, dialect: Dialect, limit: int, readable: Mapping[str, Sequence[str]] | None
+) -> CheckedQuery:
     if not sql.strip():
         raise UnsafeQuery(["the query is empty"])
     try:
@@ -170,6 +183,8 @@ def _checked(sql: str, dialect: Dialect, limit: int) -> CheckedQuery:
     if problems:
         raise UnsafeQuery(list(dict.fromkeys(problems)))
     tables = _tables(root, dialect)
+    if readable is not None:
+        root = _within(root, tables, dialect, readable)
     limited = _limited(root, limit + 1)
     # Written out from the checked tree, never the text as given, and without comments: what
     # runs is exactly what was checked. Read back, it must be that same one query.
@@ -193,6 +208,114 @@ def _limited(root: exp.Query, cap: int) -> exp.Query:
             return root
         return root.limit(cap, copy=True)
     return exp.select("*").from_(root.subquery("q")).limit(cap)
+
+
+def _within(
+    root: exp.Query, tables: frozenset[str], dialect: Dialect, readable: Mapping[str, Sequence[str]]
+) -> exp.Query:
+    """The query, with every column it reads resolved to its table, if it reads only what the
+    owner's usage policy allows; UnsafeQuery otherwise. Each column is resolved against the
+    readable columns alone, so a hidden one can't be named, and `*` stands for those only."""
+    if not readable:
+        raise UnsafeQuery(["nothing on this connection can be read yet: turn on sampling for it"])
+    problems = []
+    if dialect == "postgres":
+        problems += [f"name the schema of {t}, e.g. myschema.{t}: a bare name can find another "
+                     "table at run time" for t in sorted(tables) if "." not in t]  # fmt: skip
+    problems += [f"{t} can't be read: it's excluded, waiting for review, or not on this "
+                 "connection" for t in sorted(tables) if "." in t or dialect == "sqlite"
+                 if t not in readable]  # fmt: skip
+    if problems:
+        raise UnsafeQuery(problems)
+    if any(isinstance(alias.parent, exp.Table) and alias.columns
+           for alias in root.find_all(exp.TableAlias)):  # fmt: skip
+        # `members AS m(name)` renames the table's real columns in order, hidden ones too.
+        raise UnsafeQuery(["a table's columns can't be renamed in FROM: alias each column "
+                           "in the SELECT"])  # fmt: skip
+    if any(join.args.get("kind") == "NATURAL" or join.args.get("method") == "NATURAL"
+           for join in root.find_all(exp.Join)):  # fmt: skip
+        # It joins on every column the tables share, hidden ones included: qualified against
+        # the usable ones alone it would quietly mean something else.
+        raise UnsafeQuery(["a NATURAL JOIN isn't allowed: name the join's columns with ON"])
+    mapping: dict[str, Any] = {}
+    for name, columns in readable.items():
+        if not columns:
+            continue  # nothing of it can be read
+        place = mapping
+        *parents, table = name.split(".")
+        for part in parents:
+            place = place.setdefault(part, {})
+        place[table] = {column: "TEXT" for column in columns}
+    # SQLite folds every name; Postgres keeps a quoted name's case, so its names are kept as
+    # the catalog gives them, and what runs quotes them.
+    fold = dialect == "sqlite"
+    try:
+        qualified = qualify(
+            root.copy(),
+            schema=MappingSchema(mapping, dialect=dialect, normalize=fold),
+            dialect=dialect,
+            validate_qualify_columns=True,
+            quote_identifiers=not fold,
+        )
+    except SqlglotError as exc:
+        raise UnsafeQuery([f"it reads something it can't: {first_line(exc)}"]) from exc
+    if not isinstance(qualified, exp.Query):
+        raise UnsafeQuery(["can't tell which columns this reads"])
+    if (
+        any(True for _ in qualified.find_all(exp.TableColumn))
+        or any(isinstance(c.this, exp.Star) for c in qualified.find_all(exp.Column))
+        or any(
+            isinstance(e, exp.Star) for s in qualified.find_all(exp.Select) for e in s.expressions
+        )
+    ):
+        # On Postgres an alias alone, or `m.*` inside an expression (`count(m.*)`,
+        # `(m.*)::text`), is the whole row: every column, the hidden ones too.
+        raise UnsafeQuery(["a whole row can't be read: name each column it needs"])
+    for column in qualified.find_all(exp.Column):
+        if not column.table and not _output_alias(column):
+            # Every column it reads is resolved to its table; a bare name left is no column of
+            # a readable table (a hidden one, in HAVING say) or, on Postgres, a whole row.
+            raise UnsafeQuery([f"{column.name} isn't a column it can read: name each column "
+                               "it needs"])  # fmt: skip
+
+    def key(name: str) -> str:
+        return name.lower() if fold else name
+
+    allowed = {(t, key(c)) for t, cs in readable.items() for c in cs}
+    for scope in traverse_scope(qualified):
+        for column in scope.columns:
+            source = scope.sources.get(column.table)
+            if isinstance(source, exp.Table):
+                name = _qualified(source, dialect)
+                if (name, key(column.name)) not in allowed:
+                    raise UnsafeQuery([f"{name}.{column.name} can't be read"])
+    return qualified
+
+
+def _output_alias(column: exp.Column) -> bool:
+    """A bare name that's a whole ORDER BY item, naming one of its own SELECT's outputs: no
+    table's column. Inside an expression (`-x`, `x COLLATE "C"`) Postgres reads it as the
+    table's column, hidden or not, so only the name alone counts."""
+    ordered = column.parent
+    if not isinstance(ordered, exp.Ordered) or ordered.this is not column:
+        return False
+    order = ordered.parent
+    select = order.parent if isinstance(order, exp.Order) else None
+    if not isinstance(select, exp.Select):
+        return False
+    return column.name in {e.alias for e in select.expressions if isinstance(e, exp.Alias)}
+
+
+def tables_read(sql: str, dialect: Dialect) -> frozenset[str] | None:
+    """The tables a query or view definition reads, never fewer; None if it can't be read (a
+    view whose tables aren't known is treated as reading anything: safe, never usable)."""
+    try:
+        root = sqlglot.parse_one(sql, read=dialect)
+        if isinstance(root, exp.Create):
+            root = root.expression
+        return _tables(root, dialect) if isinstance(root, exp.Query) else None
+    except (SqlglotError, RecursionError, UnsafeQuery):
+        return None
 
 
 def _tables(root: exp.Query, dialect: Dialect) -> frozenset[str]:
