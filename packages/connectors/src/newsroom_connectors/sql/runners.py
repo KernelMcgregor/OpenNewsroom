@@ -121,7 +121,9 @@ class SqliteRunner:
 
     def read_schema(self) -> DatabaseSchema:
         """The file's structure, never a value (ADR 0069): our own catalog queries (PRAGMAs,
-        which the checker refuses), on a read-only connection with the time limit."""
+        which the checker refuses), on a read-only connection. The time limit covers waiting
+        on a lock (the busy timeout) and SQL steps; a PRAGMA does no steps to interrupt, but
+        reads only the schema, never a table's rows."""
         if not self._path.is_file():
             raise QueryFailed(f"no database file at {self._path}")
         try:

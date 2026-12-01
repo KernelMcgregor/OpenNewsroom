@@ -123,6 +123,20 @@ def test_postgres_structure_is_read_with_schemas_keys_and_comments(postgres: str
 
 
 @pytest.mark.postgres
+def test_postgres_says_zero_rows_only_once_it_knows(postgres: str) -> None:
+    import psycopg
+
+    with psycopg.connect(postgres, autocommit=True) as db:
+        db.execute("CREATE TABLE hall.empty (id int)")
+    unknown = {t.name: t for t in PostgresRunner(postgres).read_schema().tables}
+    assert unknown["empty"].rows is None  # never analysed: unknown, not zero
+    with psycopg.connect(postgres, autocommit=True) as db:
+        db.execute("ANALYZE hall.empty")
+    known = {t.name: t for t in PostgresRunner(postgres).read_schema().tables}
+    assert known["empty"].rows == 0
+
+
+@pytest.mark.postgres
 def test_postgres_lists_only_what_the_login_can_read(postgres: str) -> None:
     from urllib.parse import urlsplit, urlunsplit
 

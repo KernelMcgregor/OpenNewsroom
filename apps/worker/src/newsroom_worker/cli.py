@@ -278,7 +278,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     shown_schema.add_argument("name")
     checked_schema = connect_commands.add_parser(
-        "check", help="read its structure again and say what changed (exit 2 if anything did)"
+        "check",
+        help="read its structure again and say what changed since the last check (exit 2 "
+        "if anything did; each change is reported once, then it's the new baseline)",
     )
     checked_schema.add_argument("name")
     dropped = connect_commands.add_parser("remove", help="forget a connection and its password")

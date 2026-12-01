@@ -85,7 +85,15 @@ def _primary_key(db: sqlite3.Connection, table: str, position: int) -> str:
 # Postgres: the owner's schemas only, never the system's, and only what this login can read.
 _SKIP = "('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\\_toast%'"
 _PG_TABLES = f"""
-SELECT n.nspname, c.relname, c.relkind, c.reltuples::bigint, obj_description(c.oid, 'pg_class'),
+SELECT n.nspname, c.relname, c.relkind,
+       -- An estimate only once Postgres has one: a never-analysed table reads -1 on 14+ and
+       -- 0 before, so a 0 counts only after an ANALYZE or VACUUM.
+       CASE WHEN c.reltuples > 0 OR (c.reltuples = 0 AND COALESCE(
+                 pg_stat_get_last_analyze_time(c.oid), pg_stat_get_last_autoanalyze_time(c.oid),
+                 pg_stat_get_last_vacuum_time(c.oid), pg_stat_get_last_autovacuum_time(c.oid))
+                 IS NOT NULL)
+            THEN c.reltuples::bigint END,
+       obj_description(c.oid, 'pg_class'),
        c.oid
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND NOT c.relispartition
