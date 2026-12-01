@@ -27,6 +27,7 @@ from newsroom_core.connections import (
     DatabaseCheck,
     check_connection,
     read_only_role_sql,
+    where,
 )
 from newsroom_core.home import DEFAULT_HOME, Home, home_root, open_home
 from newsroom_core.probe.examples import DryRun
@@ -402,11 +403,7 @@ def run_connect(args: argparse.Namespace) -> int:
                 print("no connections yet: newsroom connect add NAME --sqlite FILE | --postgres")
             for name in names:
                 c = connections.get(name)
-                where = c.path if c.kind == "sqlite" else (
-                    "a connection URL" if c.secret == "url"
-                    else f"{c.user}@{c.host}:{c.port or 5432}/{c.database}"
-                )  # fmt: skip
-                print(f"{name}  {c.kind}  {where}")
+                print(f"{name}  {c.kind}  {where(c)}")
             return 0
         if args.connect_command == "remove":
             if not connections.remove(args.name):
@@ -459,10 +456,15 @@ def _connection_from(args: argparse.Namespace) -> tuple[Connection, str | None]:
     settings = Connection.model_validate({"name": args.name, "kind": "postgres", **given,
                                           "secret": secret_kind})  # fmt: skip
     check_connection(settings, None, asking=True)  # every other problem, before the prompt
+    # A blank answer keeps what's saved for it, if anything; --no-password clears it.
     if args.url:
-        return settings, getpass.getpass("Connection URL (postgresql://user:password@host/db): ")
-    password = None if args.no_password else getpass.getpass(f"Password for {args.user}: ")
-    return settings, password
+        url = getpass.getpass("Connection URL (postgresql://user:password@host/db): ")
+        return settings, url or None
+    if args.no_password:
+        return settings, ""
+    return settings, getpass.getpass(
+        f"Password for {args.user} (blank keeps the saved one): "
+    ) or None
 
 
 def _print_check(name: str, check: DatabaseCheck) -> int:

@@ -30,6 +30,7 @@ from newsroom_core.settings import (
     database_secret_from_environment,
     redact_database,
     save_database_secrets,
+    saved_database_secret,
 )
 from newsroom_memory.connections import ConnectionRecords, ConnectionRow
 from newsroom_schema.connection import Connection
@@ -81,10 +82,20 @@ class Connections:
 
     def add(self, settings: Connection, secret: str | None, now: datetime) -> Connection:
         """Check a connection, then keep it: its settings as a row, its secret (a Postgres
-        password or connection URL) in settings.env. Adding a name again replaces it. Nothing is
-        kept if a check fails."""
-        settings = check_connection(settings, secret)
+        password or connection URL) in settings.env. Adding a name again replaces it; with no
+        secret given (None), the one saved for it stays, so a form left blank never erases a
+        working password ("" clears it). Nothing is kept if a check fails."""
         kind = _secret_kind(settings)
+        if secret is None and kind is not None and CONNECTION_NAME.match(settings.name):
+            saved = self._records.get(settings.name)
+            if saved is not None and _same_server(saved, settings):
+                # What the file holds, never the environment's: that wins without being saved.
+                secret = saved_database_secret(self._home.root, settings.name, kind)
+            elif kind == "password" and saved is not None:
+                # A saved password goes only where it went before: kept for a changed host, it
+                # would be sent there by the test that follows (a server can ask for it).
+                raise ConnectionProblem(["give the password again: where it connects changed"])
+        settings = check_connection(settings, secret)
         # One write: the secret its kind uses, the other cleared (a URL replacing a password).
         secrets: dict[SecretKind, str] = {"password": "", "url": ""}
         if kind is not None:
@@ -101,6 +112,11 @@ class Connections:
                 save_database_secrets(self._home.root, settings.name, {"password": "", "url": ""})
             raise
         return settings
+
+    def secret_saved(self, name: str) -> bool:
+        """Whether a Postgres connection's password or URL is saved (never what it is)."""
+        kind = _secret_kind(self.get(name))
+        return bool(kind and database_secret(self._home.root, name, kind))
 
     def remove(self, name: str) -> bool:
         """Forget a connection and its secret. Beats that used it lose it (step 3)."""
@@ -152,6 +168,20 @@ class Connections:
         return DatabaseCheck(ok=not problems, problems=problems, tables=tables, notes=notes)
 
 
+def needs_read_only_user(settings: Connection) -> bool:
+    """A Postgres login the owner names, for which the SQL that makes a read-only user helps."""
+    return settings.kind == "postgres" and settings.secret != "url"
+
+
+def where(settings: Connection) -> str:
+    """Where a connection reads from, in plain words, without its secret."""
+    if settings.kind == "sqlite":
+        return settings.path or ""
+    if settings.secret == "url":
+        return "a connection URL"
+    return f"{settings.user}@{settings.host}:{settings.port or 5432}/{settings.database}"
+
+
 def read_only_role_sql(settings: Connection, schemas: tuple[str, ...] = ("public",)) -> str:
     """The SQL an owner can run, as an admin, to make the read-only user this connection asks
     for: it can connect and read, and nothing else. Names are quoted as identifiers; the two
@@ -178,6 +208,14 @@ def read_only_role_sql(settings: Connection, schemas: tuple[str, ...] = ("public
         "-- If nothing else relies on that: REVOKE CREATE ON SCHEMA public FROM PUBLIC;",
     ]
     return "\n".join(lines)
+
+
+def _same_server(saved: ConnectionRow, settings: Connection) -> bool:
+    """The same kind, secret and server as the saved connection: the database on it may differ."""
+    keys = ("secret", "host", "port", "user", "sslmode")
+    before = {k: saved.settings.get(k) for k in keys}
+    after = {k: getattr(settings, k) for k in keys}
+    return saved.kind == settings.kind and before == after
 
 
 def _identifier(name: str) -> str:

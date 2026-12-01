@@ -262,7 +262,8 @@ def save_settings(root: Path, changes: Mapping[str, str]) -> dict[str, str]:
     """Check every change first (nothing is written if one fails), then write the file
     atomically with mode 0600 and update os.environ for keys the environment doesn't own.
     An empty value clears its key. Returns the saved settings. A database connection's secret
-    isn't a setting here: only `newsroom connect` changes one, after its own checks."""
+    isn't a setting here: only the connections code changes one (`newsroom connect`, the
+    desk's /api/connections), after its own checks."""
     return _save(root, {key: check(key, value) for key, value in changes.items()})
 
 
@@ -324,6 +325,11 @@ def save_database_secrets(root: Path, name: str, secrets: Mapping[SecretKind, st
     write. Only `newsroom_core.connections` calls this, after checking the connection."""
     _save(root, {database_secret_key(name, kind): _secret_value(value)
                  for kind, value in secrets.items()})  # fmt: skip
+
+
+def saved_database_secret(root: Path, name: str, kind: SecretKind) -> str | None:
+    """Only what settings.env holds, never the environment's: what a re-save may keep."""
+    return read_settings(root).get(database_secret_key(name, kind))
 
 
 def database_secret_from_environment(name: str, kind: SecretKind) -> bool:

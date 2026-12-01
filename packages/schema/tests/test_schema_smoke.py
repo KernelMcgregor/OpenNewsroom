@@ -41,3 +41,13 @@ def test_the_desks_beat_details_are_the_packs_own_shapes() -> None:
     entity = entities["$defs"]["Entity"]
     assert _resolved(desk["BeatEntity"], desk) == _resolved(entity, entities["$defs"])
     assert _resolved(desk["BeatBudget"], desk) == _resolved(beat["properties"]["budget"], {})
+
+
+def test_the_desks_connection_settings_are_the_connection_schema() -> None:
+    """desk_api's DatabaseConnectionSettings copies connection.schema.json (ADR 0068)."""
+    from newsroom_schema import load_schema
+
+    desk = load_schema("desk_api")["$defs"]["DatabaseConnectionSettings"]
+    connection = load_schema("connection")
+    assert desk["properties"] == connection["properties"]
+    assert desk["required"] == connection["required"]
