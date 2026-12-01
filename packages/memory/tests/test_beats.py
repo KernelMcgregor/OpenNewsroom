@@ -55,3 +55,12 @@ def test_beats_list_oldest_first_and_can_be_removed(engine: Engine) -> None:
     assert records.get("transit") is None
     records.save(row("transit"), LATER)  # saving it again brings it back
     assert records.slugs() == ["city-hall", "transit"]
+
+
+def test_a_beat_row_says_when_it_was_last_changed(engine: Engine) -> None:
+    migrate(engine)
+    records = BeatRecords(engine)
+    records.save(row("city-hall"), NOW)
+    assert records.get("city-hall").updated == NOW  # type: ignore[union-attr]
+    records.save(row("city-hall", style="Long sentences."), LATER)
+    assert records.get("city-hall").updated == LATER  # type: ignore[union-attr]

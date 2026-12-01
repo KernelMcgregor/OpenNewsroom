@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -16,6 +17,7 @@ from typing import Any
 
 import yaml
 
+from newsroom_connectors import FactSourceError, open_fact_source
 from newsroom_core.beatpack import (
     BeatPack,
     BeatPackError,
@@ -31,6 +33,13 @@ from newsroom_memory.beats import BeatRecords, BeatRow
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]*$")  # the beat schema's pattern
 # In a row, the parts are columns: their pack file names are always these (ADR 0034).
 FILE_NAMES = {"sources": "sources.yaml", "entities": "entities.yaml", "style": "style.md"}
+
+
+class StaleBeat(BeatPackError):
+    """The beat was saved by someone else after the version being saved over was read."""
+
+    def __init__(self, slug: str) -> None:
+        super().__init__([f"{slug}: changed since it was read; read it again"])
 
 
 @dataclass(frozen=True)
@@ -62,10 +71,18 @@ class BeatLibrary:
         return self._records.slugs(removed=True)
 
     def get(self, slug: str) -> BeatPack:
+        return build_pack(self.files(slug), _source(self.row(slug)))
+
+    def row(self, slug: str) -> BeatRow:
+        """The beat's stored row, as it is: its configuration, profile and when it last changed."""
         row = self._records.get(slug)
         if row is None:
             raise BeatPackError([f"no beat {slug!r} in this newsroom"])
-        return build_pack(self.files(slug), _source(row))
+        return row
+
+    def source(self, slug: str) -> PackSource:
+        """The beat's configuration, unchecked: what an edit starts from."""
+        return _source(self.row(slug))
 
     def entries(self) -> list[BeatEntry]:
         entries = []
@@ -89,17 +106,40 @@ class BeatLibrary:
         now: datetime,
         profile: dict[str, Any] | None = None,
         imported_from: str | None = None,
+        expected: datetime | None = None,
     ) -> BeatPack:
         """Check a beat's configuration, then store it as the beat's row. Nothing is stored if
-        any check fails."""
+        any check fails, or, with `expected`, if the beat was saved since then (StaleBeat)."""
         slug = source.beat.get("beat") if isinstance(source.beat, dict) else None
         if not isinstance(slug, str) or not SLUG.match(slug):
             raise BeatPackError([f"beat.yaml: beat: {slug!r} is not a beat name (a-z, 0-9, -)"])
         source = _standard(source)
         pack = build_pack(self.files(slug), source)  # every check, before anything is written
         self.files(slug).mkdir(parents=True, exist_ok=True)
-        self._records.save(_row(slug, source, profile, imported_from), now)
+        if not self._records.save(_row(slug, source, profile, imported_from), now, expected):
+            raise StaleBeat(slug)
         return pack
+
+    def replace(
+        self,
+        slug: str,
+        source: PackSource,
+        now: datetime,
+        profile: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+        expected: datetime | None = None,
+    ) -> BeatPack:
+        """Save a changed configuration over an existing beat, keeping what an edit doesn't
+        change: its profile and where it was imported from (ADR 0067). `profile` updates a
+        probe-made beat's profile to match the change. With `expected`, only if the beat is
+        still as last saved then (StaleBeat otherwise)."""
+        row = self.row(slug)
+        if source.beat.get("beat") != slug:
+            raise BeatPackError([f"beat.yaml: beat: an edit can't rename {slug!r}"])
+        stored = row.profile
+        if stored is not None and profile is not None:
+            stored = profile(stored)
+        return self.save(source, now, profile=stored, imported_from=row.imported_from,
+                         expected=expected)  # fmt: skip
 
     def import_folder(self, folder: Path, now: datetime, replace: bool = False) -> BeatPack:
         """Check a pack folder, copy its data files into the home, and store it as a beat."""
@@ -162,6 +202,19 @@ class BeatLibrary:
         """Remove a beat. Its stories and its data files in the home are kept, and its folder,
         if it came from one, isn't imported again on its own (`import` brings it back)."""
         return self._records.remove(slug)
+
+
+def check_data(pack: BeatPack) -> list[str]:
+    """The beat's data, checked through its fact source (`newsroom beat validate`): every
+    problem, each naming its file inside the pack's data folder; [] when it has none."""
+    if pack.beat.data_connector is None:
+        return []
+    try:
+        return open_fact_source(pack.root, pack.beat, pack.entities).check()
+    except FactSourceError as exc:
+        folder = pack.beat.data_connector.dir.rstrip("/")
+        # Prefix bare file names ("orgs.csv: ...") with the pack's data folder.
+        return [p if "/" in p.split(":", 1)[0] else f"{folder}/{p}" for p in exc.problems]
 
 
 def _data_files(pack: BeatPack) -> list[str]:

@@ -395,7 +395,7 @@ After the description: "Connect your data?" Pick an existing connection or add o
 
 **First milestone: steps 1 to 5.** A beat settings page, one Postgres or SQLite connection with editable column meanings, and database facts used in both research and checking, shown with their queries. This is the demo (on a real MMA database) before memory recall is built.
 
-One PR per step, each with its ADR, `docs/spec.md` update and evals.
+One ADR per step, each with its `docs/spec.md` update and evals. A step ships as several small PRs that amend its ADR (owner's decision, 2026-12-01; `docs/build-plan.md`).
 
 ## Risks
 

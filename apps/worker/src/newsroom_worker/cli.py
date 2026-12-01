@@ -8,6 +8,7 @@ import re
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from newsroom_agents.models import ModelError, Models, open_models
 from newsroom_agents.probe import REASONS, Prober, Reaction
@@ -15,15 +16,17 @@ from newsroom_agents.scout import FixtureXSource
 from newsroom_agents.voices import list_voices
 from newsroom_agents.web_search import SearchError, TavilySearch, WebSearch
 from newsroom_agents.x_api import XApiError, XApiSource
-from newsroom_connectors import FactSourceError, open_fact_source
+from newsroom_connectors import FactSourceError
 from newsroom_core.assignments import AssignmentError, TopicSearch, research, write
+from newsroom_core.beat_settings import BeatSettings, change, overlay, view
 from newsroom_core.beatpack import BeatPack, BeatPackError, find_pack, load_beat
-from newsroom_core.beats import BeatLibrary
+from newsroom_core.beats import BeatLibrary, StaleBeat, check_data
 from newsroom_core.home import DEFAULT_HOME, Home, home_root, open_home
 from newsroom_core.probe.examples import DryRun
 from newsroom_core.probe.generate import ProfileError, save_profile
 from newsroom_core.probe.playback import describe
 from newsroom_core.probe.session import ProbeError, ProbeSession
+from newsroom_core.probe.settings import SettingsError as ChosenSettingsError
 from newsroom_core.queue import Queue, QueueError, open_queue
 from newsroom_core.run import GATE_ON, RunReport, run_once, write_by_hand, write_ready
 from newsroom_core.safeyaml import safe_load
@@ -96,94 +99,18 @@ def main(argv: list[str] | None = None) -> int:
         help="no trial sweep for example stories: hypothetical examples only",
     )
     # The step-1 settings (ADR 0052): each one given is yours, and never asked about.
-    chosen = probe.add_argument_group("settings (each one you give is yours, never asked about)")
-    chosen.add_argument("--voice", help="a voice preset (see: newsroom voices list)")
-    chosen.add_argument(
-        "--sample",
-        dest="voice_samples",
-        action="append",
-        type=Path,
-        metavar="FILE",
-        help="a custom voice instead of a preset: a file of writing you like; give 2 to 5",
+    _setting_options(probe.add_argument_group("settings (each one you give is yours, never "
+                                              "asked about)"))  # fmt: skip
+    settings = beat_commands.add_parser(
+        "settings", help="a beat's settings; change them with the same flags as probe"
     )
-    chosen.add_argument("--audience", help="who the stories are for")
-    chosen.add_argument(
-        "--line", dest="editorial_line", help='the editorial line in your words; "" for neutral'
+    settings.add_argument("slug")
+    _setting_options(
+        settings.add_argument_group(
+            "changes (each one given is saved, the rest kept; --quiet off clears quiet hours)"
+        )
     )
-    chosen.add_argument(
-        "--single-source-briefs",
-        action=argparse.BooleanOptionalAction,
-        default=None,
-        help="one medium-trust outlet makes a short story",
-    )
-    chosen.add_argument(
-        "--auto-write",
-        action=argparse.BooleanOptionalAction,
-        default=None,
-        help="write stories straight after research (default) or wait",
-    )
-    chosen.add_argument(
-        "--humanize",
-        action=argparse.BooleanOptionalAction,
-        default=None,
-        help="a line edit for drafts with AI tells (default on)",
-    )
-    chosen.add_argument(
-        "--depth",
-        dest="research_depth",
-        choices=("quick", "standard", "deep"),
-        help="research before writing: quick, standard (default) or deep (ADR 0060)",
-    )
-    chosen.add_argument(
-        "--sides",
-        dest="research_perspectives",
-        choices=("full_picture", "lean_to_line", "mostly_our_side"),
-        help="at deep, which sides to look from (default full_picture)",
-    )
-    chosen.add_argument(
-        "--every",
-        dest="schedule",
-        help='full sweeps: hours (1, 3, 6, 12) or a cron, e.g. "0 */3 * * *"',
-    )
-    chosen.add_argument("--stories-per-day", dest="max_stories_per_day", type=int)
-    chosen.add_argument(
-        "--fast-lane",
-        action=argparse.BooleanOptionalAction,
-        default=None,
-        help="poll the watchlist between sweeps",
-    )
-    chosen.add_argument(
-        "--fast-lane-every",
-        dest="fast_lane_minutes",
-        type=int,
-        choices=[5, 15, 30],
-        help="minutes between fast-lane checks (default 15)",
-    )
-    chosen.add_argument("--timezone", help="the schedule's time zone, e.g. Europe/London")
-    chosen.add_argument(
-        "--quiet", dest="quiet_hours", metavar="HH:MM-HH:MM", help="no sweeps in this window"
-    )
-    chosen.add_argument(
-        "--approval",
-        choices=["queue", "auto_after_checks"],
-        help="queue: you approve everything (default); auto_after_checks: "
-        "clean stories publish on their own",
-    )
-    chosen.add_argument(
-        "--breaking",
-        dest="breaking_approval",
-        choices=["wait", "follow"],
-        help="with auto_after_checks: breaking stories always wait for you (default) or follow "
-        "the approval setting",
-    )
-    chosen.add_argument(
-        "--channel",
-        dest="publish",
-        action="append",
-        choices=["site_markdown", "x_thread", "webhook"],
-        help="where approved stories go; repeat for more (default: site)",
-    )
-    for sub in (listed_beats, imported, exported, removed, probe):
+    for sub in (listed_beats, imported, exported, removed, probe, settings):
         _home_option(sub)
     _beats_dir_option(listed_beats)
 
@@ -319,12 +246,104 @@ def main(argv: list[str] | None = None) -> int:
             return validate_beat(args.pack, args.beats_dir, args.home)
         if args.beat_command == "probe":
             return run_probe(args)
+        if args.beat_command == "settings":
+            return run_beat_settings(args)
         return run_beat_command(args)
     if args.command == "run":
         return run_beat(args)
     if args.command == "assign":
         return run_assign(args)
     return run_queue(args)
+
+
+def _setting_options(chosen: "argparse._ArgumentGroup") -> None:
+    """The step-1 settings' flags, for `beat probe` and `beat settings` alike."""
+    chosen.add_argument("--voice", help="a voice preset (see: newsroom voices list)")
+    chosen.add_argument(
+        "--sample",
+        dest="voice_samples",
+        action="append",
+        type=Path,
+        metavar="FILE",
+        help="a custom voice instead of a preset: a file of writing you like; give 2 to 5",
+    )
+    chosen.add_argument("--audience", help="who the stories are for")
+    chosen.add_argument(
+        "--line", dest="editorial_line", help='the editorial line in your words; "" for neutral'
+    )
+    chosen.add_argument(
+        "--single-source-briefs",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="one medium-trust outlet makes a short story",
+    )
+    chosen.add_argument(
+        "--auto-write",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="write stories straight after research (default) or wait",
+    )
+    chosen.add_argument(
+        "--humanize",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="a line edit for drafts with AI tells (default on)",
+    )
+    chosen.add_argument(
+        "--depth",
+        dest="research_depth",
+        choices=("quick", "standard", "deep"),
+        help="research before writing: quick, standard (default) or deep (ADR 0060)",
+    )
+    chosen.add_argument(
+        "--sides",
+        dest="research_perspectives",
+        choices=("full_picture", "lean_to_line", "mostly_our_side"),
+        help="at deep, which sides to look from (default full_picture)",
+    )
+    chosen.add_argument(
+        "--every",
+        dest="schedule",
+        help='full sweeps: hours (1, 3, 6, 12) or a cron, e.g. "0 */3 * * *"',
+    )
+    chosen.add_argument("--stories-per-day", dest="max_stories_per_day", type=int)
+    chosen.add_argument(
+        "--fast-lane",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="poll the watchlist between sweeps",
+    )
+    chosen.add_argument(
+        "--fast-lane-every",
+        dest="fast_lane_minutes",
+        type=int,
+        choices=[5, 15, 30],
+        help="minutes between fast-lane checks (default 15)",
+    )
+    chosen.add_argument("--timezone", help="the schedule's time zone, e.g. Europe/London")
+    chosen.add_argument(
+        "--quiet", dest="quiet_hours", metavar="HH:MM-HH:MM", help="no sweeps in this window"
+    )
+    chosen.add_argument(
+        "--approval",
+        choices=["queue", "auto_after_checks"],
+        help="queue: you approve everything (default); auto_after_checks: "
+        "clean stories publish on their own",
+    )
+    chosen.add_argument(
+        "--breaking",
+        dest="breaking_approval",
+        choices=["wait", "follow"],
+        help="with auto_after_checks: breaking stories always wait for you (default) or follow "
+        "the approval setting",
+    )
+    chosen.add_argument(
+        "--channel",
+        dest="publish",
+        action="append",
+        choices=["site_markdown", "x_thread", "webhook"],
+        help="where approved stories go; repeat for more (default: site)",
+    )
 
 
 def run_settings(args: argparse.Namespace) -> int:
@@ -761,14 +780,7 @@ def validate_beat(name: str, beats_dir: Path = Path("beats"), home_dir: Path | N
             pack, where = load_beat(root), str(root)
     except BeatPackError as exc:
         return _report(name, exc.problems)
-    problems: list[str] = []
-    if pack.beat.data_connector is not None:
-        try:
-            problems = open_fact_source(pack.root, pack.beat, pack.entities).check()
-        except FactSourceError as exc:
-            folder = pack.beat.data_connector.dir.rstrip("/")
-            # Prefix bare file names ("orgs.csv: ...") with the pack's data folder.
-            problems = [p if "/" in p.split(":", 1)[0] else f"{folder}/{p}" for p in exc.problems]
+    problems = check_data(pack)
     if problems:
         return _report(name, problems)
     sources = pack.sources
@@ -818,7 +830,14 @@ SETTING_ARGS = ("voice", "voice_samples", "audience", "editorial_line", "single_
 
 
 def _probe_settings(args: argparse.Namespace) -> Settings | None:
-    """The settings flags given (ADR 0052); "--every 3" means every 3 hours."""
+    """The settings flags given (ADR 0052)."""
+    given = {k: v for k, v in _setting_values(args).items() if v is not None}
+    return Settings.model_validate(given) if given else None
+
+
+def _setting_values(args: argparse.Namespace) -> dict[str, Any]:
+    """The settings flags given, in the schema's words; "--every 3" means every 3 hours, and
+    "--quiet off" is quiet hours cleared (None)."""
     given = {k: getattr(args, k) for k in SETTING_ARGS if getattr(args, k, None) is not None}
     schedule = given.get("schedule")
     if schedule is not None and schedule.strip().isdigit():
@@ -827,10 +846,13 @@ def _probe_settings(args: argparse.Namespace) -> Settings | None:
             raise ValueError("--every takes 1 to 23 hours, or a cron")
         given["schedule"] = f"0 */{hours} * * *" if hours > 1 else "0 * * * *"
     if "quiet_hours" in given:  # "23:00-07:00" (ADR 0066)
-        match = re.fullmatch(r"\s*(\d\d:\d\d)\s*-\s*(\d\d:\d\d)\s*", given["quiet_hours"])
-        if match is None:
-            raise ValueError("--quiet takes HH:MM-HH:MM, e.g. 23:00-07:00")
-        given["quiet_hours"] = {"start": match.group(1), "end": match.group(2)}
+        if given["quiet_hours"].strip().casefold() in ("off", "none"):
+            given["quiet_hours"] = None
+        else:
+            match = re.fullmatch(r"\s*(\d\d:\d\d)\s*-\s*(\d\d:\d\d)\s*", given["quiet_hours"])
+            if match is None:
+                raise ValueError("--quiet takes HH:MM-HH:MM, e.g. 23:00-07:00, or off")
+            given["quiet_hours"] = {"start": match.group(1), "end": match.group(2)}
     if "timezone" in given and not given["timezone"].strip():
         raise ValueError("--timezone takes an IANA name, e.g. Europe/London")
     if "breaking_approval" in given:  # the CLI's words for the schema's (ADR 0064)
@@ -839,7 +861,73 @@ def _probe_settings(args: argparse.Namespace) -> Settings | None:
         ]
     if "voice_samples" in given:  # files, read here: a custom voice's samples (ADR 0057)
         given["voice_samples"] = [p.read_text("utf-8") for p in given["voice_samples"]]
-    return Settings.model_validate(given) if given else None
+    return given
+
+
+def run_beat_settings(args: argparse.Namespace) -> int:
+    """`newsroom beat settings <slug>`: every step-1 setting of a beat; with flags, those
+    changed and saved after the same checks the probe makes (ADR 0067)."""
+    home = open_home(args.home)
+    library = BeatLibrary(home)
+    try:
+        if args.slug not in library.slugs():
+            print(f"no beat {args.slug!r}", file=sys.stderr)
+            return 3
+        shown = view(library, args.slug)
+        given = _setting_values(args)
+        if given:
+            chosen = overlay(shown.settings, given)
+            shown = change(library, args.slug, chosen, datetime.now(UTC), updated=shown.updated)
+            print(f"{args.slug}: saved; a running `newsroom run` uses them from its next start")
+        print(f"{args.slug} settings:")
+        for line in _settings_lines(shown):
+            print(f"  {line}")
+        return 0
+    except ChosenSettingsError as exc:
+        print("\n".join(exc.problems), file=sys.stderr)
+        return 1
+    except (BeatPackError, StaleBeat, OSError, ValueError) as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    finally:
+        home.engine.dispose()
+
+
+def _settings_lines(shown: BeatSettings) -> list[str]:
+    s, voice = shown.settings, shown.voice
+    voices = {
+        "preset": voice.preset or "",
+        "edited": f"{voice.preset}, edited by hand",
+        "custom": "custom, drafted from your samples",
+        "own": "written in style.md",
+    }
+    quiet = s.quiet_hours
+
+    def kept(name: str, value: object) -> object:
+        return "as written in the beat's files" if name in shown.kept else value
+
+    return [
+        f"voice: {voices[voice.kind]}",
+        f"audience: {kept('audience', s.audience or 'not stated')}",
+        f"editorial line: {kept('editorial_line', s.editorial_line or 'neutral')}",
+        f"approval: {s.approval}",
+        f"breaking: {'wait for you' if s.breaking_approval == 'queue' else 'follow approval'}",
+        f"publish: {', '.join(s.publish or [])}",
+        f"writing: auto-write {_on(s.auto_write)}, humanize {_on(s.humanize)}",
+        "research: "
+        + (s.research_depth or "standard")
+        + (f", sides {s.research_perspectives}" if s.research_perspectives else ""),
+        f"single-source briefs: {_on(s.single_source_briefs)}",
+        f"schedule: {kept('schedule', s.schedule)}",
+        f"stories per day: {kept('max_stories_per_day', s.max_stories_per_day)}",
+        f"fast lane: {f'every {s.fast_lane_minutes} min' if s.fast_lane else 'off'}",
+        f"time zone: {s.timezone}",
+        f"quiet hours: {f'{quiet.start}-{quiet.end}' if quiet else 'none'}",
+    ]
+
+
+def _on(value: bool | None) -> str:
+    return "on" if value else "off"
 
 
 def run_probe(args: argparse.Namespace) -> int:

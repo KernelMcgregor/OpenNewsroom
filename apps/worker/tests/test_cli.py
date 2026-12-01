@@ -137,3 +137,29 @@ def test_folder_beats_are_never_imported_unasked(
     assert code == 0 and "city-hall" not in out  # a newsroom starts with no beats
     code, out = run(["run", "city-hall", "--once", "--offline", *common], capsys)
     assert code == 3 and "newsroom beat import" in out and "examples/city-hall" in out
+
+
+def test_a_beats_settings_are_shown_and_changed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """ADR 0067: `newsroom beat settings` shows every step-1 setting, and changes the ones
+    given with the same flags as `beat probe`, checked before anything is saved."""
+    home = ["--home", str(tmp_path / "home")]
+    run(["beat", "import", str(CITY_HALL), *home], capsys)
+    code, out = run(["beat", "settings", "city-hall", *home], capsys)
+    assert code == 0, out
+    assert "approval: queue" in out and "schedule: 0 */3 * * *" in out
+    assert "voice: written in style.md" in out and "time zone: UTC" in out
+    code, out = run(["beat", "settings", "city-hall", "--depth", "deep", "--sides",
+                     "lean_to_line", "--quiet", "23:00-07:00", "--voice", "wire", *home],
+                    capsys)  # fmt: skip
+    assert code == 0, out
+    assert "saved" in out and "research: deep, sides lean_to_line" in out
+    assert "quiet hours: 23:00-07:00" in out and "voice: wire" in out
+    code, out = run(["beat", "settings", "city-hall", "--depth", "quick", "--quiet", "off",
+                     *home], capsys)  # fmt: skip
+    assert code == 0 and "research: quick" in out and "quiet hours: none" in out
+    code, out = run(["beat", "settings", "city-hall", "--sides", "full_picture", *home], capsys)
+    assert code == 1 and "only with research depth deep" in out
+    code, out = run(["beat", "settings", "nope", *home], capsys)
+    assert code == 3 and "no beat 'nope'" in out

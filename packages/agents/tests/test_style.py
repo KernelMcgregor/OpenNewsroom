@@ -44,3 +44,42 @@ def test_an_empty_voice_field_never_takes_the_next_line() -> None:
 
     fields = voice_fields("## Voice\nPoint of view:\nOpinion: opinion\n")
     assert fields.point_of_view is None and fields.opinion == "opinion"
+
+
+def test_a_style_section_is_replaced_in_place_and_the_rest_kept() -> None:
+    from newsroom_agents.style import with_style_section
+
+    style = "# House style\n\n## Voice\nPlain.\n\n## Rules\n- Short.\n"
+    changed = with_style_section(style, "voice", "Warm.\n- Point of view: first")
+    assert (
+        changed
+        == "# House style\n\n## Voice\nWarm.\n- Point of view: first\n\n## Rules\n- Short.\n"
+    )
+    assert style_section(changed, "Rules") == "- Short."
+
+
+def test_a_missing_style_section_is_added_and_an_empty_one_removed() -> None:
+    from newsroom_agents.style import with_style_section
+
+    style = "# House style\n\n## Voice\nPlain.\n"
+    added = with_style_section(style, "Audience", "- Riders.")
+    assert added == "# House style\n\n## Voice\nPlain.\n\n## Audience\n- Riders.\n"
+    assert with_style_section(added, "Audience", "") == style
+    assert with_style_section(style, "Rules", "  ") == style  # nothing to remove, nothing added
+
+
+def test_replacing_a_section_stops_at_the_next_heading() -> None:
+    from newsroom_agents.style import with_style_section
+
+    style = "## Editorial line\n- Old.\n\n# Appendix\nKept.\n"
+    assert with_style_section(style, "Editorial line", "- New.") == (
+        "## Editorial line\n- New.\n\n# Appendix\nKept.\n"
+    )
+
+
+def test_a_heading_on_the_last_line_is_found() -> None:
+    from newsroom_agents.style import with_style_section
+
+    assert with_style_section("# H\n\n## Audience", "Audience", "- Riders.") == (
+        "# H\n\n## Audience\n- Riders.\n"
+    )

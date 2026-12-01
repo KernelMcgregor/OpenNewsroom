@@ -103,6 +103,8 @@ Agents run top to bottom, one story at a time. Memory and your own data sit besi
 
 A beat teaches the newsroom one topic. The core stays topic-agnostic, so a contributor can add F1, crypto or local politics without touching the engine. Each beat is a row in the newsroom's database (ADR 0034), made with "Add a beat" (the beat probe, `docs/beat-probe.md`) or imported from a beat pack: a folder in the shape below. Packs are how beats are shared, and the main way the project grows on GitHub: people share packs, exported from one newsroom and imported into another.
 
+Every setting chosen in "Add a beat" can be seen and changed later, on the beat's settings (ADR 0067; `docs/memory.md`, Settings pages): the same mapping the probe writes a beat with, the same checks before anything is saved, and nothing else in the beat touched. A change made on settings read before someone else's save is refused, not merged. A running sweep picks changes up when it next starts.
+
 A pack contains:
 
 | File            | Purpose                                                      |

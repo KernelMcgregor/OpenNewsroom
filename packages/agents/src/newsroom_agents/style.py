@@ -14,6 +14,22 @@ def style_section(style: str, heading: str) -> str:
     return match.group(1).strip() if match else ""
 
 
+def with_style_section(style: str, heading: str, body: str) -> str:
+    """The style.md with one `## <heading>` section's text replaced, its heading kept as the
+    owner wrote it; added at the end if it has none, removed if `body` is blank. Everything
+    else is left exactly as it was (beat settings, ADR 0067)."""
+    body = body.strip()
+    pattern = rf"^##[ \t]*{re.escape(heading)}[ \t]*(?:\r?\n|\Z).*?(?=^##?\s|\Z)"
+    match = re.search(pattern, style, re.MULTILINE | re.DOTALL | re.IGNORECASE)
+    if match is None:
+        return f"{style.rstrip()}\n\n## {heading}\n{body}\n" if body else style
+    before, after = style[: match.start()], style[match.end() :]
+    if not body:
+        return before + after if after else before.rstrip() + "\n"
+    title = match.group(0).splitlines()[0].rstrip()
+    return f"{before}{title}\n{body}\n" + (f"\n{after}" if after else "")
+
+
 @dataclass(frozen=True)
 class VoiceFields:
     """The three lines a beat's `## Voice` may set (docs/beat-settings.md; ADR 0050). Each is
