@@ -231,7 +231,8 @@ The agent reads the schema from the database itself; the owner never types it.
 
 - **Postgres:** `information_schema` and `pg_catalog`: schemas, tables, views, columns, types, nullability, primary and foreign keys, and any existing column comments.
 - **SQLite:** `sqlite_master` and `PRAGMA table_info` and `foreign_key_list`.
-- **Samples:** a few distinct values per column (capped, and skippable per column for private data), row counts and min and max for dates and numbers. These are what let the agent tell a date of birth from a last-fight date.
+- **Structure only, never a value, when connecting** (owner's decision, 2026-12-01; ADR 0069): names, types, keys and comments, and row counts only as the database's own statistics (Postgres's estimate, SQLite's `sqlite_stat1` after ANALYZE), never a `count(*)`, which reads rows.
+- **Samples:** a few distinct values per column, and min and max for dates and numbers. These are what let the agent tell a date of birth from a last-fight date. Sampling is off until the owner turns it on for the connection; then every included column is sampled unless the owner switches it off, and a column with sampling off is never sampled and never queried. A table can be excluded entirely: never sampled, never queried, as if it didn't exist. These choices are kept by name and survive schema changes (ADR 0069).
 
 ### One database, several beats
 
@@ -279,7 +280,7 @@ Every database-backed claim stores the query it ran, the value it got, when it r
 ### When the schema changes
 
 - At every connect, on a schedule (daily by default) and before every sweep that will check claims, we compute a **schema fingerprint** (a hash of tables, columns, types and keys the beat can see).
-- A changed fingerprint produces a diff: added, removed, renamed-looking or retyped columns.
+- A changed fingerprint produces a diff by name: added, removed and changed tables, and added, removed, retyped and changed columns. A rename reads as one column removed and one added, on purpose: what was decided about the old name doesn't carry over to the new one unasked (ADR 0069).
 - Meanings for changed or removed columns drop back to **inferred** and the connection shows "Schema changed, review 3 columns" in Needs you.
 - Until reviewed, claims touching those columns can't pass the gate on database evidence alone; they go to a person. Removed columns used by saved example queries are flagged.
 - Any change triggers a reinterpretation run automatically (the same step as \`newsroom connect describe\`, also a Reinterpret button on the connection's page). It drafts meanings for new tables and columns, redrafts changed ones, and rechecks neighbouring meanings a change might affect (a new column can clarify an old vague one). Confirmed meanings for unchanged columns are never overwritten; any suggested change to them is shown as a before-and-after for the owner to accept.

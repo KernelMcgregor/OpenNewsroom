@@ -227,6 +227,18 @@ connections = Table(
     Column("updated", DateTime(timezone=True), nullable=False),
 )
 
+# Each read of a connection's structure (ADR 0069): what it held, never a value, and its
+# fingerprint, so the next read can say what changed. Kept as history; the newest is current.
+connection_schemas = Table(
+    "connection_schemas",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("connection", String, nullable=False, index=True),
+    Column("taken", DateTime(timezone=True), nullable=False),
+    Column("fingerprint", String, nullable=False),
+    Column("snapshot", JSON, nullable=False),  # database_schema.schema.json
+)
+
 # Beat probe sessions (docs/beat-probe.md, ADR 0035): the profile being built and the questions
 # asked, until the owner confirms it and it becomes a beat.
 probe_sessions = Table(

@@ -220,3 +220,74 @@ def test_saving_a_url_connection_again_keeps_its_url(home: Home) -> None:
     assert (
         read_settings(home.root)["NEWSROOM_DB_PG_URL"] == "postgresql://reader:pw-long@db.example/x"
     )
+
+
+CITY_HALL_SQL = (Path(__file__).parents[3] / "beats" / "examples" / "city-hall" / "data"
+                 / "city-hall.sql")  # fmt: skip
+
+
+def test_a_connections_structure_is_read_kept_and_compared(home: Home, tmp_path: Path) -> None:
+    """ADR 0069: each read is kept with its fingerprint; the next says what changed."""
+    path = tmp_path / "hall.db"
+    with sqlite3.connect(path) as db:
+        db.executescript(CITY_HALL_SQL.read_text())
+    connections = Connections(home)
+    connections.add(Connection(name="hall", kind="sqlite", path=str(path)), None, NOW)
+    first = connections.read_schema("hall", NOW)
+    assert first.changes is None  # nothing to compare with yet
+    assert {t.name for t in first.schema.tables} >= {"members", "votes", "member_votes"}
+    same = connections.read_schema("hall", NOW)
+    assert same.changes is not None and not same.changes
+    assert same.fingerprint == first.fingerprint
+    with sqlite3.connect(path) as db:
+        db.execute("ALTER TABLE members ADD COLUMN phone TEXT")
+    changed = connections.read_schema("hall", NOW)
+    assert changed.changes is not None and changed.changes.added_columns == ["members.phone"]
+    assert connections.schema("hall") == changed.schema  # the newest read, kept
+
+
+def test_a_connection_that_cant_be_read_says_why(home: Home, tmp_path: Path) -> None:
+    path = tmp_path / "gone.db"
+    with sqlite3.connect(path) as db:
+        db.execute("CREATE TABLE t (a int)")
+    connections = Connections(home)
+    connections.add(Connection(name="gone", kind="sqlite", path=str(path)), None, NOW)
+    path.unlink()
+    with pytest.raises(ConnectionProblem, match="no database file"):
+        connections.read_schema("gone", NOW)
+    assert connections.schema("gone") is None
+
+
+def test_looking_doesnt_move_the_baseline_and_removing_forgets_the_history(
+    home: Home, tmp_path: Path
+) -> None:
+    path = tmp_path / "hall.db"
+    with sqlite3.connect(path) as db:
+        db.executescript(CITY_HALL_SQL.read_text())
+    connections = Connections(home)
+    connections.add(Connection(name="hall", kind="sqlite", path=str(path)), None, NOW)
+    connections.read_schema("hall", NOW)
+    with sqlite3.connect(path) as db:
+        db.execute("ALTER TABLE members ADD COLUMN phone TEXT")
+    looked = connections.read_schema("hall", NOW, keep=False)
+    assert looked.changes is not None and looked.changes.added_columns == ["members.phone"]
+    checked = connections.read_schema("hall", NOW)  # still sees the change
+    assert checked.changes is not None and checked.changes.added_columns == ["members.phone"]
+    connections.remove("hall")
+    connections.add(Connection(name="hall", kind="sqlite", path=str(path)), None, NOW)
+    assert connections.schema("hall") is None
+    assert connections.read_schema("hall", NOW).changes is None  # a first read again
+
+
+def test_a_check_keeps_a_read_only_when_the_structure_changed(home: Home, tmp_path: Path) -> None:
+    from newsroom_memory.connections import SchemaReads
+
+    path = tmp_path / "hall.db"
+    with sqlite3.connect(path) as db:
+        db.executescript(CITY_HALL_SQL.read_text())
+    connections = Connections(home)
+    connections.add(Connection(name="hall", kind="sqlite", path=str(path)), None, NOW)
+    first = connections.read_schema("hall", NOW)
+    connections.read_schema("hall", NOW.replace(hour=13))
+    latest = SchemaReads(home.engine).latest("hall")
+    assert latest is not None and latest.taken == NOW and latest.fingerprint == first.fingerprint

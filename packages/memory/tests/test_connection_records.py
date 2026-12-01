@@ -35,3 +35,16 @@ def test_connections_list_oldest_first_and_can_be_removed(engine: Engine) -> Non
     assert records.names() == ["b"] and records.get("a") is None
     records.save(ConnectionRow("a", "sqlite", {"path": "/a.db"}), LATER)  # back again
     assert records.get("a") is not None
+
+
+def test_each_read_of_a_structure_is_kept_and_the_newest_is_current(engine: Engine) -> None:
+    from newsroom_memory.connections import SchemaRead, SchemaReads
+
+    migrate(engine)
+    reads = SchemaReads(engine)
+    assert reads.latest("mma") is None
+    reads.add(SchemaRead("mma", NOW, "aaa", {"tables": []}))
+    reads.add(SchemaRead("mma", LATER, "bbb", {"tables": [{"name": "t"}]}))
+    reads.add(SchemaRead("other", LATER, "ccc", {"tables": []}))
+    latest = reads.latest("mma")
+    assert latest is not None and latest.fingerprint == "bbb" and latest.taken == LATER
