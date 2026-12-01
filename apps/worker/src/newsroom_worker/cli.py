@@ -17,6 +17,7 @@ from newsroom_agents.voices import list_voices
 from newsroom_agents.web_search import SearchError, TavilySearch, WebSearch
 from newsroom_agents.x_api import XApiError, XApiSource
 from newsroom_connectors import FactSourceError
+from newsroom_connectors.sql.introspect import table_name
 from newsroom_core.assignments import AssignmentError, TopicSearch, research, write
 from newsroom_core.beat_settings import BeatSettings, change, overlay, view
 from newsroom_core.beatpack import BeatPack, BeatPackError, find_pack, load_beat
@@ -25,6 +26,7 @@ from newsroom_core.connections import (
     ConnectionProblem,
     Connections,
     DatabaseCheck,
+    SchemaReport,
     check_connection,
     read_only_role_sql,
     where,
@@ -58,6 +60,7 @@ from newsroom_memory.usage import UsageLedger
 from newsroom_schema import BeatProfile
 from newsroom_schema.beat_profile import Settings
 from newsroom_schema.connection import Connection
+from newsroom_schema.database_schema import DatabaseSchema
 
 # Research older than this is marked stale: facts about the present move (ADR 0044).
 STALE = timedelta(hours=24)
@@ -270,9 +273,19 @@ def main(argv: list[str] | None = None) -> int:
     )
     tested.add_argument("name")
     listed_connections = connect_commands.add_parser("list", help="the newsroom's connections")
+    shown_schema = connect_commands.add_parser(
+        "schema", help="read and show its tables, columns and keys (never a value)"
+    )
+    shown_schema.add_argument("name")
+    checked_schema = connect_commands.add_parser(
+        "check",
+        help="read its structure again and say what changed since the last check (exit 2 "
+        "if anything did; each change is reported once, then it's the new baseline)",
+    )
+    checked_schema.add_argument("name")
     dropped = connect_commands.add_parser("remove", help="forget a connection and its password")
     dropped.add_argument("name")
-    for sub in (added, tested, listed_connections, dropped):
+    for sub in (added, tested, listed_connections, dropped, shown_schema, checked_schema):
         _home_option(sub)
 
     args = parser.parse_args(argv)
@@ -392,7 +405,8 @@ def _setting_options(chosen: "argparse._ArgumentGroup") -> None:
 
 
 def run_connect(args: argparse.Namespace) -> int:
-    """`newsroom connect add|test|list|remove` (ADR 0068): database connections, read-only. A
+    """`newsroom connect add|test|list|remove|schema|check` (ADR 0068, 0069): database
+    connections, read-only; `schema` and `check` read their structure, never a value. A
     password or URL is asked for hidden and kept in the home's settings.env, never echoed."""
     home = open_home(args.home)
     connections = Connections(home)
@@ -411,6 +425,17 @@ def run_connect(args: argparse.Namespace) -> int:
                 return 3
             print(f"{args.name}: removed, with its saved password")
             return 0
+        if args.connect_command in ("schema", "check"):
+            if args.name not in connections.names():
+                print(f"no connection {args.name!r}", file=sys.stderr)
+                return 3
+            # Looking isn't checking: only `check` moves the baseline a later check compares to.
+            keep = args.connect_command == "check"
+            report = connections.read_schema(args.name, datetime.now(UTC), keep=keep)
+            if args.connect_command == "schema":
+                _print_schema(report.schema)
+                return 0
+            return _print_changes(args.name, report)
         if args.connect_command == "test":
             if args.name not in connections.names():
                 print(f"no connection {args.name!r}", file=sys.stderr)
@@ -465,6 +490,44 @@ def _connection_from(args: argparse.Namespace) -> tuple[Connection, str | None]:
     return settings, getpass.getpass(
         f"Password for {args.user} (blank keeps the saved one): "
     ) or None
+
+
+def _print_schema(schema: DatabaseSchema) -> None:
+    for table in schema.tables:
+        rows = f", {_count(table.rows, 'row')}" if table.rows is not None else ""
+        print(f"{table_name(table)}  ({table.kind}{rows})")
+        for column in table.columns:
+            marks = " key" if column.primary_key else ""
+            marks += "" if column.nullable else " not null"
+            print(f"  {column.name}  {column.type}{marks}")
+        for key in table.foreign_keys:
+            there = f"{key.schema_}.{key.table}" if key.schema_ else key.table
+            for here, other in zip(key.columns, key.references, strict=False):
+                print(f"  {table_name(table)}.{here} -> {there}.{other}")
+
+
+def _print_changes(name: str, report: SchemaReport) -> int:
+    print(f"{name}: fingerprint {report.fingerprint[:12]}")
+    if report.changes is None:
+        print("first read: nothing to compare with yet")
+        return 0
+    if not report.changes:
+        print("unchanged since the last read")
+        return 0
+    c = report.changes
+    named = [
+        ("added table", c.added_tables),
+        ("removed table", c.removed_tables),
+        ("changed table", c.changed_tables),
+        ("added column", c.added_columns),
+        ("removed column", c.removed_columns),
+        ("retyped column", c.retyped_columns),
+        ("changed column", c.changed_columns),
+    ]
+    for what, names in named:
+        for changed in names:
+            print(f"  {what} {changed}")
+    return 2
 
 
 def _print_check(name: str, check: DatabaseCheck) -> int:

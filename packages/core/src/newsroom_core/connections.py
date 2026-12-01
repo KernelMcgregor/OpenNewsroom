@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Literal
 
 from newsroom_connectors.sql.checker import check_query
+from newsroom_connectors.sql.introspect import SchemaChanges, fingerprint, schema_changes
 from newsroom_connectors.sql.runners import (
     DEFAULT_TIMEOUT,
     PostgresRunner,
@@ -32,8 +33,9 @@ from newsroom_core.settings import (
     save_database_secrets,
     saved_database_secret,
 )
-from newsroom_memory.connections import ConnectionRecords, ConnectionRow
+from newsroom_memory.connections import ConnectionRecords, ConnectionRow, SchemaRead, SchemaReads
 from newsroom_schema.connection import Connection
+from newsroom_schema.database_schema import DatabaseSchema
 
 Runner = SqliteRunner | PostgresRunner
 _POSTGRES_FIELDS = ("host", "port", "database", "user", "sslmode")
@@ -66,10 +68,21 @@ class DatabaseCheck:
     notes: list[str] = field(default_factory=list)  # worth knowing, never a reason to refuse
 
 
+@dataclass(frozen=True)
+class SchemaReport:
+    """A fresh read of a connection's structure (ADR 0069): what it holds, never a value; its
+    fingerprint; and what changed since the read before, None for the first."""
+
+    schema: DatabaseSchema
+    fingerprint: str
+    changes: SchemaChanges | None
+
+
 class Connections:
     def __init__(self, home: Home) -> None:
         self._home = home
         self._records = ConnectionRecords(home.engine)
+        self._reads = SchemaReads(home.engine)
 
     def names(self) -> list[str]:
         return self._records.names()
@@ -122,6 +135,7 @@ class Connections:
         """Forget a connection and its secret. Beats that used it lose it (step 3)."""
         if not CONNECTION_NAME.match(name) or not self._records.remove(name):
             return False
+        self._reads.forget(name)  # a name added again is a new database, with no history
         save_database_secrets(self._home.root, name, {"password": "", "url": ""})
         return True
 
@@ -144,6 +158,39 @@ class Connections:
             port=settings.port, sslmode=settings.sslmode,
         )  # fmt: skip
         return PostgresRunner(url, timeout_seconds=timeout_seconds)
+
+    def read_schema(
+        self,
+        name: str,
+        now: datetime,
+        timeout_seconds: float = DEFAULT_TIMEOUT,
+        keep: bool = True,
+    ) -> SchemaReport:
+        """Read the connection's structure now and say what changed since the last kept read;
+        keep it as the new baseline unless `keep` is False (looking isn't checking: only a
+        check moves the baseline, and the first read always becomes it). ConnectionProblem,
+        keeping nothing, if it can't be read."""
+        try:
+            schema = self.runner(name, timeout_seconds).read_schema()
+        except QueryFailed as exc:
+            raise ConnectionProblem([redact_database(self._home.root, str(exc))]) from exc
+        before = self._reads.latest(name)
+        printed = fingerprint(schema)
+        # The baseline moves only when the structure did: a daily check doesn't grow history.
+        if before is None or (keep and before.fingerprint != printed):
+            snapshot = schema.model_dump(mode="json", by_alias=True)
+            self._reads.add(SchemaRead(name, now, printed, snapshot))
+        changes = (
+            None
+            if before is None
+            else schema_changes(DatabaseSchema.model_validate(before.snapshot), schema)
+        )
+        return SchemaReport(schema, printed, changes)
+
+    def schema(self, name: str) -> DatabaseSchema | None:
+        """The connection's structure as last read, or None if it never was."""
+        read = self._reads.latest(name)
+        return None if read is None else DatabaseSchema.model_validate(read.snapshot)
 
     def test(self, name: str, timeout_seconds: float = DEFAULT_TIMEOUT) -> DatabaseCheck:
         """Open the connection, list what it can see, and say why it could write if it could

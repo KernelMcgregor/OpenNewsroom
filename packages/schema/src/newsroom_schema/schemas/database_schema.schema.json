@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KernelMcgregor/OpenNewsroom/schemas/database_schema.schema.json",
+  "title": "DatabaseSchema",
+  "description": "What a database connection holds, read from its own catalog (docs/memory.md Part 3, ADR 0069): structure only, never a value. Row counts are counts, not data.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["tables"],
+  "properties": {
+    "tables": {"type": "array", "items": {"$ref": "#/$defs/Table"}}
+  },
+  "$defs": {
+    "Table": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "kind", "columns", "foreign_keys"],
+      "properties": {
+        "schema": {"description": "Postgres: its schema; SQLite: none", "type": ["string", "null"]},
+        "name": {"type": "string", "minLength": 1},
+        "kind": {"enum": ["table", "view"]},
+        "rows": {"description": "How many rows; an estimate on Postgres; null if unknown", "type": ["integer", "null"], "minimum": 0},
+        "comment": {"description": "The database's own comment on it, if any", "type": ["string", "null"]},
+        "columns": {"type": "array", "items": {"$ref": "#/$defs/Column"}},
+        "foreign_keys": {"type": "array", "items": {"$ref": "#/$defs/ForeignKey"}}
+      }
+    },
+    "Column": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type", "nullable", "primary_key"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "type": {"description": "As the database names it, e.g. INTEGER, text, timestamp with time zone", "type": "string"},
+        "nullable": {"type": "boolean"},
+        "primary_key": {"type": "boolean"},
+        "comment": {"type": ["string", "null"]}
+      }
+    },
+    "ForeignKey": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["columns", "table", "references"],
+      "properties": {
+        "columns": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+        "schema": {"type": ["string", "null"]},
+        "table": {"type": "string"},
+        "references": {"type": "array", "items": {"type": "string"}}
+      }
+    }
+  }
+}

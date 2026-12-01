@@ -9,7 +9,7 @@ from typing import Any
 from sqlalchemy import Engine, select, update
 
 from newsroom_memory.ledger import _dialect
-from newsroom_memory.tables import connections
+from newsroom_memory.tables import connection_schemas, connections
 
 
 @dataclass(frozen=True)
@@ -66,3 +66,51 @@ class ConnectionRecords:
 def _row(row: Any) -> ConnectionRow:
     moment = row.updated if row.updated.tzinfo else row.updated.replace(tzinfo=UTC)
     return ConnectionRow(row.name, row.kind, dict(row.settings), moment)
+
+
+@dataclass(frozen=True)
+class SchemaRead:
+    """One read of a connection's structure (ADR 0069)."""
+
+    connection: str
+    taken: datetime
+    fingerprint: str
+    snapshot: dict[str, Any]
+
+
+class SchemaReads:
+    """Each read kept as history; the newest is the connection's current structure."""
+
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+
+    def add(self, read: SchemaRead) -> None:
+        with self._engine.begin() as conn:
+            conn.execute(
+                connection_schemas.insert().values(
+                    connection=read.connection,
+                    taken=read.taken.astimezone(UTC),
+                    fingerprint=read.fingerprint,
+                    snapshot=read.snapshot,
+                )
+            )
+
+    def forget(self, connection: str) -> None:
+        with self._engine.begin() as conn:
+            conn.execute(
+                connection_schemas.delete().where(connection_schemas.c.connection == connection)
+            )
+
+    def latest(self, connection: str) -> SchemaRead | None:
+        query = (
+            select(connection_schemas)
+            .where(connection_schemas.c.connection == connection)
+            .order_by(connection_schemas.c.taken.desc(), connection_schemas.c.id.desc())
+            .limit(1)
+        )
+        with self._engine.connect() as conn:
+            row = conn.execute(query).first()
+        if row is None:
+            return None
+        taken = row.taken if row.taken.tzinfo else row.taken.replace(tzinfo=UTC)
+        return SchemaRead(row.connection, taken, row.fingerprint, dict(row.snapshot))

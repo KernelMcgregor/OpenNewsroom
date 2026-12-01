@@ -32,6 +32,8 @@ import sqlglot
 from sqlglot import exp
 
 from newsroom_connectors.sql.checker import MAX_ROWS, CheckedQuery, check_query, first_line
+from newsroom_connectors.sql.introspect import read_postgres, read_sqlite
+from newsroom_schema.database_schema import DatabaseSchema
 
 Params = Sequence[Any] | Mapping[str, Any]
 # Whether a table's column may be read (step 3 sets it per beat). The column is "" when a query
@@ -117,6 +119,29 @@ class SqliteRunner:
         finally:
             db.close()
 
+    def read_schema(self) -> DatabaseSchema:
+        """The file's structure, never a value (ADR 0069): our own catalog queries (PRAGMAs,
+        which the checker refuses), on a read-only connection. The time limit covers waiting
+        on a lock (the busy timeout) and SQL steps; a PRAGMA does no steps to interrupt, but
+        reads only the schema, never a table's rows."""
+        if not self._path.is_file():
+            raise QueryFailed(f"no database file at {self._path}")
+        try:
+            db = sqlite3.connect(
+                f"{self._path.resolve().as_uri()}?mode=ro", uri=True, timeout=self._timeout
+            )
+        except sqlite3.Error as exc:
+            raise QueryFailed(f"can't open the database: {first_line(exc)}") from exc
+        try:
+            db.execute("PRAGMA query_only = ON")
+            deadline = time.monotonic() + self._timeout
+            db.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 1000)
+            return read_sqlite(db)
+        except sqlite3.Error as exc:
+            raise QueryFailed(f"can't read its structure: {first_line(exc)}") from exc
+        finally:
+            db.close()
+
     def _authorizer(self, refused: list[str]) -> Callable[..., int]:
         readable = self._readable
 
@@ -172,6 +197,21 @@ class PostgresRunner:
         except psycopg.Error as exc:
             raise QueryFailed(self._plain(exc)) from exc
         return _result(columns, rows)
+
+    def read_schema(self) -> DatabaseSchema:
+        """What this login can see, never a value (ADR 0069), in a read-only transaction."""
+        psycopg = _psycopg()
+        try:
+            with self._connect(psycopg) as db, db.transaction(), db.cursor() as cursor:
+                cursor.execute("SET TRANSACTION READ ONLY")
+                cursor.execute(
+                    f"SET LOCAL statement_timeout = {max(1, round(self._timeout * 1000))}"
+                )
+                return read_postgres(cursor)
+        except psycopg.errors.QueryCanceled as exc:
+            raise QueryFailed(f"reading its structure took longer than {self._timeout:g}s") from exc
+        except psycopg.Error as exc:
+            raise QueryFailed(self._plain(exc)) from exc
 
     def write_access(self) -> list[str]:
         """Why this login could write, if it could: for Test connection to tell the owner.

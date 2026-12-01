@@ -109,3 +109,26 @@ def test_a_blank_password_keeps_the_saved_one_and_no_password_clears_it(
     assert read_settings(tmp_path / "home")["NEWSROOM_DB_UFC_PASSWORD"] == "first-password"
     run(["connect", "add", "ufc", *flags, "--no-password", *home], capsys)
     assert "NEWSROOM_DB_UFC_PASSWORD" not in read_settings(tmp_path / "home")
+
+
+def test_a_connections_structure_is_shown_and_checked(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """ADR 0069: `connect schema` shows what it holds, never a value; `connect check` says what
+    changed since the last read."""
+    sql = Path(__file__).parents[3] / "beats" / "examples" / "city-hall" / "data" / "city-hall.sql"
+    db = tmp_path / "hall.db"
+    with sqlite3.connect(db) as conn:
+        conn.executescript(sql.read_text())
+    home = ["--home", str(tmp_path / "home")]
+    run(["connect", "add", "hall", "--sqlite", str(db), *home], capsys)
+    code, out = run(["connect", "schema", "hall", *home], capsys)
+    assert code == 0 and "members  (table)" in out  # never counted (ADR 0069)
+    assert "  email  TEXT" in out and "member_votes.member_id -> members.id" in out
+    assert "malvarez" not in out  # never a value
+    code, out = run(["connect", "check", "hall", *home], capsys)
+    assert code == 0 and "unchanged" in out
+    with sqlite3.connect(db) as conn:
+        conn.execute("ALTER TABLE members ADD COLUMN phone TEXT")
+    code, out = run(["connect", "check", "hall", *home], capsys)
+    assert code == 2 and "added column members.phone" in out
