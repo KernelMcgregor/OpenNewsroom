@@ -144,6 +144,13 @@ test("beat settings: someone else's save since is said plainly, with a reload", 
   await expect(page.getByText("Someone saved this beat since you opened it.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Reload" })).toBeVisible();
   await shoot(page, "beat-settings-stale");
+  // A reload that fails says so, with a retry, rather than leave the page as it was.
+  await page.route(`${API}/beats/*/settings`, (route) =>
+    route.fulfill({ status: 500, json: { detail: "the desk API fell over" } }),
+  );
+  await page.getByRole("button", { name: "Reload" }).click();
+  await expect(page.getByText("the desk API fell over")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
 });
 
 test("beat settings: a refused change shows the problem and Undo puts the beat back", async ({

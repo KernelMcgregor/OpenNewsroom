@@ -114,7 +114,7 @@ function BeatSettings() {
             </p>
           ) : null}
           {slug && page === null && loaded.state === "loading" ? <Loading /> : null}
-          {slug && page === null && loaded.state === "error" ? (
+          {slug && loaded.state === "error" ? (
             <div className="mt-8">
               <Problem error={loaded.error} retry={() => setReload((n) => n + 1)} />
             </div>
