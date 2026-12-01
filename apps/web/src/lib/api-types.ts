@@ -49,6 +49,12 @@ BeatEntity?: BeatEntity
 BeatBudget?: BeatBudget
 BeatDetailsPage?: BeatDetailsPage
 BeatDetailsChange?: BeatDetailsChange
+DatabaseConnectionSettings?: DatabaseConnectionSettings
+DatabaseConnection?: DatabaseConnection
+DatabaseCheck?: DatabaseCheck
+DatabaseConnectionAdd?: DatabaseConnectionAdd
+DatabaseConnectionAdded?: DatabaseConnectionAdded
+DatabaseConnectionRemoved?: DatabaseConnectionRemoved
 }
 export interface Verdicts {
 pass: number
@@ -646,4 +652,99 @@ budget: BeatBudget
  * BeatDetailsPage.updated, as read
  */
 updated: string
+}
+/**
+ * A database connection's settings (ADR 0068): connection.schema.json, copied so the web app's types come from this contract; a test fails if the two drift. Never the secret.
+ */
+export interface DatabaseConnectionSettings {
+/**
+ * How the newsroom names it: a-z, 0-9 and _, starting with a letter.
+ */
+name: string
+kind: ("sqlite" | "postgres")
+/**
+ * sqlite: the database file, an absolute path. Opened read-only; never created.
+ */
+path?: string
+/**
+ * postgres
+ */
+host?: string
+/**
+ * postgres; 5432 if unset
+ */
+port?: number
+/**
+ * postgres
+ */
+database?: string
+/**
+ * postgres: a read-only user, asked for and checked (Test)
+ */
+user?: string
+/**
+ * postgres: libpq's sslmode; prefer if unset
+ */
+sslmode?: ("disable" | "allow" | "prefer" | "require" | "verify-ca" | "verify-full")
+/**
+ * postgres: what settings.env holds for it: a password beside these fields, or the whole connection URL instead of them.
+ */
+secret?: ("password" | "url")
+}
+/**
+ * GET /api/connections: one of the newsroom's database connections. Its secret is never sent, only whether one is saved.
+ */
+export interface DatabaseConnection {
+settings: DatabaseConnectionSettings
+/**
+ * Plain words: the file, or user@host:port/database, or 'a connection URL'
+ */
+where: string
+/**
+ * Postgres: a password or URL is there to use, saved or from the environment (never its value; stricter than showing its last four characters)
+ */
+secret_saved: boolean
+/**
+ * The beats that use it (step 3); empty until then
+ */
+beats: string[]
+}
+/**
+ * POST /api/connections/{name}/test, and after an add: whether the connection is safe to use, why not, and what it can see. Never the secret.
+ */
+export interface DatabaseCheck {
+ok: boolean
+/**
+ * Why it isn't safe to use yet
+ */
+problems: string[]
+tables: string[]
+/**
+ * Worth knowing, never a reason to refuse
+ */
+notes: string[]
+}
+/**
+ * POST /api/connections: a connection to keep, with its Postgres password or URL. The secret is saved in settings.env and never sent back, not even in a refusal.
+ */
+export interface DatabaseConnectionAdd {
+settings: DatabaseConnectionSettings
+secret?: (string | null)
+}
+/**
+ * POST /api/connections: the connection as kept, its test, and for Postgres the SQL that makes a read-only user.
+ */
+export interface DatabaseConnectionAdded {
+connection: DatabaseConnection
+check: DatabaseCheck
+/**
+ * Postgres with a password: the SQL that makes a read-only user
+ */
+role_sql?: string
+}
+/**
+ * POST /api/connections/{name}/remove: the connection and its secret are gone.
+ */
+export interface DatabaseConnectionRemoved {
+removed: true
 }

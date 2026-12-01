@@ -95,3 +95,17 @@ def test_what_the_flags_lack_is_said_before_the_password_is_asked(
     code, out = run(["connect", "add", "pg", "--postgres", "--url", "--no-password", *home],
                     capsys)  # fmt: skip
     assert code == 1 and "--no-password" in out
+
+
+def test_a_blank_password_keeps_the_saved_one_and_no_password_clears_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = ["--home", str(tmp_path / "home")]
+    flags = ["--postgres", "--host", "nowhere.invalid", "--database", "ufc", "--user", "r"]
+    monkeypatch.setattr("getpass.getpass", lambda prompt: "first-password")
+    run(["connect", "add", "ufc", *flags, *home], capsys)
+    monkeypatch.setattr("getpass.getpass", lambda prompt: "")
+    run(["connect", "add", "ufc", *flags, *home], capsys)
+    assert read_settings(tmp_path / "home")["NEWSROOM_DB_UFC_PASSWORD"] == "first-password"
+    run(["connect", "add", "ufc", *flags, "--no-password", *home], capsys)
+    assert "NEWSROOM_DB_UFC_PASSWORD" not in read_settings(tmp_path / "home")

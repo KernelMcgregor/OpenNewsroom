@@ -262,7 +262,8 @@ def save_settings(root: Path, changes: Mapping[str, str]) -> dict[str, str]:
     """Check every change first (nothing is written if one fails), then write the file
     atomically with mode 0600 and update os.environ for keys the environment doesn't own.
     An empty value clears its key. Returns the saved settings. A database connection's secret
-    isn't a setting here: only `newsroom connect` changes one, after its own checks."""
+    isn't a setting here: only the connections code changes one (`newsroom connect`, the
+    desk's /api/connections), after its own checks."""
     return _save(root, {key: check(key, value) for key, value in changes.items()})
 
 

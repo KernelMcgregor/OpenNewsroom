@@ -532,6 +532,65 @@
         "budget": {"$ref": "#/$defs/BeatBudget"},
         "updated": {"type": "string", "description": "BeatDetailsPage.updated, as read"}
       }
+    },
+    "DatabaseConnectionSettings": {
+      "description": "A database connection's settings (ADR 0068): connection.schema.json, copied so the web app's types come from this contract; a test fails if the two drift. Never the secret.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "kind"],
+      "properties": {"name": {"description": "How the newsroom names it: a-z, 0-9 and _, starting with a letter.", "type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$"}, "kind": {"enum": ["sqlite", "postgres"]}, "path": {"description": "sqlite: the database file, an absolute path. Opened read-only; never created.", "type": "string", "minLength": 1}, "host": {"description": "postgres", "type": "string", "minLength": 1}, "port": {"description": "postgres; 5432 if unset", "type": "integer", "minimum": 1, "maximum": 65535}, "database": {"description": "postgres", "type": "string", "minLength": 1}, "user": {"description": "postgres: a read-only user, asked for and checked (Test)", "type": "string", "minLength": 1}, "sslmode": {"description": "postgres: libpq's sslmode; prefer if unset", "enum": ["disable", "allow", "prefer", "require", "verify-ca", "verify-full"]}, "secret": {"description": "postgres: what settings.env holds for it: a password beside these fields, or the whole connection URL instead of them.", "enum": ["password", "url"]}}
+    },
+    "DatabaseConnection": {
+      "description": "GET /api/connections: one of the newsroom's database connections. Its secret is never sent, only whether one is saved.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["settings", "where", "secret_saved", "beats"],
+      "properties": {
+        "settings": {"$ref": "#/$defs/DatabaseConnectionSettings"},
+        "where": {"type": "string", "description": "Plain words: the file, or user@host:port/database, or 'a connection URL'"},
+        "secret_saved": {"type": "boolean", "description": "Postgres: a password or URL is there to use, saved or from the environment (never its value; stricter than showing its last four characters)"},
+        "beats": {"type": "array", "items": {"type": "string"}, "description": "The beats that use it (step 3); empty until then"}
+      }
+    },
+    "DatabaseCheck": {
+      "description": "POST /api/connections/{name}/test, and after an add: whether the connection is safe to use, why not, and what it can see. Never the secret.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ok", "problems", "tables", "notes"],
+      "properties": {
+        "ok": {"type": "boolean"},
+        "problems": {"type": "array", "items": {"type": "string"}, "description": "Why it isn't safe to use yet"},
+        "tables": {"type": "array", "items": {"type": "string"}},
+        "notes": {"type": "array", "items": {"type": "string"}, "description": "Worth knowing, never a reason to refuse"}
+      }
+    },
+    "DatabaseConnectionAdd": {
+      "description": "POST /api/connections: a connection to keep, with its Postgres password or URL. The secret is saved in settings.env and never sent back, not even in a refusal.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["settings"],
+      "properties": {
+        "settings": {"$ref": "#/$defs/DatabaseConnectionSettings"},
+        "secret": {"type": ["string", "null"], "maxLength": 2000}
+      }
+    },
+    "DatabaseConnectionAdded": {
+      "description": "POST /api/connections: the connection as kept, its test, and for Postgres the SQL that makes a read-only user.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["connection", "check"],
+      "properties": {
+        "connection": {"$ref": "#/$defs/DatabaseConnection"},
+        "check": {"$ref": "#/$defs/DatabaseCheck"},
+        "role_sql": {"type": "string", "description": "Postgres with a password: the SQL that makes a read-only user"}
+      }
+    },
+    "DatabaseConnectionRemoved": {
+      "description": "POST /api/connections/{name}/remove: the connection and its secret are gone.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["removed"],
+      "properties": {"removed": {"const": true}}
     }
   }
 }

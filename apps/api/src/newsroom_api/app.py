@@ -57,6 +57,14 @@ from newsroom_core.beat_settings import BeatSettings as ShownSettings
 from newsroom_core.beat_settings import change, view
 from newsroom_core.beatpack import BeatPackError, display_name
 from newsroom_core.beats import BeatLibrary, StaleBeat
+from newsroom_core.connections import (
+    ConnectionProblem,
+    Connections,
+    needs_read_only_user,
+    read_only_role_sql,
+    where,
+)
+from newsroom_core.connections import DatabaseCheck as ShownCheck
 from newsroom_core.home import Home
 from newsroom_core.pipeline import quote_warnings
 from newsroom_core.probe.examples import DryRun, Example, Sweep
@@ -74,6 +82,7 @@ from newsroom_core.settings import (
     current,
     hint,
     redact,
+    redact_database,
     save_settings,
 )
 from newsroom_core.storyfile import StoryFileError
@@ -83,6 +92,7 @@ from newsroom_memory.ledger import StoredStory, StoryLedger
 from newsroom_memory.probes import ProbeStore
 from newsroom_memory.research import ResearchStore
 from newsroom_schema.beat_profile import Settings as BeatSettings
+from newsroom_schema.connection import Connection
 from newsroom_schema.desk_api import (
     Approval,
     Beat,
@@ -96,6 +106,12 @@ from newsroom_schema.desk_api import (
     BeatVoice,
     ClaudeCodeStatus,
     ConnectionCheck,
+    DatabaseCheck,
+    DatabaseConnection,
+    DatabaseConnectionAdd,
+    DatabaseConnectionAdded,
+    DatabaseConnectionRemoved,
+    DatabaseConnectionSettings,
     Event,
     HandDraft,
     HandWritten,
@@ -205,6 +221,7 @@ def create_app(
     ledger = StoryLedger(home.engine)
     events = EventLog(home.engine)
     library = BeatLibrary(home)  # beats come from Add a beat, or `newsroom beat import`
+    connections = Connections(home)  # database connections, read-only (ADR 0068)
     store = EvidenceStore(home.engine)
     research = ResearchStore(home.engine)
     one_at_a_time = threading.Lock()  # approvals, rejections and probe steps: one at a time
@@ -664,6 +681,56 @@ def create_app(
 
     settings_lock = threading.Lock()  # saves one at a time; never the approvals' lock
 
+    @app.get("/api/connections", response_model_exclude_none=True)
+    def database_connections() -> list[DatabaseConnection]:
+        """The newsroom's database connections (ADR 0068). A secret is never sent, only
+        whether one is saved."""
+        listed = []
+        for name in connections.names():
+            try:
+                listed.append(_connection(connections, name))
+            except ConnectionProblem:  # removed while the list was read
+                continue
+        return listed
+
+    @app.post("/api/connections", response_model_exclude_none=True)
+    def add_database_connection(request: DatabaseConnectionAdd) -> DatabaseConnectionAdded:
+        """Keep a connection, its secret in settings.env, then test it. A refusal (422) says
+        why in plain words and never repeats the secret."""
+        settings = Connection.model_validate(request.settings.model_dump(exclude_none=True))
+        with one_at_a_time:
+            try:
+                connections.add(settings, request.secret, datetime.now(UTC))
+            except ConnectionProblem as exc:
+                said = redact_database(home.root, "; ".join(exc.problems))
+                if request.secret and len(request.secret) >= 4:  # the one just sent, too
+                    said = said.replace(request.secret, "••••")
+                raise HTTPException(422, said) from exc
+        check = connections.test(settings.name)
+        role_sql = read_only_role_sql(settings) if needs_read_only_user(settings) else None
+        try:
+            kept = _connection(connections, settings.name)
+        except ConnectionProblem as exc:
+            raise HTTPException(
+                409, f"{settings.name} was removed while it was being added"
+            ) from exc
+        return DatabaseConnectionAdded(connection=kept, check=_check(check), role_sql=role_sql)
+
+    @app.post("/api/connections/{name}/test")
+    def test_database_connection(name: str, request: NoFields) -> DatabaseCheck:
+        """Open it, list what it sees, say why it could write if it could."""
+        if name not in connections.names():
+            raise HTTPException(404, f"no connection {name}")
+        return _check(connections.test(name))
+
+    @app.post("/api/connections/{name}/remove")
+    def remove_database_connection(name: str, request: NoFields) -> DatabaseConnectionRemoved:
+        """Forget a connection and its secret."""
+        with one_at_a_time:
+            if not connections.remove(name):
+                raise HTTPException(404, f"no connection {name}")
+        return DatabaseConnectionRemoved(removed=True)
+
     @app.get("/api/settings")
     def get_settings() -> Settings:
         """Every known setting (ADR 0037). A secret's value is never sent, only a hint."""
@@ -730,6 +797,21 @@ def _settings_page(library: BeatLibrary, shown: ShownSettings) -> BeatSettingsPa
         # The exact time, microseconds and zone: it's sent back to match the row's (ADR 0067).
         updated=_saved(shown).isoformat(),
     )
+
+
+def _connection(connections: Connections, name: str) -> DatabaseConnection:
+    settings = connections.get(name)
+    return DatabaseConnection(
+        settings=DatabaseConnectionSettings.model_validate(settings.model_dump(exclude_none=True)),
+        where=where(settings),
+        secret_saved=connections.secret_saved(name),
+        beats=[],  # attached in step 3
+    )
+
+
+def _check(check: ShownCheck) -> DatabaseCheck:
+    return DatabaseCheck(ok=check.ok, problems=check.problems, tables=check.tables,
+                         notes=check.notes)  # fmt: skip
 
 
 def _version(updated: str) -> datetime:

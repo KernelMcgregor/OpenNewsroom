@@ -175,3 +175,26 @@ def test_a_secret_from_the_environment_is_noted_and_never_shown(
     check = connections.test("down", timeout_seconds=2)
     assert any("environment" in note for note in check.notes)
     assert "env-pw-5678" not in " ".join(check.problems + check.notes)
+
+
+def test_saving_again_without_a_secret_keeps_the_saved_one(home: Home) -> None:
+    connections = Connections(home)
+    settings = Connection(name="ufc", kind="postgres", host="db.example", database="ufc",
+                          user="reader", secret="password")  # fmt: skip
+    connections.add(settings, "kept-password-1", NOW)
+    connections.add(settings.model_copy(update={"database": "ufc2"}), None, NOW)
+    assert read_settings(home.root)["NEWSROOM_DB_UFC_PASSWORD"] == "kept-password-1"
+    connections.add(settings, "", NOW)  # cleared on purpose
+    assert "NEWSROOM_DB_UFC_PASSWORD" not in read_settings(home.root)
+
+
+def test_a_saved_password_goes_only_where_it_went_before(home: Home) -> None:
+    connections = Connections(home)
+    settings = Connection(name="ufc", kind="postgres", host="db.example", database="ufc",
+                          user="reader", secret="password")  # fmt: skip
+    connections.add(settings, "kept-password-1", NOW)
+    with pytest.raises(ConnectionProblem, match="give the password again"):
+        connections.add(settings.model_copy(update={"host": "elsewhere.example"}), None, NOW)
+    assert connections.get("ufc").host == "db.example"
+    connections.add(settings.model_copy(update={"host": "elsewhere.example"}), "new-pw-22", NOW)
+    assert read_settings(home.root)["NEWSROOM_DB_UFC_PASSWORD"] == "new-pw-22"

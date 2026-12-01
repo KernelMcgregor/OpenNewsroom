@@ -676,6 +676,133 @@ class BeatDetailsChange(BaseModel):
     """
 
 
+class DatabaseConnectionSettings(BaseModel):
+    """
+    A database connection's settings (ADR 0068): connection.schema.json, copied so the web app's types come from this contract; a test fails if the two drift. Never the secret.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: Annotated[str, Field(pattern="^[a-z][a-z0-9_]{0,39}$")]
+    """
+    How the newsroom names it: a-z, 0-9 and _, starting with a letter.
+    """
+    kind: Literal["sqlite", "postgres"]
+    path: Annotated[str | None, Field(min_length=1)] = None
+    """
+    sqlite: the database file, an absolute path. Opened read-only; never created.
+    """
+    host: Annotated[str | None, Field(min_length=1)] = None
+    """
+    postgres
+    """
+    port: Annotated[int | None, Field(ge=1, le=65535)] = None
+    """
+    postgres; 5432 if unset
+    """
+    database: Annotated[str | None, Field(min_length=1)] = None
+    """
+    postgres
+    """
+    user: Annotated[str | None, Field(min_length=1)] = None
+    """
+    postgres: a read-only user, asked for and checked (Test)
+    """
+    sslmode: Literal["disable", "allow", "prefer", "require", "verify-ca", "verify-full"] | None = (
+        None
+    )
+    """
+    postgres: libpq's sslmode; prefer if unset
+    """
+    secret: Literal["password", "url"] | None = None
+    """
+    postgres: what settings.env holds for it: a password beside these fields, or the whole connection URL instead of them.
+    """
+
+
+class DatabaseConnection(BaseModel):
+    """
+    GET /api/connections: one of the newsroom's database connections. Its secret is never sent, only whether one is saved.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    settings: DatabaseConnectionSettings
+    where: str
+    """
+    Plain words: the file, or user@host:port/database, or 'a connection URL'
+    """
+    secret_saved: bool
+    """
+    Postgres: a password or URL is there to use, saved or from the environment (never its value; stricter than showing its last four characters)
+    """
+    beats: list[str]
+    """
+    The beats that use it (step 3); empty until then
+    """
+
+
+class DatabaseCheck(BaseModel):
+    """
+    POST /api/connections/{name}/test, and after an add: whether the connection is safe to use, why not, and what it can see. Never the secret.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    ok: bool
+    problems: list[str]
+    """
+    Why it isn't safe to use yet
+    """
+    tables: list[str]
+    notes: list[str]
+    """
+    Worth knowing, never a reason to refuse
+    """
+
+
+class DatabaseConnectionAdd(BaseModel):
+    """
+    POST /api/connections: a connection to keep, with its Postgres password or URL. The secret is saved in settings.env and never sent back, not even in a refusal.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    settings: DatabaseConnectionSettings
+    secret: Annotated[str | None, Field(max_length=2000)] = None
+
+
+class DatabaseConnectionAdded(BaseModel):
+    """
+    POST /api/connections: the connection as kept, its test, and for Postgres the SQL that makes a read-only user.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    connection: DatabaseConnection
+    check: DatabaseCheck
+    role_sql: str | None = None
+    """
+    Postgres with a password: the SQL that makes a read-only user
+    """
+
+
+class DatabaseConnectionRemoved(BaseModel):
+    """
+    POST /api/connections/{name}/remove: the connection and its secret are gone.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    removed: Literal[True]
+
+
 class NotedSource(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
