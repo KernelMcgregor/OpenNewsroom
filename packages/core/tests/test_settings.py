@@ -271,6 +271,9 @@ def test_a_database_secret_is_redacted_from_error_text(
     assert "correct-horse" not in redact_database(tmp_path, "auth failed for correct-horse")
     monkeypatch.setenv("NEWSROOM_DB_UFC_URL", "postgresql://from-env-secret")
     assert "from-env-secret" not in redact_database(tmp_path, "bad postgresql://from-env-secret")
+    save_database_secrets(tmp_path, "pg", {"url": "postgresql://reader:p%40ss-word@db/x"})
+    said = redact_database(tmp_path, "auth failed: p%40ss-word, that is p@ss-word")
+    assert "p%40ss-word" not in said and "p@ss-word" not in said
 
 
 @pytest.mark.parametrize("name", ["", "MMA", "mma-db", "9lives", "a" * 41])

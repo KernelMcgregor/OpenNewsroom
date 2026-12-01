@@ -94,7 +94,12 @@ class Connections:
         except SettingsError as exc:
             raise ConnectionProblem([str(exc)]) from exc
         kept = settings.model_dump(mode="json", exclude_none=True, exclude={"name", "kind"})
-        self._records.save(ConnectionRow(settings.name, settings.kind, kept), now)
+        try:
+            self._records.save(ConnectionRow(settings.name, settings.kind, kept), now)
+        except Exception:  # no secret left behind without its connection
+            if self._records.get(settings.name) is None:
+                save_database_secrets(self._home.root, settings.name, {"password": "", "url": ""})
+            raise
         return settings
 
     def remove(self, name: str) -> bool:

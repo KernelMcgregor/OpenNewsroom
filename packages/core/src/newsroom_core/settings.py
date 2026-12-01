@@ -336,6 +336,13 @@ def redact_database(root: Path, text: str) -> str:
     that might repeat one."""
     secrets = [v for k, v in read_settings(root).items() if _DATABASE_SECRET.match(k)]
     secrets += [v for k, v in os.environ.items() if _DATABASE_SECRET.match(k)]
+    for value in list(secrets):  # a URL's password, as written and decoded, alone too
+        try:
+            password = urllib.parse.urlsplit(value).password
+        except ValueError:
+            password = None
+        if password:
+            secrets += [password, urllib.parse.unquote(password)]
     for value in sorted(secrets, key=len, reverse=True):
         if len(value) >= 4:
             text = text.replace(value, "••••")
