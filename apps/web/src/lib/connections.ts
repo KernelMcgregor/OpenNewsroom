@@ -32,7 +32,11 @@ const NAME = /^[a-z][a-z0-9_]{0,39}$/;
 
 /** Why the draft can't be saved yet, or null. The API checks everything again. `taken`: the
  * names a new connection can't have, since saving one would replace that connection. */
-export function draftProblem(draft: ConnectionDraft, taken: string[] = []): string | null {
+export function draftProblem(
+  draft: ConnectionDraft,
+  taken: string[] = [],
+  saved = false,
+): string | null {
   if (!NAME.test(draft.name.trim()))
     return "Name it with a-z, 0-9 and _, starting with a letter, like mma.";
   if (taken.includes(draft.name.trim()))
@@ -40,6 +44,7 @@ export function draftProblem(draft: ConnectionDraft, taken: string[] = []): stri
   if (draft.kind === "sqlite") return draft.path.trim() ? null : "Give the database file's path.";
   if (draft.byUrl) {
     const url = draft.secret.trim();
+    if (!url && !saved) return "Give the connection URL.";
     if (url && !/^postgres(ql)?:\/\//.test(url)) return "The URL starts postgresql://.";
     return null;
   }
@@ -57,7 +62,11 @@ export function toAdd(draft: ConnectionDraft): DatabaseConnectionAdd {
   if (draft.kind === "sqlite")
     return { settings: { name, kind: "sqlite", path: draft.path.trim() } };
   const secret = draft.secret === "" ? null : draft.secret;
-  if (draft.byUrl) return { settings: { name, kind: "postgres", secret: "url" }, secret };
+  if (draft.byUrl) {
+    // A pasted URL loses stray spaces; a password never does (it may have them on purpose).
+    const url = draft.secret.trim();
+    return { settings: { name, kind: "postgres", secret: "url" }, secret: url || null };
+  }
   const settings: DatabaseConnectionSettings = {
     name,
     kind: "postgres",

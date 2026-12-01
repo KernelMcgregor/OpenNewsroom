@@ -19,6 +19,8 @@ describe("database connections on Settings (ADR 0068)", () => {
     expect(draftProblem({ ...pg, port: "70000" })).toMatch(/port/);
     expect(draftProblem({ ...pg, port: "1e3" })).toMatch(/port/);
     expect(draftProblem({ ...pg, byUrl: true, secret: "mysql://x" })).toMatch(/postgresql/);
+    expect(draftProblem({ ...pg, byUrl: true, secret: "" })).toMatch(/URL/); // a new one
+    expect(draftProblem({ ...pg, byUrl: true, secret: "" }, [], true)).toBeNull(); // kept
     expect(draftProblem(pg)).toBeNull();
   });
 
@@ -39,6 +41,10 @@ describe("database connections on Settings (ADR 0068)", () => {
       secret: "pw",
     });
     expect(toAdd({ ...pg, secret: "" }).secret).toBeNull();
+    expect(toAdd({ ...pg, secret: " pass word " }).secret).toBe(" pass word ");
+    expect(toAdd({ ...pg, byUrl: true, secret: " postgresql://x\n" }).secret).toBe(
+      "postgresql://x",
+    );
     expect(toAdd({ ...pg, byUrl: true, secret: "postgresql://x" })).toEqual({
       settings: { name: "ufc", kind: "postgres", secret: "url" },
       secret: "postgresql://x",

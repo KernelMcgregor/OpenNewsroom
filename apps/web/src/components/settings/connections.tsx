@@ -260,7 +260,7 @@ function ConnectionForm({
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const set = (patch: Partial<ConnectionDraft>) => setDraft((d) => ({ ...d, ...patch }));
-  const problem = draftProblem(draft, taken);
+  const problem = draftProblem(draft, taken, saved);
   const id = useId();
 
   async function save() {
