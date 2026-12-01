@@ -8,6 +8,6 @@ So far: the `FactSource` interface (`newsroom_connectors.facts`) and the built-i
 
 `open_fact_source(root, beat, entities)` opens whichever built-in source a pack's `data_connector` names; `check()` lists entities it can't resolve, which `newsroom beat validate` reports.
 
-`newsroom_connectors.sql` is read-only SQL over the owner's own databases (`docs/memory.md` Part 3, ADR 0068). So far its checker: `check_query(sql, dialect)` accepts one read-only SELECT, checked on the whole parsed tree with sqlglot, and returns it with a row limit and the tables it reads; anything else is `UnsafeQuery` with every reason.
+`newsroom_connectors.sql` is read-only SQL over the owner's own databases (`docs/memory.md` Part 3, ADR 0068). So far its checker: `check_query(sql, dialect)` accepts one read-only SELECT, checked on the whole parsed tree with sqlglot, and returns it with a row limit and the tables it reads; anything else is `UnsafeQuery` with every reason. Then the runners: `SqliteRunner` (read-only file, `query_only`, an authorizer that allows only reads and can enforce readable columns, a timeout) and `PostgresRunner` (a read-only transaction, statement timeout, standard strings, one prepared statement; `write_access()` for Test connection; needs the `postgres` extra). Each returns at most 200 rows with whether it was cut and a hash of what was read.
 
 A beat without a `data_connector` gets `EmptyFactSource`: it knows nothing, so stories rest on their sources alone.

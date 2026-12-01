@@ -9,6 +9,10 @@ dependencies = [
     "sqlglot>=30.36,<31",
 ]
 
+[project.optional-dependencies]
+# Postgres connections (ADR 0068); SQLite needs nothing beyond Python.
+postgres = ["psycopg[binary]>=3.2"]
+
 [build-system]
 requires = ["uv_build>=0.13.10,<0.14.0"]
 build-backend = "uv_build"

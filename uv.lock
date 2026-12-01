@@ -1648,11 +1648,18 @@ dependencies = [
     { name = "sqlglot" },
 ]
 
+[package.optional-dependencies]
+postgres = [
+    { name = "psycopg", extra = ["binary"] },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "newsroom-schema", editable = "packages/schema" },
+    { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = ">=3.2" },
     { name = "sqlglot", specifier = ">=30.36,<31" },
 ]
+provides-extras = ["postgres"]
 
 [[package]]
 name = "newsroom-core"
