@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import type { Voice } from "@/lib/api-types";
+import type { BeatVoice, Voice } from "@/lib/api-types";
 import {
   CHANNELS,
   type Channel,
@@ -15,6 +15,7 @@ import {
   DEFAULTS,
   DEPTHS,
   EVERY,
+  KEPT,
   MAX_SAMPLES,
   MIN_SAMPLES,
   SIDES,
@@ -27,18 +28,32 @@ import {
  * with its default already chosen. A form on the white page, never glass (style guide §5).
  * Only what the owner changes is theirs: the rest is worked out from the description, or keeps
  * its safe default.
+ *
+ * With `edit`, the same form changes a beat that exists (ADR 0067): the voice it has can be
+ * kept, a voice from samples isn't offered (it needs a model call), and a setting the beat holds
+ * in a form the form can't show is said to be kept as written, never shown as a default.
  */
 export function BeatSettingsForm({
   settings,
   voices,
   disabled,
   onChange,
+  edit,
 }: {
   settings: StepSettings;
   voices: Voice[];
   disabled: boolean;
   onChange: (next: StepSettings) => void;
+  /** The beat being changed: its voice, what it keeps as written, and its saved schedule. */
+  edit?: { voice: BeatVoice; kept: string[]; schedule?: string };
 }) {
+  const kept = (key: keyof StepSettings) => edit?.kept.includes(key) ?? false;
+  // A beat's own cron stays a choice, whatever is picked meanwhile.
+  const own = edit?.schedule;
+  const every =
+    own && !EVERY.some((o) => o.value === own)
+      ? [...EVERY, { value: own, label: `As set: ${own}` }]
+      : EVERY;
   const set = <K extends keyof StepSettings>(key: K, value: StepSettings[K]) =>
     onChange({ ...settings, [key]: value });
   const voice = voices.find((v) => v.slug === shown(settings, "voice"));
@@ -50,7 +65,11 @@ export function BeatSettingsForm({
         <Row
           group
           label="How stories sound"
-          help="A preset is a whole voice, with its own rules and examples. Your own writing makes one from samples you paste. Left to the probe, the voice comes from your description."
+          help={
+            edit
+              ? "A preset replaces the beat's voice, rules and examples; its audience and editorial line stay."
+              : "A preset is a whole voice, with its own rules and examples. Your own writing makes one from samples you paste. Left to the probe, the voice comes from your description."
+          }
         >
           {(id) => (
             <RadioGroup
@@ -60,11 +79,17 @@ export function BeatSettingsForm({
               onValueChange={(value) => set("voice", value)}
               disabled={disabled}
             >
-              <Choice id={`${id}-none`} value="" label="Let the probe decide" />
-              {voices.map((v) => (
+              {!edit ? (
+                <Choice id={`${id}-none`} value="" label="Let the probe decide" />
+              ) : edit.voice.kind !== "preset" ? (
+                <Choice id={`${id}-none`} value="" label={keepVoice(edit.voice, voices)} />
+              ) : null}
+              {offered(voices, edit?.voice).map((v) => (
                 <Choice key={v.slug} id={`${id}-${v.slug}`} value={v.slug} label={v.name} />
               ))}
-              <Choice id={`${id}-custom`} value={CUSTOM} label="Your own writing" />
+              {!edit ? (
+                <Choice id={`${id}-custom`} value={CUSTOM} label="Your own writing" />
+              ) : null}
             </RadioGroup>
           )}
         </Row>
@@ -84,36 +109,51 @@ export function BeatSettingsForm({
       </Group>
 
       <Group label="Angle">
-        <Row label="Who it's for" help="Left empty, it's worked out from your description.">
-          {(id) => (
-            <Input
-              id={id}
-              aria-describedby={`${id}-help`}
-              value={settings.audience ?? ""}
-              maxLength={300}
-              placeholder="Readers who follow the council closely"
-              onChange={(event) => set("audience", event.target.value)}
-              disabled={disabled}
-            />
-          )}
-        </Row>
-        <Row
-          label="Editorial line"
-          help="Your stance in your own words. Left empty, stories stay neutral. The fact-check is the same either way."
-        >
-          {(id) => (
-            <FieldTextarea
-              id={id}
-              aria-describedby={`${id}-help`}
-              value={settings.editorial_line ?? ""}
-              maxLength={600}
-              rows={2}
-              placeholder="Neutral: report what happened and who said it."
-              onChange={(event) => set("editorial_line", event.target.value)}
-              disabled={disabled}
-            />
-          )}
-        </Row>
+        {kept("audience") ? (
+          <Kept setting="audience" />
+        ) : (
+          <Row
+            label="Who it's for"
+            help={
+              edit
+                ? "Who the stories are for, in the beat's house style."
+                : "Left empty, it's worked out from your description."
+            }
+          >
+            {(id) => (
+              <Input
+                id={id}
+                aria-describedby={`${id}-help`}
+                value={settings.audience ?? ""}
+                maxLength={300}
+                placeholder="Readers who follow the council closely"
+                onChange={(event) => set("audience", event.target.value)}
+                disabled={disabled}
+              />
+            )}
+          </Row>
+        )}
+        {kept("editorial_line") ? (
+          <Kept setting="editorial_line" />
+        ) : (
+          <Row
+            label="Editorial line"
+            help="Your stance in your own words. Left empty, stories stay neutral. The fact-check is the same either way."
+          >
+            {(id) => (
+              <FieldTextarea
+                id={id}
+                aria-describedby={`${id}-help`}
+                value={settings.editorial_line ?? ""}
+                maxLength={600}
+                rows={2}
+                placeholder="Neutral: report what happened and who said it."
+                onChange={(event) => set("editorial_line", event.target.value)}
+                disabled={disabled}
+              />
+            )}
+          </Row>
+        )}
       </Group>
 
       <Group label="Writing">
@@ -188,31 +228,39 @@ export function BeatSettingsForm({
       </Group>
 
       <Group label="Cadence">
-        <Row group label="Look for news" help="How often a full sweep runs.">
-          {(id) => (
-            <RadioGroup
-              aria-labelledby={`${id}-label`}
-              aria-describedby={`${id}-help`}
-              value={shown(settings, "schedule")}
-              onValueChange={(value) => set("schedule", value)}
-              disabled={disabled}
-            >
-              {EVERY.map((o, i) => (
-                <Choice key={o.value} id={`${id}-every-${i}`} value={o.value} label={o.label} />
-              ))}
-            </RadioGroup>
-          )}
-        </Row>
-        <Row label="Stories a day" help="The most the desk writes in a day, 1 to 50.">
-          {(id) => (
-            <StoriesPerDay
-              id={id}
-              value={shown(settings, "max_stories_per_day")}
-              disabled={disabled}
-              onChange={(n) => set("max_stories_per_day", n)}
-            />
-          )}
-        </Row>
+        {kept("schedule") ? (
+          <Kept setting="schedule" />
+        ) : (
+          <Row group label="Look for news" help="How often a full sweep runs.">
+            {(id) => (
+              <RadioGroup
+                aria-labelledby={`${id}-label`}
+                aria-describedby={`${id}-help`}
+                value={shown(settings, "schedule")}
+                onValueChange={(value) => set("schedule", value)}
+                disabled={disabled}
+              >
+                {every.map((o, i) => (
+                  <Choice key={o.value} id={`${id}-every-${i}`} value={o.value} label={o.label} />
+                ))}
+              </RadioGroup>
+            )}
+          </Row>
+        )}
+        {kept("max_stories_per_day") ? (
+          <Kept setting="max_stories_per_day" />
+        ) : (
+          <Row label="Stories a day" help="The most the desk writes in a day, 1 to 50.">
+            {(id) => (
+              <StoriesPerDay
+                id={id}
+                value={shown(settings, "max_stories_per_day")}
+                disabled={disabled}
+                onChange={(n) => set("max_stories_per_day", n)}
+              />
+            )}
+          </Row>
+        )}
         <Toggle
           label="Fast lane for breaking news"
           help="Checks the accounts you watch between sweeps."
@@ -374,42 +422,76 @@ export function BeatSettingsForm({
             )}
           </Row>
         ) : null}
-        <Row
-          group
-          label="Where approved stories go"
-          help="Each channel needs its keys in Settings. At least one stays ticked."
-        >
-          {(id) => (
-            <fieldset
-              aria-labelledby={`${id}-label`}
-              aria-describedby={`${id}-help`}
-              className="flex flex-col gap-3"
-            >
-              {CHANNELS.map((c) => (
-                <div key={c.value} className="flex items-center gap-3">
-                  <Checkbox
-                    id={`${id}-${c.value}`}
-                    checked={channels.includes(c.value)}
-                    disabled={disabled || (channels.length === 1 && channels.includes(c.value))}
-                    onCheckedChange={(checked) =>
-                      set(
-                        "publish",
-                        checked
-                          ? [...channels, c.value]
-                          : channels.filter((x: Channel) => x !== c.value),
-                      )
-                    }
-                  />
-                  <label htmlFor={`${id}-${c.value}`} className="text-body">
-                    {c.label}
-                  </label>
-                </div>
-              ))}
-            </fieldset>
-          )}
-        </Row>
+        {kept("publish") ? (
+          <Kept setting="publish" />
+        ) : (
+          <Row
+            group
+            label="Where approved stories go"
+            help="Each channel needs its keys in Settings. At least one stays ticked."
+          >
+            {(id) => (
+              <fieldset
+                aria-labelledby={`${id}-label`}
+                aria-describedby={`${id}-help`}
+                className="flex flex-col gap-3"
+              >
+                {CHANNELS.map((c) => (
+                  <div key={c.value} className="flex items-center gap-3">
+                    <Checkbox
+                      id={`${id}-${c.value}`}
+                      checked={channels.includes(c.value)}
+                      disabled={disabled || (channels.length === 1 && channels.includes(c.value))}
+                      onCheckedChange={(checked) =>
+                        set(
+                          "publish",
+                          checked
+                            ? [...channels, c.value]
+                            : channels.filter((x: Channel) => x !== c.value),
+                        )
+                      }
+                    />
+                    <label htmlFor={`${id}-${c.value}`} className="text-body">
+                      {c.label}
+                    </label>
+                  </div>
+                ))}
+              </fieldset>
+            )}
+          </Row>
+        )}
       </Group>
     </div>
+  );
+}
+
+/** The presets to offer: the beat's own preset always among them, even if the list didn't load. */
+function offered(voices: Voice[], voice?: BeatVoice): { slug: string; name: string }[] {
+  const own = voice?.kind === "preset" ? voice.preset : null;
+  return own && !voices.some((v) => v.slug === own)
+    ? [...voices, { slug: own, name: own }]
+    : voices;
+}
+
+/** The voice the beat has, when it isn't a preset as it is: kept unless a preset is chosen. */
+function keepVoice(voice: BeatVoice, voices: Voice[]): string {
+  const name = voices.find((v) => v.slug === voice.preset)?.name ?? voice.preset;
+  if (voice.kind === "edited") return `Keep ${name}, as edited`;
+  if (voice.kind === "custom") return "Keep the voice from your samples";
+  return "Keep the beat's own voice";
+}
+
+/** A setting the beat holds in a form this form can't show, such as a long line written by hand
+ * (ADR 0067): kept exactly as it is, never shown as a default it doesn't have. */
+function Kept({ setting }: { setting: keyof typeof KEPT }) {
+  return (
+    <Row
+      group
+      label={KEPT[setting] ?? setting}
+      help="Written by hand in the beat's files, in a form this page can't show, so it's kept as it is."
+    >
+      {() => <span className="text-body text-muted-foreground">Kept as written</span>}
+    </Row>
   );
 }
 

@@ -26,6 +26,7 @@ The desk is a newspaper front page on Apple-style glass (style guide §10): seri
   - A thick-glass bar with Approve and Reject. A blocked story asks you to confirm the override; a rejection needs a reason. Either goes back to Today.
 - `/published`: what's been published, newest first. `/queue` redirects to `/`.
 - `/settings` (the gear at the bottom of the sidebar, ADR 0037): Model, Sources and Publishing, one row per setting and one Save per section that sends only what changed. Secrets are password fields that start empty, with "•••• 1234 saved" as placeholder: the API never sends a key back. Clear removes a saved key; a setting your environment sets says so (the environment wins). API-key fields show only when the model runs on an API key; Model shows whether Claude Code is installed and a Test connection button. No test for X or Tavily: each call costs money.
+- `/beats/settings?beat=<slug>` (the gear on a beat's row in the sidebar, ADR 0067): everything chosen in Add a beat, in the same form, saved whole with one Save. The voice the beat has is kept unless a preset is chosen; a setting written by hand in a form the page can't show reads "Kept as written", never a default. A save made after someone else's is refused with a Reload, never merged. A running sweep uses changes from its next start.
 - Every screen has loading, empty and API-unreachable states.
 
 Layout:

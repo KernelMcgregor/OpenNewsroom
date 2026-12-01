@@ -5,6 +5,7 @@
 import type {
   Approval,
   Beat,
+  BeatSettingsPage,
   ConnectionCheck,
   HandDraft,
   HandWritten,
@@ -185,6 +186,24 @@ export function getSettings(): Promise<Settings> {
 /** Save only what changed; an empty string clears a setting. */
 export function saveSettings(values: Record<string, string>): Promise<Settings> {
   return call("/api/settings", { method: "POST", body: JSON.stringify({ values }) });
+}
+
+/** A beat's step-1 settings, defaults filled in (ADR 0067). */
+export function getBeatSettings(slug: string): Promise<BeatSettingsPage> {
+  return call(`/api/beats/${encodeURIComponent(slug)}/settings`);
+}
+
+/** Save every setting at once; `updated` is the page's, as read, so a save never overwrites one
+ * made since (409). */
+export function saveBeatSettings(
+  slug: string,
+  settings: StepSettings,
+  updated: string,
+): Promise<BeatSettingsPage> {
+  return call(`/api/beats/${encodeURIComponent(slug)}/settings`, {
+    method: "POST",
+    body: JSON.stringify({ settings, updated }),
+  });
 }
 
 /** One tiny task on the configured small model, as saved. */

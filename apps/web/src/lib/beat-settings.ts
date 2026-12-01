@@ -148,3 +148,37 @@ export function toSend(settings: StepSettings): StepSettings | null {
   if (out.approval !== "auto_after_checks") delete out.breaking_approval;
   return Object.keys(out).length > 0 ? out : null;
 }
+
+/** A setting the beat holds in a form the page can't show (ADR 0067), in the page's words. */
+export const KEPT = {
+  audience: "Who it's for",
+  editorial_line: "Editorial line",
+  schedule: "Look for news",
+  max_stories_per_day: "Stories a day",
+  publish: "Where approved stories go",
+} as const;
+
+/** Why a beat's edited settings can't be saved yet, or null: the quiet hours, and an audience
+ * the beat had, emptied (a beat's audience can be rewritten, not removed). */
+export function editProblem(read: StepSettings, now: StepSettings): string | null {
+  if (read.audience && !now.audience?.trim())
+    return "Say who the stories are for: a beat's audience can be changed, not removed.";
+  return quietProblem(now);
+}
+
+/** The settings as the edit page holds them: the beat's, with an empty voice meaning "keep the
+ * voice it has" when that voice isn't a preset as it is. */
+export function editable(settings: StepSettings): StepSettings {
+  return { ...settings, voice: settings.voice ?? "" };
+}
+
+/** Whether what's on the page would save something different from what was read. */
+export function changed(read: StepSettings, now: StepSettings): boolean {
+  return canonical(toSend(read)) !== canonical(toSend(now));
+}
+
+/** JSON with the keys in one order, so the same settings always read the same. */
+function canonical(settings: StepSettings | null): string {
+  const entries = Object.entries(settings ?? {}).filter(([, v]) => v !== undefined);
+  return JSON.stringify(entries.sort(([a], [b]) => a.localeCompare(b)));
+}

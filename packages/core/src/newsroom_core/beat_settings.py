@@ -174,6 +174,8 @@ def settings_of(beat: Beat, style: str, voice: VoiceChoice) -> tuple[Settings, t
     }
     kept = [name for name, said in (("editorial_line", line), ("audience", audience))
             if said is None]  # fmt: skip
+    if values["publish"] is None:  # only channels step 1 doesn't offer: kept, never a default
+        kept.append("publish")
     values = {k: v for k, v in values.items() if v is not None}
     try:
         return Settings.model_validate(values), tuple(kept)

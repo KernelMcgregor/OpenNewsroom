@@ -336,3 +336,14 @@ def test_overlay_clearing_nothing_is_a_no_op_and_a_given_interval_is_checked(
     assert chosen.fast_lane_minutes == 5
     with pytest.raises(SettingsError, match="turn the fast lane on"):
         change(library, "city-hall", chosen, LATER)
+
+
+def test_channels_none_of_which_the_settings_offer_are_kept(library: BeatLibrary) -> None:
+    source = library.source("city-hall")
+    library.save(replace(source, beat={**source.beat, "publish": ["ghost"]}), LATER)
+    shown = view(library, "city-hall")
+    assert shown.settings.publish is None and "publish" in shown.kept
+    change(
+        library, "city-hall", _with(shown.settings, auto_write=False), LATER + timedelta(hours=1)
+    )
+    assert library.get("city-hall").beat.publish == ["ghost"]

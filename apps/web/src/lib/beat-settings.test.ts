@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { CUSTOM, quietProblem, samplesProblem, shown, toSend } from "./beat-settings";
+import {
+  CUSTOM,
+  changed,
+  editable,
+  editProblem,
+  KEPT,
+  quietProblem,
+  type StepSettings,
+  samplesProblem,
+  shown,
+  toSend,
+} from "./beat-settings";
 
 describe("step-1 settings (ADR 0052)", () => {
   it("shows the default until the owner changes it", () => {
@@ -80,5 +91,57 @@ describe("step-1 settings (ADR 0052)", () => {
     expect(quietProblem({ quiet_hours: { start: "23:00", end: "" } })).toMatch(/start and an end/);
     expect(quietProblem({ quiet_hours: { start: "07:00", end: "07:00" } })).toMatch(/same time/);
     expect(quietProblem({ quiet_hours: { start: "23:00", end: "07:00" } })).toBeNull();
+  });
+});
+
+describe("editing a beat's settings (ADR 0067)", () => {
+  const read: StepSettings = {
+    voice: "wire",
+    audience: "Residents",
+    editorial_line: "",
+    auto_write: true,
+    research_depth: "deep",
+    research_perspectives: "lean_to_line",
+    fast_lane: true,
+    fast_lane_minutes: 15,
+    approval: "auto_after_checks",
+    breaking_approval: "follow_beat",
+    publish: ["site_markdown"],
+  };
+
+  it("sees no change in the settings as read, whatever order they come back in", () => {
+    const reordered = Object.fromEntries(Object.entries(read).reverse()) as StepSettings;
+    expect(changed(read, reordered)).toBe(false);
+    expect(changed(read, { ...read, auto_write: false })).toBe(true);
+  });
+
+  it("sends what a change leaves meaningless as unset, so its default comes back", () => {
+    const sent = toSend({
+      ...read,
+      research_depth: "standard",
+      fast_lane: false,
+      approval: "queue",
+    });
+    expect(sent?.research_perspectives).toBeUndefined();
+    expect(sent?.fast_lane_minutes).toBeUndefined();
+    expect(sent?.breaking_approval).toBeUndefined();
+  });
+
+  it("keeps the beat's own voice when no preset is chosen", () => {
+    const own = editable({ ...read, voice: undefined });
+    expect(own.voice).toBe("");
+    expect(toSend(own)?.voice).toBeUndefined(); // unset: the voice it has stays
+  });
+
+  it("refuses to empty an audience the beat had, rather than silently keep it", () => {
+    expect(editProblem(read, { ...read, audience: "  " })).toMatch(/can be changed, not removed/);
+    expect(editProblem({ ...read, audience: undefined }, { ...read, audience: "" })).toBeNull();
+    expect(editProblem(read, { ...read, quiet_hours: { start: "07:00", end: "07:00" } })).toMatch(
+      /same time/,
+    );
+  });
+
+  it("names the settings kept as written in the page's words", () => {
+    expect(KEPT.max_stories_per_day).toBe("Stories a day");
   });
 });
