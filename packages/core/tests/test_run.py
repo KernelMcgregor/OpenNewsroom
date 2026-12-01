@@ -442,16 +442,22 @@ def test_a_bad_search_key_skips_search_not_the_sweep(tmp_path: Path, monkeypatch
 # --- the publish gate (ADR 0022): off by default; on, only clean stories publish alone ---
 
 
-def _gate(tmp_path: Path, monkeypatch: Any, approval: str, clean: bool) -> tuple[Any, Any]:
+def _gate(tmp_path: Path, monkeypatch: Any, approval: str, clean: bool,
+          story_type: str = "preview",
+          breaking: str | None = None) -> tuple[Any, Any]:  # fmt: skip
     from newsroom_agents.verifier import Verification
     from newsroom_core.queue import Queue
+    from newsroom_schema.beat import Breaking
 
     monkeypatch.setattr(Verification, "auto_publishable", property(lambda self: clean))
     home = open_home(tmp_path / "home")
     pack = load_beat(CITY_HALL)
-    pack = replace(pack, beat=pack.beat.model_copy(update={"approval": approval}))
+    update: dict[str, Any] = {"approval": approval}
+    if breaking is not None:
+        update["breaking"] = Breaking(approval=breaking)  # type: ignore[arg-type]
+    pack = replace(pack, beat=pack.beat.model_copy(update=update))
     queue = Queue(home.engine, home.stories, home.site)
-    answers = {"desk.decide": [C.PITCH], "writer.write": [C.STORY]}
+    answers = {"desk.decide": [{**C.PITCH, "story_type": story_type}], "writer.write": [C.STORY]}
     report = run_once(pack, home, models(answers), NOW, offline=True, queue=queue)
     return report, home
 
@@ -482,6 +488,39 @@ def test_with_the_gate_on_a_clean_story_publishes_on_its_own(
     assert load_story(export).frontmatter.status == "published"
     approved = next(e for e in EventLog(home.engine).history(story_id) if e.status == "approved")
     assert approved.note["by"] == "newsroom (auto)"
+
+
+def test_with_the_gate_on_a_breaking_story_still_waits_by_default(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """ADR 0064: breaking stories rest on early reports; unless the owner says otherwise they
+    wait for a person, even on a beat that publishes clean stories alone."""
+    report, home = _gate(tmp_path, monkeypatch, "auto_after_checks", clean=True,
+                         story_type="breaking")  # fmt: skip
+    assert report.published == 0 and _status(home) == "queued"
+    assert any("breaking" in line and "waits for a person" in line for line in report.lines)
+    explicit, home2 = _gate(tmp_path / "2", monkeypatch, "auto_after_checks", clean=True,
+                            story_type="breaking", breaking="queue")  # fmt: skip
+    assert explicit.published == 0 and _status(home2) == "queued"
+
+
+def test_a_breaking_story_may_follow_the_beats_approval_when_the_owner_says(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    report, home = _gate(tmp_path, monkeypatch, "auto_after_checks", clean=True,
+                         story_type="breaking", breaking="follow_beat")  # fmt: skip
+    assert report.published == 1 and _status(home) == "published"
+
+
+def test_following_the_beat_never_opens_a_closed_gate(tmp_path: Path, monkeypatch: Any) -> None:
+    """Adversarial: follow_beat only removes the breaking exception; with the gate off, or a
+    doubtful story, nothing publishes alone."""
+    off, home = _gate(tmp_path, monkeypatch, "queue", clean=True, story_type="breaking",
+                      breaking="follow_beat")  # fmt: skip
+    assert off.published == 0 and _status(home) == "queued"
+    doubtful, home2 = _gate(tmp_path / "2", monkeypatch, "auto_after_checks", clean=False,
+                            story_type="breaking", breaking="follow_beat")  # fmt: skip
+    assert doubtful.published == 0 and _status(home2) == "queued"
 
 
 def test_with_the_gate_on_a_doubtful_story_still_waits(tmp_path: Path, monkeypatch: Any) -> None:
@@ -599,7 +638,8 @@ def test_write_article_writes_a_waiting_story_and_applies_the_beats_gate(
     monkeypatch.setattr(Verification, "auto_publishable", property(lambda self: True))
     pack = _no_auto_write("auto_after_checks")
     home = open_home(tmp_path / "home")
-    run_once(pack, home, models({"desk.decide": [C.PITCH]}), NOW, offline=True)
+    preview = {**C.PITCH, "story_type": "preview"}  # a breaking story waits (ADR 0064)
+    run_once(pack, home, models({"desk.decide": [preview]}), NOW, offline=True)
     [story_id] = StoryLedger(home.engine).ids_with_status("ready_to_write")
     queue = Queue(home.engine, home.stories, home.site)
     report = write_ready(pack, home, models({"writer.write": [C.STORY]}), story_id, NOW,
@@ -607,3 +647,40 @@ def test_write_article_writes_a_waiting_story_and_applies_the_beats_gate(
     assert report.published == 1
     stored = StoryLedger(home.engine).get(story_id)
     assert stored is not None and stored.frontmatter.status == "published"
+
+
+def test_write_article_keeps_a_breaking_story_waiting(tmp_path: Path, monkeypatch: Any) -> None:
+    """ADR 0064 on the Write article path: the same gate, the same wait."""
+    from newsroom_agents.verifier import Verification
+    from newsroom_core.queue import Queue
+    from newsroom_core.run import write_ready
+
+    monkeypatch.setattr(Verification, "auto_publishable", property(lambda self: True))
+    pack = _no_auto_write("auto_after_checks")
+    home = open_home(tmp_path / "home")
+    run_once(pack, home, models({"desk.decide": [C.PITCH]}), NOW, offline=True)
+    [story_id] = StoryLedger(home.engine).ids_with_status("ready_to_write")
+    report = write_ready(pack, home, models({"writer.write": [C.STORY]}), story_id, NOW,
+                         queue=Queue(home.engine, home.stories, home.site))  # fmt: skip
+    assert report.published == 0
+    stored = StoryLedger(home.engine).get(story_id)
+    assert stored is not None and stored.frontmatter.status == "queued"
+
+
+def test_a_story_of_unknown_type_waits(tmp_path: Path) -> None:
+    from newsroom_agents.verifier import Verification
+    from newsroom_core.pipeline import Result
+    from newsroom_core.run import RunReport, _may_publish_alone
+
+    pack = load_beat(CITY_HALL)
+    pack = replace(pack, beat=pack.beat.model_copy(update={"approval": "auto_after_checks"}))
+
+    class Clean(Verification):
+        @property
+        def auto_publishable(self) -> bool:
+            return True
+
+    clean = Clean("pass", (), (), (), True, True)
+    report = RunReport()
+    assert not _may_publish_alone(pack, Result("queued", "st_x", clean, "r"), report)
+    assert any("story type is unknown" in line for line in report.lines)

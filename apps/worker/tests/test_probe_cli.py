@@ -260,3 +260,15 @@ def test_depth_and_sides_flags_become_research_settings(
     shown = capsys.readouterr().out
     assert "--depth {quick,standard,deep}" in shown
     assert "--sides {full_picture,lean_to_line,mostly_our_side}" in shown
+
+
+def test_breaking_flag_becomes_the_breaking_approval() -> None:
+    import argparse
+
+    from newsroom_worker.cli import SETTING_ARGS, _probe_settings
+
+    for flag, value in (("wait", "queue"), ("follow", "follow_beat")):
+        given = {"approval": "auto_after_checks", "breaking_approval": flag}
+        args = argparse.Namespace(**{k: given.get(k) for k in SETTING_ARGS})
+        settings = _probe_settings(args)
+        assert settings is not None and settings.breaking_approval == value

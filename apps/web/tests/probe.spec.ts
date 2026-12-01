@@ -472,7 +472,7 @@ test("step 1's settings start at their defaults, and only what you change is sen
   // The beat's last screen says the same.
   await page.getByRole("button", { name: "Confirm and create the beat" }).click();
   await expect(page.getByRole("heading", { name: "Ready" })).toBeVisible();
-  await expect(page.getByText("aren't clean enough to publish on their own")).toBeVisible();
+  await expect(page.getByText("any that don't publish on their own")).toBeVisible();
   await expect(page.getByText("each one waits for you in Needs you")).toHaveCount(0);
 });
 
@@ -580,5 +580,25 @@ test("research depth on step 1: the sides appear at Deep and both are sent", asy
     name: "Hill Club Racing",
     description: "Our cycling club's racing.",
     settings: { research_depth: "deep", research_perspectives: "lean_to_line" },
+  });
+});
+
+test("breaking stories' approval shows only when clean stories publish alone", async ({ page }) => {
+  test.slow(); // step 1 is a long form; tight under parallel workers
+  const sent = await mockProbe(page);
+  await page.goto("/beats/new");
+  await page.getByLabel("Name it").fill("Hill Club Racing");
+  await page.getByLabel("Describe your beat in your own words").fill("Our cycling club's racing.");
+  await expect(page.getByText("Breaking stories", { exact: true })).toHaveCount(0);
+  await page.getByRole("radio", { name: "Publish clean stories, I approve the rest" }).click();
+  await expect(page.getByRole("radio", { name: "Always wait for me" })).toBeChecked();
+  await page.getByRole("radio", { name: "Follow the approval above" }).click();
+  await shoot(page, "probe-name-breaking");
+  await page.getByRole("button", { name: "Start" }).click();
+  await expect(page.getByText("What should this beat never cover?")).toBeVisible();
+  expect(sent[0]?.body).toEqual({
+    name: "Hill Club Racing",
+    description: "Our cycling club's racing.",
+    settings: { approval: "auto_after_checks", breaking_approval: "follow_beat" },
   });
 });

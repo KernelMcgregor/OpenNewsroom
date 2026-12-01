@@ -67,6 +67,7 @@ class Result:
     verification: Verification | None
     reason: str
     thin: bool = False  # one source: never published without a person (ADR 0022)
+    story_type: str | None = None  # as saved: a breaking story may wait by itself (ADR 0064)
 
 
 @dataclass(frozen=True)
@@ -560,7 +561,7 @@ class Pipeline:
             raise
         reason = "blocked: " + "; ".join(verification.problems) if blocked else decision.reason
         return Result("blocked" if blocked else "queued", story_id, verification, reason,
-                      thin)  # fmt: skip
+                      thin, story.frontmatter.type)  # fmt: skip
 
     def _corroborated(
         self,

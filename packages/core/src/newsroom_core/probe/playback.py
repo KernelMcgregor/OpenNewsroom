@@ -279,9 +279,13 @@ def setting_lines(profile: BeatProfile) -> list[SettingLine]:
                              s.research_depth is not None
                              or s.research_perspectives is not None))  # fmt: skip
     gate = s.approval == "auto_after_checks"
-    lines.append(SettingLine("approval", "Clean, well-sourced stories publish on their own; you "
-                             "approve the rest." if gate else "Every story waits for your "
-                             "approval.", s.approval is not None))  # fmt: skip
+    follow = s.breaking_approval == "follow_beat"
+    approved = ("Clean, well-sourced stories publish on their own" + (
+        ", breaking ones too; you approve the rest." if follow
+        else "; you approve the rest, and every breaking story.")) if gate \
+        else "Every story waits for your approval."  # fmt: skip
+    owners = s.approval is not None or s.breaking_approval is not None
+    lines.append(SettingLine("approval", approved, owners))
     channels = [CHANNELS.get(c, c) for c in (s.publish or ["site_markdown"])]
     joined = (
         channels[0] if len(channels) == 1 else ", ".join(channels[:-1]) + " and " + channels[-1]

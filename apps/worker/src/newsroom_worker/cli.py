@@ -158,6 +158,13 @@ def main(argv: list[str] | None = None) -> int:
         "clean stories publish on their own",
     )
     chosen.add_argument(
+        "--breaking",
+        dest="breaking_approval",
+        choices=["wait", "follow"],
+        help="with auto_after_checks: breaking stories always wait for you (default) or follow "
+        "the approval setting",
+    )
+    chosen.add_argument(
         "--channel",
         dest="publish",
         action="append",
@@ -794,7 +801,8 @@ def run_beat_command(args: argparse.Namespace) -> int:
 
 SETTING_ARGS = ("voice", "voice_samples", "audience", "editorial_line", "single_source_briefs",
                 "auto_write", "humanize", "research_depth", "research_perspectives", "schedule",
-                "max_stories_per_day", "fast_lane", "approval", "publish")  # fmt: skip
+                "max_stories_per_day", "fast_lane", "approval", "breaking_approval",
+                "publish")  # fmt: skip
 
 
 def _probe_settings(args: argparse.Namespace) -> Settings | None:
@@ -806,6 +814,10 @@ def _probe_settings(args: argparse.Namespace) -> Settings | None:
         if not 1 <= hours <= 23:
             raise ValueError("--every takes 1 to 23 hours, or a cron")
         given["schedule"] = f"0 */{hours} * * *" if hours > 1 else "0 * * * *"
+    if "breaking_approval" in given:  # the CLI's words for the schema's (ADR 0064)
+        given["breaking_approval"] = {"wait": "queue", "follow": "follow_beat"}[
+            given["breaking_approval"]
+        ]
     if "voice_samples" in given:  # files, read here: a custom voice's samples (ADR 0057)
         given["voice_samples"] = [p.read_text("utf-8") for p in given["voice_samples"]]
     return Settings.model_validate(given) if given else None

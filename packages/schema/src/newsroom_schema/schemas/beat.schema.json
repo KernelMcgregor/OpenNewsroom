@@ -103,6 +103,18 @@
         }
       }
     },
+    "breaking": {
+      "description": "Breaking news (docs/beat-settings.md; ADR 0064). Optional.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "approval": {
+          "description": "queue (the default): a breaking story always waits for a person, even when the beat's approval lets clean stories publish on their own, because breaking stories are the likeliest to rest on one early report. follow_beat: a breaking story follows the beat's approval like any other. Never inferred by the beat probe.",
+          "enum": ["queue", "follow_beat"],
+          "default": "queue"
+        }
+      }
+    },
     "max_stories_per_day": {
       "type": "integer",
       "minimum": 1

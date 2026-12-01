@@ -277,13 +277,22 @@ GATE_ON = ("auto", "auto_after_checks")
 def _may_publish_alone(pack: BeatPack, result: Result, report: RunReport) -> bool:
     """The publish gate (ADR 0022): off unless the beat turns it on, and then only for a story
     that passed every check, fully set up, with nothing a person should look at, and with more
-    than one source behind it (spec: nothing publishes on one source without a person)."""
+    than one source behind it (spec: nothing publishes on one source without a person). A
+    breaking story also waits, unless the beat's `breaking.approval` is follow_beat (ADR 0064)."""
     if pack.beat.approval not in GATE_ON or result.action != "queued":
         return False
     if result.verification is None or not result.verification.auto_publishable:
         return False
     if result.thin:
         report.lines.append(f"  {result.story_id} waits for a person: it rests on one source")
+        return False
+    if result.story_type is None:  # unknown: never assume it isn't breaking news
+        report.lines.append(f"  {result.story_id} waits for a person: its story type is unknown")
+        return False
+    breaking = pack.beat.breaking.approval if pack.beat.breaking else None
+    if result.story_type == "breaking" and (breaking or "queue") != "follow_beat":
+        # Breaking news rests on early reports: it waits unless the owner says (ADR 0064).
+        report.lines.append(f"  {result.story_id} waits for a person: breaking stories always do")
         return False
     return True
 
