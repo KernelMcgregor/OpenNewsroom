@@ -327,6 +327,11 @@ def save_database_secrets(root: Path, name: str, secrets: Mapping[SecretKind, st
                  for kind, value in secrets.items()})  # fmt: skip
 
 
+def saved_database_secret(root: Path, name: str, kind: SecretKind) -> str | None:
+    """Only what settings.env holds, never the environment's: what a re-save may keep."""
+    return read_settings(root).get(database_secret_key(name, kind))
+
+
 def database_secret_from_environment(name: str, kind: SecretKind) -> bool:
     """Whether the real environment sets this secret, and so wins over the saved one."""
     return bool(os.environ.get(database_secret_key(name, kind)))

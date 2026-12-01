@@ -30,6 +30,7 @@ from newsroom_core.settings import (
     database_secret_from_environment,
     redact_database,
     save_database_secrets,
+    saved_database_secret,
 )
 from newsroom_memory.connections import ConnectionRecords, ConnectionRow
 from newsroom_schema.connection import Connection
@@ -88,7 +89,8 @@ class Connections:
         if secret is None and kind is not None and CONNECTION_NAME.match(settings.name):
             saved = self._records.get(settings.name)
             if saved is not None and _same_server(saved, settings):
-                secret = database_secret(self._home.root, settings.name, kind)
+                # What the file holds, never the environment's: that wins without being saved.
+                secret = saved_database_secret(self._home.root, settings.name, kind)
             elif kind == "password" and saved is not None:
                 # A saved password goes only where it went before: kept for a changed host, it
                 # would be sent there by the test that follows (a server can ask for it).

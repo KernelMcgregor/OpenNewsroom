@@ -198,3 +198,25 @@ def test_a_saved_password_goes_only_where_it_went_before(home: Home) -> None:
     assert connections.get("ufc").host == "db.example"
     connections.add(settings.model_copy(update={"host": "elsewhere.example"}), "new-pw-22", NOW)
     assert read_settings(home.root)["NEWSROOM_DB_UFC_PASSWORD"] == "new-pw-22"
+
+
+def test_saving_again_never_copies_a_secret_from_the_environment(
+    home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connections = Connections(home)
+    settings = Connection(name="ufc", kind="postgres", host="db.example", database="ufc",
+                          user="reader", secret="password")  # fmt: skip
+    connections.add(settings, "", NOW)  # none saved
+    monkeypatch.setenv("NEWSROOM_DB_UFC_PASSWORD", "from-the-environment")
+    connections.add(settings.model_copy(update={"database": "ufc2"}), None, NOW)
+    assert "NEWSROOM_DB_UFC_PASSWORD" not in read_settings(home.root)
+
+
+def test_saving_a_url_connection_again_keeps_its_url(home: Home) -> None:
+    connections = Connections(home)
+    url = Connection(name="pg", kind="postgres", secret="url")
+    connections.add(url, "postgresql://reader:pw-long@db.example/x", NOW)
+    connections.add(url, None, NOW)
+    assert (
+        read_settings(home.root)["NEWSROOM_DB_PG_URL"] == "postgresql://reader:pw-long@db.example/x"
+    )
