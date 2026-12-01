@@ -204,3 +204,29 @@ def test_every_safe_function_is_one_sqlglot_has() -> None:
 
     missing = [name for name in SAFE_FUNCTIONS if not isinstance(getattr(exp, name, None), type)]
     assert missing == []
+
+
+@pytest.mark.parametrize("dialect", DIALECTS)
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT a FROM t LIMIT ALL",
+        "SELECT a FROM t LIMIT 2 * 1000",
+        "SELECT a FROM t LIMIT (SELECT 1000)",
+        "SELECT a FROM t FETCH FIRST 1000 ROWS ONLY",
+    ],
+)
+def test_a_limit_that_isnt_a_small_number_is_replaced_by_the_cap(sql: str, dialect: str) -> None:
+    checked = check_query(sql, dialect)  # type: ignore[arg-type]
+    assert checked.sql.endswith(f"LIMIT {MAX_ROWS + 1}")
+    assert "1000" not in checked.sql and "ALL" not in checked.sql
+
+
+@pytest.mark.parametrize("dialect", DIALECTS)
+def test_an_offset_is_kept_and_a_set_operations_own_limit_stays_inside_the_cap(
+    dialect: str,
+) -> None:
+    paged = check_query("SELECT a FROM t LIMIT 5 OFFSET 10", dialect)  # type: ignore[arg-type]
+    assert "LIMIT 5" in paged.sql and "OFFSET 10" in paged.sql
+    union = check_query("SELECT a FROM x UNION SELECT a FROM y LIMIT 100000", dialect)  # type: ignore[arg-type]
+    assert union.sql.endswith(f"LIMIT {MAX_ROWS + 1}")  # the outer cap, whatever's inside
