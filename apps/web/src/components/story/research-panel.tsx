@@ -40,6 +40,27 @@ export function ResearchPanel({ research, edit }: { research: Research; edit?: O
         </div>
       ) : null}
 
+      {notes && notes.questions.length > 0 ? (
+        <div className="hairline py-4">
+          <h3 className="text-footnote font-semibold">Questions this story should answer</h3>
+          <p className="mt-1 text-caption text-muted-foreground">
+            Asked before the research, from the basic facts and the sides with a stake in it. An
+            open question is left out of the story, never guessed at.
+          </p>
+          <ul className="mt-3 flex flex-col gap-2 text-footnote">
+            {notes.questions.map((asked, n) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: model output can repeat; a static list
+              <li key={`${n}:${asked.question}`} className="flex flex-col gap-0.5">
+                <span>{asked.question}</span>
+                <span className="text-caption text-muted-foreground">
+                  {asked.answered ? "Answered by the sources" : "Open"}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
       {outline && edit ? (
         <OutlineEditor edit={{ ...edit, outline }} name={name} />
       ) : outline ? (

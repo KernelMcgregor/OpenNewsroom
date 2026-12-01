@@ -14,6 +14,7 @@ Event?: Event
 StoryDetail?: StoryDetail
 Research?: Research
 ResearchNotes?: ResearchNotes
+NotedQuestion?: NotedQuestion
 NotedSource?: NotedSource
 Takeaway?: Takeaway
 Outline?: Outline
@@ -140,6 +141,10 @@ corroborated: string[]
  * Whether corroboration looked for another outlet; null for notes kept before this was recorded
  */
 corroboration_tried: (boolean | null)
+/**
+ * The perspective step's questions at research depth Deep, and whether the sources answer each (ADRs 0060, 0061); empty otherwise
+ */
+questions: NotedQuestion[]
 }
 export interface NotedSource {
 id: string
@@ -151,6 +156,13 @@ fact: string
  * Exact words from the source, checked against its stored text
  */
 quotes: string[]
+}
+export interface NotedQuestion {
+/**
+ * Model output about scraped text: show as plain text only
+ */
+question: string
+answered: boolean
 }
 export interface Outline {
 lede: string
