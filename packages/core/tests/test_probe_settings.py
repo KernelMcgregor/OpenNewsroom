@@ -149,3 +149,10 @@ def test_research_depth_and_sides_are_the_owners_and_said_back() -> None:
     assert line.chosen and "editorial line cares about first" in line.sentence
     quick = apply_settings(G._mma(), Settings(research_depth="quick"))
     assert pack_from_profile(quick).beat["research"] == {"depth": "quick"}
+
+
+@pytest.mark.parametrize("depth", [None, "quick", "standard"])
+def test_sides_without_deep_are_refused(depth: str | None) -> None:
+    with pytest.raises(SettingsError, match="only with research depth deep"):
+        apply_settings(G._mma(), Settings(research_depth=depth,  # type: ignore[arg-type]
+                                          research_perspectives="lean_to_line"))  # fmt: skip
