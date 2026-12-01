@@ -3,7 +3,7 @@
 Date: 2026-12-01
 
 ## Status
-Accepted. Step 1 of `docs/memory.md`'s build order. Built so far: the engine and the CLI, the desk API, the page, then the rest of the beat in the engine and API. Its place on the page comes in a later PR that amends this ADR.
+Accepted. Step 1 of `docs/memory.md`'s build order. Built so far: the engine and the CLI, the desk API, the page, then the rest of the beat in the engine and API, and on the page. With it, step 1 of `docs/memory.md` is done.
 
 ## Context
 `docs/memory.md` (Settings pages) asks for a beat settings page holding everything chosen in Add a beat, editable later. Until now, a beat's settings could only be chosen once, on step 1 (ADR 0052 to 0066); after that, only by editing an exported `beat.yaml` and importing it again. Three things in the code made a naive edit unsafe:
@@ -46,6 +46,11 @@ Accepted. Step 1 of `docs/memory.md`'s build order. Built so far: the engine and
 - **The probe profile isn't rewritten from these.** Scope, entities and sources are slots in a probe-made profile, but `news.md` is free text that can't be read back into them. So the profile keeps what the probe confirmed, and "Tune this beat", when it's built, must start from the beat's row, not regenerate from the profile.
 - No CLI for these: they're lists and text, edited on the page or by `newsroom beat export`, editing the files, and `beat import --replace`.
 
+## The rest of the beat on the page
+- The page now opens with the rest of the beat: The beat (name, description, what counts as news as markdown text), Sources (accounts to watch and feeds, each with a High, Medium or Low trust choice inline, and search terms), Who and what it covers (each entity's name, id, aliases and handles; a new one's id follows its name until set by hand), and Budgets. The step-1 settings follow. Each part has its own Save and Undo.
+- **One version for both.** Both parts save the beat's one row, so the page loads them together (reading again if they came from different saves) and keeps one version: each save sends it and takes the new one back. Saving the settings and then the beat never looks stale to itself; someone else's save in between still does.
+- Before a round trip the page says what the pack's own patterns refuse (an X handle, a feed address, an id, a name listed twice); the API checks everything again. A changed `news.md` gets the desk-eval suggestion with the command to run.
+
 ## Consequences
 - A running `newsroom run` reads its beat once, at start, so it uses changed settings from its next start; the CLI says so.
-- Not yet: "Tune this beat" (rerunning the probe on a beat), and the rest of the beat on the page.
+- Not yet: "Tune this beat" (rerunning the probe on a beat).

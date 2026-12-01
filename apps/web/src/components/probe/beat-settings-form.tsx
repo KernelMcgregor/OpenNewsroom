@@ -495,7 +495,7 @@ function Kept({ setting }: { setting: keyof typeof KEPT }) {
   );
 }
 
-function Group({ label, children }: { label: string; children: ReactNode }) {
+export function Group({ label, children }: { label: string; children: ReactNode }) {
   const id = useId();
   return (
     <section aria-labelledby={id}>
@@ -507,7 +507,7 @@ function Group({ label, children }: { label: string; children: ReactNode }) {
 
 /** A setting as a ruled row: its label and one line of help, then its control (as Settings).
  * The control takes the row's id; a group of choices is named by the label's id. */
-function Row({
+export function Row({
   label,
   help,
   group = false,
@@ -567,7 +567,7 @@ function Toggle({
   );
 }
 
-function Choice({ id, value, label }: { id: string; value: string; label: string }) {
+export function Choice({ id, value, label }: { id: string; value: string; label: string }) {
   return (
     <div className="flex items-center gap-3">
       <RadioGroupItem id={id} value={value} />
