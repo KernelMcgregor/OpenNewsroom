@@ -110,7 +110,7 @@ export const DETAILS: Record<string, StoryDetail> = {
         corroboration_tried: true,
         questions: [
           { question: "Why was the full council vote moved to March 12?", answered: false },
-          { question: "What has the mayor said about the delay?", answered: true },
+          { question: "How did the committee vote?", answered: true },
         ],
       },
       outline: {

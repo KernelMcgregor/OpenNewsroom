@@ -565,6 +565,8 @@ def _render_research(research: Research) -> str:
         for quote in notes.get("dropped_quotes", []):
             lines.append(f"  dropped, not in its source: {quote.strip(QUOTE_MARKS)}")
         for asked in notes.get("questions", []):  # the perspective step's (ADRs 0060, 0061)
+            if not isinstance(asked, dict):
+                continue  # an odd row: shown without it, as the API leaves it out
             state = "answered by the sources" if asked.get("answered") else "open"
             lines.append(f"  question ({state}): {asked.get('question', '')}")
     if outline is not None:

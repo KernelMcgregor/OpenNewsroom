@@ -128,7 +128,7 @@ test("the Research panel shows what each source gave and the outline", async ({ 
   // The perspective step's questions (ADRs 0060, 0061), each answered or open.
   const asked = research.getByRole("listitem").filter({ hasText: "Why was the full council" });
   await expect(asked).toContainText("Open");
-  const answered = research.getByRole("listitem").filter({ hasText: "What has the mayor said" });
+  const answered = research.getByRole("listitem").filter({ hasText: "How did the committee" });
   await expect(answered).toContainText("Answered by the sources");
   // A quote its source doesn't hold is listed as unchecked text, never as a quote.
   await expect(research).toContainText("Not found in its source");
@@ -137,6 +137,20 @@ test("the Research panel shows what each source gave and the outline", async ({ 
   // The action bar is sticky: at the end of the page it sits clear of the panel.
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   await shoot(page, "story-research");
+});
+
+test("research with no questions shows no questions section", async ({ page }) => {
+  await mockApi(page);
+  const detail = DETAILS[CLEAN.id];
+  const research = detail?.research;
+  if (!detail || !research?.notes) throw new Error("the fixture has notes");
+  const plain = { ...research, notes: { ...research.notes, questions: [] } };
+  await page.route(`${API}/stories/${CLEAN.id}`, (route) =>
+    route.fulfill({ json: { ...detail, research: plain } }),
+  );
+  await page.goto(`/story?id=${CLEAN.id}`);
+  await expect(page.getByRole("heading", { name: "Outline" })).toBeVisible();
+  await expect(page.getByText("Questions this story should answer")).toHaveCount(0);
 });
 
 test("a story written before research was kept has no Research panel", async ({ page }) => {

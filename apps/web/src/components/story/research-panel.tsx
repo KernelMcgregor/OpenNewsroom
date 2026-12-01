@@ -44,8 +44,8 @@ export function ResearchPanel({ research, edit }: { research: Research; edit?: O
         <div className="hairline py-4">
           <h3 className="text-footnote font-semibold">Questions this story should answer</h3>
           <p className="mt-1 text-caption text-muted-foreground">
-            Asked from the sides with a stake in it, before the research. An open question is left
-            out of the story, never guessed at.
+            Asked before the research, from the basic facts and the sides with a stake in it. An
+            open question is left out of the story, never guessed at.
           </p>
           <ul className="mt-3 flex flex-col gap-2 text-footnote">
             {notes.questions.map((asked, n) => (

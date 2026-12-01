@@ -1,6 +1,6 @@
 # 62. The perspective questions in the Research panel
 
-Date: 2026-12-01
+Date: 2026-11-30
 
 ## Status
 Accepted. Step 10 of `docs/beat-settings.md`, third part: showing what ADR 0061 keeps. The settings on step 1 follow in their own change.
