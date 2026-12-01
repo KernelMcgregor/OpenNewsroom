@@ -745,8 +745,6 @@ def _version(updated: str) -> datetime:
 
 
 def _details_page(slug: str, shown: ShownDetails, news_changed: bool) -> BeatDetailsPage:
-    if shown.updated is None:  # a stored row always has one (beats.updated is not null)
-        raise HTTPException(500, f"{slug}: the beat's row has no save time")
     return BeatDetailsPage(
         beat=slug,
         name=shown.name,

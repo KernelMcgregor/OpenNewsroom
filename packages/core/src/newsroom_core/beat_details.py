@@ -39,11 +39,13 @@ class Details:
 
 @dataclass(frozen=True)
 class BeatDetails(Details):
-    updated: datetime | None = None  # pass back to `change_details`
+    updated: datetime  # when the row was last saved: pass back to `change_details`
 
 
 def details(library: BeatLibrary, slug: str) -> BeatDetails:
     row, pack = library.row(slug), library.get(slug)
+    if row.updated is None:  # a stored row always has one (beats.updated is not null)
+        raise BeatPackError([f"{slug}: the beat's row has no save time"])
     return BeatDetails(
         name=display_name(pack.beat),
         description=pack.beat.description or "",
@@ -56,13 +58,13 @@ def details(library: BeatLibrary, slug: str) -> BeatDetails:
 
 
 def change_details(
-    library: BeatLibrary, slug: str, changed: Details, now: datetime, updated: datetime | None
+    library: BeatLibrary, slug: str, changed: Details, now: datetime, updated: datetime
 ) -> tuple[BeatDetails, bool]:
     """Save `changed` over the beat. Raises BeatPackError, storing nothing, if a check fails;
     StaleBeat if the beat was saved after `updated`. Also says whether `news.md` changed, so the
     page can suggest running the desk evals (docs/memory.md)."""
     row, pack = library.row(slug), library.get(slug)
-    if updated is not None and row.updated != updated:
+    if row.updated != updated:
         raise StaleBeat(slug)  # first: a stale save is said to be stale, whatever else is wrong
     beat = dict(row.beat)
     # Written only when it differs, so saving as read leaves the files as they were.
@@ -98,7 +100,7 @@ def _same(shape: Any, stored: Any, given: Any) -> Any:
     try:
         adapter = TypeAdapter(shape)
         same = _plain(adapter.validate_python(stored)) == _plain(adapter.validate_python(given))
-    except ValueError:
+    except (ValueError, TypeError):
         return given  # the pack checks say what's wrong with it
     return stored if same else given
 

@@ -163,3 +163,11 @@ def test_a_stale_save_is_said_to_be_stale_before_any_other_problem(library: Beat
     change_details(library, "city-hall", _with(shown, name="First"), LATER, shown.updated)
     with pytest.raises(StaleBeat):
         change_details(library, "city-hall", _with(shown, name=""), LATER, shown.updated)
+
+
+def test_a_link_to_a_row_the_data_doesnt_have_is_refused(library: BeatLibrary) -> None:
+    shown = details(library, "city-hall")
+    wrong = [{**e, "data_key": "no-such-row"} if e.get("data_key") is not None else e
+             for e in shown.entities]  # fmt: skip
+    with pytest.raises(BeatPackError, match="no-such-row"):
+        change_details(library, "city-hall", _with(shown, entities=wrong), LATER, shown.updated)
