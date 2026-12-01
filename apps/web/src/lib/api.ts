@@ -8,6 +8,10 @@ import type {
   BeatDetailsPage,
   BeatSettingsPage,
   ConnectionCheck,
+  DatabaseCheck,
+  DatabaseConnection,
+  DatabaseConnectionAdd,
+  DatabaseConnectionAdded,
   HandDraft,
   HandWritten,
   Outline,
@@ -221,6 +225,27 @@ export function saveBeatDetails(
   return call(`/api/beats/${encodeURIComponent(slug)}/details`, {
     method: "POST",
     body: JSON.stringify({ ...details, updated }),
+  });
+}
+
+/** The newsroom's database connections (ADR 0068): never their secrets. */
+export function listConnections(): Promise<DatabaseConnection[]> {
+  return call("/api/connections");
+}
+
+/** Keep a connection and test it; a null secret keeps the one saved for it. */
+export function addConnection(add: DatabaseConnectionAdd): Promise<DatabaseConnectionAdded> {
+  return call("/api/connections", { method: "POST", body: JSON.stringify(add) });
+}
+
+export function testConnection(name: string): Promise<DatabaseCheck> {
+  return call(`/api/connections/${encodeURIComponent(name)}/test`, { method: "POST", body: "{}" });
+}
+
+export function removeConnection(name: string): Promise<{ removed: true }> {
+  return call(`/api/connections/${encodeURIComponent(name)}/remove`, {
+    method: "POST",
+    body: "{}",
   });
 }
 

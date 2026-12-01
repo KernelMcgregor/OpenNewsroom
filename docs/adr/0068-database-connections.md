@@ -3,7 +3,7 @@
 Date: 2026-12-01
 
 ## Status
-Accepted. Step 2 of `docs/memory.md`'s build order. Built so far: the SQL checker, the read-only runners, the connection and its secret with `newsroom connect`, then the desk API. The Connections section on Settings comes in a later PR that amends this ADR. Amends ADR 0005: connections are added to the engine and belong to the newsroom, not to a beat pack. Amends ADR 0037: settings.env also keeps database secrets, outside its fixed list (below).
+Accepted. Step 2 of `docs/memory.md`'s build order. Built so far: the SQL checker, the read-only runners, the connection and its secret with `newsroom connect`, the desk API, then the Connections section on Settings. With it, step 2 is done. Amends ADR 0005: connections are added to the engine and belong to the newsroom, not to a beat pack. Amends ADR 0037: settings.env also keeps database secrets, outside its fixed list (below).
 
 ## Context
 `docs/memory.md` (Part 3) connects the owner's own SQLite or Postgres database once for the whole newsroom, and lets agents read it with SQL to research and check claims. The owner's data must never be written to, and a model writes the queries, so "read-only" can't rest on a prompt.
@@ -50,6 +50,10 @@ Accepted. Step 2 of `docs/memory.md`'s build order. Built so far: the SQL checke
 - `POST /api/connections/{name}/test` and `/remove`, through the same JSON-and-origin guard as every other action. A refusal takes out every saved secret and the one just sent.
 - Secrets are never shown, not even their last four characters (`docs/memory.md` Part 3 allows that much): the API says only whether one is there to use.
 - The contract's `DatabaseConnectionSettings` copies `connection.schema.json`, with a drift test, so the web app's types come from `desk_api.schema.json`.
+
+## The Connections section on Settings
+- A ruled section after the settings groups (style guide §7), one hairline row per connection: its name and kind, where it reads from, and once tested, a status dot with "Connected, read-only · sees N tables" or "Not safe to use yet" and the reasons; notes never count as reasons. Test, Change and Remove on each row; Remove asks once more, naming that its saved password goes too.
+- Add a connection, or Change one, in a form on the white page: a name, a SQLite file, or Postgres by host, port, database and user, or by a connection URL. The password or URL is a password field that starts empty and is never filled in again: left blank on a change, the saved one is kept (only for the same server, above). What the pack's patterns would refuse is said before a round trip. A saved Postgres login gets the read-only user's SQL to copy.
 
 ## Left to the next steps
 - A connection's status on the Settings page (connected, schema changed, failing): schema changes come with step 3.
