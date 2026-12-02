@@ -69,7 +69,7 @@ class DbCheck:
     why: str = ""  # the model's reason to abstain, or what went wrong
     tries: tuple[str, ...] = ()  # each failed query's error
     written: tuple[str, ...] = ()  # every query the model wrote, run or refused
-    shown: str = ""  # the answer as the judge read it: what it covers, then its rows
+    shown: str = ""  # the answer as the judge read it (brackets in its header flattened)
 
 
 def routes(claim: str) -> bool:

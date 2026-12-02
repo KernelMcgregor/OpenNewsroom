@@ -35,7 +35,7 @@ Steps 2 to 4 connected the owner's database read-only, under their usage policy,
 
 ## Decision: the writer reads database answers
 - **A contradicted claim comes back with the answer's rows.** Each answer a claim cites is kept in the brief beside it as the judge read it (`AnswerRead`): its header, with which rows it covers, then its rows, each value labelled by its table and column. Like evidence and records, it goes to the writer as untrusted data, one block per `q_` id, and may be cited. The rows are read from the database when the claim is checked and never stored with the story (a ready story's brief has none: its claims haven't been checked yet).
-- **The revise prompt** (`prompts/writer-revise/`) says to correct a claim a database answer contradicts from that answer's rows and cite it, or remove the claim, reading a count as covering only the rows the header names. Its eval case (`evals/writer/city-hall/revise-database-says-otherwise.yaml`): a draft says 7-2, the answer says 6-3; the revision must say 6-3, cite the answer and drop 7-2 (7/7 on the writer eval).
+- **The revise prompt** (`prompts/writer-revise/`) says to correct a claim a database answer contradicts from that answer's rows and cite it, or remove the claim, reading a count as covering only the rows the header names. Its eval case (`evals/writer/city-hall/revise-database-says-otherwise.yaml`): a draft says 7-2, the answer says 6-3; the revision must say 6-3, cite the answer and drop 7-2 (7/7 on the writer eval; the corrected claim must not cite the clerk, who gave no count).
 - The verifier then checks the corrected claim against the same answer, read again, like any other.
 
 ## Consequences

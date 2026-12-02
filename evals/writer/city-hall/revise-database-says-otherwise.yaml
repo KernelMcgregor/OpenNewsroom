@@ -33,5 +33,6 @@ problems:
 expect:
   words: [15, 200]
   via_includes: [q_5e1a0c3b9d2f4e61]
+  cite_only: [{about: "6-3", not: [ev_clerk]}]   # the clerk never gave a count
   body_includes_any: [["6-3", "6 to 3", "six to three"]]
   body_excludes: ["7-2", "7 to 2", verified against]
