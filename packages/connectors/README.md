@@ -12,4 +12,6 @@ So far: the `FactSource` interface (`newsroom_connectors.facts`) and the built-i
 
 A beat without a `data_connector` gets `EmptyFactSource`: it knows nothing, so stories rest on their sources alone.
 
+For checking claims (ADR 0071): `newsroom_connectors.sql.context.schema_context` picks the few usable tables a claim's words match and writes them out, columns, meanings, samples and declared joins between usable tables only; plain code, no model. And the checker's rules for a database answer, whose values must come straight from the tables: `made_up` (only stored columns or COUNT, SUM, AVG, MIN or MAX of one; one plain SELECT; joins only along declared keys; each line one row's facts), `answer_labels` (each value named by its source column) and `answer_scope` (which rows it covers, for the judge).
+
 `newsroom_connectors.dictionary` holds the data dictionary's rules (ADR 0070): the owner's meanings are confirmed and never overwritten by a draft, which only suggests; a schema change drops changed meanings back to inferred. Pure functions; storage and the exported `dictionary.yaml` are core's.

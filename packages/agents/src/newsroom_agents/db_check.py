@@ -1,8 +1,8 @@
 """Checking a claim against the owner's database (docs/memory.md Part 4; ADR 0071).
 
 Three steps, each held by code:
-1. Route (code): only a claim with a number, a date or a name goes to the database: the kind of
-   fact a table holds.
+1. Route (code): a claim with a number, a date or a name (`routes`) goes to the database when
+   one word ties it to a usable table, any other when two do (`BeatDatabase`, in core).
 2. Write (`prompts/write-sql/`, the strong model): one read-only SELECT, from a few usable
    tables shown as data (`sql/context.py`), never the whole schema. The caller runs it through
    the beat's checker and runner, which refuse anything else; a failed query is tried once more,

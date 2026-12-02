@@ -307,7 +307,7 @@ Local first: database and memory. Wider web or X search runs only when the local
 
 1. **Schema linking:** pick the few tables and columns relevant to the claim, using the confirmed meanings, entity names and keyword search over the dictionary. The model never sees the whole schema.
 2. **Retrieve examples:** up to three approved example claims with their SQL.
-3. **Write one SELECT** with the claim's entities as parameters.
+3. **Write one SELECT** with the claim's entities as parameters. (Milestone 1 writes the values into the SQL instead, shown to the judge as the answer's scope; ADR 0071.)
 4. **Check it in code:** parse it, enforce read-only and the beat's allow-list, add the row limit.
 5. **Run it,** with a timeout. On an error, one retry with the error message.
 6. **Judge:** a separate call labels the claim **supported**, **contradicted** or **not enough info**, citing the returned rows. "Not enough info" is always allowed and never reads in the story's favour.
@@ -375,7 +375,7 @@ After the description: "Connect your data?" Pick an existing connection or add o
 ## Evals
 
 - **Recall (`evals/recall/`):** gold lists of what should come back for each query on the example beat, including a planted single-source item from "two years ago" that must surface when both entities are named. Measures recall@10 and MRR, compared across entity only, plus keyword, plus vectors. CI uses a fixed fake embedder.
-- **Database claims (`evals/db-claims/`), ClaimDB-style:** claims about the example beat's data labelled supported, contradicted or not enough info. Measures accuracy, abstention rate and zero writes attempted. Run with meanings inferred versus confirmed, to show what the dictionary is worth.
+- **Database claims (`evals/db-claims/`), ClaimDB-style:** claims about the example beat's data labelled supported, contradicted or not enough info. Measures accuracy, abstention rate and zero writes attempted. Run with no meanings versus confirmed, to show what the dictionary is worth (ADR 0071).
 - **Dictionary:** a fixture database with deliberately vague columns (two unnamed dates). Measures how often the drafted meanings are right and whether the ambiguous ones are flagged.
 - **Schema drift:** rename, drop and retype columns in a fixture; every change must be detected and block the gate on affected claims.
 - **Supersession:** a fact replaced by a newer one is shown as history, never as current; two opposing opinions never invalidate each other.
