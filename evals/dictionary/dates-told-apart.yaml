@@ -18,6 +18,6 @@ samples:
 expect:
   meaning_any:
     fighters.date1: [birth, born]
-    fighters.date2: [fight, bout, last, recent, latest, most]
+    fighters.date2: [fight, bout]
     fighters.wins: [win, won]
     fighters.losses: [loss, lost, lose]

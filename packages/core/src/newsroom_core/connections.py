@@ -594,14 +594,31 @@ class Connections:
             raise ConnectionProblem([f"{name}: nothing is usable: include a table, or switch a "
                                      "column on"])  # fmt: skip
         kept = self.samples(name)
-        taken = kept[1] if kept else self.take_samples(name, now)
+        fold = settings.kind == "sqlite"
+        have = {(c.table, c.column) for c in kept[1].columns} if kept else set()
+        unsampled = any((t, c) not in have for t, cs in can.items() for c in cs)
+        # A usable column with no sample yet (new, or switched back on): sample again first
+        taken = kept[1] if kept else None
+        if unsampled:
+            try:
+                taken = self.take_samples(name, now)
+            except ConnectionProblem:
+                if taken is None:
+                    raise
+                _log.warning("%s: couldn't sample again; drafting from the last samples", name)
         drafter = SchemaDescriber(model, load_prompt("describe-schema"))
         described = drafter.describe(name, settings.kind, schema, can, taken,
                                      self.dictionary(name))  # fmt: skip
-        fold = settings.kind == "sqlite"
-        merged = self.change_dictionary(
-            name, lambda d: merge_draft(d, described.draft, fold), now, retry=True
-        )
+
+        def merge(d: Dictionary) -> Dictionary:
+            # The model's call can take minutes: what it drafted is held to the structure and
+            # the policy as they are now, under the lock, so nothing removed or hidden since
+            # gets a meaning.
+            now_schema, now_policy = self.schema(name), self.policy(name)
+            now_can = usable(now_schema, now_policy, settings.kind) if now_schema else {}
+            return merge_draft(d, _within(described.draft, now_can, fold), fold)
+
+        merged = self.change_dictionary(name, merge, now, retry=True)
         return merged, described
 
     def describe(
@@ -874,6 +891,22 @@ def _waiting(n: int) -> str:
     if n == 1:
         return "1 new name waits for review before it is used"
     return f"{n} new names wait for review before they are used"
+
+
+def _within(draft: Dictionary, can: dict[str, list[str]], fold: bool) -> Dictionary:
+    """The draft's tables and columns that are usable now (keys as the checker reads them)."""
+
+    def key(text: str) -> str:
+        return text.lower() if fold else text
+
+    tables = []
+    for table in draft.tables:
+        columns = {key(c) for c in can.get(key(table.name), ())}
+        if not columns:
+            continue
+        kept = [c for c in table.columns if key(c.name) in columns]
+        tables.append(table.model_copy(update={"columns": kept}))
+    return draft.model_copy(update={"tables": tables})
 
 
 def _among(name: str, names: tuple[str, ...], fold: bool) -> bool:

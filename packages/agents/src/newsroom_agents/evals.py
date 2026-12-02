@@ -990,6 +990,7 @@ def run_dictionary(cases: list[DictionaryCase], model: Model, folder: Path | Non
             results.append(CaseResult(case.name, False, [f"error: {exc}"]))
             continue
         failures = [f"left out {n}" for n in got.missing]
+        failures += [f"described {n}, which it wasn't shown" for n in got.dropped]
         failures += [f"named a value from the data: {n}" for n in got.quoted]
         tables = {t.name: t for t in got.draft.tables}
         columns = {f"{t.name}.{c.name}": c for t in got.draft.tables for c in t.columns}

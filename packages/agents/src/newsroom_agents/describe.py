@@ -81,7 +81,7 @@ class SchemaDescriber:
                     system=self._prompt.system,
                     request=self._prompt.fill(connection=connection, dialect=dialect),
                     data=(
-                        Untrusted("structure", _structure(batch)),
+                        Untrusted("structure", _structure(batch, usable, key)),
                         Untrusted("samples", _samples(batch, by_column, key)),
                         Untrusted("confirmed", _confirmed(batch, confirmed, key)),
                     ),
@@ -109,13 +109,16 @@ def _batches(shown: list[tuple[Table, list[str]]]) -> list[list[tuple[Table, lis
     return [b for b in batches if b]
 
 
-def _structure(batch: list[tuple[Table, list[str]]]) -> str:
+def _structure(
+    batch: list[tuple[Table, list[str]]], usable: Mapping[str, Sequence[str]], key: Any
+) -> str:
     out = []
     for table, columns in batch:
         kept = set(columns)
+
         out.append({
             "table": table_name(table),
-            "kind": table.kind,
+            "object": table.kind,  # table or view; the dictionary's own kind is what's asked
             "rows": table.rows,
             "comment": table.comment,
             "columns": [{"name": c.name, "type": c.type, "may_be_empty": c.nullable,
@@ -124,9 +127,17 @@ def _structure(batch: list[tuple[Table, list[str]]]) -> str:
                         for c in table.columns if c.name in kept],
             "foreign_keys": [{"columns": fk.columns, "points_at": f"{fk.schema_}.{fk.table}"
                               if fk.schema_ else fk.table, "references": fk.references}
-                             for fk in table.foreign_keys if set(fk.columns) <= kept],
+                             for fk in table.foreign_keys if _key_shown(fk, kept, usable, key)],
         })  # fmt: skip
     return json.dumps(out, indent=1)
+
+
+def _key_shown(fk: Any, kept: set[str], usable: Mapping[str, Sequence[str]], key: Any) -> bool:
+    """A key only between what's usable: its columns here, and its target table and columns
+    there. A key into an excluded table or a hidden column would name it."""
+    target = f"{fk.schema_}.{fk.table}" if fk.schema_ else fk.table
+    there = {key(c) for c in usable.get(key(target), ())}
+    return set(fk.columns) <= kept and bool(there) and {key(r) for r in fk.references} <= there
 
 
 def _samples(
@@ -148,33 +159,55 @@ def _samples(
 def _confirmed(batch: list[tuple[Table, list[str]]], confirmed: Dictionary | None, key: Any) -> str:
     if confirmed is None:
         return "(none)"
-    names = {key(table_name(t)) for t, _ in batch}
+    # Only what's shown: a meaning confirmed for a column since switched off stays unsaid.
+    shown = {key(table_name(t)): {key(c) for c in cols} for t, cols in batch}
     out = {}
     for table in confirmed.tables:
-        if key(table.name) not in names:
+        columns = shown.get(key(table.name))
+        if columns is None:
             continue
         if table.state == "confirmed":
             out[table.name] = {"description": table.description, "kind": table.kind}
         for column in table.columns:
-            if column.state == "confirmed":
+            if column.state == "confirmed" and key(column.name) in columns:
                 out[f"{table.name}.{column.name}"] = {"meaning": column.meaning,
                                                       "unit": column.unit}  # fmt: skip
     return json.dumps(out, indent=1) if out else "(none)"
 
 
-def _values(samples: Any) -> list[str]:
-    """Sampled values worth guarding: text that could only have come from the data, such as a
-    name, a place, a date or an id. A plain lowercase word ("active", "judge") is also ordinary
-    English, and "still active" is a fine meaning; a short number ("3") appears in plain ones."""
-    found = set()
+@dataclass(frozen=True)
+class _Guard:
+    folded: tuple[str, ...]  # matched in any case: "valentina kovac", "2026-11-18"
+    exact: tuple[str, ...]  # matched as written: "Kovac", "Active" ("still active" isn't it)
+
+
+def _values(samples: Any) -> _Guard:
+    """Sampled text worth guarding: what could only have come from the data. A whole value with
+    a space, a digit or punctuation (a full name, a date, an id) is matched in any case; a word
+    with a capital, alone or split from a longer value ("Kovac" of "Valentina Kovac", or of
+    "Kovac, Valentina"), is matched as written, so a capitalized label ("Active") never stops
+    the ordinary word ("still active"). A plain lowercase word and a short number are never
+    guarded: they're ordinary words and numbers."""
+    folded, exact = set(), set()
     for sample in samples:
         for value in (*sample.values, sample.min, sample.max):
-            text = (value or "").strip().rstrip("…").strip()
-            ordinary = re.fullmatch(r"[a-z]+", text) is not None and len(text) < 12
-            short_number = re.fullmatch(r"[\d.,:\- ]+", text) is not None and len(text) < 8
-            if len(text) >= 5 and not ordinary and not short_number:
-                found.add(text.casefold())
-    return sorted(found)
+            text = " ".join((value or "").rstrip("…").split())
+            if len(text) < 5 or _short_number(text):
+                continue
+            if re.fullmatch(r"[A-Za-z]+", text):
+                if not text.islower():
+                    exact.add(text)
+                continue
+            folded.add(text.casefold())
+            for word in re.split(r"[^\w'-]+", text):
+                word = word.strip("'-")
+                if len(word) >= 5 and not word.islower() and not _short_number(word):
+                    exact.add(word)
+    return _Guard(tuple(sorted(folded)), tuple(sorted(exact)))
+
+
+def _short_number(text: str) -> bool:
+    return re.fullmatch(r"[\d.,:\- ]+", text) is not None and len(text) < 8
 
 
 def _clean(value: Any, field: str) -> str | None:
@@ -187,7 +220,7 @@ def _clean(value: Any, field: str) -> str | None:
 def _hold(
     out: Mapping[str, Any],
     batch: list[tuple[Table, list[str]]],
-    values: list[str],
+    values: _Guard,
     key: Any,
 ) -> tuple[list[TableMeaning], list[str], list[str], list[str]]:
     """What came back, held to what was shown: names checked, fields cleaned, values guarded."""
@@ -243,9 +276,17 @@ def _hold(
     return list(tables.values()), missing, dropped, quoted
 
 
-def _names_a_value(entry: Any, fields: tuple[str, ...], values: list[str]) -> bool:
-    said = " ".join(getattr(entry, f) or "" for f in fields).casefold()
-    return any(value in said for value in values)
+def _names_a_value(entry: Any, fields: tuple[str, ...], values: _Guard) -> bool:
+    """Whether the text names a guarded value, as a whole word or words: "Paris" isn't in
+    "comparison"."""
+    said = " ".join(" ".join((getattr(entry, f) or "").split()) for f in fields)
+
+    def found(value: str, text: str) -> bool:
+        return re.search(rf"(?<!\w){re.escape(value)}(?!\w)", text) is not None
+
+    return any(found(v, said.casefold()) for v in values.folded) or any(
+        found(v, said) for v in values.exact
+    )
 
 
 def _text(limit: int) -> dict[str, Any]:

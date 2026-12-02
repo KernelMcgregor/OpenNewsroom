@@ -129,3 +129,85 @@ def test_an_ordinary_word_among_the_values_isnt_taken_for_data() -> None:
     by = {c.name: c for c in got.draft.tables[0].columns}
     assert by["status"].meaning == "whether the fighter is active or retired"
     assert by["city"].meaning is None and got.quoted == ("fighters.city",)
+
+
+def test_nothing_hidden_reaches_the_model_through_keys_or_confirmed_meanings() -> None:
+    schema = DatabaseSchema.model_validate({"tables": [
+        {"name": "fighters", "kind": "table", "columns": [col("id"), col("email"), col("gym_id"),
+                                                          col("pay_id")],
+         "foreign_keys": [{"columns": ["gym_id"], "table": "gyms", "references": ["secret_code"]},
+                          {"columns": ["pay_id"], "table": "payroll", "references": ["id"]}]},
+        {"name": "gyms", "kind": "table", "foreign_keys": [],
+         "columns": [col("id"), col("secret_code")]},
+        {"name": "payroll", "kind": "table", "foreign_keys": [], "columns": [col("id")]},
+    ]})  # fmt: skip
+    usable = {
+        "fighters": ["id", "gym_id", "pay_id"],
+        "gyms": ["id"],
+    }  # email, code off; payroll out
+    confirmed = Dictionary.model_validate({"connection": "mma", "version": 2, "tables": [
+        {"name": "fighters", "state": "inferred", "columns": [
+            {"name": "email", "meaning": "private email", "state": "confirmed"},
+            {"name": "id", "meaning": "fighter id", "state": "confirmed"}]}]})  # fmt: skip
+    drafter, model = describer({"tables": []})
+    drafter.describe("mma", "sqlite", schema, usable, None, confirmed)
+    shown = " ".join(d.text for d in model.tasks[0].data)
+    assert "private email" not in shown and "fighter id" in shown
+    assert "secret_code" not in shown and "payroll" not in shown
+
+
+def test_the_guard_catches_part_of_a_name_and_lets_plain_words_through() -> None:
+    schema = DatabaseSchema.model_validate({"tables": [
+        {"name": "fighters", "kind": "table", "foreign_keys": [],
+         "columns": [col("name"), col("status"), col("level"), col("city")]}]})  # fmt: skip
+    samples = DatabaseSamples.model_validate({"fingerprint": "f", "columns": [
+        {"table": "fighters", "column": "name", "values": ["Valentina Kovac"], "more": True},
+        {"table": "fighters", "column": "status", "values": ["Active", "Retired"], "more": False},
+        {"table": "fighters", "column": "level", "values": ["professional"], "more": True},
+        {"table": "fighters", "column": "city", "values": ["Paris"], "more": True},
+    ]})  # fmt: skip
+    meanings = {
+        "name": "full name; trains at Kovac's gym",
+        "status": "whether still active",
+        "level": "professional or amateur",
+        "city": "city used for comparison",
+    }
+    reply = {"tables": [{"name": "fighters", "description": None, "kind": "records",
+                         "flag": None, "columns": [
+        {"name": n, "meaning": m, "unit": None, "null_means": None, "flag": None}
+        for n, m in meanings.items()]}]}  # fmt: skip
+    drafter, _ = describer(reply)
+    usable = {"fighters": ["name", "status", "level", "city"]}
+    got = drafter.describe("mma", "sqlite", schema, usable, samples)
+    by = {c.name: c.meaning for c in got.draft.tables[0].columns}
+    assert by["name"] is None  # "Kovac" is part of a name
+    assert by["status"] == "whether still active"  # one of a few labels, in any case
+    assert by["level"] == "professional or amateur"  # a plain word, however long
+    assert by["city"] == "city used for comparison"  # "Paris" isn't in "comparison"
+
+
+def test_part_of_a_name_is_caught_however_the_values_are_written() -> None:
+    schema = DatabaseSchema.model_validate({"tables": [
+        {"name": "officials", "kind": "table", "foreign_keys": [],
+         "columns": [col("name"), col("surname"), col("city"), col("listed")]}]})  # fmt: skip
+    samples = DatabaseSamples.model_validate({"fingerprint": "f", "columns": [
+        {"table": "officials", "column": "name", "more": False,
+         "values": ["Rosalind Achterberg", "Ignatius Moreau"]},
+        {"table": "officials", "column": "surname", "more": False, "values": ["Okafor"]},
+        {"table": "officials", "column": "city", "more": True, "values": ["Albuquerque, NM"]},
+        {"table": "officials", "column": "listed", "more": True, "values": ["Smith, John"]},
+    ]})  # fmt: skip
+    meanings = {
+        "name": "full name, surname like Achterberg",
+        "surname": "e.g. Okafor",
+        "city": "home city, e.g. Albuquerque",
+        "listed": "e.g. Smith",
+    }
+    reply = {"tables": [{"name": "officials", "description": None, "kind": "records",
+                         "flag": None, "columns": [
+        {"name": n, "meaning": m, "unit": None, "null_means": None, "flag": None}
+        for n, m in meanings.items()]}]}  # fmt: skip
+    drafter, _ = describer(reply)
+    usable = {"officials": list(meanings)}
+    got = drafter.describe("mma", "sqlite", schema, usable, samples)
+    assert all(c.meaning is None for c in got.draft.tables[0].columns)

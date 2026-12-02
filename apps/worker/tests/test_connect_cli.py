@@ -234,3 +234,51 @@ def test_meanings_are_written_confirmed_and_shown_from_the_cli(
     assert "council ward number" in exported.read_text()
     code, out = run(["connect", "meanings", "hall", "--import", str(exported), *home], capsys)
     assert code == 0 and "version 3" in out
+
+
+def test_meanings_are_drafted_from_the_cli(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from typing import Any
+
+    from newsroom_agents.models import ModelError, ModelTask, ScriptedModel
+    from newsroom_worker import cli
+
+    sql = Path(__file__).parents[3] / "beats" / "examples" / "city-hall" / "data" / "city-hall.sql"
+    db = tmp_path / "hall.db"
+    with sqlite3.connect(db) as conn:
+        conn.executescript(sql.read_text())
+    home = ["--home", str(tmp_path / "home")]
+    run(["connect", "add", "hall", "--sqlite", str(db), *home], capsys)
+    run(["connect", "check", "hall", *home], capsys)
+
+    def reply(task: ModelTask) -> dict[str, Any]:
+        return {"tables": [
+            {"name": "members", "description": "council members", "kind": "records",
+             "flag": None, "columns": [
+                 {"name": "name", "meaning": "full name, e.g. Maria Alvarez", "unit": None,
+                  "null_means": None, "flag": None},
+                 {"name": "ward", "meaning": "council ward", "unit": None, "null_means": None,
+                  "flag": None}]},
+            {"name": "payroll", "description": "x", "kind": None, "flag": None,
+             "columns": []}]}  # fmt: skip
+
+    class Models:
+        strong = ScriptedModel({"connect.describe": reply})
+
+    monkeypatch.setattr(cli, "open_models", lambda: Models())
+    code, out = run(["connect", "describe", "hall", *home], capsys)
+    assert code == 1 and "turn on sampling first" in out
+    run(["connect", "sampling", "hall", "on", *home], capsys)
+    code, out = run(["connect", "describe", "hall", *home], capsys)
+    assert code == 0 and "· ward: council ward" in out
+    assert "left out by the model: " in out and "member_votes" in out
+    assert "named a value from the data" in out and "members.name" in out
+    assert "wasn't shown, dropped" in out and "payroll" in out
+
+    def broken() -> Any:
+        raise ModelError("claude isn't installed")
+
+    monkeypatch.setattr(cli, "open_models", broken)
+    code, out = run(["connect", "describe", "hall", *home], capsys)
+    assert code == 1 and "claude isn't installed" in out

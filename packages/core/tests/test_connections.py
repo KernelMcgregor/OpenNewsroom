@@ -896,3 +896,20 @@ def test_meanings_are_drafted_from_whats_usable_and_never_overwrite_the_owners(
     assert by["ward"].meaning == "ward the member represents" and by["ward"].state == "confirmed"
     assert by["ward"].suggested is not None and by["ward"].suggested.meaning == "council ward"
     assert "votes" in described.missing  # the scripted model left it out, and it's said
+
+
+def test_what_the_owner_hides_while_the_model_drafts_gets_no_meaning(hall: Connections) -> None:
+    from newsroom_agents.models import ModelTask, ScriptedModel
+
+    hall.set_sampling("hall", True, NOW)
+
+    def reply(task: ModelTask) -> dict[str, Any]:
+        hall.switch_column("hall", "members.title", False, NOW)  # meanwhile, in the desk
+        cols = [{"name": n, "meaning": f"the {n}", "unit": None, "null_means": None,
+                 "flag": None} for n in ("id", "name", "title")]  # fmt: skip
+        return {"tables": [{"name": "members", "description": "council members",
+                            "kind": "records", "flag": None, "columns": cols}]}  # fmt: skip
+
+    d, _ = hall.draft_meanings("hall", ScriptedModel({"connect.describe": reply}), NOW)
+    members = next(t for t in d.tables if t.name == "members")
+    assert [c.name for c in members.columns] == ["id", "name"]

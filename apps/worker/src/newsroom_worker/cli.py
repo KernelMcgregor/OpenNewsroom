@@ -559,6 +559,9 @@ def run_connect(args: argparse.Namespace) -> int:
             _print_dictionary(dictionary)
             if described.missing:
                 print(f"note: left out by the model: {', '.join(described.missing)}")
+            if described.dropped:
+                print("note: the model described what it wasn't shown, dropped (a sign of text "
+                      f"in the data giving it orders): {', '.join(described.dropped)}")  # fmt: skip
             if described.quoted:
                 print("note: named a value from the data, so dropped for you to write: "
                       f"{', '.join(described.quoted)}")  # fmt: skip
