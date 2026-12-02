@@ -999,6 +999,124 @@ class DatabaseConnectionRemoved(BaseModel):
     removed: Literal[True]
 
 
+class SuggestedMeaning(BaseModel):
+    """
+    A redraft of a confirmed meaning, kept beside it for the owner to accept or dismiss: a confirmed meaning is never overwritten
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    meaning: str | None = None
+    unit: str | None = None
+    null_means: str | None = None
+    description: str | None = None
+    kind: Literal["records", "log", "state", "model_output"] | None = None
+
+
+class ColumnMeaning(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: Annotated[str, Field(min_length=1)]
+    meaning: Annotated[str | None, Field(max_length=500)] = None
+    """
+    Plain words: 'date of birth', 'date of the fighter's most recent bout'
+    """
+    unit: Annotated[str | None, Field(max_length=80)] = None
+    """
+    kg, USD, minutes, or a code list's name
+    """
+    null_means: Annotated[str | None, Field(max_length=200)] = None
+    """
+    What an empty value means: 'still active', 'not recorded'
+    """
+    state: Literal["inferred", "confirmed"]
+    """
+    inferred: drafted, or dropped back after a schema change (shown dotted); confirmed: the owner's. Only confirmed meanings back a published verdict.
+    """
+    flag: Annotated[str | None, Field(max_length=300)] = None
+    """
+    Why it's ambiguous, shown first for review: 'two date columns, not sure which is which'
+    """
+    suggested: SuggestedMeaning | None = None
+
+
+class TableMeaning(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: Annotated[str, Field(min_length=1)]
+    """
+    Its full name, as the catalog gives it: schema.table on Postgres
+    """
+    description: Annotated[str | None, Field(max_length=500)] = None
+    kind: Literal["records", "log", "state", "model_output"] | None = None
+    state: Literal["inferred", "confirmed"]
+    """
+    The description's and kind's
+    """
+    flag: Annotated[str | None, Field(max_length=300)] = None
+    suggested: SuggestedMeaning | None = None
+    columns: list[ColumnMeaning]
+
+
+class Dictionary(BaseModel):
+    """
+    A connection's data dictionary (ADR 0070): a copy of dictionary.schema.json, so the web app's types come from this contract; a test fails if the two drift.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    connection: Annotated[str, Field(pattern="^[a-z][a-z0-9_]{0,39}$")]
+    version: Annotated[int, Field(ge=0)]
+    """
+    Bumped on every save; a save from an older one is refused
+    """
+    tables: list[TableMeaning]
+
+
+class DictionaryPage(BaseModel):
+    """
+    GET /api/connections/{name}/dictionary, and the answer to every change of a meaning: the dictionary, and what waits for the owner's review, flagged first.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    dictionary: Dictionary
+    review: list[str]
+    """
+    table or table.column, flagged first, then suggestions, then inferred
+    """
+    notes: list[str] | None = None
+    """
+    After a draft: what the model left out, described without being shown, or quoted from the data
+    """
+
+
+class MeaningChange(BaseModel):
+    """
+    POST /api/connections/{name}/meaning: one change to one table's or column's meaning, made from the version read. edit: the owner's words, confirmed (a drafted entry's every drafted field restated); confirm: agree with what's there; accept or dismiss: a suggested change to a confirmed meaning.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    target: Annotated[str, Field(min_length=1)]
+    """
+    table or table.column (schema.table.column on Postgres)
+    """
+    version: Annotated[int, Field(ge=0)]
+    action: Literal["edit", "confirm", "accept", "dismiss"]
+    meaning: Annotated[str | None, Field(max_length=500)] = None
+    unit: Annotated[str | None, Field(max_length=80)] = None
+    null_means: Annotated[str | None, Field(max_length=200)] = None
+    description: Annotated[str | None, Field(max_length=500)] = None
+    kind: Literal["records", "log", "state", "model_output"] | None = None
+
+
 class NotedSource(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
