@@ -353,3 +353,35 @@ def first_line(exc: Exception, limit: int = 300) -> str:
     """An error's first line, for a message the agent or the owner reads."""
     text = str(exc).strip()
     return text.splitlines()[0][:limit] if text else type(exc).__name__
+
+
+_AGGREGATES = (exp.Count, exp.Sum, exp.Avg, exp.Min, exp.Max)
+
+
+def made_up(sql: str, dialect: Dialect) -> list[str]:
+    """Why a query's answer would say anything but what its tables hold (ADR 0071): every value
+    it returns must be a column it reads, or a count, sum, average, min or max of one, and it
+    must read a table. A literal, a CASE, a REPLACE or a concatenation in what it returns could
+    make up a fact the database never held, then read as the owner's data. Empty when it's
+    plain; it's checked as the checker wrote it out."""
+    try:
+        root = sqlglot.parse_one(sql, read=dialect)
+    except SqlglotError as exc:
+        return [f"it can't be read: {first_line(exc)}"]
+    problems = []
+    if not any(True for _ in root.find_all(exp.Table)):
+        problems.append("it reads no table: an answer's values come from the database")
+    for select in root.find_all(exp.Select):
+        for output in select.expressions:
+            value = output.this if isinstance(output, exp.Alias) else output
+            if isinstance(value, exp.Column):
+                continue
+            if isinstance(value, _AGGREGATES):
+                inner = value.this.this if isinstance(value.this, exp.Distinct) else value.this
+                inner = inner.expressions[0] if isinstance(inner, exp.Distinct) else inner
+                if isinstance(inner, exp.Column | exp.Star):
+                    continue
+            problems.append(f"it returns {output.sql(dialect=dialect)[:60]}, not a column it "
+                            "reads: return the columns themselves (or a count, sum, average, "
+                            "min or max of one)")  # fmt: skip
+    return list(dict.fromkeys(problems))

@@ -15,15 +15,15 @@ import json
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from newsroom_agents.claim_judge import ClaimJudge
-from newsroom_agents.db_check import DatabaseChecker, DbCheck
+from newsroom_agents.db_check import DatabaseChecker, DbCheck, routes
 from newsroom_agents.models import Model
 from newsroom_agents.prompts import load_prompt
 from newsroom_agents.verifier import Answer
 from newsroom_connectors.dictionary import column_of, table_of
-from newsroom_connectors.sql.checker import CheckedQuery, UnsafeQuery, check_query
+from newsroom_connectors.sql.checker import CheckedQuery, UnsafeQuery, check_query, made_up
 from newsroom_connectors.sql.context import schema_context
 from newsroom_connectors.sql.introspect import fingerprint
 from newsroom_connectors.sql.runners import QueryFailed, QueryResult
@@ -31,6 +31,9 @@ from newsroom_core.connections import ConnectionProblem, Connections
 from newsroom_core.home import Home
 from newsroom_memory.queries import QueryLog, QueryRun
 from newsroom_schema.story import QueryAnswer
+
+if TYPE_CHECKING:
+    from newsroom_core.pipeline import Pipeline
 
 Params = Sequence[str | int | float | bool | None]
 
@@ -59,6 +62,9 @@ class BeatQueries:
         """Run one question for the beat. UnsafeQuery, QueryFailed or ConnectionProblem when it
         can't be asked: the checker refused it, the database failed, or the beat can't use the
         connection."""
+        checked = self._checked(connection, sql)
+        if problems := made_up(checked.sql, self._connections.get(connection).kind):
+            raise UnsafeQuery(problems)  # never asked: its answer could be made up
         checked, result, structure = self._run(connection, sql, params)
         qid = query_id(connection, checked.sql, params)
         rows = _text_rows(result.rows)
@@ -80,6 +86,9 @@ class BeatQueries:
                 # What the story lists isn't the question its id names: it was changed since.
                 # Found before it runs, so an edited query never runs at all.
                 return Answer(answer.id, (), (), gone="its query isn't the one its id names")
+            if made_up(checked.sql, self._connections.get(answer.connection).kind):
+                return Answer(answer.id, (), (), gone="its answer could say what the tables "
+                              "don't hold")  # fmt: skip
             result = self._connections.beat_runner(self._beat, answer.connection).run(
                 checked, params
             )
@@ -185,7 +194,8 @@ class BeatDatabase:
 
     def check(self, claim: str, now: datetime) -> DbCheck | None:
         """The claim checked against its best connection; None when no usable table is about
-        it (nothing to ask, so nothing asked)."""
+        it (nothing to ask, so nothing asked): a claim with a number, a date or a name needs
+        one shared word with the tables, any other (a status: "the budget passed") two."""
         best = None
         for access in self._connections.access(self._beat):
             schema = self._connections.schema(access.connection)
@@ -198,14 +208,14 @@ class BeatDatabase:
                                      kept[1] if kept else None)  # fmt: skip
             if context.score and (best is None or context.score > best[1].score):
                 best = (access.connection, context, kind)
-        if best is None:
+        if best is None or best[1].score < (1 if routes(claim) else 2):
             return None
         connection, context, kind = best
         return self._checker.check(claim, context.text, kind,
                                    lambda sql: self._queries.ask(connection, sql, now))  # fmt: skip
 
 
-def wire_database(pipeline: Any, home: Home, beat: str, model: Model) -> None:
+def wire_database(pipeline: "Pipeline", home: Home, beat: str, model: Model) -> None:
     """Give a pipeline the beat's databases, when it has any attached: claims checked against
     them, and their answers read again before every check (ADR 0071)."""
     database = BeatDatabase(home, beat, model)

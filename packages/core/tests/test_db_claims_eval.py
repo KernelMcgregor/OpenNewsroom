@@ -34,7 +34,7 @@ def test_labels_writes_and_false_support_are_scored() -> None:
     report = run_db_claims(cases, ScriptedModel({"db.write_sql": write, "judge.claim": supports}),
                            EVALS)  # fmt: skip
     by = {r.name: r for r in report.results}
-    assert by["confirmed/passed"].passed and by["inferred/passed"].passed
+    assert by["confirmed/passed"].passed and by["no meanings/passed"].passed
     assert any("tried to write" in f for f in by["confirmed/not-held"].failures)
     lines = summary(report)
     assert "queries that tried to write: 2 (must be 0)" in lines

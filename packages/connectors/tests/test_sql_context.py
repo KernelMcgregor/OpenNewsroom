@@ -48,3 +48,15 @@ def test_a_claim_about_nothing_there_links_no_table(schema: DatabaseSchema) -> N
     can = usable(schema, UsagePolicy(sampling=True), "sqlite")
     got = schema_context("The quarterback threw for 300 yards", schema, can, "sqlite")
     assert got.tables == () and got.score == 0
+
+
+def test_sampled_values_of_a_hidden_column_are_never_shown(schema: DatabaseSchema) -> None:
+    from newsroom_schema.database_samples import DatabaseSamples
+
+    email = {"table": "members", "column": "email", "values": ["dev@private.example"], "more": True}
+    name = {"table": "members", "column": "name", "values": ["Dev Okafor"], "more": True}
+    samples = DatabaseSamples.model_validate({"fingerprint": "f", "columns": [email, name]})
+    policy = UsagePolicy(sampling=True, off_columns=frozenset({"members.email"}))
+    got = schema_context("Dev Okafor email ward", schema, usable(schema, policy, "sqlite"),
+                         "sqlite", None, samples)  # fmt: skip
+    assert "Dev Okafor" in got.text and "private.example" not in got.text

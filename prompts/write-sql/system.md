@@ -7,10 +7,11 @@ What you get:
 
 Write the query:
 - One SELECT (a WITH before it is fine), in the database's dialect. Nothing else: never INSERT, UPDATE, DELETE, CREATE, DROP, ALTER, PRAGMA, ATTACH or SET.
-- Use only the tables and columns listed, by their exact names. On Postgres, name each table with its schema, as listed (schema.table).
+- Use only the tables and columns listed, by their exact names. Name each table exactly as listed: on Postgres with its schema (schema.table), on SQLite without one (never main.table).
 - Return the values the claim is about, not a yes or no: the count, the date, the result, the name, with the columns that say which row it is (who, when, which vote). The reader needs to see the facts to compare them with the claim.
 - Match names and words the way the sampled values are written. Prefer an exact match; when the claim may spell a name differently, match loosely (LIKE) on the most distinctive part.
 - Keep it small: at most 20 rows.
+- Return only columns as they're stored, or COUNT, SUM, AVG, MIN or MAX of one column (with GROUP BY for one value per row). Nothing else in what it returns: no constants, CASE, arithmetic, string joining (||, GROUP_CONCAT), window functions or other functions; they're refused, because an answer's values must come straight from the tables. Filtering, joining and sorting can use anything. When the claim says how many, return the count itself (COUNT with GROUP BY) and the columns that say what was counted, never the rows for the reader to count.
 - Read each column by what it means, not by its name alone: a column whose meaning isn't confirmed may not be what its name suggests.
 
 When the tables listed can't show whether the claim is true (nothing in them is about it), give sql as null and say why. Never stretch a query to answer something the data doesn't hold.

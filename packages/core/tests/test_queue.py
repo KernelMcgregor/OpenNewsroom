@@ -593,11 +593,23 @@ def test_a_claim_the_database_settles_cites_its_answer(home) -> None:  # type: i
     brief = Brief("city-hall", "brief", "x", [], [], [], "")
     checked: dict[str, Any] = {}
     out, kept = pipeline._against_data("st_x", NOW, brief, draft, checked)
-    assert asked == [
-        "The committee voted 7-2",
-        "It is 12 days away",
-    ]  # no figure, no name: not asked
+    # Every claim is offered: the database side decides what it can say anything about
+    assert asked == ["The committee voted 7-2", "It is 12 days away", "the plan is popular"]
     assert out.claims[0].via == ("ev_1", answer.id) and out.claims[1].via == ("ev_1",)
     assert kept.answers == (answer,)
     again, _ = pipeline._against_data("st_x", NOW, kept, out, checked)
-    assert len(asked) == 2 and again.claims[0].via == ("ev_1", answer.id)  # asked once
+    assert len(asked) == 3 and again.claims[0].via == ("ev_1", answer.id)  # asked once
+
+
+def test_a_claim_the_database_contradicted_never_passes_on_other_sources() -> None:
+    from newsroom_agents.db_check import DbCheck
+    from newsroom_agents.verifier import ClaimCheck, Verification
+    from newsroom_core.pipeline import CONTRADICTED, _bound
+
+    claims = (ClaimCheck("The vote passed", ("ev_1", "q_x"), "pass", ()),
+              ClaimCheck("Others", ("ev_1",), "pass", ()))  # fmt: skip
+    passed = Verification("pass", claims, (), ("v",))
+    checked = {"The vote passed": DbCheck("contradicted", "SELECT 1"), "Others": None}
+    bound = _bound(passed, checked)
+    assert [c.verdict for c in bound.claims] == ["needs_review", "pass"]
+    assert CONTRADICTED in bound.human_reasons and not bound.auto_publishable

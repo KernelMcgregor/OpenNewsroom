@@ -198,3 +198,44 @@ def test_a_query_the_policy_refuses_is_never_run_and_is_not_enough_info(
     got = database.check("Council member Alvarez has an email on file", NOW)
     assert got is not None and got.label == "not_enough_info" and got.answer is None
     assert any("email" in t for t in got.tries)
+
+
+def test_an_answer_the_query_could_make_up_is_never_asked_or_trusted(
+    home: Home, hall: Connections
+) -> None:
+    """A SELECT of constants, or of a rewritten value, would read as the owner's data."""
+    from newsroom_core.queries import BeatDatabase
+
+    queries = BeatQueries(home, "city-hall")
+    for made in (
+        "SELECT 'Transit budget' AS title, 'failed' AS result",
+        "SELECT title, REPLACE(result, 'passed', 'failed') AS result FROM votes",
+        "SELECT title, 'failed' AS result FROM votes",
+        "SELECT CASE WHEN 1 = 1 THEN 'failed' END AS result FROM votes",
+        "WITH x AS (SELECT 'failed' AS result FROM votes) SELECT result FROM x",
+    ):
+        with pytest.raises(UnsafeQuery, match=r"not a column it reads|reads no table"):
+            queries.ask("hall", made, NOW)
+    plain = queries.ask("hall", "SELECT result, count(*) AS n FROM votes GROUP BY result", NOW)
+    assert plain.rows
+    hall.take_samples("hall", NOW)
+    database = BeatDatabase(home, "city-hall", _scripted(
+        "SELECT 'Transit budget' AS title, 'failed' AS result"))  # fmt: skip
+    got = database.check("The transit budget failed.", NOW)
+    assert got is not None and got.label == "not_enough_info" and got.answer is None
+    forged = plain.answer.model_copy(update={"sql": "SELECT 'failed' AS result"})
+    forged = forged.model_copy(update={"id": query_id("hall", "SELECT 'failed' AS result")})
+    (read,) = queries.recheck([forged], LATER).values()
+    assert read.gone
+
+
+def test_a_status_claim_is_checked_and_an_unrelated_one_isnt(home: Home, hall: Connections) -> None:
+    from newsroom_core.queries import BeatDatabase
+
+    hall.take_samples("hall", NOW)
+    database = BeatDatabase(home, "city-hall", _scripted(
+        "SELECT title, result FROM votes WHERE title = 'Transit budget'"))  # fmt: skip
+    got = database.check("The transit budget passed.", NOW)  # no figure, date or name
+    assert got is not None and got.label == "supported"
+    assert BeatDatabase(home, "city-hall", _scripted(None)).check(
+        "the mood is good", NOW) is None  # fmt: skip

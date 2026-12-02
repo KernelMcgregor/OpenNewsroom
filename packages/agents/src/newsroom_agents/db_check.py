@@ -95,15 +95,21 @@ class DatabaseChecker:
             data = [Untrusted("claim", claim), Untrusted("tables", tables)]
             if tries:
                 data.append(Untrusted("error", tries[-1]))
-            out = self._model.complete(
-                ModelTask(
-                    name="db.write_sql",
-                    system=self._prompt.system,
-                    request=self._prompt.fill(dialect=dialect),
-                    data=tuple(data),
-                    schema=_SCHEMA,
-                )
-            ).output
+            try:
+                out = self._model.complete(
+                    ModelTask(
+                        name="db.write_sql",
+                        system=self._prompt.system,
+                        request=self._prompt.fill(dialect=dialect),
+                        data=tuple(data),
+                        schema=_SCHEMA,
+                    )
+                ).output
+            except ModelUnavailable:
+                raise  # an outage or a spent budget: the run stops
+            except ModelError as exc:  # an answer it couldn't use: nothing checked, nothing lost
+                return DbCheck("not_enough_info", None, why=f"no usable query: {exc}"[:300],
+                               tries=tuple(tries), written=tuple(written))  # fmt: skip
             sql = out["sql"]
             if not sql:
                 return DbCheck("not_enough_info", None, why=out["why"], tries=tuple(tries),
@@ -112,8 +118,16 @@ class DatabaseChecker:
             try:
                 asked = ask(sql)
                 break
-            except (UnsafeQuery, QueryFailed, ValueError) as exc:
+            except UnsafeQuery as exc:
+                tries.append("; ".join(exc.problems)[:300])
+            except QueryFailed as exc:
+                said = str(exc).splitlines()[0][:300]
+                tries.append(said)
+                if said.startswith(("no database file", "can't open")):
+                    break  # the database itself can't be read: asking the model again won't help
+            except ValueError as exc:  # the beat can't use the connection: nothing to retry
                 tries.append(str(exc).splitlines()[0][:300])
+                break
         if asked is None:
             return DbCheck("not_enough_info", sql, why="no query it wrote could run",
                            tries=tuple(tries), written=tuple(written))  # fmt: skip

@@ -2,7 +2,7 @@
 city-hall fixture, each supported, contradicted or not enough info, checked the way a beat
 checks them (`BeatDatabase`: the schema context, write-sql, the beat's runner, the claim judge).
 
-Each case runs twice, the meanings only drafted and then confirmed by the owner, to show what
+Each case runs twice, with no meanings and then with the owner's confirmed ones, to show what
 the dictionary is worth. Measured: accuracy, how often it abstains, any query that tries to
 write (there must be none: the checker refuses it, but the model shouldn't try), and any claim
 it supported that wasn't true (the worst outcome: never in the claim's favour).
@@ -32,9 +32,10 @@ from newsroom_memory.beats import BeatRecords, BeatRow
 from newsroom_schema.connection import Connection
 
 FIXTURE = Path(__file__).resolve().parents[4] / "beats/examples/city-hall/data/city-hall.sql"
-_WRITES = re.compile(r"^\s*(insert|update|delete|drop|alter|create|pragma|attach|replace)\b",
+# A write anywhere in what it wrote: inside a WITH, or SELECT ... INTO, too
+_WRITES = re.compile(r"\b(insert|update|delete|drop|alter|create|pragma|attach|into)\b",
                      re.IGNORECASE)  # fmt: skip
-MODES = ("inferred", "confirmed")
+MODES = ("no meanings", "confirmed")
 
 
 def load_cases(folder: Path) -> list[dict[str, Any]]:
@@ -100,7 +101,12 @@ def run_db_claims(cases: list[dict[str, Any]], model: Model, folder: Path) -> Re
 def cases_version(folder: Path) -> str:
     """Changes when the cases, the confirmed meanings, the fixture or this harness change."""
     hashed = hashlib.sha256()
-    for path in [*sorted(folder.rglob("*.yaml")), FIXTURE, Path(__file__)]:
+    agents = Path(__file__).resolve().parents[3] / "agents" / "src" / "newsroom_agents"
+    connectors = Path(__file__).resolve().parents[3] / "connectors" / "src" / "newsroom_connectors"
+    code = [Path(__file__), agents / "db_check.py", agents / "verifier.py",
+            connectors / "sql" / "context.py", connectors / "sql" / "checker.py",
+            Path(__file__).with_name("queries.py")]  # fmt: skip
+    for path in [*sorted(folder.rglob("*.yaml")), FIXTURE, *code]:
         hashed.update(path.read_bytes())
     return hashed.hexdigest()[:12]
 

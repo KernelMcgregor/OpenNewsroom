@@ -97,3 +97,15 @@ def test_abstaining_an_empty_answer_and_a_silent_judge_are_not_enough_info() -> 
     rows = (("Library hours",),)
     ran = Ran(Ref(), ("title",), rows)
     assert silent.check(CLAIM, TABLES, "sqlite", lambda q: ran).label == "not_enough_info"
+
+
+def test_an_answer_the_model_couldnt_give_is_not_enough_info_never_a_lost_story() -> None:
+    from newsroom_agents.models import ModelError
+
+    def broken(task: ModelTask) -> dict[str, Any]:
+        raise ModelError("db.write_sql: answer is not JSON")
+
+    check, _ = checker([])
+    check._model = ScriptedModel({"db.write_sql": broken})
+    got = check.check(CLAIM, TABLES, "sqlite", lambda q: Ran(Ref(), (), ()))
+    assert got.label == "not_enough_info" and "no usable query" in got.why

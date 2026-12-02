@@ -27,7 +27,7 @@ from sqlalchemy import Engine
 
 from newsroom_agents.claim_judge import ClaimJudge, Passage
 from newsroom_agents.corroborate import Corroborates
-from newsroom_agents.db_check import DbCheck, routes
+from newsroom_agents.db_check import DbCheck
 from newsroom_agents.desk import Coverage, Desk, DeskDecision, check_decision
 from newsroom_agents.extractor import ClaimExtractor
 from newsroom_agents.fingerprint import score
@@ -537,7 +537,7 @@ class Pipeline:
         draft, brief = self._against_data(story_id, now, brief, draft, checked)
         by_id = {e.id: e for e in material}
         read = self._answers(brief, now)
-        verification = self.verifier.verify(draft, by_id, given, past, read)
+        verification = _bound(self.verifier.verify(draft, by_id, given, past, read), checked)
         for _ in range(MAX_REVISIONS):
             if verification.outcome != "fixable":
                 break
@@ -546,7 +546,7 @@ class Pipeline:
             log(story_id, "revised", now, headline=draft.headline)
             draft, brief = self._against_data(story_id, now, brief, draft, checked)
             read = self._answers(brief, now)
-            verification = self.verifier.verify(draft, by_id, given, past, read)
+            verification = _bound(self.verifier.verify(draft, by_id, given, past, read), checked)
         blocked = verification.outcome != "pass"
         if not blocked:
             log(story_id, "verified", now)
@@ -881,8 +881,13 @@ class Pipeline:
         answers = {a.id: a for a in brief.answers}
         claims = []
         for claim in draft.claims:
+            if claim.text not in checked and len(checked) >= MAX_DATA_CHECKS:
+                checked[claim.text] = None  # a story's checks are capped: the rest is said
+                over = f"over {MAX_DATA_CHECKS} checks for one story"
+                self.events.record(story_id, "not_checked_against_data", now, claim=claim.text,
+                                   reason=over)  # fmt: skip
             if claim.text not in checked:
-                result = self.database(claim.text, now) if routes(claim.text) else None
+                result = self.database(claim.text, now)
                 checked[claim.text] = result
                 if result is not None:
                     ref = result.answer.id if result.answer else None
@@ -899,7 +904,9 @@ class Pipeline:
                 if result.answer.id not in claim.via:
                     claim = DraftClaim(claim.text, (*claim.via, result.answer.id))
             claims.append(claim)
-        return replace(draft, claims=tuple(claims)), replace(brief, answers=tuple(answers.values()))
+        cited = {r for c in claims for r in c.via}  # only answers a claim still cites
+        kept = tuple(a for a in answers.values() if a.id in cited)
+        return replace(draft, claims=tuple(claims)), replace(brief, answers=kept)
 
     def _answers(self, brief: Brief, now: datetime) -> dict[str, Answer]:
         """The brief's database answers read again now; with no way to read them, every one is
@@ -1055,3 +1062,25 @@ def _as_checked(
             answer = answer.model_copy(update={"rows_hash": again.rows_hash, "ran": now})
         kept.append(answer)
     return tuple(kept)
+
+
+MAX_DATA_CHECKS = 8  # claims checked against the database per story: each is model calls
+CONTRADICTED = "the database contradicted a claim when it was checked: a person must confirm it"
+
+
+def _bound(check: Verification, checked: dict[str, DbCheck | None]) -> Verification:
+    """A contradiction the database check found holds (ADR 0071): the verifier's judge reads
+    the answer again among the claim's other sources and may find it silent, but a claim the
+    database contradicted never passes on that; a person decides."""
+    contradicted = {t for t, r in checked.items() if r is not None and r.label == "contradicted"}
+    if not contradicted:
+        return check
+    claims = tuple(
+        replace(c, verdict="needs_review", problems=(*c.problems, CONTRADICTED))
+        if c.text in contradicted and c.verdict == "pass" else c
+        for c in check.claims
+    )  # fmt: skip
+    if claims == check.claims:
+        return check
+    reasons = tuple(dict.fromkeys((*check.human_reasons, CONTRADICTED)))
+    return replace(check, claims=claims, human_reasons=reasons)
