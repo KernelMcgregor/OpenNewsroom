@@ -317,10 +317,23 @@ def main(argv: list[str] | None = None) -> int:
     )
     sampled.add_argument("name")
     sampled.add_argument("--show", action="store_true", help="show the last samples, read nothing")
+    attached = connect_commands.add_parser(
+        "attach", help="let a beat use it: all it leaves usable, or only --table ones"
+    )
+    attached.add_argument("name")
+    attached.add_argument("beat")
+    attached.add_argument("--table", action="append", dest="tables",
+                          help="a table the beat may read, with its schema on Postgres "
+                          "(ufc.fighters); repeat for more")  # fmt: skip
+    attached.add_argument("--schema", action="append", dest="schemas",
+                          help="Postgres: every table in this schema, now and later")  # fmt: skip
+    detached = connect_commands.add_parser("detach", help="stop a beat using it")
+    detached.add_argument("name")
+    detached.add_argument("beat")
     dropped = connect_commands.add_parser("remove", help="forget a connection and its password")
     dropped.add_argument("name")
     for sub in (added, tested, listed_connections, dropped, shown_schema, checked_schema, usage,
-                sampling, excluded, included, column, sampled):  # fmt: skip
+                sampling, excluded, included, column, sampled, attached, detached):  # fmt: skip
         _home_option(sub)
 
     args = parser.parse_args(argv)
@@ -479,6 +492,10 @@ def run_connect(args: argparse.Namespace) -> int:
             elif args.connect_command == "column":
                 connections.switch_column(args.name, args.column, args.state == "on", now)
             _print_usage(connections.usage(args.name))
+            for access in connections.beats(args.name):
+                picked = [*(f"schema {s}" for s in access.schemas or ()), *(access.tables or ())]
+                chosen = ", ".join(picked) if picked else "all usable tables"
+                print(f"beat {access.beat}: {chosen}")
             return 0
         if args.connect_command in ("schema", "check"):
             if args.name not in connections.names():
@@ -491,6 +508,22 @@ def run_connect(args: argparse.Namespace) -> int:
                 _print_schema(report.schema)
                 return 0
             return _print_changes(args.name, report)
+        if args.connect_command in ("attach", "detach"):
+            if args.name not in connections.names():
+                print(f"no connection {args.name!r}", file=sys.stderr)
+                return 3
+            if args.connect_command == "detach":
+                if not connections.detach(args.name, args.beat):
+                    print(f"{args.name} isn't attached to {args.beat}", file=sys.stderr)
+                    return 3
+                print(f"{args.name}: detached from {args.beat}")
+                return 0
+            access = connections.attach(args.name, args.beat, datetime.now(UTC), args.tables,
+                                        args.schemas)  # fmt: skip
+            print(f"{args.name}: attached to {args.beat}")
+            for table, columns in sorted(access.usable.items()):
+                print(f"  {table}: {', '.join(columns)}")
+            return 0
         if args.connect_command == "sample":
             if args.name not in connections.names():
                 print(f"no connection {args.name!r}", file=sys.stderr)

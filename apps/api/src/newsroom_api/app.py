@@ -805,7 +805,7 @@ def _connection(connections: Connections, name: str) -> DatabaseConnection:
         settings=DatabaseConnectionSettings.model_validate(settings.model_dump(exclude_none=True)),
         where=where(settings),
         secret_saved=connections.secret_saved(name),
-        beats=[],  # attached in step 3
+        beats=[access.beat for access in connections.beats(name)],
     )
 
 

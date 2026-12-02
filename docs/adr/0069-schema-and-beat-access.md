@@ -3,7 +3,7 @@
 Date: 2026-12-01
 
 ## Status
-Accepted. Step 3 of `docs/memory.md`'s build order. Built so far: reading a connection's structure and its fingerprint, the owner's usage policy and its enforcement, and taking samples. Beat access, and the connection's page with its diagram, come in later PRs that amend this ADR.
+Accepted. Step 3 of `docs/memory.md`'s build order. Built so far: reading a connection's structure and its fingerprint, the owner's usage policy and its enforcement, taking samples, and beat access. The connection's page with its diagram comes in a later PR that amends this ADR.
 
 ## Context
 Step 2 (ADR 0068) connects a database read-only. Before an agent can use one, the newsroom has to know what it holds, notice when that changes, and know what it may read and which beats may read it. The owner set the rules for the last two (2026-12-01): connecting reads the structure only, sampling is off until the owner turns it on, a column that isn't sampled is never queried, a table can be excluded entirely, and those choices outlive schema changes.
@@ -36,6 +36,13 @@ The owner's rules (2026-12-01), as the newsroom keeps and enforces them.
 - **Kept briefly.** Only the newest samples of each connection are kept (table `connection_samples`, migration 0017), never history: they're the owner's values. When the policy hides something later (a column off, a table excluded, sampling turned off), its samples are dropped, not just hidden, including when that happens while samples are being taken; a structure check drops those of columns that are gone, waiting for review, or changed (same name, another type or kind: samples of what it was aren't shown as what it is). Removing a connection forgets them.
 - **The CLI**: `newsroom connect sample NAME` takes them and shows them; `--show` shows the last ones without reading anything.
 - Samples go to the owner's own model backend, and only when the model drafts meanings (step 4), as delimited untrusted data.
+
+## Decision: beat access
+- **A connection is attached to beats** (table `beat_connections`, migration 0018): all it leaves usable, or only what the owner chooses for that beat: tables by name (on Postgres with their schema, `ufc.fighters`), and on Postgres whole schemas (`ufc`), whose every table the beat may use, a table added to one later included once the owner has reviewed it. A beat's agents get a runner only for a connection attached to it, bound to its choice.
+- **A beat's choice only narrows the policy, never widens it.** What a beat can read is always the connection's usable tables and columns, cut to its choice, computed at each use: a table the owner excludes, or a column switched off, later is gone from every beat that chose it, without each beat being changed. The choice is applied inside the policy, before its view rule: tables not chosen count as excluded for that beat, so a chosen view (or Postgres table others inherit from) that reads a table not chosen is gone too. Attaching with such a view is refused and says which tables to choose with it, as is a chosen table that isn't usable.
+- **Nothing usable, nothing attached**: "turn on sampling for at least one table to use this connection".
+- **Removing a connection detaches it from every beat**, so a name added again is used by none. A removed beat keeps its rows, as the beat's own row is kept (ADR 0034), but uses nothing and isn't listed; bringing it back brings its access back. A different pack imported under the same slug gets that access too: it's the same beat by name.
+- **The CLI**: `newsroom connect attach NAME BEAT [--table T ...] [--schema S ...]` and `detach NAME BEAT`; `connect usage NAME` lists the beats and their choice. The desk API's connection list says which beats use each.
 
 ## Consequences
 - Adding which tables a view reads to the fingerprint changes a view's fingerprint once: the first `connect check` after this change reports such views as changed, one time.

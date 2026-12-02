@@ -185,3 +185,26 @@ def test_samples_are_taken_and_shown_from_the_cli(
     assert "email" not in out and "city.example" not in out
     code, out = run(["connect", "sample", "hall", "--show", *home], capsys)
     assert code == 0 and out.startswith("taken ") and "Maria Alvarez" in out
+
+
+def test_a_beat_is_attached_and_detached_from_the_cli(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sql = Path(__file__).parents[3] / "beats" / "examples" / "city-hall" / "data" / "city-hall.sql"
+    db = tmp_path / "hall.db"
+    with sqlite3.connect(db) as conn:
+        conn.executescript(sql.read_text())
+    home = ["--home", str(tmp_path / "home")]
+    examples = str(Path(__file__).parents[3] / "beats" / "examples" / "city-hall")
+    assert run(["beat", "import", examples, *home], capsys)[0] == 0
+    run(["connect", "add", "hall", "--sqlite", str(db), *home], capsys)
+    run(["connect", "check", "hall", *home], capsys)
+    code, out = run(["connect", "attach", "hall", "city-hall", *home], capsys)
+    assert code == 1 and "turn on sampling for at least one table" in out
+    run(["connect", "sampling", "hall", "on", *home], capsys)
+    code, out = run(["connect", "attach", "hall", "city-hall", "--table", "votes", *home], capsys)
+    assert code == 0 and "attached to city-hall" in out and "votes: id, title" in out
+    assert "members" not in out
+    assert "beat city-hall: votes" in run(["connect", "usage", "hall", *home], capsys)[1]
+    assert run(["connect", "detach", "hall", "city-hall", *home], capsys)[0] == 0
+    assert run(["connect", "detach", "hall", "city-hall", *home], capsys)[0] == 3

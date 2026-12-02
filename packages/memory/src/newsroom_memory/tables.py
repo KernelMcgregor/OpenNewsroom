@@ -265,6 +265,18 @@ connection_samples = Table(
     Column("samples", JSON, nullable=False),
 )
 
+# Which beats may use which connections (ADR 0069), and which of its tables: null for all the
+# owner's usage policy leaves usable. A beat's choice only narrows the policy, never widens it.
+beat_connections = Table(
+    "beat_connections",
+    metadata,
+    Column("beat", String, primary_key=True),
+    Column("connection", String, primary_key=True, index=True),
+    Column("tables", JSON(none_as_null=True)),  # names, or SQL NULL for all usable ones
+    Column("schemas", JSON(none_as_null=True)),  # Postgres schemas whose every table it may use
+    Column("updated", DateTime(timezone=True), nullable=False),
+)
+
 # Beat probe sessions (docs/beat-probe.md, ADR 0035): the profile being built and the questions
 # asked, until the owner confirms it and it becomes a beat.
 probe_sessions = Table(

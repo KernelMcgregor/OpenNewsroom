@@ -75,3 +75,21 @@ def test_only_the_newest_samples_are_kept(engine: Engine) -> None:
     assert kept is not None and kept.taken == LATER and kept.samples["fingerprint"] == "b"
     samples.forget("mma")
     assert samples.get("mma") is None
+
+
+def test_a_beats_access_is_kept_and_forgotten_with_its_connection(engine: Engine) -> None:
+    from newsroom_memory.connections import AccessRow, BeatConnections
+
+    migrate(engine)
+    access = BeatConnections(engine)
+    access.save(AccessRow("city-hall", "hall"), NOW)
+    access.save(AccessRow("transit", "hall", ("votes", "members")), NOW)
+    access.save(AccessRow("city-hall", "mma"), NOW)
+    assert access.of_beat("city-hall") == [AccessRow("city-hall", "hall"),
+                                           AccessRow("city-hall", "mma")]  # fmt: skip
+    assert access.of_connection("hall")[1] == AccessRow("transit", "hall", ("members", "votes"))
+    access.save(AccessRow("transit", "hall"), LATER)  # all again
+    assert access.of_connection("hall")[1].tables is None
+    assert access.remove("city-hall", "mma") and not access.remove("city-hall", "mma")
+    access.forget_connection("hall")
+    assert access.of_connection("hall") == [] and access.of_beat("city-hall") == []

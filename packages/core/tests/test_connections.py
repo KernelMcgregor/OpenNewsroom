@@ -477,3 +477,135 @@ def test_a_retyped_column_loses_its_samples(hall: Connections, tmp_path: Path) -
     assert kept is not None
     names = {(c.table, c.column) for c in kept[1].columns}
     assert ("members", "ward") not in names and ("members", "name") in names
+
+
+def _beat(home: Home, slug: str) -> None:
+    from newsroom_memory.beats import BeatRecords, BeatRow
+
+    BeatRecords(home.engine).save(BeatRow(slug, {}, {}, [], ""), NOW)
+
+
+def test_a_beat_uses_only_what_its_attached_to_and_chose(hall: Connections, home: Home) -> None:
+    from newsroom_connectors.sql.checker import UnsafeQuery, check_query
+
+    _beat(home, "city-hall")
+    _beat(home, "transit")
+    with pytest.raises(ConnectionProblem, match="turn on sampling for at least one table"):
+        hall.attach("hall", "city-hall", NOW)
+    hall.set_sampling("hall", True, NOW)
+    with pytest.raises(ConnectionProblem, match="no beat"):
+        hall.attach("hall", "nope", NOW)
+    with pytest.raises(ConnectionProblem, match="isn't attached"):
+        hall.beat_runner("city-hall", "hall")
+    everything = hall.attach("hall", "city-hall", NOW)
+    assert everything.tables is None and "members" in everything.usable
+    narrow = hall.attach("hall", "transit", NOW, tables=["Votes"])  # SQLite folds names
+    assert narrow.tables == ("votes",) and list(narrow.usable) == ["votes"]
+    runner = hall.beat_runner("transit", "hall")
+    assert runner.run(check_query("SELECT title FROM votes", "sqlite")).rows
+    with pytest.raises(UnsafeQuery):
+        runner.run(check_query("SELECT name FROM members", "sqlite"))
+    assert [a.beat for a in hall.beats("hall")] == ["city-hall", "transit"]
+    with pytest.raises(ConnectionProblem, match=r"members\.email isn't usable"):
+        hall.attach("hall", "transit", NOW, tables=["members.email"])
+
+
+def test_a_beat_never_reads_more_than_the_policy(hall: Connections, home: Home) -> None:
+    """The owner hides a table a beat chose: the beat loses it too, without being asked."""
+    from newsroom_connectors.sql.checker import UnsafeQuery, check_query
+
+    _beat(home, "transit")
+    hall.set_sampling("hall", True, NOW)
+    hall.attach("hall", "transit", NOW, tables=["votes", "members"])
+    hall.switch_column("hall", "members.email", False, NOW)
+    hall.exclude_table("hall", "votes", NOW)
+    (access,) = hall.access("transit")
+    assert list(access.usable) == ["members"] and "email" not in access.usable["members"]
+    for sql in ("SELECT title FROM votes", "SELECT email FROM members"):
+        with pytest.raises(UnsafeQuery):
+            hall.beat_runner("transit", "hall").run(check_query(sql, "sqlite"))
+    assert hall.detach("hall", "transit") and hall.access("transit") == []
+
+
+def test_removing_a_connection_detaches_it_from_every_beat(hall: Connections, home: Home) -> None:
+    _beat(home, "city-hall")
+    hall.set_sampling("hall", True, NOW)
+    hall.attach("hall", "city-hall", NOW)
+    hall.remove("hall")
+    assert hall.access("city-hall") == []
+
+
+def test_a_chosen_view_never_shows_a_table_not_chosen(hall: Connections, home: Home) -> None:
+    """vote_tallies reads member_votes: a beat that chose only the view would read the bridge."""
+    _beat(home, "transit")
+    hall.set_sampling("hall", True, NOW)
+    with pytest.raises(ConnectionProblem, match="vote_tallies reads tables not chosen"):
+        hall.attach("hall", "transit", NOW, tables=["vote_tallies"])
+    both = hall.attach("hall", "transit", NOW, tables=["vote_tallies", "member_votes"])
+    assert set(both.usable) == {"vote_tallies", "member_votes"}
+    with pytest.raises(ConnectionProblem, match="choose at least one table"):
+        hall.attach("hall", "transit", NOW, tables=[])
+    with pytest.raises(ConnectionProblem, match="no schemas"):
+        hall.attach("hall", "transit", NOW, schemas=["main"])
+
+
+def test_a_removed_beat_uses_nothing(hall: Connections, home: Home) -> None:
+    from newsroom_memory.beats import BeatRecords
+
+    _beat(home, "transit")
+    hall.set_sampling("hall", True, NOW)
+    hall.attach("hall", "transit", NOW)
+    BeatRecords(home.engine).remove("transit")
+    assert hall.beats("hall") == [] and hall.access("transit") == []
+    with pytest.raises(ConnectionProblem, match="isn't attached"):
+        hall.beat_runner("transit", "hall")
+    _beat(home, "transit")  # back: its access comes back with it
+    assert [a.beat for a in hall.beats("hall")] == ["transit"]
+
+
+@pytest.mark.postgres
+def test_a_postgres_beat_reads_only_its_schemas_and_tables(home: Home, postgres: str) -> None:
+    import psycopg
+
+    from newsroom_connectors.sql.checker import UnsafeQuery, check_query
+
+    with psycopg.connect(postgres, autocommit=True) as db:
+        db.execute("CREATE TABLE conn_test.secrets (id int, note text)")
+        db.execute("INSERT INTO conn_test.secrets VALUES (1, 'LEAKED')")
+        db.execute("CREATE VIEW conn_test.peek AS SELECT id, note FROM conn_test.secrets")
+        db.execute("DROP SCHEMA IF EXISTS conn_other CASCADE")
+        db.execute("CREATE SCHEMA conn_other")
+        db.execute("CREATE TABLE conn_other.bouts (id int)")
+    try:
+        _beat(home, "cage")
+        connections = Connections(home)
+        connections.add(Connection(name="pg", kind="postgres", secret="url"), postgres, NOW)
+        connections.read_schema("pg", NOW)
+        connections.set_sampling("pg", True, NOW)
+        with pytest.raises(ConnectionProblem, match="name its schema"):
+            connections.attach("pg", "cage", NOW, tables=["fighters"])
+        with pytest.raises(ConnectionProblem, match="isn't usable"):
+            connections.attach("pg", "cage", NOW, tables=["CONN_TEST.FIGHTERS"])  # case kept
+        with pytest.raises(ConnectionProblem, match="reads tables not chosen"):
+            connections.attach("pg", "cage", NOW, tables=["conn_test.peek"])
+        connections.exclude_table("pg", "conn_other.bouts", NOW)
+        with pytest.raises(ConnectionProblem, match="nothing cage chose is usable"):
+            connections.attach("pg", "cage", NOW, schemas=["conn_other"])
+        connections.include_table("pg", "conn_other.bouts", NOW)
+        connections.attach("pg", "cage", NOW, tables=["conn_test.fighters"],
+                           schemas=["conn_other"])  # fmt: skip
+        runner = connections.beat_runner("cage", "pg")
+        runner.run(check_query("SELECT id FROM conn_other.bouts", "postgres"))
+        for sql in ("SELECT note FROM conn_test.peek", "SELECT note FROM conn_test.secrets"):
+            with pytest.raises(UnsafeQuery):
+                runner.run(check_query(sql, "postgres"))
+        # A table added to a chosen schema later follows it
+        with psycopg.connect(postgres, autocommit=True) as db:
+            db.execute("CREATE TABLE conn_other.events (id int)")
+        connections.read_schema("pg", NOW)
+        connections.include_everything("pg", NOW)  # reviewed: the new table is in
+        (access,) = connections.access("cage")
+        assert "conn_other.events" in access.usable and "conn_test.secrets" not in access.usable
+    finally:
+        with psycopg.connect(postgres, autocommit=True) as db:
+            db.execute("DROP SCHEMA IF EXISTS conn_other CASCADE")

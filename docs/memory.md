@@ -240,7 +240,9 @@ The owner picks what each beat can see, at three levels:
 
 - **Postgres schema** (`ufc`, `cfb`): the cleanest split when it exists.
 - **Tables:** choose tables per beat when everything is in one schema.
-- **Columns:** hide any column from all beats (private or irrelevant).
+- **Columns:** switch any column off for the whole connection (private or irrelevant): never sampled, never queried, by any beat. Whole tables can be excluded the same way (ADR 0069).
+
+A beat's choice only narrows what the connection's usage policy leaves usable, never widens it: a table the owner excludes later is gone from every beat that chose it, and a chosen view over a table the beat wasn't given goes with it. A connection with nothing usable can't be attached.
 
 The probe can suggest the split ("tables starting with `cfb_` look like college football") for the owner to confirm. A beat's queries can only touch what it was given; the SQL checker enforces the allow-list, not just the prompt.
 

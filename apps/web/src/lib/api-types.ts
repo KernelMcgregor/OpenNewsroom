@@ -705,7 +705,7 @@ where: string
  */
 secret_saved: boolean
 /**
- * The beats that use it (step 3); empty until then
+ * The beats attached to it (ADR 0069)
  */
 beats: string[]
 }
