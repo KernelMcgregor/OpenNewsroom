@@ -4,6 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { type ReactNode, Suspense, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { BeatDetailsForm } from "@/components/beat/beat-details-form";
+import { DataSection } from "@/components/beat/data-section";
 import { DeskShell } from "@/components/desk-shell";
 import { BeatSettingsForm } from "@/components/probe/beat-settings-form";
 import { Problem } from "@/components/problem";
@@ -250,6 +251,7 @@ function BeatSettings() {
                   onReload={() => setReload((n) => n + 1)}
                 />
               </form>
+              <DataSection slug={slug} />
             </>
           ) : null}
         </div>

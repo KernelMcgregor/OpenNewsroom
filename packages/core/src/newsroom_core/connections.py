@@ -380,7 +380,7 @@ class Connections:
         elif not any(can.values()):
             notes.append("nothing is usable: include a table, or switch a column on")
         if policy.pending:
-            notes.append(f"{len(policy.pending)} new names wait for review before they're used")
+            notes.append(_waiting(len(policy.pending)))
         return Usage(policy, can, broken_joins(schema, policy), notes)
 
     def set_sampling(self, name: str, on: bool, now: datetime) -> UsagePolicy:
@@ -598,6 +598,12 @@ class Connections:
             return DatabaseCheck(ok=False, problems=[reason], notes=notes)
         tables = sorted(table_name(t) for t in seen.tables)
         return DatabaseCheck(ok=not problems, problems=problems, tables=tables, notes=notes)
+
+
+def _waiting(n: int) -> str:
+    if n == 1:
+        return "1 new name waits for review before it is used"
+    return f"{n} new names wait for review before they are used"
 
 
 def _among(name: str, names: tuple[str, ...], fold: bool) -> bool:

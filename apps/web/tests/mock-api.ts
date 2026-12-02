@@ -81,6 +81,10 @@ export async function mockApi(
       });
     }
     if (url.pathname === "/api/beats") return route.fulfill({ json: BEATS });
+    // A beat's Data section (ADR 0069): no connection unless a test says otherwise.
+    if (/^\/api\/beats\/[^/]+\/connections$/.test(url.pathname)) {
+      return route.fulfill({ json: [] });
+    }
     if (url.pathname === "/api/stories") {
       const status = url.searchParams.get("status");
       const beat = url.searchParams.get("beat");

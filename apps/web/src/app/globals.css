@@ -243,6 +243,7 @@
   --radius-group: 12px;
   /* The article column. */
   --container-article: 680px;
+  --spacing-diagram: 560px; /* the connection page's diagram (ADR 0069) */
 
   /* Type scale (§3). */
   --text-large-title: 34px;
