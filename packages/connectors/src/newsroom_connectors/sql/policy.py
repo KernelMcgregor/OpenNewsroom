@@ -43,15 +43,19 @@ def usable(
     if not policy.sampling:
         return {}
     chosen = None if only is None else {_key(name, dialect) for name in only}
+    # SQLite ignores case in names: a choice made as `Wards` holds for `wards` too, so a
+    # rename in case alone never lets an excluded table back in.
+    out = {_key(name, dialect) for name in policy.excluded_tables | policy.pending}
+    hidden = {_key(name, dialect) for name in policy.off_columns | policy.pending}
     tables = {table_name(t): t for t in schema.tables}
     can: dict[str, list[str]] = {}
     for name, table in tables.items():
-        if name in policy.excluded_tables or name in policy.pending:
+        if _key(name, dialect) in out:
             continue
         if chosen is not None and _key(name, dialect) not in chosen:
             continue
-        hidden = policy.off_columns | policy.pending
-        columns = [c.name for c in table.columns if f"{name}.{c.name}" not in hidden]
+        columns = [c.name for c in table.columns
+                   if _key(f"{name}.{c.name}", dialect) not in hidden]  # fmt: skip
         if len(columns) < len(table.columns):
             # A generated column can show the hidden ones it's computed from (`upper(email)`).
             columns = [c.name for c in table.columns if c.name in columns and not c.generated]

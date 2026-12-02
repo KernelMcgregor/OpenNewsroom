@@ -158,3 +158,127 @@ def test_a_connection_lists_the_beats_attached_to_it(
     connections.set_sampling("mma", True, now)
     connections.attach("mma", "cage-notes", now)
     assert client.get("/api/connections").json()[0]["beats"] == ["cage-notes"]
+
+
+@pytest.fixture
+def hall(client: TestClient, home: Home, tmp_path: Path) -> str:
+    """The city-hall fixture, connected and read, sampling still off; and a beat to attach."""
+    from datetime import UTC, datetime
+
+    from newsroom_memory.beats import BeatRecords, BeatRow
+
+    path = tmp_path / "hall.db"
+    with sqlite3.connect(path) as db:
+        db.executescript((REPO / "beats/examples/city-hall/data/city-hall.sql").read_text())
+    post(client, "/api/connections", {"settings": {"name": "hall", "kind": "sqlite",
+                                                   "path": str(path)}})  # fmt: skip
+    BeatRecords(home.engine).save(BeatRow("city-hall", {}, {}, [], ""), datetime.now(UTC))
+    assert post(client, "/api/connections/hall/check", {}).status_code == 200
+    return str(path)
+
+
+def test_a_connections_page_shows_its_structure_and_the_owners_choices(
+    client: TestClient, hall: str
+) -> None:
+    page = client.get("/api/connections/hall/detail").json()
+    assert page["sampling"] is False and page["read"] and "samples" not in page
+    tables = {t["name"]: t for t in page["tables"]}
+    assert set(tables) == {"members", "votes", "member_votes", "vote_tallies"}
+    assert tables["member_votes"]["foreign_keys"][0]["table"] in ("members", "votes")
+    assert tables["vote_tallies"]["reads"] == ["member_votes"]
+    assert all(t["state"] == "hidden" for t in page["tables"])  # nothing read until it's on
+    assert any("turn on sampling" in n for n in page["notes"])
+
+    page = post(client, "/api/connections/hall/sampling", {"on": True}).json()
+    assert all(t["state"] == "usable" for t in page["tables"])
+    page = post(client, "/api/connections/hall/column", {"column": "members.email",
+                                                          "on": False}).json()  # fmt: skip
+    members = next(t for t in page["tables"] if t["name"] == "members")
+    assert {c["name"]: c["state"] for c in members["columns"]}["email"] == "off"
+    page = post(client, "/api/connections/hall/table", {"table": "member_votes",
+                                                         "included": False}).json()  # fmt: skip
+    states = {t["name"]: t["state"] for t in page["tables"]}
+    assert states["member_votes"] == "excluded" and states["vote_tallies"] == "hidden"
+    assert page["broken_joins"] == ["members and votes can no longer be joined through "
+                                    "member_votes"]  # fmt: skip
+    page = post(client, "/api/connections/hall/sample", {}).json()
+    sampled = {(c["table"], c["column"]) for c in page["samples"]["columns"]}
+    assert ("members", "name") in sampled and ("members", "email") not in sampled
+    page = post(client, "/api/connections/hall/include-all", {}).json()
+    assert all(t["state"] == "usable" for t in page["tables"])
+
+
+def test_a_beat_is_attached_from_the_connections_page(client: TestClient, hall: str) -> None:
+    refused = post(client, "/api/connections/hall/attach", {"beat": "city-hall"})
+    assert refused.status_code == 422 and "turn on sampling" in refused.json()["detail"]
+    post(client, "/api/connections/hall/sampling", {"on": True})
+    page = post(client, "/api/connections/hall/attach", {"beat": "city-hall",
+                                                          "tables": ["votes"]}).json()  # fmt: skip
+    assert page["beats"] == [{"beat": "city-hall", "connection": "hall", "tables": ["votes"],
+                              "usable": ["votes"]}]  # fmt: skip
+    listed = client.get("/api/beats/city-hall/connections").json()
+    assert listed == page["beats"]
+    assert client.get("/api/beats/nope/connections").status_code == 404
+    page = post(client, "/api/connections/hall/detach", {"beat": "city-hall"}).json()
+    assert page["beats"] == []
+    assert post(client, "/api/connections/hall/detach", {"beat": "city-hall"}).status_code == 404
+
+
+def test_the_connections_page_refuses_what_isnt_there(client: TestClient, hall: str) -> None:
+    assert client.get("/api/connections/nope/detail").status_code == 404
+    assert post(client, "/api/connections/nope/sampling", {"on": True}).status_code == 404
+    bad = post(client, "/api/connections/hall/table", {"table": "nope", "included": False})
+    assert bad.status_code == 422 and "no table nope" in bad.json()["detail"]
+    off = post(client, "/api/connections/hall/sample", {})
+    assert off.status_code == 422 and "sampling is off" in off.json()["detail"]
+
+
+def test_a_check_says_what_changed(client: TestClient, hall: str) -> None:
+    with sqlite3.connect(hall) as db:
+        db.execute("ALTER TABLE members ADD COLUMN phone TEXT")
+    page = post(client, "/api/connections/hall/check", {}).json()
+    assert page["changes"] == ["added column members.phone"]
+    assert post(client, "/api/connections/hall/check", {}).json()["changes"] == []
+
+
+def test_each_state_is_said_as_the_owner_would_read_it(client: TestClient, hall: str) -> None:
+    post(client, "/api/connections/hall/sampling", {"on": True})
+    post(client, "/api/connections/hall/column", {"column": "member_votes.choice", "on": False})
+    post(client, "/api/connections/hall/table", {"table": "member_votes", "included": False})
+    with sqlite3.connect(hall) as db:
+        db.execute("ALTER TABLE members ADD COLUMN phone TEXT")
+        db.execute('CREATE TABLE "Wards" (id INTEGER PRIMARY KEY, "Name" TEXT)')
+    page = post(client, "/api/connections/hall/check", {}).json()
+    tables = {t["name"]: t for t in page["tables"]}
+
+    def column(table: str, name: str) -> str:
+        found: str = next(c["state"] for c in tables[table]["columns"] if c["name"] == name)
+        return found
+
+    assert column("member_votes", "choice") == "off"  # off, even in an excluded table
+    assert column("member_votes", "vote_id") == "hidden"
+    assert column("members", "phone") == "pending" and tables["members"]["state"] == "usable"
+    assert tables["Wards"]["state"] == "pending" and column("Wards", "Name") == "hidden"
+    # Reviewed: the table keeps the case the owner gave it, in a beat's access too
+    page = post(client, "/api/connections/hall/table", {"table": "Wards", "included": True}).json()
+    assert {t["name"]: t["state"] for t in page["tables"]}["Wards"] == "usable"
+    page = post(client, "/api/connections/hall/attach", {"beat": "city-hall",
+                                                          "tables": ["Wards"]}).json()  # fmt: skip
+    assert page["beats"][0]["tables"] == ["Wards"] and page["beats"][0]["usable"] == ["Wards"]
+
+
+def test_a_choice_in_another_case_still_shows_as_made(client: TestClient, hall: str) -> None:
+    with sqlite3.connect(hall) as db:
+        db.execute('CREATE TABLE "Wards" (id INTEGER PRIMARY KEY, "Name" TEXT)')
+    post(client, "/api/connections/hall/check", {})
+    post(client, "/api/connections/hall/sampling", {"on": True})
+    page = post(client, "/api/connections/hall/column", {"column": "WARDS.name", "on": False})
+    wards = next(t for t in page.json()["tables"] if t["name"] == "Wards")
+    assert {c["name"]: c["state"] for c in wards["columns"]}["Name"] == "off"
+    page = post(client, "/api/connections/hall/table", {"table": "wards", "included": False})
+    assert {t["name"]: t["state"] for t in page.json()["tables"]}["Wards"] == "excluded"
+    post(client, "/api/connections/hall/table", {"table": "WARDS", "included": True})
+    post(client, "/api/connections/hall/column", {"column": "wards.NAME", "on": True})
+    post(client, "/api/connections/hall/attach", {"beat": "city-hall", "tables": ["wards"]})
+    listed = client.get("/api/beats/city-hall/connections").json()
+    assert listed[0]["tables"] == ["Wards"] and listed[0]["usable"] == ["Wards"]

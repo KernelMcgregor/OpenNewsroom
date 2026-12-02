@@ -257,6 +257,15 @@ class SchemaChanges:
     retyped_columns: list[str] = field(default_factory=list)
     changed_columns: list[str] = field(default_factory=list)  # nullable or primary key
 
+    def described(self) -> list[str]:
+        """Each change in plain words: "added column members.phone"."""
+        named = [("added table", self.added_tables), ("removed table", self.removed_tables),
+                 ("changed table", self.changed_tables), ("added column", self.added_columns),
+                 ("removed column", self.removed_columns),
+                 ("retyped column", self.retyped_columns),
+                 ("changed column", self.changed_columns)]  # fmt: skip
+        return [f"{what} {name}" for what, names in named for name in names]
+
     def __bool__(self) -> bool:
         return any((self.added_tables, self.removed_tables, self.changed_tables,
                     self.added_columns, self.removed_columns, self.retyped_columns,

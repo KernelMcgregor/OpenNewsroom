@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from typing import Annotated, Any, Literal
-from pydantic import BaseModel, ConfigDict, Field, RootModel, StringConstraints
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, RootModel, StringConstraints
 
 
 class DeskApi(RootModel[Any]):
@@ -790,6 +790,202 @@ class DatabaseConnectionAdded(BaseModel):
     """
     Postgres with a password: the SQL that makes a read-only user
     """
+
+
+class ConnectionColumn(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: str
+    type: str
+    nullable: bool
+    primary_key: bool
+    generated: bool
+    comment: str | None = None
+    state: Literal["usable", "off", "excluded", "pending", "hidden"]
+    """
+    A column is off, never excluded
+    """
+
+
+class ConnectionForeignKey(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    columns: list[str]
+    table: str
+    """
+    The table it points at, by its full name (schema.table on Postgres)
+    """
+    references: list[str]
+
+
+class ConnectionTable(BaseModel):
+    """
+    A table or view of a connection, as last read: structure only, never a value, with what the owner's policy makes of it.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: str
+    """
+    Its full name as the catalog gives it: schema.table on Postgres. What the owner's choices and a beat's are made by
+    """
+    schema_: Annotated[str | None, Field(alias="schema")] = None
+    kind: Literal["table", "view"]
+    rows: int | None = None
+    """
+    The database's own estimate, if it has one
+    """
+    comment: str | None = None
+    reads: list[str] | None = None
+    """
+    A view: the tables it reads; ["?"] if they can't be known
+    """
+    columns: list[ConnectionColumn]
+    foreign_keys: list[ConnectionForeignKey]
+    state: Literal["usable", "off", "excluded", "pending", "hidden"]
+    """
+    Under the owner's usage policy (ADR 0069): usable; off (a column switched off) or excluded (a table); waiting for review; or hidden (a view over something hidden, a table with every column off, or a column of a hidden table)
+    """
+
+
+class ConnectionSample(BaseModel):
+    """
+    Values from the owner's database: untrusted text, shown as text only, and passed to a model only as delimited data.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    table: str
+    column: str
+    values: list[str]
+    more: bool
+    """
+    It has more distinct values than these
+    """
+    min: str | None = None
+    max: str | None = None
+    failed: str | None = None
+
+
+class ConnectionSamples(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    taken: AwareDatetime
+    columns: list[ConnectionSample]
+
+
+class BeatConnectionAccess(BaseModel):
+    """
+    A beat's access to a connection (ADR 0069): what it chose (both null: everything usable) and what it can read now, never more than the policy.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    beat: str
+    connection: str
+    tables: list[str] | None = None
+    schemas: list[str] | None = None
+    usable: list[str]
+    """
+    The tables it can read now
+    """
+    notes: list[str] | None = None
+    """
+    What its choice leaves out, and why (after attaching)
+    """
+
+
+class ConnectionDetail(BaseModel):
+    """
+    GET /api/connections/{name}/detail, and the answer to every change on it: its structure as last read, the owner's usage policy over it, its latest samples of what's usable, and the beats that use it.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    connection: DatabaseConnection
+    read: AwareDatetime | None = None
+    """
+    When its structure was last read; null before the first read
+    """
+    sampling: bool
+    tables: list[ConnectionTable]
+    broken_joins: list[str]
+    notes: list[str]
+    samples: ConnectionSamples | None = None
+    beats: list[BeatConnectionAccess]
+    changes: list[str] | None = None
+    """
+    After a check: what changed since the last one, in plain words; left out on a first read, with nothing to compare
+    """
+
+
+class ConnectionSampling(BaseModel):
+    """
+    POST /api/connections/{name}/sampling
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    on: bool
+
+
+class ConnectionTableChoice(BaseModel):
+    """
+    POST /api/connections/{name}/table: include or exclude a table
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    table: Annotated[str, Field(min_length=1)]
+    included: bool
+
+
+class ConnectionColumnChoice(BaseModel):
+    """
+    POST /api/connections/{name}/column: switch a column's sampling on or off
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    column: Annotated[str, Field(min_length=1)]
+    """
+    The table's full name and the column: table.column, or schema.table.column on Postgres
+    """
+    on: bool
+
+
+class ConnectionAttach(BaseModel):
+    """
+    POST /api/connections/{name}/attach: let a beat use it, all of what's usable or only these
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    beat: Annotated[str, Field(min_length=1)]
+    tables: list[str] | None = None
+    schemas: list[str] | None = None
+
+
+class ConnectionDetach(BaseModel):
+    """
+    POST /api/connections/{name}/detach
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    beat: Annotated[str, Field(min_length=1)]
 
 
 class DatabaseConnectionRemoved(BaseModel):

@@ -1,6 +1,10 @@
 /* Generated from packages/schema desk_api.schema.json by scripts/gen-api-types.mjs. Do not edit. */
 
 export type Status = ("draft" | "ready_to_write" | "queued" | "approved" | "published" | "rejected")
+/**
+ * Under the owner's usage policy (ADR 0069): usable; off (a column switched off) or excluded (a table); waiting for review; or hidden (a view over something hidden, a table with every column off, or a column of a hidden table)
+ */
+export type UsageState = ("usable" | "off" | "excluded" | "pending" | "hidden")
 
 /**
  * What the desk API (ADR 0031) answers: the web UI's contract with the engine. Generated into Pydantic models (newsroom_schema.desk_api) and TypeScript types.
@@ -54,6 +58,19 @@ DatabaseConnection?: DatabaseConnection
 DatabaseCheck?: DatabaseCheck
 DatabaseConnectionAdd?: DatabaseConnectionAdd
 DatabaseConnectionAdded?: DatabaseConnectionAdded
+UsageState?: UsageState
+ConnectionColumn?: ConnectionColumn
+ConnectionForeignKey?: ConnectionForeignKey
+ConnectionTable?: ConnectionTable
+ConnectionSample?: ConnectionSample
+ConnectionSamples?: ConnectionSamples
+BeatConnectionAccess?: BeatConnectionAccess
+ConnectionDetail?: ConnectionDetail
+ConnectionSampling?: ConnectionSampling
+ConnectionTableChoice?: ConnectionTableChoice
+ConnectionColumnChoice?: ConnectionColumnChoice
+ConnectionAttach?: ConnectionAttach
+ConnectionDetach?: ConnectionDetach
 DatabaseConnectionRemoved?: DatabaseConnectionRemoved
 }
 export interface Verdicts {
@@ -741,6 +758,142 @@ check: DatabaseCheck
  * Postgres with a password: the SQL that makes a read-only user
  */
 role_sql?: string
+}
+export interface ConnectionColumn {
+name: string
+type: string
+nullable: boolean
+primary_key: boolean
+generated: boolean
+comment?: (string | null)
+/**
+ * A column is off, never excluded
+ */
+state: ("usable" | "off" | "excluded" | "pending" | "hidden")
+}
+export interface ConnectionForeignKey {
+columns: string[]
+/**
+ * The table it points at, by its full name (schema.table on Postgres)
+ */
+table: string
+references: string[]
+}
+/**
+ * A table or view of a connection, as last read: structure only, never a value, with what the owner's policy makes of it.
+ */
+export interface ConnectionTable {
+/**
+ * Its full name as the catalog gives it: schema.table on Postgres. What the owner's choices and a beat's are made by
+ */
+name: string
+schema?: (string | null)
+kind: ("table" | "view")
+/**
+ * The database's own estimate, if it has one
+ */
+rows?: (number | null)
+comment?: (string | null)
+/**
+ * A view: the tables it reads; ["?"] if they can't be known
+ */
+reads?: (string[] | null)
+columns: ConnectionColumn[]
+foreign_keys: ConnectionForeignKey[]
+state: UsageState
+}
+/**
+ * Values from the owner's database: untrusted text, shown as text only, and passed to a model only as delimited data.
+ */
+export interface ConnectionSample {
+table: string
+column: string
+values: string[]
+/**
+ * It has more distinct values than these
+ */
+more: boolean
+min?: (string | null)
+max?: (string | null)
+failed?: (string | null)
+}
+export interface ConnectionSamples {
+taken: string
+columns: ConnectionSample[]
+}
+/**
+ * A beat's access to a connection (ADR 0069): what it chose (both null: everything usable) and what it can read now, never more than the policy.
+ */
+export interface BeatConnectionAccess {
+beat: string
+connection: string
+tables?: (string[] | null)
+schemas?: (string[] | null)
+/**
+ * The tables it can read now
+ */
+usable: string[]
+/**
+ * What its choice leaves out, and why (after attaching)
+ */
+notes?: string[]
+}
+/**
+ * GET /api/connections/{name}/detail, and the answer to every change on it: its structure as last read, the owner's usage policy over it, its latest samples of what's usable, and the beats that use it.
+ */
+export interface ConnectionDetail {
+connection: DatabaseConnection
+/**
+ * When its structure was last read; null before the first read
+ */
+read?: (string | null)
+sampling: boolean
+tables: ConnectionTable[]
+broken_joins: string[]
+notes: string[]
+samples?: (null | ConnectionSamples)
+beats: BeatConnectionAccess[]
+/**
+ * After a check: what changed since the last one, in plain words; left out on a first read, with nothing to compare
+ */
+changes?: string[]
+}
+/**
+ * POST /api/connections/{name}/sampling
+ */
+export interface ConnectionSampling {
+on: boolean
+}
+/**
+ * POST /api/connections/{name}/table: include or exclude a table
+ */
+export interface ConnectionTableChoice {
+table: string
+included: boolean
+}
+/**
+ * POST /api/connections/{name}/column: switch a column's sampling on or off
+ */
+export interface ConnectionColumnChoice {
+/**
+ * The table's full name and the column: table.column, or schema.table.column on Postgres
+ */
+column: string
+on: boolean
+}
+/**
+ * POST /api/connections/{name}/attach: let a beat use it, all of what's usable or only these
+ */
+export interface ConnectionAttach {
+beat: string
+tables?: (string[] | null)
+schemas?: (string[] | null)
+}
+/**
+ * POST /api/connections/{name}/detach
+ */
+export interface ConnectionDetach {
+beat: string
 }
 /**
  * POST /api/connections/{name}/remove: the connection and its secret are gone.

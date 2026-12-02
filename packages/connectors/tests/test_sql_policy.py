@@ -241,3 +241,16 @@ def test_a_generated_column_hides_with_what_it_shows() -> None:
     assert usable(schema, UsagePolicy(sampling=True), "postgres") == {"p.g": ["id", "secret", "up"]}
     off = UsagePolicy(sampling=True, off_columns=frozenset({"p.g.secret"}))
     assert usable(schema, off, "postgres") == {"p.g": ["id"]}
+
+
+def test_on_sqlite_a_choice_holds_whatever_the_case() -> None:
+    """SQLite ignores case: renaming `Wards` to `wards` never lets the excluded table back in."""
+    column = {"name": "id", "type": "INTEGER", "nullable": False, "primary_key": True}
+    schema = DatabaseSchema.model_validate({"tables": [
+        {"name": "wards", "kind": "table", "foreign_keys": [], "columns": [
+            column, {"name": "note", "type": "TEXT", "nullable": True, "primary_key": False}]},
+    ]})  # fmt: skip
+    excluded = UsagePolicy(sampling=True, excluded_tables=frozenset({"Wards"}))
+    assert usable(schema, excluded, "sqlite") == {}
+    off = UsagePolicy(sampling=True, off_columns=frozenset({"WARDS.Note"}))
+    assert usable(schema, off, "sqlite") == {"wards": ["id"]}

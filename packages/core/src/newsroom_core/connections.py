@@ -8,6 +8,7 @@ make one), every query runs on a read-only connection or transaction, and the SQ
 through only one SELECT. Test says what a connection can see, and why it could write if it could.
 """
 
+import threading
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
@@ -121,6 +122,9 @@ class Connections:
         self._policies = ConnectionPolicies(home.engine)
         self._samples = ConnectionSamples(home.engine)
         self._access = BeatConnections(home.engine)
+        # The owner's changes, structure reads kept, removal and saving samples, one at a time
+        # in this process: what's hidden is never stored (ADR 0069).
+        self._guard = threading.RLock()
 
     def names(self) -> list[str]:
         return self._records.names()
@@ -171,13 +175,14 @@ class Connections:
 
     def remove(self, name: str) -> bool:
         """Forget a connection and its secret. Beats that used it lose it (step 3)."""
-        if not CONNECTION_NAME.match(name) or not self._records.remove(name):
-            return False
-        self._reads.forget(name)  # a name added again is a new database, with no history
-        self._policies.forget(name)
-        self._samples.forget(name)
-        self._access.forget_connection(name)  # a name added again is used by no beat
-        save_database_secrets(self._home.root, name, {"password": "", "url": ""})
+        with self._guard:  # never half removed under a sample being saved
+            if not CONNECTION_NAME.match(name) or not self._records.remove(name):
+                return False
+            self._reads.forget(name)  # a name added again is a new database, with no history
+            self._policies.forget(name)
+            self._samples.forget(name)
+            self._access.forget_connection(name)  # a name added again is used by no beat
+            save_database_secrets(self._home.root, name, {"password": "", "url": ""})
         return True
 
     def runner(self, name: str, timeout_seconds: float = DEFAULT_TIMEOUT) -> Runner:
@@ -337,22 +342,23 @@ class Connections:
             schema = self._runner(self.get(name), timeout_seconds, policy=False).read_schema()
         except QueryFailed as exc:
             raise ConnectionProblem([redact_database(self._home.root, str(exc))]) from exc
-        before = self._reads.latest(name)
-        printed = fingerprint(schema)
-        changes = (
-            None
-            if before is None
-            else schema_changes(DatabaseSchema.model_validate(before.snapshot), schema)
-        )
-        if changes and keep:
-            self._hold_new_names(name, changes, now)
-        # The baseline moves only when the structure did: a daily check doesn't grow history.
-        if before is None or (keep and before.fingerprint != printed):
-            snapshot = schema.model_dump(mode="json", by_alias=True)
-            self._reads.add(SchemaRead(name, now, printed, snapshot))
-            if changes:
-                self._drop_changed_samples(name, changes)
-            self._prune_samples(name)  # a column gone, or waiting for review, has none
+        with self._guard:  # a read kept, and its samples pruned, as one change
+            before = self._reads.latest(name)
+            printed = fingerprint(schema)
+            changes = (
+                None
+                if before is None
+                else schema_changes(DatabaseSchema.model_validate(before.snapshot), schema)
+            )
+            if changes and keep:
+                self._hold_new_names(name, changes, now)
+            # The baseline moves only when the structure did: a daily check doesn't grow history.
+            if before is None or (keep and before.fingerprint != printed):
+                snapshot = schema.model_dump(mode="json", by_alias=True)
+                self._reads.add(SchemaRead(name, now, printed, snapshot))
+                if changes:
+                    self._drop_changed_samples(name, changes)
+                self._prune_samples(name)  # a column gone, or waiting for review, has none
         return SchemaReport(schema, printed, changes)
 
     def policy(self, name: str) -> UsagePolicy:
@@ -404,33 +410,46 @@ class Connections:
     def switch_column(self, name: str, column: str, on: bool, now: datetime) -> UsagePolicy:
         """Switch a column's sampling on or off: off, it's never sampled and never queried."""
         row = self._policies.get(name)
-        if column not in (*row.off_columns, *row.pending):  # a kept name can always be cleared
+        fold = self.get(name).kind == "sqlite"
+        if not _among(column, (*row.off_columns, *row.pending), fold):  # kept: always clearable
             table, _, field_name = column.rpartition(".")
             found = self._table(name, table)
-            if field_name not in {c.name for c in found.columns}:
+            named = next((c.name for c in found.columns
+                          if (c.name.lower() == field_name.lower() if fold
+                              else c.name == field_name)), None)  # fmt: skip
+            if named is None:
                 raise ConnectionProblem([f"no column {column} in its structure"])
-        off = set(row.off_columns)
-        (off.discard if on else off.add)(column)
-        pending = set(row.pending) - {column}  # a choice is a review
+            column = f"{table_name(found)}.{named}"  # as the catalog names it
+        off = _without(row.off_columns, column, fold)
+        if not on:
+            off.add(column)
+        pending = _without(row.pending, column, fold)  # a choice is a review
         self._save_policy(replace(row, off_columns=tuple(off), pending=tuple(pending)), now)
         return self.policy(name)
 
     def _choose(self, name: str, table: str, now: datetime, exclude: bool) -> UsagePolicy:
         row = self._policies.get(name)
-        if table not in (*row.excluded_tables, *row.pending):  # a kept name can always be cleared
-            self._table(name, table)
-        excluded = set(row.excluded_tables)
-        (excluded.add if exclude else excluded.discard)(table)
-        pending = set(row.pending) - {table}
+        fold = self.get(name).kind == "sqlite"
+        if not _among(table, (*row.excluded_tables, *row.pending), fold):  # kept: clearable
+            table = table_name(self._table(name, table))  # as the catalog names it
+        excluded = _without(row.excluded_tables, table, fold)
+        if exclude:
+            excluded.add(table)
+        pending = _without(row.pending, table, fold)
         self._save_policy(replace(row, excluded_tables=tuple(excluded), pending=tuple(pending)),
-                            now)  # fmt: skip
+                          now)  # fmt: skip
         return self.policy(name)
 
     def _table(self, name: str, table: str) -> Table:
         schema = self.schema(name)
         if schema is None:
             raise ConnectionProblem([f"{name}: read its structure first (newsroom connect check)"])
-        found = next((t for t in schema.tables if table_name(t) == table), None)
+        fold = self.get(name).kind == "sqlite"  # SQLite ignores case in names
+
+        def same(t: Table) -> bool:
+            return table_name(t).lower() == table.lower() if fold else table_name(t) == table
+
+        found = next((t for t in schema.tables if same(t)), None)
         if found is None:
             raise ConnectionProblem([f"no table {table} in its structure"])
         return found
@@ -446,8 +465,9 @@ class Connections:
             self._save_policy(replace(row, pending=tuple(set(row.pending) | new)), now)
 
     def _save_policy(self, row: PolicyRow, now: datetime) -> None:
-        self._policies.save(row, now)
-        self._prune_samples(name=row.connection)
+        with self._guard:
+            self._policies.save(row, now)
+            self._prune_samples(name=row.connection)
 
     def take_samples(
         self, name: str, now: datetime, timeout_seconds: float = DEFAULT_TIMEOUT
@@ -480,9 +500,20 @@ class Connections:
         if taken.columns and all(c.failed for c in taken.columns):
             raise ConnectionProblem([f"{name}: no column could be sampled: "
                                      f"{taken.columns[0].failed}"])  # fmt: skip
-        self._samples.save(SampleRow(name, now, taken.model_dump(mode="json")))
-        # The owner may have hidden something while it ran: dropped now, never kept.
-        self._prune_samples(name)
+        # The last check and the save under the lock every change of the owner's takes: a
+        # change lands before the filter, which sees it, or after the save, whose prune drops
+        # what it hid. Never stored, not even briefly; never for a connection since removed.
+        with self._guard:
+            if name not in self.names():
+                raise ConnectionProblem([f"{name} was removed while it was sampled"])
+            latest = self._reads.latest(name)
+            if latest is None or latest.fingerprint != taken.fingerprint:
+                raise ConnectionProblem([f"{name}: its structure changed while it was sampled: "
+                                         "sample it again"])  # fmt: skip
+            # The owner may have hidden something while it ran: never stored, not even briefly.
+            taken = self._usable_only(name, taken)
+            self._samples.save(SampleRow(name, now, taken.model_dump(mode="json")))
+            self._prune_samples(name)
         kept = self.samples(name)
         return kept[1] if kept else taken.model_copy(update={"columns": []})
 
@@ -537,6 +568,11 @@ class Connections:
         elif len(left.columns) < len(taken.columns):
             self._samples.save(replace(kept, samples=left.model_dump(mode="json")))
 
+    def read_at(self, name: str) -> datetime | None:
+        """When the connection's structure was last kept, or None if it never was."""
+        read = self._reads.latest(name)
+        return None if read is None else read.taken
+
     def schema(self, name: str) -> DatabaseSchema | None:
         """The connection's structure as last read, or None if it never was."""
         read = self._reads.latest(name)
@@ -562,6 +598,16 @@ class Connections:
             return DatabaseCheck(ok=False, problems=[reason], notes=notes)
         tables = sorted(table_name(t) for t in seen.tables)
         return DatabaseCheck(ok=not problems, problems=problems, tables=tables, notes=notes)
+
+
+def _among(name: str, names: tuple[str, ...], fold: bool) -> bool:
+    """Whether a name is among kept ones: in any case on SQLite, which ignores case."""
+    return name.lower() in {n.lower() for n in names} if fold else name in names
+
+
+def _without(names: tuple[str, ...], name: str, fold: bool) -> set[str]:
+    """The kept names but this one, in any case on SQLite."""
+    return {n for n in names if (n.lower() != name.lower() if fold else n != name)}
 
 
 def _only(row: AccessRow, schema: DatabaseSchema) -> frozenset[str] | None:
