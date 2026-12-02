@@ -17,9 +17,14 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from newsroom_agents.claim_judge import ClaimJudge
+from newsroom_agents.db_check import DatabaseChecker, DbCheck
+from newsroom_agents.models import Model
+from newsroom_agents.prompts import load_prompt
 from newsroom_agents.verifier import Answer
 from newsroom_connectors.dictionary import column_of, table_of
 from newsroom_connectors.sql.checker import CheckedQuery, UnsafeQuery, check_query
+from newsroom_connectors.sql.context import schema_context
 from newsroom_connectors.sql.introspect import fingerprint
 from newsroom_connectors.sql.runners import QueryFailed, QueryResult
 from newsroom_core.connections import ConnectionProblem, Connections
@@ -161,3 +166,50 @@ class BeatQueries:
 
 def _text_rows(rows: Iterable[Sequence[Any]]) -> tuple[tuple[str, ...], ...]:
     return tuple(tuple("" if v is None else str(v) for v in row) for row in rows)
+
+
+class BeatDatabase:
+    """A beat's claims checked against the databases attached to it (ADR 0071): each claim
+    against the one connection whose usable tables it's most about, through the beat's own
+    runner. With none attached, there's nothing to check against."""
+
+    def __init__(self, home: Home, beat: str, model: Model) -> None:
+        self._connections = Connections(home)
+        self._queries = BeatQueries(home, beat)
+        self._beat = beat
+        judge = ClaimJudge(model, load_prompt("judge-claims"))
+        self._checker = DatabaseChecker(model, load_prompt("write-sql"), judge)
+
+    def attached(self) -> bool:
+        return any(a.usable for a in self._connections.access(self._beat))
+
+    def check(self, claim: str, now: datetime) -> DbCheck | None:
+        """The claim checked against its best connection; None when no usable table is about
+        it (nothing to ask, so nothing asked)."""
+        best = None
+        for access in self._connections.access(self._beat):
+            schema = self._connections.schema(access.connection)
+            if schema is None or not access.usable:
+                continue
+            kind = self._connections.get(access.connection).kind
+            kept = self._connections.samples(access.connection)
+            context = schema_context(claim, schema, access.usable, kind,
+                                     self._connections.dictionary(access.connection),
+                                     kept[1] if kept else None)  # fmt: skip
+            if context.score and (best is None or context.score > best[1].score):
+                best = (access.connection, context, kind)
+        if best is None:
+            return None
+        connection, context, kind = best
+        return self._checker.check(claim, context.text, kind,
+                                   lambda sql: self._queries.ask(connection, sql, now))  # fmt: skip
+
+
+def wire_database(pipeline: Any, home: Home, beat: str, model: Model) -> None:
+    """Give a pipeline the beat's databases, when it has any attached: claims checked against
+    them, and their answers read again before every check (ADR 0071)."""
+    database = BeatDatabase(home, beat, model)
+    queries = BeatQueries(home, beat)
+    pipeline.answers = queries.recheck  # always: a cited answer is read again, or counts as gone
+    if database.attached():
+        pipeline.database = database.check

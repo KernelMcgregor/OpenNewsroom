@@ -1095,11 +1095,11 @@ def main(argv: list[str]) -> int:
     agents = (["desk"], ["writer"], ["writer", "--no-judge"], ["judge"], ["claims"], ["extract"],
               ["consistency"], ["pitch"], ["probe"], ["notes"], ["outline"],
               ["humanize"], ["voices"], ["judge-voice"], ["voice-draft"],
-              ["perspectives"], ["dictionary"])  # fmt: skip
+              ["perspectives"], ["dictionary"], ["db-claims"])  # fmt: skip
     if argv not in agents:
         usage = ("desk|writer [--no-judge]|judge|claims|extract|consistency|pitch|probe|notes"
                  "|outline|humanize|voices|judge-voice|voice-draft|perspectives"
-                 "|dictionary")  # fmt: skip
+                 "|dictionary|db-claims")  # fmt: skip
         print(f"usage: python -m newsroom_agents.evals {usage}", file=sys.stderr)
         return 2
     models = open_models()
@@ -1131,6 +1131,16 @@ def main(argv: list[str]) -> int:
     elif argv == ["extract"]:
         model, report = models.strong, run_extract(load_extract_cases(EVALS_ROOT / "extract"),
                                                    models.strong)  # fmt: skip
+    elif argv == ["db-claims"]:
+        # Claims against a real database need a newsroom home: the eval lives in core, imported
+        # only here (as the probe's is).
+        from newsroom_core.db_claims_eval import load_cases, run_db_claims
+        from newsroom_core.db_claims_eval import summary as db_summary
+
+        folder = EVALS_ROOT / "db-claims"
+        model, report = models.strong, run_db_claims(load_cases(folder), models.strong, folder)
+        for line in db_summary(report):
+            print(line)
     elif argv == ["dictionary"]:
         meanings = load_dictionary_cases(EVALS_ROOT / "dictionary")
         model, report = models.strong, run_dictionary(meanings, models.strong)
@@ -1186,6 +1196,8 @@ def main(argv: list[str]) -> int:
             for c in table.get("columns", []):
                 flag = f"  ? {c['flag']}" if c.get("flag") else ""
                 print(f"        {c['name']}: {c.get('meaning')}{flag}")
+        if report.agent == "db-claims" and r.output:
+            print(f"      {r.output['label']}: {(r.output.get('sql') or '')[:100]}")
         if report.agent == "pitch" and r.output:
             print(f"      sourcing {r.output['sourcing']}; "
                   + "; ".join(a["angle"] for a in r.output["angles"]))  # fmt: skip

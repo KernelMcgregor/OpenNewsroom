@@ -1,0 +1,39 @@
+# The city-hall fixture's meanings, as an owner confirmed them: the "confirmed" mode of the eval.
+connection: hall
+version: 1
+tables:
+  - name: members
+    description: One row per sitting council member
+    kind: state
+    state: confirmed
+    columns:
+      - {name: id, meaning: the member's id in these tables, state: confirmed}
+      - {name: name, meaning: the member's full name, state: confirmed}
+      - {name: title, meaning: the member's role on the council, state: confirmed}
+      - {name: ward, meaning: the number of the ward the member represents, state: confirmed}
+      - {name: email, meaning: the member's work email, state: confirmed}
+  - name: votes
+    description: One row per council vote
+    kind: records
+    state: confirmed
+    columns:
+      - {name: id, meaning: the vote's id in these tables, state: confirmed}
+      - {name: title, meaning: what was voted on, state: confirmed}
+      - {name: held_on, meaning: the day the council voted, state: confirmed}
+      - {name: result, meaning: whether it passed or failed, null_means: not yet decided, state: confirmed}
+  - name: member_votes
+    description: One row per member's vote on one council vote
+    kind: records
+    state: confirmed
+    columns:
+      - {name: member_id, meaning: the member who voted (members.id), state: confirmed}
+      - {name: vote_id, meaning: the vote (votes.id), state: confirmed}
+      - {name: choice, meaning: "how the member voted: yes or no", state: confirmed}
+  - name: vote_tallies
+    description: One row per vote and choice, with how many members chose it
+    kind: records
+    state: confirmed
+    columns:
+      - {name: vote_id, meaning: the vote (votes.id), state: confirmed}
+      - {name: choice, meaning: yes or no, state: confirmed}
+      - {name: n, meaning: how many members chose it, state: confirmed}

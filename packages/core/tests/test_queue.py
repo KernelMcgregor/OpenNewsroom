@@ -565,3 +565,39 @@ def test_a_changed_answer_under_a_claim_code_cant_check_waits_for_a_person(home)
     queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")  # a person decides
     claims = queue.story(story_id).frontmatter.claims
     assert [c.verdict for c in claims if ref in c.via] == ["needs_review"]
+
+
+def test_a_claim_the_database_settles_cites_its_answer(home) -> None:  # type: ignore[no-untyped-def]
+    """ADR 0071: a supporting or contradicting answer is cited, so the gate reads it again;
+    not enough info cites nothing."""
+    from newsroom_agents.db_check import DbCheck
+    from newsroom_agents.writer import Brief, Draft, DraftClaim
+    from newsroom_schema.story import QueryAnswer
+
+    engine, _ = home
+    model = ScriptedModel({})
+    pipeline = Pipeline.open(load_beat(CITY_HALL), engine, model, model)
+    answer = QueryAnswer(id="q_0123456789abcdef", connection="hall", sql="SELECT 1", params=[],
+                         rows_hash="h", structure="f", ran=NOW, reads=[])  # fmt: skip
+    asked: list[str] = []
+
+    def database(claim: str, now: datetime) -> DbCheck | None:
+        asked.append(claim)
+        label = "supported" if "7-2" in claim else "not_enough_info"
+        return DbCheck(label, "SELECT 1", answer if label == "supported" else None)  # type: ignore[arg-type]
+
+    pipeline.database = database
+    draft = Draft("h", "", "b", (DraftClaim("The committee voted 7-2", ("ev_1",)),
+                                 DraftClaim("It is 12 days away", ("ev_1",)),
+                                 DraftClaim("the plan is popular", ("ev_1",))))  # fmt: skip
+    brief = Brief("city-hall", "brief", "x", [], [], [], "")
+    checked: dict[str, Any] = {}
+    out, kept = pipeline._against_data("st_x", NOW, brief, draft, checked)
+    assert asked == [
+        "The committee voted 7-2",
+        "It is 12 days away",
+    ]  # no figure, no name: not asked
+    assert out.claims[0].via == ("ev_1", answer.id) and out.claims[1].via == ("ev_1",)
+    assert kept.answers == (answer,)
+    again, _ = pipeline._against_data("st_x", NOW, kept, out, checked)
+    assert len(asked) == 2 and again.claims[0].via == ("ev_1", answer.id)  # asked once

@@ -1,0 +1,99 @@
+"""Checking a claim against the database (ADR 0071): routed by code, written by the model,
+run by the caller's checker (retried once with its error), judged by the claim judge; anything
+short of a supporting or contradicting answer is not enough info."""
+
+from dataclasses import dataclass
+from typing import Any
+
+from newsroom_agents.claim_judge import ClaimJudge
+from newsroom_agents.db_check import DatabaseChecker, routes
+from newsroom_agents.models import ModelTask, ScriptedModel
+from newsroom_agents.prompts import load_prompt
+from newsroom_connectors.sql.checker import UnsafeQuery
+
+
+@dataclass(frozen=True)
+class Ref:
+    id: str = "q_0123456789abcdef"
+
+
+@dataclass(frozen=True)
+class Ran:
+    answer: Ref
+    columns: tuple[str, ...]
+    rows: tuple[tuple[str, ...], ...]
+
+
+TABLES = '[{"table": "votes", "columns": [{"name": "title"}, {"name": "result"}]}]'
+CLAIM = "The transit budget passed on November 18"
+
+
+def checker(sql: list[Any], judge_label: str = "supports") -> tuple[DatabaseChecker, ScriptedModel]:
+    def label(task: ModelTask) -> dict[str, Any]:
+        blocks = [d for d in task.data if d.id != "claim" and not d.id.endswith(".about")]
+        return {"labels": [{"id": d.id, "label": judge_label, "span": d.text} for d in blocks]}
+
+    model = ScriptedModel({"db.write_sql": sql, "judge.claim": label})
+    judge = ClaimJudge(model, load_prompt("judge-claims"))
+    return DatabaseChecker(model, load_prompt("write-sql"), judge), model
+
+
+def sql(text: str | None, why: str = "") -> dict[str, Any]:
+    return {"sql": text, "why": why}
+
+
+def test_only_a_claim_with_a_number_date_or_name_goes_to_the_database() -> None:
+    assert routes("The vote was 7-2") and routes("It passed on November 18")
+    assert routes("Council member Patel voted no")
+    assert not routes("the council is busy this week")
+
+
+def test_an_answer_that_supports_the_claim_is_supported() -> None:
+    check, model = checker([sql("SELECT title, result, held_on FROM votes")])
+    rows = (("Transit budget", "passed", "2026-11-18"),)
+    ran = Ran(Ref(), ("title", "result", "held_on"), rows)
+    got = check.check(CLAIM, TABLES, "sqlite", lambda q: ran)
+    assert got.label == "supported" and got.answer == Ref() and got.tries == ()
+    written = next(t for t in model.tasks if t.name == "db.write_sql")
+    assert {d.id for d in written.data} == {"claim", "tables"}  # all of it as data
+
+
+def test_a_contradicting_answer_is_contradicted() -> None:
+    check, _ = checker([sql("SELECT title, result FROM votes")], judge_label="contradicts")
+    rows = (("Transit budget", "failed"),)
+    got = check.check(CLAIM, TABLES, "sqlite", lambda q: Ran(Ref(), ("title", "result"), rows))
+    assert got.label == "contradicted"
+
+
+def test_a_failed_query_is_tried_once_more_with_its_error_then_given_up() -> None:
+    check, model = checker([sql("DELETE FROM votes"), sql("SELECT title FROM votes")])
+    calls: list[str] = []
+
+    def ask(query: str) -> Ran:
+        calls.append(query)
+        if query.startswith("DELETE"):
+            raise UnsafeQuery(["only one SELECT is allowed"])
+        return Ran(Ref(), ("title",), (("Transit budget",),))
+
+    got = check.check(CLAIM, TABLES, "sqlite", ask)
+    assert calls == ["DELETE FROM votes", "SELECT title FROM votes"]
+    retry = [t for t in model.tasks if t.name == "db.write_sql"][1]
+    assert any(d.id == "error" and "only one SELECT" in d.text for d in retry.data)
+    assert got.tries == ("only one SELECT is allowed",)
+    never, _ = checker([sql("DROP TABLE votes"), sql("DROP TABLE votes")])
+    refused = never.check(CLAIM, TABLES, "sqlite", lambda q: (_ for _ in ()).throw(
+        UnsafeQuery(["no"])))  # fmt: skip
+    assert refused.label == "not_enough_info" and refused.answer is None
+
+
+def test_abstaining_an_empty_answer_and_a_silent_judge_are_not_enough_info() -> None:
+    abstains, _ = checker([sql(None, "nothing here is about budgets")])
+    got = abstains.check(CLAIM, TABLES, "sqlite", lambda q: Ran(Ref(), (), ()))
+    assert (got.label, got.why) == ("not_enough_info", "nothing here is about budgets")
+    empty, _ = checker([sql("SELECT title FROM votes WHERE 0")])
+    assert empty.check(CLAIM, TABLES, "sqlite",
+                       lambda q: Ran(Ref(), ("title",), ())).label == "not_enough_info"  # fmt: skip
+    silent, _ = checker([sql("SELECT title FROM votes")], judge_label="silent")
+    rows = (("Library hours",),)
+    ran = Ran(Ref(), ("title",), rows)
+    assert silent.check(CLAIM, TABLES, "sqlite", lambda q: ran).label == "not_enough_info"

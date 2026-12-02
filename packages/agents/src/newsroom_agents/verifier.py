@@ -91,6 +91,21 @@ class Answer:
 
 
 ANSWER = "database answer"  # a Record's table, for an answer read as a row
+
+
+def answer_text(row: Record) -> str:
+    """A database answer for a judge to read: each of its rows on one line ("title: Transit
+    budget; result: passed"), so a span can hold a row's facts together."""
+    lines: dict[str, list[str]] = {}
+    for field, value in row.fields.items():
+        if not value:
+            continue
+        number, dot, column = field.partition(".")
+        key, name = (number, column) if dot and number.isdigit() else ("1", field)
+        lines.setdefault(key, []).append(f"{name}: {value}")
+    return "\n".join("; ".join(parts) for parts in lines.values())
+
+
 ANSWER_NEEDS_HUMAN = "a claim rests on a database answer a person must confirm"
 
 
@@ -382,11 +397,12 @@ def _passages(
     passages = []
     for ref in dict.fromkeys(refs):
         row = rows.get(ref)
-        if row is not None:
+        if row is not None and row.table == ANSWER:
+            passages.append(Passage(ref, f"{ANSWER} {row.key}, read from the owner's database now",
+                                    answer_text(row), None))  # fmt: skip
+        elif row is not None:
             text = "\n".join(f"{k}: {v}" for k, v in row.fields.items() if v and k != "id")
-            about = (f"{ANSWER} {row.key}, read from the owner's database now"
-                     if row.table == ANSWER else f"data row {row.table}/{row.key}")  # fmt: skip
-            passages.append(Passage(ref, about, text, None))
+            passages.append(Passage(ref, f"data row {row.table}/{row.key}", text, None))
         elif ref in evidence and evidence[ref].item.kind != "search_result":
             item = evidence[ref].item
             when = item.published_at.date().isoformat() if item.published_at else "undated"

@@ -44,6 +44,7 @@ from newsroom_agents.x_api import XApiSource
 from newsroom_core.beatpack import BeatPack
 from newsroom_core.home import Home
 from newsroom_core.pipeline import HandWritten, Pipeline, Result
+from newsroom_core.queries import wire_database
 from newsroom_core.queue import AUTO_APPROVER, Queue, QueueError
 from newsroom_memory.evidence import EvidenceStore
 from newsroom_memory.inbox import Inbox
@@ -206,9 +207,13 @@ def _pipeline(
     # The strong model also judges claims (ADR 0016), outlines each story (ADR 0042) and
     # humanizes a draft with tells (ADR 0049), inside the same budget; the small one writes
     # the research notes (ADR 0041).
-    return Pipeline.open(pack, home.engine, small, strong, judge=strong, editor=strong,
-                         notes=small, outline=strong, humanize=strong,
-                         perspectives=strong)  # fmt: skip
+    pipeline = Pipeline.open(pack, home.engine, small, strong, judge=strong, editor=strong,
+                             notes=small, outline=strong, humanize=strong,
+                             perspectives=strong)  # fmt: skip
+    # The beat's databases (ADR 0071): claims checked against them on the strong model, and
+    # their answers read again before every check
+    wire_database(pipeline, home, pack.beat.beat, strong)
+    return pipeline
 
 
 def write_ready(

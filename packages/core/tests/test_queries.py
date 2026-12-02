@@ -5,6 +5,7 @@ allow, and an answer resting on what isn't confirmed are each said."""
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -159,3 +160,41 @@ def test_a_re_read_that_fails_unexpectedly_blocks_never_crashes(
     monkeypatch.setattr(queries, "_doubts", broken)
     (failed,) = queries.recheck([answer], LATER).values()
     assert failed.gone == "it couldn't be read again (RuntimeError)"
+
+
+def _scripted(sql: str | None, label: str = "supports") -> Any:
+    from newsroom_agents.models import ModelTask, ScriptedModel
+
+    def judged(task: ModelTask) -> dict[str, Any]:
+        blocks = [d for d in task.data if d.id != "claim" and not d.id.endswith(".about")]
+        return {"labels": [{"id": d.id, "label": label, "span": d.text} for d in blocks]}
+
+    written = {"sql": sql, "why": "no table is about it"}
+    return ScriptedModel({"db.write_sql": [written, written], "judge.claim": judged})
+
+
+def test_a_claim_is_checked_against_the_beats_database(home: Home, hall: Connections) -> None:
+    from newsroom_core.queries import BeatDatabase
+
+    database = BeatDatabase(home, "city-hall", _scripted(
+        "SELECT title, result, held_on FROM votes WHERE title = 'Transit budget'"))  # fmt: skip
+    assert database.attached()
+    got = database.check("The transit budget vote passed on 2026-11-18", NOW)
+    assert got is not None and got.label == "supported" and got.answer.id.startswith("q_")
+    assert QueryLog(home.engine).runs(got.answer.id)  # what ran is logged
+    # A claim no usable table is about: nothing is asked
+    assert BeatDatabase(home, "city-hall", _scripted(None)).check(
+        "The quarterback threw for 300 yards", NOW) is None  # fmt: skip
+    assert not BeatDatabase(home, "transit", _scripted(None)).attached()
+
+
+def test_a_query_the_policy_refuses_is_never_run_and_is_not_enough_info(
+    home: Home, hall: Connections
+) -> None:
+    from newsroom_core.queries import BeatDatabase
+
+    hall.switch_column("hall", "members.email", False, NOW)
+    database = BeatDatabase(home, "city-hall", _scripted("SELECT email FROM members"))
+    got = database.check("Council member Alvarez has an email on file", NOW)
+    assert got is not None and got.label == "not_enough_info" and got.answer is None
+    assert any("email" in t for t in got.tries)

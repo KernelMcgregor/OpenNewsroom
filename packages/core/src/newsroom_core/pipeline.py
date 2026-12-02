@@ -27,6 +27,7 @@ from sqlalchemy import Engine
 
 from newsroom_agents.claim_judge import ClaimJudge, Passage
 from newsroom_agents.corroborate import Corroborates
+from newsroom_agents.db_check import DbCheck, routes
 from newsroom_agents.desk import Coverage, Desk, DeskDecision, check_decision
 from newsroom_agents.extractor import ClaimExtractor
 from newsroom_agents.fingerprint import score
@@ -42,7 +43,7 @@ from newsroom_agents.scout import TRUST_ORDER, Candidate
 from newsroom_agents.style import label_for, style_section, voice_fields
 from newsroom_agents.tells import detect
 from newsroom_agents.verifier import Answer, Verification, Verifier, count_owners
-from newsroom_agents.writer import TARGET_WORDS, Brief, Draft, Writer
+from newsroom_agents.writer import TARGET_WORDS, Brief, Draft, DraftClaim, Writer
 from newsroom_connectors import FactSource, open_fact_source
 from newsroom_core.beatpack import BeatPack
 from newsroom_core.ids import new_story_id
@@ -101,6 +102,7 @@ class Pipeline:
         humanizer: Humanizer | None = None,
         perspectivist: Perspectivist | None = None,
         answers: Callable[[list[QueryAnswer], datetime], dict[str, Answer]] | None = None,
+        database: Callable[[str, datetime], DbCheck | None] | None = None,
     ) -> None:
         self.pack, self.facts, self.store, self.ledger = pack, facts, store, ledger
         self.events, self.desk, self.writer, self.verifier = events, desk, writer, verifier
@@ -120,6 +122,8 @@ class Pipeline:
         self.perspectivist = perspectivist
         # Reads the brief's database answers again before each check (ADR 0071)
         self.answers = answers
+        # Checks a claim against the beat's databases (ADR 0071); None without one attached
+        self.database = database
 
     @classmethod
     def open(
@@ -529,6 +533,8 @@ class Pipeline:
         if self.editor is not None:  # the editor pass: one round of fixes to flagged sentences
             draft = self._edited(story_id, now, brief, draft)
         draft = self._humanized(story_id, now, brief, draft)
+        checked: dict[str, DbCheck | None] = {}  # by claim text: a revision re-asks only new ones
+        draft, brief = self._against_data(story_id, now, brief, draft, checked)
         by_id = {e.id: e for e in material}
         read = self._answers(brief, now)
         verification = self.verifier.verify(draft, by_id, given, past, read)
@@ -538,6 +544,7 @@ class Pipeline:
             log(story_id, "fixable", now, problems=list(verification.problems))
             draft = self.writer.revise(brief, draft, list(verification.problems))
             log(story_id, "revised", now, headline=draft.headline)
+            draft, brief = self._against_data(story_id, now, brief, draft, checked)
             read = self._answers(brief, now)
             verification = self.verifier.verify(draft, by_id, given, past, read)
         blocked = verification.outcome != "pass"
@@ -856,6 +863,43 @@ class Pipeline:
                    or next(iter(self._anchors(s.frontmatter.entities)), None)
                    for s in runnable}  # fmt: skip
         return coverage, cited, threads
+
+    def _against_data(
+        self,
+        story_id: str,
+        now: datetime,
+        brief: Brief,
+        draft: Draft,
+        checked: dict[str, DbCheck | None],
+    ) -> tuple[Draft, Brief]:
+        """Each claim with a number, a date or a name checked against the beat's databases
+        (ADR 0071). An answer that supports or contradicts it is cited by the claim, so the
+        verifier judges the claim against it, and the gate reads it again before publishing;
+        not enough info cites nothing, and never counts in the claim's favour."""
+        if self.database is None:
+            return draft, brief
+        answers = {a.id: a for a in brief.answers}
+        claims = []
+        for claim in draft.claims:
+            if claim.text not in checked:
+                result = self.database(claim.text, now) if routes(claim.text) else None
+                checked[claim.text] = result
+                if result is not None:
+                    ref = result.answer.id if result.answer else None
+                    self.events.record(story_id, "checked_against_data", now,
+                                       claim=claim.text, label=result.label, sql=result.sql,
+                                       tries=list(result.tries), answer=ref)  # fmt: skip
+            result = checked[claim.text]
+            if (
+                result is not None
+                and result.answer is not None
+                and result.label != "not_enough_info"
+            ):
+                answers[result.answer.id] = result.answer
+                if result.answer.id not in claim.via:
+                    claim = DraftClaim(claim.text, (*claim.via, result.answer.id))
+            claims.append(claim)
+        return replace(draft, claims=tuple(claims)), replace(brief, answers=tuple(answers.values()))
 
     def _answers(self, brief: Brief, now: datetime) -> dict[str, Answer]:
         """The brief's database answers read again now; with no way to read them, every one is

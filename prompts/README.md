@@ -35,4 +35,5 @@ Voice presets live in `voices/<slug>/style.md` (ADR 0051): one file each, versio
 | `probe-react/` | Beat probe: the slot changes an owner's reaction to an example suggests, and any contradiction | strong |
 | `connection-check/` | The Settings page's Test connection: answer `{"ok": true}` (ADR 0037; fixed answer, no eval) | small |
 | `describe-schema/` | Data dictionary: what each usable table and column means, with its kind, unit and what an empty value means, flagging what it can't tell; never a value from the data (ADR 0070) | strong |
+| `write-sql/` | Database check: one read-only SELECT that returns what a claim is about, from a few usable tables shown as data; abstains when they can't show it (ADR 0071) | strong |
 | `judge-writing/` | Writing judge: readability and line scores, quoted problem sentences; never rewrites | strong |
