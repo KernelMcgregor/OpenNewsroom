@@ -83,6 +83,7 @@ async function mockBeatSettings(
   await page.route(`${API}/beats/*/*`, async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
+    if (path.endsWith("/connections")) return route.fulfill({ json: [] }); // Data: none
     const part = path.endsWith("/details") ? "details" : "settings";
     if (options.fail) return route.fulfill({ status: 500, json: { detail: "boom" } });
     if (request.method() !== "POST") {
@@ -345,4 +346,22 @@ test("beat settings: budgets show what's saved after Undo, and a bad amount hold
   await reads.fill("1500");
   await page.getByLabel("Model dollars a day").fill("1.25"); // any amount of dollars
   await expect(page.getByRole("button", { name: "Save the beat" })).toBeEnabled();
+});
+
+test("beat settings: the Data section says what the beat reads", async ({ page }) => {
+  await mockBeatSettings(page);
+  await page.route(`${API}/beats/city-hall/connections`, (route) =>
+    route.fulfill({
+      json: [{ beat: "city-hall", connection: "hall", tables: ["votes"], usable: ["votes"] }],
+    }),
+  );
+  await page.goto("/beats/settings?beat=city-hall");
+  const data = page.getByRole("region", { name: "Data" });
+  await expect(data.getByRole("link", { name: "hall" })).toHaveAttribute(
+    "href",
+    "/settings/connection?name=hall",
+  );
+  await expect(data.getByText("Chose votes · reads votes")).toBeVisible();
+  await data.scrollIntoViewIfNeeded();
+  await shoot(page, "beat-settings-data");
 });

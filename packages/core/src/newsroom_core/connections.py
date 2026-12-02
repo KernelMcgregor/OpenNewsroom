@@ -380,7 +380,9 @@ class Connections:
         elif not any(can.values()):
             notes.append("nothing is usable: include a table, or switch a column on")
         if policy.pending:
-            notes.append(f"{len(policy.pending)} new names wait for review before they're used")
+            n = len(policy.pending)
+            notes.append(f"{n} new name{'s wait' if n != 1 else ' waits'} for review before "
+                         f"{'they are' if n != 1 else 'it is'} used")  # fmt: skip
         return Usage(policy, can, broken_joins(schema, policy), notes)
 
     def set_sampling(self, name: str, on: bool, now: datetime) -> UsagePolicy:

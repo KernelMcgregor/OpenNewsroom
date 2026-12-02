@@ -5,9 +5,12 @@
 import type {
   Approval,
   Beat,
+  BeatConnectionAccess,
   BeatDetailsPage,
   BeatSettingsPage,
+  ConnectionAttach,
   ConnectionCheck,
+  ConnectionDetail,
   DatabaseCheck,
   DatabaseConnection,
   DatabaseConnectionAdd,
@@ -247,6 +250,71 @@ export function removeConnection(name: string): Promise<{ removed: true }> {
     method: "POST",
     body: "{}",
   });
+}
+
+/** A connection's page (ADR 0069): its structure as last read, the owner's usage policy over
+ * it, its latest samples of what's usable, and the beats that use it. */
+export function getConnectionDetail(name: string): Promise<ConnectionDetail> {
+  return call(`/api/connections/${encodeURIComponent(name)}/detail`);
+}
+
+/** A change on a connection's page; every one answers with the page as it now is. */
+function onConnection(name: string, action: string, body: object = {}): Promise<ConnectionDetail> {
+  return call(`/api/connections/${encodeURIComponent(name)}/${action}`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+/** Read its structure again; the answer says what changed. */
+export function checkConnection(name: string): Promise<ConnectionDetail> {
+  return onConnection(name, "check");
+}
+
+export function setConnectionSampling(name: string, on: boolean): Promise<ConnectionDetail> {
+  return onConnection(name, "sampling", { on });
+}
+
+export function chooseConnectionTable(
+  name: string,
+  table: string,
+  included: boolean,
+): Promise<ConnectionDetail> {
+  return onConnection(name, "table", { table, included });
+}
+
+/** `column` is the table's full name and the column: `members.email`. */
+export function chooseConnectionColumn(
+  name: string,
+  column: string,
+  on: boolean,
+): Promise<ConnectionDetail> {
+  return onConnection(name, "column", { column, on });
+}
+
+/** Every table included and every column back on, names waiting for review too. */
+export function includeWholeConnection(name: string): Promise<ConnectionDetail> {
+  return onConnection(name, "include-all");
+}
+
+export function sampleConnection(name: string): Promise<ConnectionDetail> {
+  return onConnection(name, "sample");
+}
+
+export function attachConnection(
+  name: string,
+  attach: ConnectionAttach,
+): Promise<ConnectionDetail> {
+  return onConnection(name, "attach", attach);
+}
+
+export function detachConnection(name: string, beat: string): Promise<ConnectionDetail> {
+  return onConnection(name, "detach", { beat });
+}
+
+/** The connections a beat may use, and what it can read on each now. */
+export function beatConnections(slug: string): Promise<BeatConnectionAccess[]> {
+  return call(`/api/beats/${encodeURIComponent(slug)}/connections`);
 }
 
 /** One tiny task on the configured small model, as saved. */

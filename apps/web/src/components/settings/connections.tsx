@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useId, useState } from "react";
 import { toast } from "sonner";
 import { Dot, SectionHead } from "@/components/editorial";
@@ -163,9 +164,22 @@ function ConnectionRow({
           </span>
         </p>
         <p className="break-all text-footnote text-muted-foreground">{connection.where}</p>
+        <p className="text-footnote text-muted-foreground">
+          {connection.beats.length
+            ? `Used by ${connection.beats.join(", ")}`
+            : "No beat uses it yet"}
+        </p>
         {check ? <CheckLines check={check} /> : null}
       </div>
       <div className="flex items-start gap-2">
+        <Button asChild size="sm" variant="default">
+          <Link
+            href={`/settings/connection?name=${encodeURIComponent(name)}`}
+            aria-label={`Open ${name}: its tables, sampling and beats`}
+          >
+            Open
+          </Link>
+        </Button>
         <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={test}>
           {busy && !confirming ? "Testing…" : "Test"}
         </Button>

@@ -1,0 +1,246 @@
+import { expect, type Page, test } from "@playwright/test";
+import type {
+  BeatConnectionAccess,
+  ConnectionColumn,
+  ConnectionDetail,
+  ConnectionTable,
+} from "../src/lib/api-types";
+import { API, mockApi, shoot } from "./mock-api";
+
+/** A connection's page (ADR 0069): its diagram, the owner's choices over it, its samples and the
+ * beats that use it. Fictional city-hall data. */
+
+function column(name: string, extra: Partial<ConnectionColumn> = {}): ConnectionColumn {
+  return {
+    name,
+    type: "TEXT",
+    nullable: true,
+    primary_key: false,
+    generated: false,
+    state: "usable",
+    ...extra,
+  };
+}
+
+const ID = column("id", { type: "INTEGER", nullable: false, primary_key: true });
+
+function start(): ConnectionDetail {
+  const tables: ConnectionTable[] = [
+    {
+      name: "members",
+      kind: "table",
+      rows: 3,
+      state: "usable",
+      columns: [
+        ID,
+        column("name"),
+        column("ward", { type: "INTEGER" }),
+        column("email", { state: "off" }),
+      ],
+      foreign_keys: [],
+    },
+    {
+      name: "votes",
+      kind: "table",
+      state: "usable",
+      columns: [ID, column("title"), column("held_on", { type: "DATE" })],
+      foreign_keys: [],
+    },
+    {
+      name: "member_votes",
+      kind: "table",
+      state: "excluded",
+      columns: [
+        column("member_id", { type: "INTEGER", state: "hidden" }),
+        column("vote_id", { type: "INTEGER", state: "hidden" }),
+        column("choice", { state: "off" }),
+      ],
+      foreign_keys: [
+        { columns: ["member_id"], table: "members", references: ["id"] },
+        { columns: ["vote_id"], table: "votes", references: ["id"] },
+      ],
+    },
+    {
+      name: "vote_tallies",
+      kind: "view",
+      state: "hidden",
+      reads: ["member_votes"],
+      columns: [column("vote_id", { state: "hidden" }), column("n", { state: "hidden" })],
+      foreign_keys: [],
+    },
+    {
+      name: "wards",
+      kind: "table",
+      state: "pending",
+      columns: [column("id", { state: "hidden" }), column("name", { state: "hidden" })],
+      foreign_keys: [],
+    },
+  ];
+  return {
+    connection: {
+      settings: { name: "hall", kind: "sqlite", path: "/data/city-hall.db" },
+      where: "/data/city-hall.db",
+      secret_saved: false,
+      beats: ["city-hall"],
+    },
+    read: "2026-12-02T09:30:00+00:00",
+    sampling: true,
+    tables,
+    broken_joins: ["members and votes can no longer be joined through member_votes"],
+    notes: ["1 new name waits for review before it is used"],
+    samples: {
+      taken: "2026-12-02T09:35:00+00:00",
+      columns: [
+        {
+          table: "members",
+          column: "id",
+          values: ["1", "2", "3"],
+          more: false,
+          min: "1",
+          max: "3",
+        },
+        {
+          table: "members",
+          column: "name",
+          values: ["Maria Alvarez", "Dev Okafor", "Lena Brooks"],
+          more: false,
+        },
+        {
+          table: "members",
+          column: "ward",
+          values: ["3", "5", "1"],
+          more: false,
+          min: "1",
+          max: "5",
+        },
+        {
+          table: "votes",
+          column: "held_on",
+          values: ["2026-11-18", "2026-11-04"],
+          more: false,
+          min: "2026-11-04",
+          max: "2026-11-18",
+        },
+      ],
+    },
+    beats: [{ beat: "city-hall", connection: "hall", usable: ["members", "votes"] }],
+  };
+}
+
+/** The desk API for one connection, answering each change as the engine would, roughly. */
+async function mockConnection(page: Page, options: { missing?: boolean } = {}) {
+  await mockApi(page, []);
+  let detail = start();
+  const sent: { action: string; body: Record<string, unknown> }[] = [];
+  await page.route(`${API}/connections/**`, async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (options.missing)
+      return route.fulfill({ status: 404, json: { detail: "no connection hall" } });
+    if (request.method() === "GET") return route.fulfill({ json: detail });
+    const action = path.split("/").pop() ?? "";
+    const body = request.postDataJSON() as Record<string, unknown>;
+    sent.push({ action, body });
+    if (action === "sampling") detail = { ...detail, sampling: body.on as boolean };
+    if (action === "table") {
+      detail = {
+        ...detail,
+        tables: detail.tables.map((t) =>
+          t.name === body.table ? { ...t, state: body.included ? "usable" : "excluded" } : t,
+        ),
+      };
+    }
+    if (action === "attach") {
+      const access: BeatConnectionAccess = {
+        beat: body.beat as string,
+        connection: "hall",
+        tables: (body.tables as string[] | undefined) ?? null,
+        usable: (body.tables as string[] | undefined) ?? ["members", "votes"],
+      };
+      detail = { ...detail, beats: [...detail.beats, access] };
+    }
+    if (action === "check") detail = { ...detail, changes: [] };
+    return route.fulfill({ json: detail });
+  });
+  return sent;
+}
+
+test("connection page: its diagram, the owner's choices and the samples", async ({ page }) => {
+  await mockConnection(page);
+  await page.goto("/settings/connection?name=hall");
+  await expect(page.getByRole("heading", { level: 1, name: "hall" })).toBeVisible();
+  await expect(page.getByText("Reads /data/city-hall.db, read-only")).toBeVisible();
+  await expect(page.getByRole("img", { name: /Diagram of 5 tables/ })).toBeVisible();
+  await expect(
+    page.getByText("Members and votes can no longer be joined through member_votes."),
+  ).toBeVisible();
+  await expect(page.getByText("Excluded: never sampled or queried")).toBeVisible();
+  await expect(page.getByText("Not usable: it reads something excluded or off")).toBeVisible();
+  // Choosing a table in the diagram opens its switches and samples
+  await page.locator(".react-flow__node").filter({ hasText: "members" }).first().click();
+  await expect(page.getByText("Maria Alvarez, Dev Okafor, Lena Brooks")).toBeVisible();
+  await expect(page.getByText("Off: never sampled or queried")).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Sample members.email" })).not.toBeChecked();
+  await shoot(page, "connection-page");
+});
+
+test("connection page: the owner's choices are sent as made", async ({ page }) => {
+  const sent = await mockConnection(page);
+  await page.goto("/settings/connection?name=hall");
+  await page.getByRole("button", { name: "members" }).click();
+  await page.getByRole("checkbox", { name: "Sample members.email" }).click();
+  await expect
+    .poll(() => sent.at(-1))
+    .toEqual({
+      action: "column",
+      body: { column: "members.email", on: true },
+    });
+  await page.getByRole("switch", { name: "Include member_votes" }).click();
+  await expect
+    .poll(() => sent.at(-1))
+    .toEqual({
+      action: "table",
+      body: { table: "member_votes", included: true },
+    });
+  // A new table is reviewed, not switched
+  await page.getByRole("button", { name: "Include", exact: true }).click();
+  await expect
+    .poll(() => sent.at(-1))
+    .toEqual({
+      action: "table",
+      body: { table: "wards", included: true },
+    });
+  await page.getByRole("switch", { name: "Sample this connection" }).click();
+  await expect.poll(() => sent.at(-1)).toEqual({ action: "sampling", body: { on: false } });
+  await expect(page.getByRole("button", { name: "Take samples" })).toBeDisabled();
+  await page.getByRole("button", { name: "Check structure" }).click();
+  await expect(page.getByText("No changes since the last check.")).toBeVisible();
+});
+
+test("connection page: a beat is let in to only some tables", async ({ page }) => {
+  const sent = await mockConnection(page);
+  await page.goto("/settings/connection?name=hall");
+  await expect(page.getByText("Everything usable on it · reads members, votes")).toBeVisible();
+  await page.getByRole("combobox", { name: "Let a beat use it" }).click();
+  await page.getByRole("option", { name: "Transit" }).click();
+  await page.getByRole("radio", { name: "Only some tables" }).click();
+  await expect(page.getByRole("button", { name: "Attach" })).toBeDisabled();
+  await page.getByRole("checkbox", { name: "votes" }).click();
+  await page.getByRole("button", { name: "Attach" }).click();
+  await expect
+    .poll(() => sent.at(-1))
+    .toEqual({
+      action: "attach",
+      body: { beat: "transit", tables: ["votes"] },
+    });
+  await expect(page.getByText("Chose votes · reads votes")).toBeVisible();
+  await shoot(page, "connection-page-beats");
+});
+
+test("connection page: none chosen, and one that isn't there", async ({ page }) => {
+  await mockConnection(page, { missing: true });
+  await page.goto("/settings/connection");
+  await expect(page.getByText("No connection chosen.")).toBeVisible();
+  await page.goto("/settings/connection?name=hall");
+  await expect(page.getByText("no connection hall")).toBeVisible();
+});
