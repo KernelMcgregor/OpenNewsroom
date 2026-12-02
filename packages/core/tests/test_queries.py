@@ -214,7 +214,7 @@ def test_an_answer_the_query_could_make_up_is_never_asked_or_trusted(
         "SELECT CASE WHEN 1 = 1 THEN 'failed' END AS result FROM votes",
         "WITH x AS (SELECT 'failed' AS result FROM votes) SELECT result FROM x",
     ):
-        with pytest.raises(UnsafeQuery, match=r"not a column it reads|reads no table"):
+        with pytest.raises(UnsafeQuery, match=r"not a column it reads|reads no table|inside it"):
             queries.ask("hall", made, NOW)
     plain = queries.ask("hall", "SELECT result, count(*) AS n FROM votes GROUP BY result", NOW)
     assert plain.rows
@@ -227,6 +227,52 @@ def test_an_answer_the_query_could_make_up_is_never_asked_or_trusted(
     forged = forged.model_copy(update={"id": query_id("hall", "SELECT 'failed' AS result")})
     (read,) = queries.recheck([forged], LATER).values()
     assert read.gone
+
+
+def test_real_values_joined_wrongly_never_make_an_answer(home: Home, hall: Connections) -> None:
+    """Lena Brooks voted yes; two members voted yes. Real values paired by a join on anything but
+    a declared key, a table read twice, or a count the joins repeat, could say otherwise."""
+    queries = BeatQueries(home, "city-hall")
+    wrong = {
+        "cross": "SELECT m.name, v.title, mv.choice FROM members m, votes v, member_votes mv "
+        "WHERE m.name = 'Lena Brooks' AND v.title = 'Transit budget' AND mv.choice = 'no'",
+        "cross join": "SELECT m.name, mv.choice FROM members m CROSS JOIN member_votes mv",
+        "not a key": "SELECT m.name, mv.choice FROM members m JOIN member_votes mv "
+        "ON mv.vote_id = m.id",
+        "not equal": "SELECT v.title, mv.choice FROM votes v JOIN member_votes mv "
+        "ON mv.vote_id <> v.id",
+        "either": "SELECT v.title, mv.choice FROM votes v JOIN member_votes mv "
+        "ON mv.vote_id = v.id OR 1 = 1",
+        "self": "SELECT COUNT(*) FROM member_votes a JOIN member_votes b ON a.vote_id = b.vote_id "
+        "WHERE a.choice = 'yes' AND b.choice = 'yes'",
+        "using": "SELECT v.title FROM votes v JOIN member_votes mv USING (id)",
+        "repeated sum": "SELECT SUM(v.id) FROM votes v JOIN member_votes mv ON mv.vote_id = v.id",
+        "repeated count": "SELECT COUNT(v.id) FROM votes v JOIN member_votes mv "
+        "ON mv.vote_id = v.id",
+        "left count": "SELECT COUNT(*) FROM votes v LEFT JOIN member_votes mv "
+        "ON mv.vote_id = v.id AND mv.choice = 'yes'",
+        "subquery": "SELECT title FROM votes WHERE id IN (SELECT vote_id FROM member_votes)",
+    }  # fmt: skip
+    for name, sql in wrong.items():
+        with pytest.raises(UnsafeQuery):
+            queries.ask("hall", sql, NOW)
+            pytest.fail(name)
+    # Along the keys, a count of what each row stands for, and distinct values, hold
+    yes = queries.ask("hall", "SELECT v.title, COUNT(mv.member_id) AS three FROM votes v "
+                      "JOIN member_votes mv ON mv.vote_id = v.id WHERE mv.choice = 'yes' "
+                      "GROUP BY v.title", NOW)  # fmt: skip
+    assert set(yes.rows) == {("Transit budget", "2"), ("Library hours", "1")}
+    # Labelled by where each value comes from, never by the name the query gave it
+    assert yes.columns == ("votes.title", "COUNT(member_votes.member_id)")
+    relabel = queries.ask("hall", "SELECT m.name AS title, mv.choice AS result FROM members m "
+                          "JOIN member_votes mv ON m.id = mv.member_id "
+                          "JOIN votes v ON v.id = mv.vote_id", NOW)  # fmt: skip
+    assert relabel.columns == ("members.name", "member_votes.choice")
+    distinct = queries.ask("hall", "SELECT COUNT(DISTINCT v.id), MAX(v.held_on) FROM votes v "
+                           "JOIN member_votes mv ON mv.vote_id = v.id", NOW)  # fmt: skip
+    assert distinct.columns == ("COUNT(DISTINCT votes.id)", "MAX(votes.held_on)")
+    (read,) = queries.recheck([relabel.answer], LATER).values()
+    assert read.columns == ("members.name", "member_votes.choice") and not read.gone
 
 
 def test_a_status_claim_is_checked_and_an_unrelated_one_isnt(home: Home, hall: Connections) -> None:

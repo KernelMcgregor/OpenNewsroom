@@ -601,6 +601,32 @@ def test_a_claim_the_database_settles_cites_its_answer(home) -> None:  # type: i
     assert len(asked) == 3 and again.claims[0].via == ("ev_1", answer.id)  # asked once
 
 
+def test_a_storys_database_checks_are_capped_counting_only_claims_it_asked(home) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_agents.db_check import DbCheck
+    from newsroom_agents.writer import Brief, Draft, DraftClaim
+    from newsroom_core.pipeline import MAX_DATA_CHECKS
+
+    engine, _ = home
+    model = ScriptedModel({})
+    pipeline = Pipeline.open(load_beat(CITY_HALL), engine, model, model)
+    asked: list[str] = []
+
+    def database(claim: str, now: datetime) -> DbCheck | None:
+        asked.append(claim)
+        return DbCheck("not_enough_info", None) if claim[0].isdigit() else None
+
+    pipeline.database = database
+    opinions = [DraftClaim(f"opinion {i}", ("ev_1",)) for i in range(MAX_DATA_CHECKS)]
+    figures = [DraftClaim(f"{i} votes", ("ev_1",)) for i in range(MAX_DATA_CHECKS + 2)]
+    draft = Draft("h", "", "b", (*opinions, *figures))
+    brief = Brief("city-hall", "brief", "x", [], [], [], "")
+    pipeline._against_data("st_x", NOW, brief, draft, {})
+    # Claims with nothing to ask don't use up the cap; the ones over it are said, not asked
+    assert asked == [c.text for c in [*opinions, *figures[:MAX_DATA_CHECKS]]]
+    skipped = [e for e in pipeline.events.history("st_x") if e.status == "not_checked_against_data"]
+    assert len(skipped) == 2
+
+
 def test_a_claim_the_database_contradicted_never_passes_on_other_sources() -> None:
     from newsroom_agents.db_check import DbCheck
     from newsroom_agents.verifier import ClaimCheck, Verification

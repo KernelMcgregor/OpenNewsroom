@@ -23,9 +23,16 @@ from newsroom_agents.models import Model
 from newsroom_agents.prompts import load_prompt
 from newsroom_agents.verifier import Answer
 from newsroom_connectors.dictionary import column_of, table_of
-from newsroom_connectors.sql.checker import CheckedQuery, UnsafeQuery, check_query, made_up
+from newsroom_connectors.sql.checker import (
+    CheckedQuery,
+    Key,
+    UnsafeQuery,
+    answer_labels,
+    check_query,
+    made_up,
+)
 from newsroom_connectors.sql.context import schema_context
-from newsroom_connectors.sql.introspect import fingerprint
+from newsroom_connectors.sql.introspect import fingerprint, table_name
 from newsroom_connectors.sql.runners import QueryFailed, QueryResult
 from newsroom_core.connections import ConnectionProblem, Connections
 from newsroom_core.home import Home
@@ -63,7 +70,7 @@ class BeatQueries:
         can't be asked: the checker refused it, the database failed, or the beat can't use the
         connection."""
         checked = self._checked(connection, sql)
-        if problems := made_up(checked.sql, self._connections.get(connection).kind):
+        if problems := made_up(checked.sql, checked.dialect, self._keys(connection)):
             raise UnsafeQuery(problems)  # never asked: its answer could be made up
         checked, result, structure = self._run(connection, sql, params)
         qid = query_id(connection, checked.sql, params)
@@ -72,7 +79,8 @@ class BeatQueries:
         answer = QueryAnswer(id=qid, connection=connection, sql=checked.sql, params=list(params),
                              rows_hash=result.rows_hash, structure=structure, ran=now,
                              reads=list(checked.reads))  # fmt: skip
-        return Asked(answer, result.columns, rows, result.truncated)
+        labels = answer_labels(checked.sql, checked.dialect, self._keys(connection))
+        return Asked(answer, labels, rows, result.truncated)
 
     def recheck(self, answers: Iterable[QueryAnswer], now: datetime) -> dict[str, Answer]:
         """Each answer read again now, for the verifier (ADR 0071)."""
@@ -86,7 +94,8 @@ class BeatQueries:
                 # What the story lists isn't the question its id names: it was changed since.
                 # Found before it runs, so an edited query never runs at all.
                 return Answer(answer.id, (), (), gone="its query isn't the one its id names")
-            if made_up(checked.sql, self._connections.get(answer.connection).kind):
+            keys = self._keys(answer.connection)
+            if made_up(checked.sql, checked.dialect, keys):
                 return Answer(answer.id, (), (), gone="its answer could say what the tables "
                               "don't hold")  # fmt: skip
             result = self._connections.beat_runner(self._beat, answer.connection).run(
@@ -109,8 +118,24 @@ class BeatQueries:
         if result.truncated:
             review.append(f"it was cut at {len(rows)} rows: a claim about all of them can't "
                           "rest on it alone")  # fmt: skip
-        return Answer(answer.id, result.columns, rows, changed=result.rows_hash != answer.rows_hash,
+        labels = answer_labels(checked.sql, checked.dialect, keys)
+        return Answer(answer.id, labels, rows, changed=result.rows_hash != answer.rows_hash,
                       review=tuple(review), rows_hash=result.rows_hash)  # fmt: skip
+
+    def _keys(self, connection: str) -> list[Key]:
+        """The connection's declared foreign keys, the only joins an answer may make."""
+        schema = self._connections.schema(connection)
+        if schema is None:
+            return []
+        fold = self._connections.get(connection).kind == "sqlite"
+
+        def named(name: str) -> str:
+            return name.lower() if fold else name
+
+        return [(named(table_name(t)), tuple(fk.columns),
+                 named(f"{fk.schema_}.{fk.table}" if fk.schema_ else fk.table),
+                 tuple(fk.references))
+                for t in schema.tables for fk in t.foreign_keys]  # fmt: skip
 
     def _checked(self, connection: str, sql: str) -> CheckedQuery:
         """The query as the checker writes it for the beat, without running it."""

@@ -349,6 +349,10 @@ def _identifier(part: exp.Identifier, dialect: Dialect) -> str:
     return part.name if part.quoted and dialect == "postgres" else part.name.lower()
 
 
+def _fold(name: str, dialect: Dialect) -> str:
+    return name.lower() if dialect == "sqlite" else name
+
+
 def first_line(exc: Exception, limit: int = 300) -> str:
     """An error's first line, for a message the agent or the owner reads."""
     text = str(exc).strip()
@@ -358,30 +362,157 @@ def first_line(exc: Exception, limit: int = 300) -> str:
 _AGGREGATES = (exp.Count, exp.Sum, exp.Avg, exp.Min, exp.Max)
 
 
-def made_up(sql: str, dialect: Dialect) -> list[str]:
-    """Why a query's answer would say anything but what its tables hold (ADR 0071): every value
-    it returns must be a column it reads, or a count, sum, average, min or max of one, and it
-    must read a table. A literal, a CASE, a REPLACE or a concatenation in what it returns could
-    make up a fact the database never held, then read as the owner's data. Empty when it's
-    plain; it's checked as the checker wrote it out."""
+# A declared foreign key: (table, its columns, the table they reference, the columns there),
+# tables named as `_qualified` names them
+Key = tuple[str, tuple[str, ...], str, tuple[str, ...]]
+
+
+def made_up(sql: str, dialect: Dialect, keys: Sequence[Key]) -> list[str]:
+    """Why a query's answer could say anything but what its tables hold (ADR 0071). Empty when
+    it's plain; it's checked as the checker wrote it out. A plain answer:
+    - returns only columns it reads, or a count, sum, average, min or max of one: a literal, a
+      CASE or a REPLACE could make up a fact the database never held;
+    - is one SELECT (no subquery, WITH or UNION) reading each table once;
+    - joins only along a declared foreign key, by equality: a cross join or a join on anything
+      else pairs real values that were never related ("Brooks" with "no");
+    - joins to more rows (a table that references one already read) only from a table whose
+      rows aren't already repeated, so no row is paired with another it isn't related to;
+    - sums, averages or counts a column only of the table each row stands for, since a join
+      repeats the others' rows (min, max and a count of distinct values hold either way)."""
+    return _shape(sql, dialect, keys)[0]
+
+
+def answer_labels(sql: str, dialect: Dialect, keys: Sequence[Key]) -> tuple[str, ...]:
+    """What each value a plain answer returns is, from the query itself: `table.column`, or
+    `COUNT(table.column)`, never a name it gave it (`AS result`), so a value is never shown to
+    the judge under a label that isn't its own."""
+    return _shape(sql, dialect, keys)[1]
+
+
+def _shape(sql: str, dialect: Dialect, keys: Sequence[Key]) -> tuple[list[str], tuple[str, ...]]:
     try:
         root = sqlglot.parse_one(sql, read=dialect)
     except SqlglotError as exc:
-        return [f"it can't be read: {first_line(exc)}"]
-    problems = []
-    if not any(True for _ in root.find_all(exp.Table)):
-        problems.append("it reads no table: an answer's values come from the database")
-    for select in root.find_all(exp.Select):
-        for output in select.expressions:
-            value = output.this if isinstance(output, exp.Alias) else output
-            if isinstance(value, exp.Column):
+        return [f"it can't be read: {first_line(exc)}"], ()
+    if not isinstance(root, exp.Select):
+        return ["it isn't one SELECT: an answer is one plain SELECT, with no UNION"], ()
+    if any(s is not root for s in root.find_all(exp.Select)) or root.find(exp.CTE):
+        return ["it has a query inside it: an answer is one plain SELECT, with no WITH or "
+                "subquery"], ()  # fmt: skip
+    tables = [t for t in root.find_all(exp.Table)]
+    if not tables:
+        return ["it reads no table: an answer's values come from the database"], ()
+    names: dict[str, str] = {}  # alias (or name) -> the table
+    for table in tables:
+        alias = table.args.get("alias")
+        said = alias.this if isinstance(alias, exp.TableAlias) else table.this
+        named = _identifier(said, dialect) if isinstance(said, exp.Identifier) else table.name
+        if named in names or _qualified(table, dialect) in names.values():
+            return [f"it reads {_qualified(table, dialect)} twice: read each table once"], ()
+        names[named] = _qualified(table, dialect)
+    only = next(iter(names.values())) if len(names) == 1 else None
+
+    def source(column: exp.Column) -> str | None:
+        said = column.args.get("table")
+        if isinstance(said, exp.Identifier):
+            return names.get(_identifier(said, dialect))
+        return only
+
+    problems, grain, left = _joins(root, dialect, keys, source)
+    labels = []
+    for output in root.expressions:
+        value = output.this if isinstance(output, exp.Alias) else output
+        if isinstance(value, exp.Column):
+            if (origin := source(value)) is None:
+                problems.append(f"say which table {value.name} is from (table.{value.name})")
                 continue
-            if isinstance(value, _AGGREGATES):
-                inner = value.this.this if isinstance(value.this, exp.Distinct) else value.this
-                inner = inner.expressions[0] if isinstance(inner, exp.Distinct) else inner
-                if isinstance(inner, exp.Column | exp.Star):
+            labels.append(f"{origin}.{value.name}")
+            continue
+        if isinstance(value, _AGGREGATES):
+            distinct = isinstance(value.this, exp.Distinct)
+            inner = value.this.expressions[0] if distinct and value.this.expressions else value.this
+            func = type(value).__name__.upper()
+            if isinstance(inner, exp.Star) and isinstance(value, exp.Count) and not distinct:
+                if left:
+                    problems.append("COUNT(*) with a LEFT JOIN counts rows with nothing joined: "
+                                    "count a column of what you're counting")  # fmt: skip
+                labels.append("COUNT(*)")
+                continue
+            if isinstance(inner, exp.Column):
+                if (origin := source(inner)) is None:
+                    problems.append(f"say which table {inner.name} is from (table.{inner.name})")
                     continue
-            problems.append(f"it returns {output.sql(dialect=dialect)[:60]}, not a column it "
-                            "reads: return the columns themselves (or a count, sum, average, "
-                            "min or max of one)")  # fmt: skip
-    return list(dict.fromkeys(problems))
+                repeats = not distinct and not isinstance(value, exp.Min | exp.Max)
+                if repeats and origin != grain:
+                    problems.append(f"{output.sql(dialect=dialect)[:60]} counts {origin} rows the "
+                                    f"joins repeat: use COUNT(DISTINCT ...), or {func} a column "
+                                    f"of {grain}")  # fmt: skip
+                labels.append(f"{func}({'DISTINCT ' if distinct else ''}{origin}.{inner.name})")
+                continue
+        problems.append(f"it returns {output.sql(dialect=dialect)[:60]}, not a column it reads: "
+                        "return the columns themselves (or a count, sum, average, min or max "
+                        "of one)")  # fmt: skip
+    return list(dict.fromkeys(problems)), tuple(labels)
+
+
+def _joins(
+    root: exp.Select,
+    dialect: Dialect,
+    keys: Sequence[Key],
+    source: Any,
+) -> tuple[list[str], str, bool]:
+    """Problems with how it joins, the table each row stands for, and whether any join is LEFT."""
+    first = root.args.get("from_")
+    start = first.this if isinstance(first, exp.From) else None
+    if not isinstance(start, exp.Table):
+        return ["it reads from something other than a table"], "", False
+    read = [_qualified(start, dialect)]
+    grain, left = read[0], False
+    problems = []
+    for join in root.args.get("joins") or []:
+        table = join.this
+        if not isinstance(table, exp.Table):
+            return ["it joins something other than a table"], grain, left
+        new = _qualified(table, dialect)
+        on = join.args.get("on")
+        if join.kind not in ("", "INNER", "OUTER") or join.side not in ("", "LEFT") or join.method:
+            problems.append(f"{new} is joined by {join.sql(dialect=dialect)[:40]}: join with "
+                            "JOIN or LEFT JOIN ... ON a listed join")  # fmt: skip
+        elif on is None or join.args.get("using"):
+            problems.append(f"{new} isn't joined ON a listed join: join each table ON one")
+        else:
+            pairs = set()
+            for part in on.flatten() if isinstance(on, exp.And) else [on]:
+                if isinstance(part, exp.EQ) and all(
+                    isinstance(x, exp.Column) for x in part.args.values()
+                ):
+                    a, b = [
+                        (source(x), _fold(x.name, dialect)) for x in (part.this, part.expression)
+                    ]
+                    pairs |= {(a, b), (b, a)}
+            found = None
+            for child, columns, parent, references in keys:
+                if child == parent or new not in (child, parent):
+                    continue
+                if {child, parent} - {new} - set(read):
+                    continue  # the other end isn't read before it
+                on_key = zip(columns, references, strict=True)
+                ends = [
+                    ((child, _fold(c, dialect)), (parent, _fold(r, dialect))) for c, r in on_key
+                ]
+                if ends and all(end in pairs for end in ends):
+                    found = (child, parent)
+                    break
+            if found is None:
+                problems.append(f"{new} isn't joined along a listed join (its key columns "
+                                "equal): a join on anything else pairs rows that aren't "
+                                "related")  # fmt: skip
+            elif found[0] == new:  # more rows: each row of the table it hangs off, repeated
+                if found[1] != grain:
+                    problems.append(f"{new} joins more rows to {found[1]}, whose rows the "
+                                    "joins already repeat: that pairs rows that aren't "
+                                    "related")  # fmt: skip
+                grain = new
+            left = left or join.side == "LEFT"
+        read.append(new)
+    return problems, grain, left

@@ -881,7 +881,8 @@ class Pipeline:
         answers = {a.id: a for a in brief.answers}
         claims = []
         for claim in draft.claims:
-            if claim.text not in checked and len(checked) >= MAX_DATA_CHECKS:
+            asked = sum(r is not None for r in checked.values())  # a claim not routed costs nothing
+            if claim.text not in checked and asked >= MAX_DATA_CHECKS:
                 checked[claim.text] = None  # a story's checks are capped: the rest is said
                 over = f"over {MAX_DATA_CHECKS} checks for one story"
                 self.events.record(story_id, "not_checked_against_data", now, claim=claim.text,
