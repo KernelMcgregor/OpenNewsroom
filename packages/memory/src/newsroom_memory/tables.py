@@ -254,6 +254,17 @@ connection_policies = Table(
     Column("updated", DateTime(timezone=True), nullable=False),
 )
 
+# The latest samples of each connection's usable columns (ADR 0069): database_samples.schema.json.
+# The newest only, never history: samples are the owner's values, so no more are kept than are
+# used. A column switched off since has its samples dropped.
+connection_samples = Table(
+    "connection_samples",
+    metadata,
+    Column("connection", String, primary_key=True),
+    Column("taken", DateTime(timezone=True), nullable=False),
+    Column("samples", JSON, nullable=False),
+)
+
 # Beat probe sessions (docs/beat-probe.md, ADR 0035): the profile being built and the questions
 # asked, until the owner confirms it and it becomes a beat.
 probe_sessions = Table(

@@ -398,3 +398,68 @@ def test_a_waiting_name_since_dropped_can_still_be_cleared(
     hall.read_schema("hall", NOW)
     hall.exclude_table("hall", "wards", NOW)  # still allowed: it's a kept name
     assert hall.usage("hall").policy.pending == frozenset()
+
+
+def test_samples_are_taken_only_from_whats_usable_and_dropped_when_hidden(
+    hall: Connections,
+) -> None:
+    with pytest.raises(ConnectionProblem, match="sampling is off"):
+        hall.take_samples("hall", NOW)
+    assert hall.samples("hall") is None
+    hall.set_sampling("hall", True, NOW)
+    hall.switch_column("hall", "members.email", False, NOW)
+    taken = hall.take_samples("hall", NOW)
+    names = {(c.table, c.column) for c in taken.columns}
+    assert ("members", "name") in names and ("members", "email") not in names
+    kept = hall.samples("hall")
+    assert kept is not None and kept[0] == NOW and kept[1] == taken
+    # Hidden later: its samples are dropped, not just left unshown
+    hall.exclude_table("hall", "votes", NOW)
+    stored = hall._samples.get("hall")
+    assert stored is not None
+    assert not any(c["table"] == "votes" for c in stored.samples["columns"])
+    hall.set_sampling("hall", False, NOW)  # off: nothing is read, nothing kept
+    assert hall.samples("hall") is None
+
+
+def test_nothing_usable_means_nothing_to_sample(hall: Connections) -> None:
+    hall.set_sampling("hall", True, NOW)
+    for table in ("members", "votes", "member_votes"):
+        hall.exclude_table("hall", table, NOW)
+    with pytest.raises(ConnectionProblem, match="nothing is usable"):
+        hall.take_samples("hall", NOW)
+
+
+def test_removing_a_connection_forgets_its_samples(hall: Connections) -> None:
+    hall.set_sampling("hall", True, NOW)
+    hall.take_samples("hall", NOW)
+    hall.remove("hall")
+    assert hall._samples.get("hall") is None
+
+
+def test_a_column_switched_off_or_gone_loses_its_samples(hall: Connections, tmp_path: Path) -> None:
+    hall.set_sampling("hall", True, NOW)
+    hall.take_samples("hall", NOW)
+    hall.switch_column("hall", "members.email", False, NOW)
+    stored = hall._samples.get("hall")
+    assert stored is not None
+    assert not any(c["column"] == "email" for c in stored.samples["columns"])
+    with sqlite3.connect(tmp_path / "hall.db") as db:
+        db.execute("ALTER TABLE votes DROP COLUMN result")
+    hall.read_schema("hall", NOW)
+    stored = hall._samples.get("hall")
+    assert stored is not None
+    assert not any((c["table"], c["column"]) == ("votes", "result")
+                   for c in stored.samples["columns"])  # fmt: skip
+
+
+def test_a_database_that_cant_be_reached_keeps_the_last_samples(
+    hall: Connections, tmp_path: Path
+) -> None:
+    hall.set_sampling("hall", True, NOW)
+    first = hall.take_samples("hall", NOW)
+    (tmp_path / "hall.db").rename(tmp_path / "gone.db")
+    with pytest.raises(ConnectionProblem, match="no database file"):
+        hall.take_samples("hall", NOW)
+    kept = hall.samples("hall")
+    assert kept is not None and kept[1] == first

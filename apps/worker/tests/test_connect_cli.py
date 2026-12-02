@@ -162,3 +162,26 @@ def test_the_owners_choices_are_made_and_shown_from_the_cli(
     code, out = run(["connect", "include", "hall", "--all", *home], capsys)
     assert code == 0 and "off:" not in out and "excluded:" not in out
     assert "members: id, name, title, ward, email" in out
+
+
+def test_samples_are_taken_and_shown_from_the_cli(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sql = Path(__file__).parents[3] / "beats" / "examples" / "city-hall" / "data" / "city-hall.sql"
+    db = tmp_path / "hall.db"
+    with sqlite3.connect(db) as conn:
+        conn.executescript(sql.read_text())
+    home = ["--home", str(tmp_path / "home")]
+    run(["connect", "add", "hall", "--sqlite", str(db), *home], capsys)
+    run(["connect", "check", "hall", *home], capsys)
+    code, out = run(["connect", "sample", "hall", *home], capsys)
+    assert code == 1 and "sampling is off" in out
+    assert "not sampled yet" in run(["connect", "sample", "hall", "--show", *home], capsys)[1]
+    run(["connect", "sampling", "hall", "on", *home], capsys)
+    run(["connect", "column", "hall", "members.email", "off", *home], capsys)
+    code, out = run(["connect", "sample", "hall", *home], capsys)
+    assert code == 0 and "members.name: " in out and "Maria Alvarez" in out
+    assert "votes.held_on: " in out and "(2026-11-04 to 2026-11-18)" in out
+    assert "email" not in out and "city.example" not in out
+    code, out = run(["connect", "sample", "hall", "--show", *home], capsys)
+    assert code == 0 and out.startswith("taken ") and "Maria Alvarez" in out

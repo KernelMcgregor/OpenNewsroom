@@ -9,7 +9,12 @@ from typing import Any
 from sqlalchemy import Engine, select, update
 
 from newsroom_memory.ledger import _dialect
-from newsroom_memory.tables import connection_policies, connection_schemas, connections
+from newsroom_memory.tables import (
+    connection_policies,
+    connection_samples,
+    connection_schemas,
+    connections,
+)
 
 
 @dataclass(frozen=True)
@@ -165,4 +170,46 @@ class ConnectionPolicies:
         with self._engine.begin() as conn:
             conn.execute(
                 connection_policies.delete().where(connection_policies.c.connection == connection)
+            )
+
+
+@dataclass(frozen=True)
+class SampleRow:
+    """The latest samples of a connection (ADR 0069): database_samples.schema.json."""
+
+    connection: str
+    taken: datetime
+    samples: dict[str, Any]
+
+
+class ConnectionSamples:
+    """The newest samples only: a new set replaces the old."""
+
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+
+    def get(self, connection: str) -> SampleRow | None:
+        with self._engine.connect() as conn:
+            row = conn.execute(
+                select(connection_samples).where(connection_samples.c.connection == connection)
+            ).first()
+        if row is None:
+            return None
+        taken = row.taken if row.taken.tzinfo else row.taken.replace(tzinfo=UTC)
+        return SampleRow(connection, taken, dict(row.samples))
+
+    def save(self, row: SampleRow) -> None:
+        values: dict[str, Any] = {"taken": row.taken.astimezone(UTC), "samples": row.samples}
+        with self._engine.begin() as conn:
+            conn.execute(
+                _dialect(conn)
+                .insert(connection_samples)
+                .values(connection=row.connection, **values)
+                .on_conflict_do_update(index_elements=["connection"], set_=values)
+            )
+
+    def forget(self, connection: str) -> None:
+        with self._engine.begin() as conn:
+            conn.execute(
+                connection_samples.delete().where(connection_samples.c.connection == connection)
             )

@@ -27,6 +27,7 @@ from newsroom_connectors.sql.runners import (
     SqliteRunner,
     postgres_conninfo,
 )
+from newsroom_connectors.sql.sample import take_samples
 from newsroom_core.home import Home
 from newsroom_core.settings import (
     CONNECTION_NAME,
@@ -42,10 +43,14 @@ from newsroom_memory.connections import (
     ConnectionPolicies,
     ConnectionRecords,
     ConnectionRow,
+    ConnectionSamples,
+    PolicyRow,
+    SampleRow,
     SchemaRead,
     SchemaReads,
 )
 from newsroom_schema.connection import Connection
+from newsroom_schema.database_samples import DatabaseSamples
 from newsroom_schema.database_schema import DatabaseSchema, Table
 
 Runner = SqliteRunner | PostgresRunner
@@ -98,6 +103,7 @@ class Connections:
         self._records = ConnectionRecords(home.engine)
         self._reads = SchemaReads(home.engine)
         self._policies = ConnectionPolicies(home.engine)
+        self._samples = ConnectionSamples(home.engine)
 
     def names(self) -> list[str]:
         return self._records.names()
@@ -152,6 +158,7 @@ class Connections:
             return False
         self._reads.forget(name)  # a name added again is a new database, with no history
         self._policies.forget(name)
+        self._samples.forget(name)
         save_database_secrets(self._home.root, name, {"password": "", "url": ""})
         return True
 
@@ -215,6 +222,7 @@ class Connections:
         if before is None or (keep and before.fingerprint != printed):
             snapshot = schema.model_dump(mode="json", by_alias=True)
             self._reads.add(SchemaRead(name, now, printed, snapshot))
+            self._prune_samples(name)  # a column gone, or waiting for review, has none
         return SchemaReport(schema, printed, changes)
 
     def policy(self, name: str) -> UsagePolicy:
@@ -246,7 +254,7 @@ class Connections:
         if on and self.schema(name) is None:
             raise ConnectionProblem([f"{name}: read its structure first (newsroom connect check)"])
         row = self._policies.get(name)
-        self._policies.save(replace(row, sampling=on, ever_sampled=row.ever_sampled or on), now)
+        self._save_policy(replace(row, sampling=on, ever_sampled=row.ever_sampled or on), now)
         return self.policy(name)
 
     def exclude_table(self, name: str, table: str, now: datetime) -> UsagePolicy:
@@ -260,7 +268,7 @@ class Connections:
         """Every table included and every column switched back on, names waiting for review
         too: the owner's choice for the whole connection. Sampling itself stays as it is."""
         row = self._policies.get(name)
-        self._policies.save(replace(row, excluded_tables=(), off_columns=(), pending=()), now)
+        self._save_policy(replace(row, excluded_tables=(), off_columns=(), pending=()), now)
         return self.policy(name)
 
     def switch_column(self, name: str, column: str, on: bool, now: datetime) -> UsagePolicy:
@@ -274,7 +282,7 @@ class Connections:
         off = set(row.off_columns)
         (off.discard if on else off.add)(column)
         pending = set(row.pending) - {column}  # a choice is a review
-        self._policies.save(replace(row, off_columns=tuple(off), pending=tuple(pending)), now)
+        self._save_policy(replace(row, off_columns=tuple(off), pending=tuple(pending)), now)
         return self.policy(name)
 
     def _choose(self, name: str, table: str, now: datetime, exclude: bool) -> UsagePolicy:
@@ -284,7 +292,7 @@ class Connections:
         excluded = set(row.excluded_tables)
         (excluded.add if exclude else excluded.discard)(table)
         pending = set(row.pending) - {table}
-        self._policies.save(replace(row, excluded_tables=tuple(excluded), pending=tuple(pending)),
+        self._save_policy(replace(row, excluded_tables=tuple(excluded), pending=tuple(pending)),
                             now)  # fmt: skip
         return self.policy(name)
 
@@ -305,7 +313,76 @@ class Connections:
             return  # nothing has been read yet: the owner looks at everything when turning it on
         new = set(changes.added_tables) | set(changes.added_columns)
         if new:
-            self._policies.save(replace(row, pending=tuple(set(row.pending) | new)), now)
+            self._save_policy(replace(row, pending=tuple(set(row.pending) | new)), now)
+
+    def _save_policy(self, row: PolicyRow, now: datetime) -> None:
+        self._policies.save(row, now)
+        self._prune_samples(name=row.connection)
+
+    def take_samples(
+        self, name: str, now: datetime, timeout_seconds: float = DEFAULT_TIMEOUT
+    ) -> DatabaseSamples:
+        """Sample every usable column (ADR 0069): a few distinct values, and min and max for
+        numbers and dates, through the checker and the runner with the owner's policy. Kept as
+        the connection's samples, replacing the last. ConnectionProblem while there's nothing
+        to sample: no structure read, sampling off, or nothing usable."""
+        settings = self.get(name)
+        schema = self.schema(name)
+        if schema is None:
+            raise ConnectionProblem([f"{name}: read its structure first (newsroom connect check)"])
+        policy = self.policy(name)
+        if not policy.sampling:
+            raise ConnectionProblem([f"{name}: sampling is off (newsroom connect sampling "
+                                     f"{name} on)"])  # fmt: skip
+        can = usable(schema, policy, settings.kind)
+        if not any(can.values()):
+            raise ConnectionProblem([f"{name}: nothing is usable: include a table, or switch a "
+                                     "column on"])  # fmt: skip
+        try:
+            taken = take_samples(
+                self._runner(settings, timeout_seconds), schema, can, settings.kind
+            )
+        except QueryFailed as exc:  # unreachable, or changed: the last samples stay as they were
+            raise ConnectionProblem([redact_database(self._home.root, str(exc))]) from exc
+        for column in taken.columns:  # what a database says can hold its password or URL
+            if column.failed:
+                column.failed = redact_database(self._home.root, column.failed)
+        if taken.columns and all(c.failed for c in taken.columns):
+            raise ConnectionProblem([f"{name}: no column could be sampled: "
+                                     f"{taken.columns[0].failed}"])  # fmt: skip
+        self._samples.save(SampleRow(name, now, taken.model_dump(mode="json")))
+        # The owner may have hidden something while it ran: dropped now, never kept.
+        self._prune_samples(name)
+        kept = self.samples(name)
+        return kept[1] if kept else taken.model_copy(update={"columns": []})
+
+    def samples(self, name: str) -> tuple[datetime, DatabaseSamples] | None:
+        """When the connection was last sampled, and its samples of what's usable now."""
+        kept = self._samples.get(name)
+        if kept is None:
+            return None
+        taken = DatabaseSamples.model_validate(kept.samples)
+        return kept.taken, self._usable_only(name, taken)
+
+    def _usable_only(self, name: str, taken: DatabaseSamples) -> DatabaseSamples:
+        schema = self.schema(name)
+        can = usable(schema, self.policy(name), self.get(name).kind) if schema else {}
+        kept = [c for c in taken.columns if c.column in can.get(c.table, ())]
+        return taken.model_copy(update={"columns": kept})
+
+    def _prune_samples(self, name: str) -> None:
+        """Drop the samples of whatever the policy no longer leaves usable: a column switched
+        off, a table excluded, sampling turned off. They're the owner's values, not kept
+        past their use."""
+        kept = self._samples.get(name)
+        if kept is None:
+            return
+        taken = DatabaseSamples.model_validate(kept.samples)
+        left = self._usable_only(name, taken)
+        if not left.columns:
+            self._samples.forget(name)
+        elif len(left.columns) < len(taken.columns):
+            self._samples.save(replace(kept, samples=left.model_dump(mode="json")))
 
     def schema(self, name: str) -> DatabaseSchema | None:
         """The connection's structure as last read, or None if it never was."""

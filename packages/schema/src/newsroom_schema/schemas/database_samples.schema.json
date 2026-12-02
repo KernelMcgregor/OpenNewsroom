@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KernelMcgregor/OpenNewsroom/schemas/database_samples.schema.json",
+  "title": "DatabaseSamples",
+  "description": "Samples of a connection's usable columns (docs/memory.md Part 3, ADR 0069): a few distinct values, and min and max for numbers and dates, so the meaning of a column can be told. Taken only once the owner turns sampling on, and only from columns the usage policy leaves usable.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["fingerprint", "columns"],
+  "properties": {
+    "fingerprint": {"description": "The structure they were taken from", "type": "string"},
+    "columns": {"type": "array", "items": {"$ref": "#/$defs/ColumnSample"}}
+  },
+  "$defs": {
+    "ColumnSample": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["table", "column", "values"],
+      "properties": {
+        "table": {"description": "As the checker reads it: schema.table on Postgres", "type": "string", "minLength": 1},
+        "column": {"type": "string", "minLength": 1},
+        "values": {"description": "A few distinct values that aren't null, as text, each cut to a short length", "type": "array", "items": {"type": "string"}},
+        "more": {"description": "It has more distinct values than these: false tells a short list of codes from free text", "type": "boolean", "default": false},
+        "min": {"description": "Numbers and dates only", "type": ["string", "null"]},
+        "max": {"type": ["string", "null"]},
+        "failed": {"description": "Why it couldn't be sampled, if it couldn't", "type": ["string", "null"]}
+      }
+    }
+  }
+}
