@@ -23,6 +23,7 @@ from sqlglot.optimizer.scope import traverse_scope
 from sqlglot.schema import MappingSchema
 
 Dialect = Literal["sqlite", "postgres"]
+MAX_SCOPE_CHARS = 400  # which rows an answer covers, shown whole to the judge (ADR 0071)
 
 # The most rows a query may return to the agent; the checker asks for one more, so a runner can
 # tell a full answer from a cut one.
@@ -389,6 +390,52 @@ def answer_labels(sql: str, dialect: Dialect, keys: Sequence[Key]) -> tuple[str,
     return _shape(sql, dialect, keys)[1]
 
 
+def answer_scope(sql: str, dialect: Dialect) -> str:
+    """Which rows a plain answer covers, from the query itself, each column named by its table:
+    its filters, the groups it keeps, its order and how many rows it keeps. A count or a list
+    covers only those ("1" on a transit budget vote is the votes Lena Brooks cast, not every
+    vote), so the judge is shown it beside the answer. Empty when it covers every row."""
+    try:
+        root = sqlglot.parse_one(sql, read=dialect)
+    except SqlglotError:
+        return ""
+    if not isinstance(root, exp.Select):
+        return ""
+    names = {}
+    for table in root.find_all(exp.Table):
+        alias = table.args.get("alias")
+        given = alias.this if isinstance(alias, exp.TableAlias) else table.this
+        if isinstance(given, exp.Identifier):
+            names[_identifier(given, dialect)] = _qualified(table, dialect)
+    only = next(iter(names.values())) if len(names) == 1 else "?"
+
+    def said(node: exp.Expression) -> str:
+        def labelled(n: exp.Expression) -> exp.Expression:
+            if isinstance(n, exp.Column):
+                where = n.args.get("table")
+                table = names.get(_identifier(where, dialect), "?") if isinstance(
+                    where, exp.Identifier) else only  # fmt: skip
+                return exp.Var(this=f"{table}.{n.name}")
+            return n
+
+        return node.copy().transform(labelled).sql(dialect=dialect)
+
+    parts = []
+    if isinstance(where := root.args.get("where"), exp.Where):
+        parts.append(f"only rows where {said(where.this)}")
+    if isinstance(having := root.args.get("having"), exp.Having):
+        parts.append(f"only groups where {said(having.this)}")
+    limit = root.args.get("limit")
+    kept = limit.expression if isinstance(limit, exp.Limit) else None
+    order = root.args.get("order")
+    ordered = ", ".join(said(o) for o in order.expressions) if isinstance(order, exp.Order) else ""
+    if isinstance(kept, exp.Literal) and kept.is_int and int(kept.this) <= MAX_ROWS:
+        parts.append(f"at most {kept.this} rows" + (f", ordered by {ordered}" if ordered else ""))
+    if isinstance(offset := root.args.get("offset"), exp.Offset):
+        parts.append(f"skipping the first {said(offset.expression)} rows")
+    return "; ".join(parts)
+
+
 def _shape(sql: str, dialect: Dialect, keys: Sequence[Key]) -> tuple[list[str], tuple[str, ...]]:
     try:
         root = sqlglot.parse_one(sql, read=dialect)
@@ -453,6 +500,8 @@ def _shape(sql: str, dialect: Dialect, keys: Sequence[Key]) -> tuple[list[str], 
                         "return the columns themselves (or a count, sum, average, min or max "
                         "of one)")  # fmt: skip
     problems += _apart(root, dialect, source)
+    if len(answer_scope(sql, dialect)) > MAX_SCOPE_CHARS:
+        problems.append("its filters are too long to show beside its answer: filter on less")
     return list(dict.fromkeys(problems)), tuple(labels)
 
 

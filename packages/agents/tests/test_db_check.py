@@ -22,6 +22,7 @@ class Ran:
     answer: Ref
     columns: tuple[str, ...]
     rows: tuple[tuple[str, ...], ...]
+    scope: str = ""
 
 
 TABLES = '[{"table": "votes", "columns": [{"name": "title"}, {"name": "result"}]}]'
@@ -56,6 +57,16 @@ def test_an_answer_that_supports_the_claim_is_supported() -> None:
     assert got.label == "supported" and got.answer == Ref() and got.tries == ()
     written = next(t for t in model.tasks if t.name == "db.write_sql")
     assert {d.id for d in written.data} == {"claim", "tables"}  # all of it as data
+
+
+def test_the_judge_is_shown_which_rows_an_answer_covers() -> None:
+    """A count of some rows must never read as a count of all of them."""
+    check, model = checker([sql("SELECT title FROM votes")])
+    scope = "only rows where members.name = 'Lena Brooks'; at most 1 rows"
+    check.check(CLAIM, TABLES, "sqlite", lambda q: Ran(Ref(), ("votes.title",), (("T",),), scope))
+    judged = next(t for t in model.tasks if t.name == "judge.claim")
+    about = next(d.text for d in judged.data if d.id.endswith(".about"))
+    assert scope in about
 
 
 def test_a_contradicting_answer_is_contradicted() -> None:

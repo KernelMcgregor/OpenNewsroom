@@ -293,6 +293,27 @@ def test_real_values_joined_wrongly_never_make_an_answer(home: Home, hall: Conne
     assert read.columns == ("members.name", "member_votes.choice") and not read.gone
 
 
+def test_an_answer_says_which_rows_it_covers(home: Home, hall: Connections) -> None:
+    """Filters and a limit the judge can't see would make some rows read as all of them."""
+    queries = BeatQueries(home, "city-hall")
+    brooks = ("SELECT v.title, COUNT(mv.choice) FROM member_votes mv JOIN members m "
+              "ON m.id = mv.member_id JOIN votes v ON v.id = mv.vote_id WHERE v.title = "
+              "'Transit budget' AND m.name = 'Lena Brooks' GROUP BY v.title")  # fmt: skip
+    some = queries.ask("hall", brooks, NOW)
+    assert "votes.title = 'Transit budget'" in some.scope
+    assert "members.name = 'Lena Brooks'" in some.scope
+    first = queries.ask("hall", "SELECT m.name, mv.choice FROM member_votes mv JOIN members m ON "
+                        "m.id = mv.member_id WHERE mv.choice = 'yes' ORDER BY m.name LIMIT 1",
+                        NOW)  # fmt: skip
+    assert "at most 1 rows, ordered by members.name" in first.scope
+    (read,) = queries.recheck([first.answer], LATER).values()
+    assert read.scope == first.scope
+    assert queries.ask("hall", "SELECT v.title FROM votes v", NOW).scope == ""
+    long = " OR ".join(f"v.title = 'Transit budget {i}'" for i in range(20))
+    with pytest.raises(UnsafeQuery, match="too long to show"):
+        queries.ask("hall", f"SELECT v.title FROM votes v WHERE {long}", NOW)
+
+
 def test_a_status_claim_is_checked_and_an_unrelated_one_isnt(home: Home, hall: Connections) -> None:
     from newsroom_core.queries import BeatDatabase
 

@@ -81,13 +81,19 @@ class Answer:
     review: tuple[str, ...] = ()  # why a person must confirm a claim resting on it
     gone: str = ""  # why it can't be read now
     rows_hash: str = ""  # of what it holds now, to keep with the story
+    scope: str = ""  # which rows it covers (its filters, order and limit), for the judge
 
     def record(self) -> Record:
         """The answer as one data row for the checks: each value under its row and column."""
         fields = {f"{n}.{c}" if len(self.rows) > 1 else c: str(v)
                   for n, row in enumerate(self.rows, 1)
                   for c, v in zip(self.columns, row, strict=False)}  # fmt: skip
-        return Record(ANSWER, self.ref, MappingProxyType(fields))
+        return AnswerRecord(ANSWER, self.ref, MappingProxyType(fields), self.scope)
+
+
+@dataclass(frozen=True)
+class AnswerRecord(Record):
+    scope: str = ""  # which rows the answer covers: shown to the judge beside it
 
 
 ANSWER = "database answer"  # a Record's table, for an answer read as a row
@@ -104,6 +110,20 @@ def answer_text(row: Record) -> str:
         key, name = (number, column) if dot and number.isdigit() else ("1", field)
         lines.setdefault(key, []).append(f"{name}: {value}")
     return "\n".join("; ".join(parts) for parts in lines.values())
+
+
+def answer_header(row: Record) -> str:
+    """What a database answer is, for the judge: read now, and which rows it covers, so a count
+    of some rows never reads as a count of all of them."""
+    header = f"{ANSWER} {row.key}, read from the owner's database now"
+    scope = row.scope if isinstance(row, AnswerRecord) else ""
+    return f"{header}; it covers {scope}: nothing outside them" if scope else header
+
+
+def answer_passage(row: Record) -> Passage:
+    """A database answer as the judge reads it: its header, with which rows it covers, kept
+    whole (the checker refuses a query whose scope wouldn't fit), never quotable."""
+    return Passage(row.key, answer_header(row), answer_text(row), None, about_chars=600)
 
 
 ANSWER_NEEDS_HUMAN = "a claim rests on a database answer a person must confirm"
@@ -398,8 +418,7 @@ def _passages(
     for ref in dict.fromkeys(refs):
         row = rows.get(ref)
         if row is not None and row.table == ANSWER:
-            passages.append(Passage(ref, f"{ANSWER} {row.key}, read from the owner's database now",
-                                    answer_text(row), None))  # fmt: skip
+            passages.append(answer_passage(row))
         elif row is not None:
             text = "\n".join(f"{k}: {v}" for k, v in row.fields.items() if v and k != "id")
             passages.append(Passage(ref, f"data row {row.table}/{row.key}", text, None))

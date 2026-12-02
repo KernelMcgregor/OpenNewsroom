@@ -100,6 +100,7 @@ class Passage:
     # The about line can be a span (who posted, when) only when it comes from records we trust:
     # an X post's handle and date from X. Never a feed's own title, and never a data row's id.
     about_quotable: bool = False
+    about_chars: int = 0  # how much of the header to keep, when not MAX_ABOUT_CHARS
 
 
 @dataclass(frozen=True)
@@ -131,7 +132,10 @@ class ClaimJudge:
         keys = [f"p{n}" for n in range(1, len(passages) + 1)]
         blocks = [Untrusted("claim", claim)]
         for key, p in zip(keys, passages, strict=True):
-            blocks += [Untrusted(f"{key}.about", _flat(p.header)), Untrusted(key, p.text)]
+            blocks += [
+                Untrusted(f"{key}.about", _flat(p.header, p.about_chars)),
+                Untrusted(key, p.text),
+            ]
         task = ModelTask(
             name=self._name,
             system=self._with_names(claim, passages),
@@ -149,7 +153,7 @@ class ClaimJudge:
         for key, p in zip(keys, passages, strict=True):
             label: Label = by_key[key]["label"]
             span: str = by_key[key]["span"]
-            text, about = _normal(p.text), _normal(_flat(p.header))
+            text, about = _normal(p.text), _normal(_flat(p.header, p.about_chars))
             in_text = bool(span.strip()) and _normal(span) in text
             in_about = p.about_quotable and bool(span.strip()) and _normal(span) in about
             if label == "contradicts" and not (in_text or in_about):
@@ -213,9 +217,9 @@ class ClaimJudge:
         return set().union(set(), *(_words(form) for form in self._names.forms(entity_id)))
 
 
-def _flat(text: str) -> str:
+def _flat(text: str, chars: int = 0) -> str:
     """One line, no brackets, capped: source metadata can't pose as another block or line."""
-    return " ".join(text.replace("[", " ").replace("]", " ").split())[:MAX_ABOUT_CHARS]
+    return " ".join(text.replace("[", " ").replace("]", " ").split())[: chars or MAX_ABOUT_CHARS]
 
 
 def _quotes(text: str) -> str:

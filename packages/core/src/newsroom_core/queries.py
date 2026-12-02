@@ -28,6 +28,7 @@ from newsroom_connectors.sql.checker import (
     Key,
     UnsafeQuery,
     answer_labels,
+    answer_scope,
     check_query,
     made_up,
 )
@@ -57,6 +58,7 @@ class Asked:
     columns: tuple[str, ...]
     rows: tuple[tuple[str, ...], ...]  # as text, for the writer's brief
     truncated: bool
+    scope: str = ""  # which rows it covers, for the judge
 
 
 class BeatQueries:
@@ -80,7 +82,8 @@ class BeatQueries:
                              rows_hash=result.rows_hash, structure=structure, ran=now,
                              reads=list(checked.reads))  # fmt: skip
         labels = answer_labels(checked.sql, checked.dialect, self._keys(connection))
-        return Asked(answer, labels, rows, result.truncated)
+        return Asked(answer, labels, rows, result.truncated,
+                     answer_scope(checked.sql, checked.dialect))  # fmt: skip
 
     def recheck(self, answers: Iterable[QueryAnswer], now: datetime) -> dict[str, Answer]:
         """Each answer read again now, for the verifier (ADR 0071)."""
@@ -120,7 +123,8 @@ class BeatQueries:
                           "rest on it alone")  # fmt: skip
         labels = answer_labels(checked.sql, checked.dialect, keys)
         return Answer(answer.id, labels, rows, changed=result.rows_hash != answer.rows_hash,
-                      review=tuple(review), rows_hash=result.rows_hash)  # fmt: skip
+                      review=tuple(review), rows_hash=result.rows_hash,
+                      scope=answer_scope(checked.sql, checked.dialect))  # fmt: skip
 
     def _keys(self, connection: str) -> list[Key]:
         """The connection's declared foreign keys, the only joins an answer may make."""

@@ -20,10 +20,10 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
-from newsroom_agents.claim_judge import ClaimJudge, Passage
+from newsroom_agents.claim_judge import ClaimJudge
 from newsroom_agents.models import Model, ModelError, ModelTask, ModelUnavailable, Untrusted
 from newsroom_agents.prompts import Prompt
-from newsroom_agents.verifier import ANSWER, Answer, answer_text
+from newsroom_agents.verifier import Answer, answer_passage
 from newsroom_connectors.sql.checker import UnsafeQuery
 from newsroom_connectors.sql.runners import QueryFailed
 
@@ -57,6 +57,8 @@ class Asked(Protocol):
     def columns(self) -> tuple[str, ...]: ...
     @property
     def rows(self) -> tuple[tuple[str, ...], ...]: ...
+    @property
+    def scope(self) -> str: ...
 
 
 @dataclass(frozen=True)
@@ -139,8 +141,7 @@ class DatabaseChecker:
 
     def _judged(self, claim: str, asked: Asked) -> Label:
         ref = asked.answer.id
-        text = answer_text(Answer(ref, asked.columns, asked.rows).record())
-        passage = Passage(ref, f"{ANSWER} {ref}, read from the owner's database now", text, None)
+        passage = answer_passage(Answer(ref, asked.columns, asked.rows, scope=asked.scope).record())
         try:
             judgement = self._judge.judge(claim, [passage])
         except ModelUnavailable:
