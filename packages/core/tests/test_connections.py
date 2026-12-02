@@ -463,3 +463,17 @@ def test_a_database_that_cant_be_reached_keeps_the_last_samples(
         hall.take_samples("hall", NOW)
     kept = hall.samples("hall")
     assert kept is not None and kept[1] == first
+
+
+def test_a_retyped_column_loses_its_samples(hall: Connections, tmp_path: Path) -> None:
+    """Same name, other meaning: samples of what it was aren't shown as what it is."""
+    hall.set_sampling("hall", True, NOW)
+    hall.take_samples("hall", NOW)
+    with sqlite3.connect(tmp_path / "hall.db") as db:
+        db.executescript("ALTER TABLE members RENAME COLUMN ward TO old_ward;"
+                         "ALTER TABLE members ADD COLUMN ward TEXT;")  # fmt: skip
+    hall.read_schema("hall", NOW)
+    kept = hall.samples("hall")
+    assert kept is not None
+    names = {(c.table, c.column) for c in kept[1].columns}
+    assert ("members", "ward") not in names and ("members", "name") in names

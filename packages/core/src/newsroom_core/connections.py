@@ -222,6 +222,8 @@ class Connections:
         if before is None or (keep and before.fingerprint != printed):
             snapshot = schema.model_dump(mode="json", by_alias=True)
             self._reads.add(SchemaRead(name, now, printed, snapshot))
+            if changes:
+                self._drop_changed_samples(name, changes)
             self._prune_samples(name)  # a column gone, or waiting for review, has none
         return SchemaReport(schema, printed, changes)
 
@@ -369,6 +371,29 @@ class Connections:
         can = usable(schema, self.policy(name), self.get(name).kind) if schema else {}
         kept = [c for c in taken.columns if c.column in can.get(c.table, ())]
         return taken.model_copy(update={"columns": kept})
+
+    def _drop_changed_samples(self, name: str, changes: SchemaChanges) -> None:
+        """A column retyped or changed, or a table whose kind, keys or reads changed, keeps its
+        name but not its meaning: its samples are of what it was, so they go."""
+        kept = self._samples.get(name)
+        if kept is None:
+            return
+        fold = self.get(name).kind == "sqlite"
+
+        def key(text: str) -> str:
+            return text.lower() if fold else text
+
+        columns = {key(c) for c in (*changes.retyped_columns, *changes.changed_columns)}
+        tables = {key(t) for t in changes.changed_tables}
+        taken = DatabaseSamples.model_validate(kept.samples)
+        left = [
+            c
+            for c in taken.columns
+            if c.table not in tables and f"{c.table}.{key(c.column)}" not in columns
+        ]
+        if len(left) < len(taken.columns):
+            update = taken.model_copy(update={"columns": left})
+            self._samples.save(replace(kept, samples=update.model_dump(mode="json")))
 
     def _prune_samples(self, name: str) -> None:
         """Drop the samples of whatever the policy no longer leaves usable: a column switched

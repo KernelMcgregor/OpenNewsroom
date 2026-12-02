@@ -20,7 +20,8 @@ from newsroom_schema.database_schema import DatabaseSchema
 
 VALUES = 5  # distinct values per column
 WIDTH = 80  # characters per value: enough to tell a kind of value, not to copy a record
-# Types whose min and max mean something: numbers, dates and times.
+# Types whose min and max mean something: numbers, dates and times (`int\w*` takes in Postgres
+# `interval` too, whose min and max mean something as well).
 _RANGED = re.compile(
     r"^(int\w*|integer|smallint|bigint|tinyint|mediumint|real|float\w*|double|numeric|decimal"
     r"|date|datetime|time|timestamp\w*)\b",
