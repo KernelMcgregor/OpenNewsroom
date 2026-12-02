@@ -131,3 +131,31 @@ def test_a_cut_answer_needs_a_person_and_a_changed_query_isnt_its_id(
     many = queries.ask("hall", "SELECT name FROM members", NOW).answer
     (cut,) = queries.recheck([many], LATER).values()
     assert any("was cut at" in r for r in cut.review)
+
+
+def test_a_re_read_logs_the_owners_rows_only_when_they_changed(
+    home: Home, hall: Connections, tmp_path: Path
+) -> None:
+    queries = BeatQueries(home, "city-hall")
+    answer = queries.ask("hall", WARD, NOW, (3,)).answer
+    queries.recheck([answer], LATER)
+    queries.recheck([answer], LATER)
+    assert len(QueryLog(home.engine).runs(answer.id)) == 1  # the same rows: no new copy
+    with sqlite3.connect(tmp_path / "hall.db") as db:
+        db.execute("UPDATE members SET name = 'Maria Alvarez-Ruiz' WHERE ward = 3")
+    queries.recheck([answer], LATER)
+    assert len(QueryLog(home.engine).runs(answer.id)) == 2
+
+
+def test_a_re_read_that_fails_unexpectedly_blocks_never_crashes(
+    home: Home, hall: Connections, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    queries = BeatQueries(home, "city-hall")
+    answer = queries.ask("hall", WARD, NOW, (3,)).answer
+
+    def broken(*_: object) -> None:
+        raise RuntimeError("something odd")
+
+    monkeypatch.setattr(queries, "_doubts", broken)
+    (failed,) = queries.recheck([answer], LATER).values()
+    assert failed.gone == "it couldn't be read again (RuntimeError)"

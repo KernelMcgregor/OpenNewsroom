@@ -50,6 +50,13 @@ class QueryLog:
                 )
             )
 
+    def last_hash(self, query: str) -> str | None:
+        """The rows hash of a query's newest logged run, if it has one."""
+        q = (select(query_runs.c.rows_hash).where(query_runs.c.query == query)
+             .order_by(query_runs.c.ran.desc(), query_runs.c.id.desc()).limit(1))  # fmt: skip
+        with self._engine.connect() as conn:
+            return conn.execute(q).scalar()
+
     def runs(self, query: str) -> list[QueryRun]:
         """Every run of a query, oldest first."""
         q = (select(query_runs).where(query_runs.c.query == query)

@@ -84,3 +84,15 @@ def test_the_page_folder_is_the_utc_date(tmp_path: Path) -> None:
         update={"created": datetime(2026, 11, 24, 23, 30, tzinfo=timezone(timedelta(hours=-5)))}
     )
     assert SiteMarkdown(tmp_path).render(late, body).path.startswith("2026/11/25/")
+
+
+def test_a_storys_database_queries_are_never_published(tmp_path: Path) -> None:
+    """What ran (its SQL, its parameters) stays in the owner's own record (ADR 0071)."""
+    query = {"id": "q_0123456789abcdef", "connection": "hall", "params": ["dev@private.example"],
+             "sql": "SELECT name FROM members WHERE email = ?", "rows_hash": "h",
+             "structure": "f", "ran": "2026-11-24T14:00:00Z",
+             "reads": ["members.email"]}  # fmt: skip
+    approved, body = story(status="approved", queries=[query])
+    page = SiteMarkdown(tmp_path).render(approved, body)
+    assert "queries" not in yaml.safe_load(page.text.removeprefix("---\n").split("---\n", 1)[0])
+    assert "SELECT" not in page.text and "private.example" not in page.text

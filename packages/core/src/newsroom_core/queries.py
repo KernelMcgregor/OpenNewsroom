@@ -75,15 +75,23 @@ class BeatQueries:
                 # What the story lists isn't the question its id names: it was changed since.
                 # Found before it runs, so an edited query never runs at all.
                 return Answer(answer.id, (), (), gone="its query isn't the one its id names")
-            checked, result, structure = self._run(answer.connection, answer.sql, params)
+            result = self._connections.beat_runner(self._beat, answer.connection).run(
+                checked, params
+            )
+            schema = self._connections.schema(answer.connection)
+            structure = fingerprint(schema) if schema is not None else ""
+            rows = _text_rows(result.rows)
+            self._keep(answer.id, answer.connection, checked, params, now, result, structure,
+                       rows)  # fmt: skip
+            review = self._doubts(answer.connection, checked, structure, answer.structure)
         except UnsafeQuery as exc:
             why = "; ".join(exc.problems)
             return Answer(answer.id, (), (), gone=f"the owner's choices no longer allow it: {why}")
         except (QueryFailed, ConnectionProblem) as exc:
             return Answer(answer.id, (), (), gone=str(exc).splitlines()[0])
-        rows = _text_rows(result.rows)
-        self._keep(answer.id, answer.connection, checked, params, now, result, structure, rows)
-        review = self._doubts(answer.connection, checked, structure, answer.structure)
+        except Exception as exc:  # whatever it was, a person looks: nothing passes unread
+            return Answer(answer.id, (), (),
+                          gone=f"it couldn't be read again ({type(exc).__name__})")  # fmt: skip
         if result.truncated:
             review.append(f"it was cut at {len(rows)} rows: a claim about all of them can't "
                           "rest on it alone")  # fmt: skip
@@ -142,6 +150,10 @@ class BeatQueries:
         structure: str,
         rows: tuple[tuple[str, ...], ...],
     ) -> None:
+        # A copy of the owner's rows only when they're new: a re-read that found the same rows
+        # adds nothing, so checks and approvals don't grow the log
+        if self._log.last_hash(qid) == result.rows_hash:
+            return
         self._log.add(QueryRun(qid, self._beat, connection, checked.sql, tuple(params), now,
                                result.rows_hash, structure, result.columns, rows,
                                result.truncated, checked.reads))  # fmt: skip
