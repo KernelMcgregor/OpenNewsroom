@@ -252,6 +252,12 @@ def test_real_values_joined_wrongly_never_make_an_answer(home: Home, hall: Conne
         "left count": "SELECT COUNT(*) FROM votes v LEFT JOIN member_votes mv "
         "ON mv.vote_id = v.id AND mv.choice = 'yes'",
         "subquery": "SELECT title FROM votes WHERE id IN (SELECT vote_id FROM member_votes)",
+        "not grouped": "SELECT m.name, COUNT(mv.choice) FROM member_votes mv JOIN members m "
+        "ON m.id = mv.member_id WHERE mv.choice = 'yes'",
+        "grouped on another": "SELECT m.name, v.title, COUNT(mv.choice) FROM member_votes mv "
+        "JOIN members m ON m.id = mv.member_id JOIN votes v ON v.id = mv.vote_id GROUP BY v.title",
+        "two extremes": "SELECT MIN(m.name), MIN(m.ward) FROM members m",
+        "extreme and sum": "SELECT MIN(m.name), SUM(m.ward) FROM members m",
     }  # fmt: skip
     for name, sql in wrong.items():
         with pytest.raises(UnsafeQuery):

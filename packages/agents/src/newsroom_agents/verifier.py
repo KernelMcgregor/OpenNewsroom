@@ -95,11 +95,11 @@ ANSWER = "database answer"  # a Record's table, for an answer read as a row
 
 def answer_text(row: Record) -> str:
     """A database answer for a judge to read: each of its rows on one line ("title: Transit
-    budget; result: passed"), so a span can hold a row's facts together."""
+    budget; result: passed"), so a span can hold a row's facts together. An empty value is
+    said, never dropped: "nothing matched" isn't "not asked"."""
     lines: dict[str, list[str]] = {}
     for field, value in row.fields.items():
-        if not value:
-            continue
+        value = value or "(empty)"
         number, dot, column = field.partition(".")
         key, name = (number, column) if dot and number.isdigit() else ("1", field)
         lines.setdefault(key, []).append(f"{name}: {value}")

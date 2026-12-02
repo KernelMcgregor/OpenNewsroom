@@ -169,4 +169,7 @@ def test_the_judge_reads_each_row_of_an_answer_on_one_line() -> None:
     one = Answer(Q, ("title", "result"), (("Transit budget", "passed"),)).record()
     assert answer_text(one) == "title: Transit budget; result: passed"
     two = Answer(Q, ("title", "result"), (("Transit budget", "passed"), ("Library", ""))).record()
-    assert answer_text(two) == "title: Transit budget; result: passed\ntitle: Library"
+    # An empty value is said: "nothing matched" isn't "not asked"
+    assert (
+        answer_text(two) == "title: Transit budget; result: passed\ntitle: Library; result: (empty)"
+    )
