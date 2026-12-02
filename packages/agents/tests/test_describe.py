@@ -193,7 +193,7 @@ def test_part_of_a_name_is_caught_however_the_values_are_written() -> None:
     samples = DatabaseSamples.model_validate({"fingerprint": "f", "columns": [
         {"table": "officials", "column": "name", "more": False,
          "values": ["Rosalind Achterberg", "Ignatius Moreau"]},
-        {"table": "officials", "column": "surname", "more": False, "values": ["Okafor"]},
+        {"table": "officials", "column": "surname", "more": False, "values": ["Okafor", "Cruz"]},
         {"table": "officials", "column": "city", "more": True, "values": ["Albuquerque, NM"]},
         {"table": "officials", "column": "listed", "more": True, "values": ["Smith, John"]},
     ]})  # fmt: skip

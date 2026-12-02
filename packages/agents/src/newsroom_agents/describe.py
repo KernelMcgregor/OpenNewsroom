@@ -192,16 +192,17 @@ def _values(samples: Any) -> _Guard:
     for sample in samples:
         for value in (*sample.values, sample.min, sample.max):
             text = " ".join((value or "").rstrip("…").split())
-            if len(text) < 5 or _short_number(text):
+            if len(text) < 3 or _short_number(text):
                 continue
             if re.fullmatch(r"[A-Za-z]+", text):
-                if not text.islower():
+                if not text.islower():  # a capitalized word: a short surname ("Cruz") too
                     exact.add(text)
                 continue
-            folded.add(text.casefold())
+            if len(text) >= 5:
+                folded.add(text.casefold())
             for word in re.split(r"[^\w'-]+", text):
                 word = word.strip("'-")
-                if len(word) >= 5 and not word.islower() and not _short_number(word):
+                if len(word) >= 3 and not word.islower() and not _short_number(word):
                     exact.add(word)
     return _Guard(tuple(sorted(folded)), tuple(sorted(exact)))
 
@@ -289,11 +290,9 @@ def _names_a_value(entry: Any, fields: tuple[str, ...], values: _Guard) -> bool:
     )
 
 
-def _text(limit: int) -> dict[str, Any]:
-    # No maxLength: an answer one field too long would lose the whole batch. Code cuts each
-    # field to the contract's length (`limit`, the same as _LIMITS) instead.
-    del limit
-    return {"type": ["string", "null"]}
+# No maxLength: an answer one field too long would lose the whole batch. Code cuts each field
+# to the contract's length (_LIMITS) instead.
+_TEXT: dict[str, Any] = {"type": ["string", "null"]}
 
 
 _SCHEMA: dict[str, Any] = {
@@ -309,9 +308,9 @@ _SCHEMA: dict[str, Any] = {
                 "required": ["name", "description", "kind", "flag", "columns"],
                 "properties": {
                     "name": {"type": "string"},
-                    "description": _text(500),
+                    "description": _TEXT,
                     "kind": {"enum": [*_KINDS, None]},
-                    "flag": _text(300),
+                    "flag": _TEXT,
                     "columns": {
                         "type": "array",
                         "items": {
@@ -320,10 +319,10 @@ _SCHEMA: dict[str, Any] = {
                             "required": ["name", "meaning", "unit", "null_means", "flag"],
                             "properties": {
                                 "name": {"type": "string"},
-                                "meaning": _text(500),
-                                "unit": _text(80),
-                                "null_means": _text(200),
-                                "flag": _text(300),
+                                "meaning": _TEXT,
+                                "unit": _TEXT,
+                                "null_means": _TEXT,
+                                "flag": _TEXT,
                             },
                         },
                     },
