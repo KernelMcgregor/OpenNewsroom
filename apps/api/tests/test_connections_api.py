@@ -139,3 +139,22 @@ def test_a_refusal_never_repeats_the_secret_just_sent(client: TestClient) -> Non
     by_url = {"name": "pg", "kind": "postgres", "secret": "url"}
     refused = post(client, "/api/connections", {"settings": by_url, "secret": f"mysql://{NEVER}"})
     assert refused.status_code == 422 and NEVER not in refused.text
+
+
+def test_a_connection_lists_the_beats_attached_to_it(
+    client: TestClient, home: Home, mma: Path
+) -> None:
+    from datetime import UTC, datetime
+
+    from newsroom_core.connections import Connections
+    from newsroom_memory.beats import BeatRecords, BeatRow
+
+    now = datetime(2026, 12, 2, tzinfo=UTC)
+    post(client, "/api/connections", {"settings": {"name": "mma", "kind": "sqlite",
+                                                   "path": str(mma)}})  # fmt: skip
+    BeatRecords(home.engine).save(BeatRow("cage-notes", {}, {}, [], ""), now)
+    connections = Connections(home)
+    connections.read_schema("mma", now)
+    connections.set_sampling("mma", True, now)
+    connections.attach("mma", "cage-notes", now)
+    assert client.get("/api/connections").json()[0]["beats"] == ["cage-notes"]

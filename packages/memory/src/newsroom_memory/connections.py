@@ -10,6 +10,7 @@ from sqlalchemy import Engine, select, update
 
 from newsroom_memory.ledger import _dialect
 from newsroom_memory.tables import (
+    beat_connections,
     connection_policies,
     connection_samples,
     connection_schemas,
@@ -213,3 +214,72 @@ class ConnectionSamples:
             conn.execute(
                 connection_samples.delete().where(connection_samples.c.connection == connection)
             )
+
+
+@dataclass(frozen=True)
+class AccessRow:
+    """A beat's access to a connection (ADR 0069): its tables, and on Postgres the schemas
+    whose every table it may use; both None means all the connection leaves usable."""
+
+    beat: str
+    connection: str
+    tables: tuple[str, ...] | None = None
+    schemas: tuple[str, ...] | None = None
+
+
+class BeatConnections:
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+
+    def save(self, row: AccessRow, now: datetime) -> None:
+        values: dict[str, Any] = {
+            "tables": None if row.tables is None else sorted(row.tables),
+            "schemas": None if row.schemas is None else sorted(row.schemas),
+            "updated": now.astimezone(UTC),
+        }
+        with self._engine.begin() as conn:
+            conn.execute(
+                _dialect(conn)
+                .insert(beat_connections)
+                .values(beat=row.beat, connection=row.connection, **values)
+                .on_conflict_do_update(index_elements=["beat", "connection"], set_=values)
+            )
+
+    def remove(self, beat: str, connection: str) -> bool:
+        with self._engine.begin() as conn:
+            done = conn.execute(
+                beat_connections.delete().where(
+                    beat_connections.c.beat == beat, beat_connections.c.connection == connection
+                )
+            )
+        return done.rowcount > 0
+
+    def of_beat(self, beat: str) -> list[AccessRow]:
+        return self._rows(beat_connections.c.beat == beat)
+
+    def of_connection(self, connection: str) -> list[AccessRow]:
+        return self._rows(beat_connections.c.connection == connection)
+
+    def forget_connection(self, connection: str) -> None:
+        with self._engine.begin() as conn:
+            conn.execute(
+                beat_connections.delete().where(beat_connections.c.connection == connection)
+            )
+
+    def _rows(self, where: Any) -> list[AccessRow]:
+        query = (
+            select(beat_connections)
+            .where(where)
+            .order_by(beat_connections.c.beat, beat_connections.c.connection)
+        )
+        with self._engine.connect() as conn:
+            rows = conn.execute(query).all()
+        return [
+            AccessRow(
+                r.beat,
+                r.connection,
+                None if r.tables is None else tuple(r.tables),
+                None if r.schemas is None else tuple(r.schemas),
+            )
+            for r in rows
+        ]

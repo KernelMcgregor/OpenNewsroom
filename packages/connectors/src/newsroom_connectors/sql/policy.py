@@ -15,6 +15,7 @@ The choices are kept by name, apart from any read of the schema, so they outlive
 This module only computes; the checker and the SQLite authorizer enforce, never a prompt.
 """
 
+from collections.abc import Collection
 from dataclasses import dataclass, field
 
 from newsroom_connectors.sql.checker import Dialect
@@ -30,15 +31,24 @@ class UsagePolicy:
     pending: frozenset[str] = field(default_factory=frozenset)  # new names awaiting review
 
 
-def usable(schema: DatabaseSchema, policy: UsagePolicy, dialect: Dialect) -> dict[str, list[str]]:
+def usable(
+    schema: DatabaseSchema,
+    policy: UsagePolicy,
+    dialect: Dialect,
+    only: Collection[str] | None = None,
+) -> dict[str, list[str]]:
     """What may be read: each usable table or view, by the name the checker reads it by, with
-    its usable columns. Empty while sampling is off."""
+    its usable columns. Empty while sampling is off. `only` narrows it to a beat's choice of
+    tables, as if the others were excluded: a chosen view over a table not chosen goes too."""
     if not policy.sampling:
         return {}
+    chosen = None if only is None else {_key(name, dialect) for name in only}
     tables = {table_name(t): t for t in schema.tables}
     can: dict[str, list[str]] = {}
     for name, table in tables.items():
         if name in policy.excluded_tables or name in policy.pending:
+            continue
+        if chosen is not None and _key(name, dialect) not in chosen:
             continue
         hidden = policy.off_columns | policy.pending
         columns = [c.name for c in table.columns if f"{name}.{c.name}" not in hidden]

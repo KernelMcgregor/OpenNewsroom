@@ -549,7 +549,7 @@
         "settings": {"$ref": "#/$defs/DatabaseConnectionSettings"},
         "where": {"type": "string", "description": "Plain words: the file, or user@host:port/database, or 'a connection URL'"},
         "secret_saved": {"type": "boolean", "description": "Postgres: a password or URL is there to use, saved or from the environment (never its value; stricter than showing its last four characters)"},
-        "beats": {"type": "array", "items": {"type": "string"}, "description": "The beats that use it (step 3); empty until then"}
+        "beats": {"type": "array", "items": {"type": "string"}, "description": "The beats attached to it (ADR 0069)"}
       }
     },
     "DatabaseCheck": {

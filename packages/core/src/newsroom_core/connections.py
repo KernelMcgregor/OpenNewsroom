@@ -39,7 +39,10 @@ from newsroom_core.settings import (
     save_database_secrets,
     saved_database_secret,
 )
+from newsroom_memory.beats import BeatRecords
 from newsroom_memory.connections import (
+    AccessRow,
+    BeatConnections,
     ConnectionPolicies,
     ConnectionRecords,
     ConnectionRow,
@@ -88,6 +91,19 @@ class Usage:
 
 
 @dataclass(frozen=True)
+class BeatAccess:
+    """A beat's access to a connection (ADR 0069): the tables it chose (None: all the owner's
+    policy leaves usable), and what it can read now, which is never more than the policy."""
+
+    beat: str
+    connection: str
+    tables: tuple[str, ...] | None
+    usable: dict[str, list[str]]
+    schemas: tuple[str, ...] | None = None  # Postgres: every table in these, now and later
+    notes: tuple[str, ...] = ()  # what the choice leaves out, and why
+
+
+@dataclass(frozen=True)
 class SchemaReport:
     """A fresh read of a connection's structure (ADR 0069): what it holds, never a value; its
     fingerprint; and what changed since the read before, None for the first."""
@@ -104,6 +120,7 @@ class Connections:
         self._reads = SchemaReads(home.engine)
         self._policies = ConnectionPolicies(home.engine)
         self._samples = ConnectionSamples(home.engine)
+        self._access = BeatConnections(home.engine)
 
     def names(self) -> list[str]:
         return self._records.names()
@@ -159,6 +176,7 @@ class Connections:
         self._reads.forget(name)  # a name added again is a new database, with no history
         self._policies.forget(name)
         self._samples.forget(name)
+        self._access.forget_connection(name)  # a name added again is used by no beat
         save_database_secrets(self._home.root, name, {"password": "", "url": ""})
         return True
 
@@ -166,7 +184,111 @@ class Connections:
         """The read-only runner for a connection, with its secret."""
         return self._runner(self.get(name), timeout_seconds)
 
-    def _runner(self, settings: Connection, timeout_seconds: float, policy: bool = True) -> Runner:
+    def beat_runner(self, beat: str, name: str, timeout_seconds: float = DEFAULT_TIMEOUT) -> Runner:
+        """The runner a beat's agents use: only for a connection attached to a beat in this
+        newsroom, and only what it chose of what the owner's policy leaves usable. It holds that
+        as of now: get a new one for each piece of work, so a later change of the owner's
+        applies."""
+        found = next((a for a in self._access.of_beat(beat) if a.connection == name), None)
+        if found is None or beat not in self._beats():
+            raise ConnectionProblem([f"{name} isn't attached to {beat} (newsroom connect attach "
+                                     f"{name} {beat})"])  # fmt: skip
+        return self._runner(self.get(name), timeout_seconds, access=found)
+
+    def attach(
+        self,
+        name: str,
+        beat: str,
+        now: datetime,
+        tables: list[str] | None = None,
+        schemas: list[str] | None = None,
+    ) -> BeatAccess:
+        """Let a beat use a connection: all it leaves usable, or only `tables` and the tables of
+        `schemas` (Postgres; a table added to one later follows it). Refused while nothing on
+        it is usable: a beat could do nothing with it."""
+        settings = self.get(name)
+        if beat not in self._beats():
+            raise ConnectionProblem([f"no beat {beat!r} in this newsroom"])
+        schema = self.schema(name)
+        can = self.usage(name).usable
+        if schema is None or not any(can.values()):
+            raise ConnectionProblem([f"{name}: turn on sampling for at least one table to use "
+                                     "this connection"])  # fmt: skip
+        fold = settings.kind == "sqlite"
+        chosen = None if tables is None else tuple(sorted({t.lower() if fold else t
+                                                           for t in tables}))  # fmt: skip
+        spaces = None if schemas is None else tuple(sorted(set(schemas)))
+        problems = []
+        if spaces is not None and fold:
+            problems.append("a SQLite database has no schemas: choose tables")
+        if (chosen, spaces) != (None, None) and not (chosen or spaces):
+            problems.append("choose at least one table")
+        for t in chosen or ():
+            if t not in can:
+                hint = (
+                    (" (name its schema, e.g. myschema." + t + ")")
+                    if not fold and "." not in t
+                    else ""
+                )
+                problems.append(f"{t} isn't usable on {name}: excluded, off, waiting for review, "
+                                f"or not there{hint}")  # fmt: skip
+        known = {t.schema_ for t in schema.tables}
+        if not fold:
+            problems += [f"no schema {s} on {name}" for s in spaces or () if s not in known]
+        if problems:
+            raise ConnectionProblem(problems)
+        row = AccessRow(beat, name, chosen, spaces)
+        narrowed = self._narrowed(row)
+        # A chosen view over a table not chosen would show that table: it's left out, and said.
+        lost = [t for t in chosen or () if t not in narrowed.usable]
+        if lost:
+            raise ConnectionProblem([f"{t} reads tables not chosen for {beat}: choose them too"
+                                     for t in lost])  # fmt: skip
+        if not any(narrowed.usable.values()):
+            raise ConnectionProblem([f"nothing {beat} chose is usable on {name}"])
+        # In a chosen schema but reading outside the choice: left out, and said, never silently.
+        dropped = sorted(
+            table_name(t) for t in schema.tables
+            if t.schema_ in set(spaces or ()) and table_name(t) in can
+            and table_name(t) not in narrowed.usable
+        )  # fmt: skip
+        notes = tuple(f"{t} is left out: it reads tables not chosen for {beat}" for t in dropped)
+        narrowed = replace(narrowed, notes=notes)
+        self._access.save(row, now)
+        return narrowed
+
+    def detach(self, name: str, beat: str) -> bool:
+        return self._access.remove(beat, name)
+
+    def beats(self, name: str) -> list[BeatAccess]:
+        """The beats in this newsroom that use a connection, with what each can read now. A
+        removed beat keeps its rows, to have them back if it comes back, but uses nothing."""
+        here = self._beats()
+        return [self._narrowed(r) for r in self._access.of_connection(name) if r.beat in here]
+
+    def access(self, beat: str) -> list[BeatAccess]:
+        """The connections a beat may use, with what it can read on each now."""
+        if beat not in self._beats():
+            return []
+        return [self._narrowed(row) for row in self._access.of_beat(beat)]
+
+    def _beats(self) -> set[str]:
+        return set(BeatRecords(self._home.engine).slugs())
+
+    def _narrowed(self, row: AccessRow) -> BeatAccess:
+        settings, schema = self.get(row.connection), self.schema(row.connection)
+        if schema is None:
+            return BeatAccess(row.beat, row.connection, row.tables, {}, row.schemas)
+        can = usable(schema, self.policy(row.connection), settings.kind, _only(row, schema))
+        return BeatAccess(row.beat, row.connection, row.tables, can, row.schemas)
+
+    def _runner(
+        self,
+        settings: Connection,
+        timeout_seconds: float,
+        policy: bool = True,
+        access: AccessRow | None = None,
+    ) -> Runner:
         name = settings.name
         # What the owner's policy leaves readable: nothing until sampling is on, nothing until
         # the structure has been read (ADR 0069). Without `policy`, for reading the catalog only.
@@ -174,7 +296,13 @@ class Connections:
         structure = None  # the read `can` comes from: Postgres runs only while it's current
         if policy:
             schema = self.schema(name)
-            can = usable(schema, self.policy(name), settings.kind) if schema is not None else {}
+            if schema is not None:
+                # A beat's choice narrows the policy, never widens it, before the view rule
+                # runs: a chosen view over a table not chosen goes too.
+                only = _only(access, schema) if access is not None else None
+                can = usable(schema, self.policy(name), settings.kind, only)
+            else:
+                can = {}
             structure = fingerprint(schema) if schema is not None else None
         if settings.kind == "sqlite":
             return SqliteRunner(Path(settings.path or ""), timeout_seconds=timeout_seconds,
@@ -434,6 +562,15 @@ class Connections:
             return DatabaseCheck(ok=False, problems=[reason], notes=notes)
         tables = sorted(table_name(t) for t in seen.tables)
         return DatabaseCheck(ok=not problems, problems=problems, tables=tables, notes=notes)
+
+
+def _only(row: AccessRow, schema: DatabaseSchema) -> frozenset[str] | None:
+    """The tables a beat chose, now: its tables, and every table now in its schemas."""
+    if row.tables is None and row.schemas is None:
+        return None
+    spaces = set(row.schemas or ())
+    return frozenset(row.tables or ()) | {table_name(t) for t in schema.tables
+                                          if t.schema_ in spaces}  # fmt: skip
 
 
 def needs_read_only_user(settings: Connection) -> bool:
