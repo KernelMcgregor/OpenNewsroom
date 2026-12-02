@@ -288,6 +288,27 @@ connection_dictionaries = Table(
     Column("updated", DateTime(timezone=True), nullable=False),
 )
 
+# Every run of a database query a story may cite (ADR 0071): what ran, on which connection, what
+# it read and the rows it got, for showing the work and checking again. The story keeps only the
+# answer's id, SQL and hash; the rows, the owner's data, stay here and are never published.
+query_runs = Table(
+    "query_runs",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("query", String, nullable=False, index=True),  # q_<16 hex>
+    Column("beat", String, nullable=False),
+    Column("connection", String, nullable=False),
+    Column("sql", Text, nullable=False),
+    Column("params", JSON, nullable=False),
+    Column("ran", DateTime(timezone=True), nullable=False),
+    Column("rows_hash", String, nullable=False),
+    Column("structure", String, nullable=False),
+    Column("columns", JSON, nullable=False),
+    Column("rows", JSON, nullable=False),
+    Column("truncated", Boolean, nullable=False),
+    Column("reads", JSON, nullable=False),
+)
+
 # Beat probe sessions (docs/beat-probe.md, ADR 0035): the profile being built and the questions
 # asked, until the owner confirms it and it becomes a beat.
 probe_sessions = Table(

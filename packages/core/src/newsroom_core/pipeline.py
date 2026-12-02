@@ -18,7 +18,7 @@ the thread's latest story, whatever the desk called it; the desk can still skip 
 
 import contextlib
 import hashlib
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -41,7 +41,7 @@ from newsroom_agents.research import Researcher, ResearchNotes
 from newsroom_agents.scout import TRUST_ORDER, Candidate
 from newsroom_agents.style import label_for, style_section, voice_fields
 from newsroom_agents.tells import detect
-from newsroom_agents.verifier import Verification, Verifier, count_owners
+from newsroom_agents.verifier import Answer, Verification, Verifier, count_owners
 from newsroom_agents.writer import TARGET_WORDS, Brief, Draft, Writer
 from newsroom_connectors import FactSource, open_fact_source
 from newsroom_core.beatpack import BeatPack
@@ -53,6 +53,7 @@ from newsroom_memory.ledger import LedgerError, StoredStory, StoryLedger
 from newsroom_memory.research import ResearchStore
 from newsroom_schema import Story
 from newsroom_schema.beat import Research as ResearchSettings
+from newsroom_schema.story import QueryAnswer
 
 MAX_REVISIONS = 2
 MAX_PAST_STORIES, MAX_PAST_CLAIMS = 10, 40
@@ -99,6 +100,7 @@ class Pipeline:
         extractor: ClaimExtractor | None = None,
         humanizer: Humanizer | None = None,
         perspectivist: Perspectivist | None = None,
+        answers: Callable[[list[QueryAnswer], datetime], dict[str, Answer]] | None = None,
     ) -> None:
         self.pack, self.facts, self.store, self.ledger = pack, facts, store, ledger
         self.events, self.desk, self.writer, self.verifier = events, desk, writer, verifier
@@ -116,6 +118,8 @@ class Pipeline:
         self.humanizer = humanizer
         # The perspective step, ported from STORM, at research depth Deep (ADR 0060).
         self.perspectivist = perspectivist
+        # Reads the brief's database answers again before each check (ADR 0071)
+        self.answers = answers
 
     @classmethod
     def open(
@@ -526,20 +530,22 @@ class Pipeline:
             draft = self._edited(story_id, now, brief, draft)
         draft = self._humanized(story_id, now, brief, draft)
         by_id = {e.id: e for e in material}
-        verification = self.verifier.verify(draft, by_id, given, past)
+        verification = self.verifier.verify(draft, by_id, given, past, self._answers(brief, now))
         for _ in range(MAX_REVISIONS):
             if verification.outcome != "fixable":
                 break
             log(story_id, "fixable", now, problems=list(verification.problems))
             draft = self.writer.revise(brief, draft, list(verification.problems))
             log(story_id, "revised", now, headline=draft.headline)
-            verification = self.verifier.verify(draft, by_id, given, past)
+            verification = self.verifier.verify(draft, by_id, given, past,
+                                                self._answers(brief, now))  # fmt: skip
         blocked = verification.outcome != "pass"
         if not blocked:
             log(story_id, "verified", now)
 
         story = self._story(story_id, created, candidate, decision.story_type, draft,
-                            verification, by_id, decision.follows, thread)  # fmt: skip
+                            verification, by_id, decision.follows, thread,
+                            brief.answers)  # fmt: skip
         validate_story(story)
         saved = False
         try:
@@ -850,6 +856,16 @@ class Pipeline:
                    for s in runnable}  # fmt: skip
         return coverage, cited, threads
 
+    def _answers(self, brief: Brief, now: datetime) -> dict[str, Answer]:
+        """The brief's database answers read again now; with no way to read them, every one is
+        gone, so nothing resting on one passes unread."""
+        if not brief.answers:
+            return {}
+        if self.answers is None:
+            return {a.id: Answer(a.id, (), (), gone="its database can't be read here")
+                    for a in brief.answers}  # fmt: skip
+        return self.answers(list(brief.answers), now)
+
     def _story(
         self,
         story_id: str,
@@ -861,8 +877,10 @@ class Pipeline:
         evidence: dict[str, StoredEvidence],
         follows: str | None,
         thread: str | None,
+        answers: tuple[QueryAnswer, ...] = (),
     ) -> StoryFile:
         cited = dict.fromkeys(ref for c in draft.claims for ref in c.via if ref in evidence)
+        asked = {r for c in draft.claims for r in c.via if r.startswith("q_")}
         # Evidence a quote comes from is always a listed source, cited by a claim or not, so the
         # reader sees where every quote is from and approval re-checks against the same items.
         for quote in extract_quotes(f"{draft.headline}\n{draft.dek}\n{draft.body}"):
@@ -901,6 +919,9 @@ class Pipeline:
                 "needs_human": list(verification.human_reasons),
             },
         }
+        queries = [a.model_dump(mode="json") for a in answers if a.id in asked]
+        if queries:  # what ran, never the rows (ADR 0071)
+            data["queries"] = queries
         if follows:
             data["related"] = [follows]
         if thread:

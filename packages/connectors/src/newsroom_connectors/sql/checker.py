@@ -109,6 +109,9 @@ class CheckedQuery:
     sql: str  # as it will run: in the dialect, with its row limit
     tables: frozenset[str]  # the tables it reads, schema.table when named so, CTEs left out
     dialect: Dialect
+    # With a usage policy: every column it reads, "table.column" as the catalog names them in
+    # the policy (lower case on SQLite), so a claim can be held to each one's meaning (ADR 0071)
+    reads: tuple[str, ...] = ()
 
 
 def check_query(
@@ -183,8 +186,9 @@ def _checked(
     if problems:
         raise UnsafeQuery(list(dict.fromkeys(problems)))
     tables = _tables(root, dialect)
+    reads: tuple[str, ...] = ()
     if readable is not None:
-        root = _within(root, tables, dialect, readable)
+        root, reads = _within(root, tables, dialect, readable)
     limited = _limited(root, limit + 1)
     # Written out from the checked tree, never the text as given, and without comments: what
     # runs is exactly what was checked. Read back, it must be that same one query.
@@ -195,7 +199,7 @@ def _checked(
         again = []
     if len(again) != 1 or again[0].sql(dialect=dialect, comments=False) != out:
         raise UnsafeQuery(["the query doesn't read back as itself once written out"])
-    return CheckedQuery(out, tables, dialect)
+    return CheckedQuery(out, tables, dialect, reads)
 
 
 def _limited(root: exp.Query, cap: int) -> exp.Query:
@@ -212,7 +216,7 @@ def _limited(root: exp.Query, cap: int) -> exp.Query:
 
 def _within(
     root: exp.Query, tables: frozenset[str], dialect: Dialect, readable: Mapping[str, Sequence[str]]
-) -> exp.Query:
+) -> tuple[exp.Query, tuple[str, ...]]:
     """The query, with every column it reads resolved to its table, if it reads only what the
     owner's usage policy allows; UnsafeQuery otherwise. Each column is resolved against the
     readable columns alone, so a hidden one can't be named, and `*` stands for those only."""
@@ -282,6 +286,7 @@ def _within(
         return name.lower() if fold else name
 
     allowed = {(t, key(c)) for t, cs in readable.items() for c in cs}
+    reads: set[str] = set()
     for scope in traverse_scope(qualified):
         for column in scope.columns:
             source = scope.sources.get(column.table)
@@ -289,7 +294,8 @@ def _within(
                 name = _qualified(source, dialect)
                 if (name, key(column.name)) not in allowed:
                     raise UnsafeQuery([f"{name}.{column.name} can't be read"])
-    return qualified
+                reads.add(f"{name}.{key(column.name)}")
+    return qualified, tuple(sorted(reads))
 
 
 def _output_alias(column: exp.Column) -> bool:

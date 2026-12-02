@@ -116,6 +116,13 @@
         "$ref": "#/$defs/Claim"
       }
     },
+    "queries": {
+      "description": "The database answers its claims cite (q_ ids, ADR 0071): what ran, on which connection, and a hash of the rows it read. Never the rows: they are the owner's data, kept in the newsroom's query log, and the verifier reads them again before it publishes.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/QueryAnswer"
+      }
+    },
     "channels": {
       "description": "Per-publisher state, keyed by publisher name.",
       "type": "object",
@@ -131,6 +138,22 @@
     }
   },
   "$defs": {
+    "QueryAnswer": {
+      "description": "A database answer a claim cites (ADR 0071). Its id is a hash of the connection, the SQL as checked and its parameters, so the same question is the same id.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "connection", "sql", "params", "rows_hash", "structure", "ran", "reads"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^q_[0-9a-f]{16}$"},
+        "connection": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$"},
+        "sql": {"description": "As the checker wrote it out and it ran", "type": "string", "minLength": 1},
+        "params": {"type": "array", "items": {"type": ["string", "number", "boolean", "null"]}},
+        "rows_hash": {"description": "sha256 of the columns and rows it read", "type": "string"},
+        "structure": {"description": "The fingerprint of the structure it ran on", "type": "string"},
+        "ran": {"type": "string", "format": "date-time"},
+        "reads": {"description": "Every column it read, table.column: each one's meaning decides whether the answer can back a claim alone", "type": "array", "items": {"type": "string"}}
+      }
+    },
     "StoryId": {
       "description": "st_ followed by a ULID.",
       "type": "string",
@@ -211,11 +234,11 @@
           ]
         },
         "via": {
-          "description": "What supports the claim: fact-source rows (data:<table>/<key>) and/or evidence ids. At least one for an agent's story; none for a person's, whose claims nothing has checked (ADR 0046).",
+          "description": "What supports the claim: fact-source rows (data:<table>/<key>), evidence ids, and/or database answers (q_ ids, ADR 0071). At least one for an agent's story; none for a person's, whose claims nothing has checked (ADR 0046).",
           "type": "array",
           "items": {
             "type": "string",
-            "pattern": "^(data:[a-z0-9_]+/\\S+|ev_[A-Za-z0-9]+)$"
+            "pattern": "^(data:[a-z0-9_]+/\\S+|ev_[A-Za-z0-9]+|q_[0-9a-f]{16})$"
           },
           "uniqueItems": true
         }

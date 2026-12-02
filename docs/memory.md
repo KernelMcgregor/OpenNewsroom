@@ -207,7 +207,7 @@ The database and memory are sources the story is written from, not only things i
 
 1. **The outline names its needs.** Each outline point lists what it still lacks: a record, a history between two people, a past statement, a trend.
 2. **Local sources first.** Each need is routed like a claim (Part 4): numbers and records to the database by SQL, past statements and coverage to recall over memory and documents. Only what they can't answer goes to web or X search.
-3. **Answers become evidence.** A query result is stored as evidence (`data:` with its query, rows and time); a memory passage keeps its labels (as of, source, trust, one source or several, fact or opinion). Superseded facts come back as history, never as current (Graphiti rule).
+3. **Answers become evidence.** A query result is a citable database answer, `q_<16 hex>`: a hash of the connection, the SQL as checked and its parameters, so the same question is the same id (ADR 0071). The story keeps what ran (the SQL, when, and a hash of the rows); the rows themselves are the owner's data and stay in the newsroom's query log, never in a story file. `data:<table>/<key>` keeps meaning one row of a beat's fact source; a memory passage keeps its labels (as of, source, trust, one source or several, fact or opinion). Superseded facts come back as history, never as current (Graphiti rule).
 4. **The outline is revised** with what was found, and points that stay empty are dropped or marked as open questions.
 5. **The writer drafts from that evidence,** citing it like any other source. A one-source memory item is written as such ("in a 2025 post, A said...").
 6. **The verifier still checks everything.** Facts from the database are re-run at the gate (Part 3, When data changes under us), and memory items go through the claim judge. Research and checking use the same sources and the same saved queries, so the Showing the work box covers both.
@@ -272,7 +272,7 @@ This answers the prediction case: if you re-run your model and rewrite past pred
 
 ### When data changes under us
 
-Every database-backed claim stores the query it ran, the value it got, when it ran, and a hash of the rows it read. So:
+Every database-backed claim stores the query it ran, when it ran, and a hash of the rows it read; the value it got is in the query log with every run (ADR 0071). So:
 
 - **What we published stays honest:** the story said what the data said at that time, and memory keeps it as of that date.
 - **Before publishing,** the gate re-runs the query; if the value changed since drafting, the story goes back for a revision.

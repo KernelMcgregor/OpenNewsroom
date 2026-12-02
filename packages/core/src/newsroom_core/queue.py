@@ -21,11 +21,12 @@ from typing import Any
 
 from sqlalchemy import Engine
 
-from newsroom_agents.verifier import Verification, Verifier
+from newsroom_agents.verifier import Answer, Verification, Verifier
 from newsroom_agents.writer import Draft, DraftClaim
 from newsroom_connectors import open_fact_source
 from newsroom_core.beatpack import BeatPack
 from newsroom_core.home import Home
+from newsroom_core.queries import BeatQueries
 from newsroom_core.storyfile import StoryFile, StoryFileError, export_story, validate_story
 from newsroom_memory.events import EventLog
 from newsroom_memory.evidence import EvidenceStore
@@ -33,10 +34,15 @@ from newsroom_memory.ledger import StoryLedger
 from newsroom_publishers.site_markdown import PublishError, SiteMarkdown
 from newsroom_publishers.webhook import Webhook
 from newsroom_publishers.x_thread import XCredentials, XThread, XThreadPartial
+from newsroom_schema.story import QueryAnswer, Story
 
 
 class QueueError(ValueError):
     pass
+
+
+# Reads a beat's database answers again now (ADR 0071): BeatQueries(home, beat).recheck
+RecheckAnswers = Callable[[str, list[QueryAnswer], datetime], dict[str, Answer]]
 
 
 def open_queue(home: Home, warn: Callable[[str], None] = lambda note: None) -> "Queue":
@@ -54,8 +60,12 @@ def open_queue(home: Home, warn: Callable[[str], None] = lambda note: None) -> "
             webhook = Webhook(url, secret)
         except PublishError as exc:
             warn(f"webhook not set up: {exc}")
+
+    def answers(beat: str, given: list[QueryAnswer], now: datetime) -> dict[str, Answer]:
+        return BeatQueries(home, beat).recheck(given, now)
+
     return Queue(home.engine, home.stories, home.site, os.environ.get("NEWSROOM_SITE_URL"),
-                 x_thread=x_thread, webhook=webhook)  # fmt: skip
+                 x_thread=x_thread, webhook=webhook, answers=answers)  # fmt: skip
 
 
 # Who approves for the publish gate (ADR 0022): never a person, so never a person's story.
@@ -90,8 +100,11 @@ class Queue:
         site_url: str | None = None,
         x_thread: XThread | None = None,
         webhook: Webhook | None = None,
+        answers: RecheckAnswers | None = None,
     ) -> None:
         self._exports = exports_dir
+        # Reads a story's database answers again before approval (ADR 0071)
+        self._answers = answers
         self._ledger = StoryLedger(engine)
         self._events = EventLog(engine)
         self._store = EvidenceStore(engine)
@@ -145,7 +158,7 @@ class Queue:
             self._events.record(story_id, "approved", now, by=by, despite_problems=False,
                                 outcome="unchecked", retry=retry, author="human")  # fmt: skip
             return self._publish(story_id, story, pack, now)
-        check = self._reverify(story, pack)
+        check = self._reverify(story, pack, now)
         # Approval re-verifies with code only (no model here). Problems found when the story was
         # written, such as the claim judge's (ADR 0016), stay on the record. A retry of an
         # approval that already overrode them doesn't ask again.
@@ -291,14 +304,26 @@ class Queue:
                 states[str(event.note["channel"])] = state
         return states
 
-    def _reverify(self, story: StoryFile, pack: BeatPack) -> Verification:
-        """The verifier again, with data read now and the evidence the story cites."""
+    def _reverify(self, story: StoryFile, pack: BeatPack, now: datetime) -> Verification:
+        """The verifier again, with data read now, its database answers read again now, and
+        the evidence the story cites."""
         facts = open_fact_source(pack.root, pack.beat, pack.entities)
         front = story.frontmatter
         evidence = {s.id: e for s in front.sources if (e := self._store.get(s.id)) is not None}
         claims = tuple(DraftClaim(c.text, tuple(c.via)) for c in front.claims)
         draft = Draft(front.headline, front.dek or "", story.body.strip(), claims)
-        return Verifier(facts).verify(draft, evidence)
+        return Verifier(facts).verify(draft, evidence, answers=self._read_again(front, now))
+
+    def _read_again(self, front: Story, now: datetime) -> dict[str, Answer]:
+        """The story's database answers read again now; with no way to read them here, every
+        one is gone, so nothing resting on one is approved unread."""
+        given = list(front.queries or [])
+        if not given:
+            return {}
+        if self._answers is None:
+            return {a.id: Answer(a.id, (), (), gone="its database can't be read here")
+                    for a in given}  # fmt: skip
+        return self._answers(front.beat, given, now)
 
     def _save(self, story: StoryFile) -> None:
         validate_story(story)

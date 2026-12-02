@@ -14,6 +14,7 @@ from newsroom_agents.models import Model, ModelTask, Untrusted
 from newsroom_agents.prompts import Prompt
 from newsroom_connectors.facts import Record
 from newsroom_memory.evidence import StoredEvidence
+from newsroom_schema.story import QueryAnswer
 
 TARGET_WORDS = {"breaking": 120, "follow_up": 200, "preview": 250, "recap": 300,
                 "stat_feature": 300, "brief": 60}  # fmt: skip
@@ -37,12 +38,15 @@ class Brief:
     # The perspective step's questions (ADR 0060, ADR 0061): what the story should answer. Model
     # output about scraped text, given to the notes and the outline as data.
     questions: tuple[str, ...] = ()
+    # Database answers the story may cite (q_ ids, ADR 0071): what ran, never the rows, which
+    # the verifier reads again from the owner's database before checking.
+    answers: tuple[QueryAnswer, ...] = ()
 
 
 @dataclass(frozen=True)
 class DraftClaim:
     text: str
-    via: tuple[str, ...]  # ev_ ids and data:<table>/<key> rows
+    via: tuple[str, ...]  # ev_ ids, data:<table>/<key> rows and q_ database answers
 
 
 @dataclass(frozen=True)

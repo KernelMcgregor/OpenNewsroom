@@ -459,3 +459,67 @@ def test_an_approved_story_is_delivered_to_the_webhook(home) -> None:  # type: i
     queue = Queue(engine, root / "stories", root / "site", webhook=hook)
     result = queue.approve(story_id, pack, LATER, by="editor")
     assert result.published == ["site_markdown", "webhook"] and len(sent) == 1
+
+
+def _with_an_answer(queue: Queue, story_id: str, engine: Any) -> str:
+    """The queued story, given a claim resting on a database answer (ADR 0071)."""
+    from newsroom_schema.story import Story
+
+    story = queue.story(story_id)
+    data = story.frontmatter.model_dump(mode="json", exclude_none=True)
+    ref = "q_0123456789abcdef"
+    data["claims"].append({"text": "Maria Alvarez represents ward 3", "verdict": "pass",
+                           "via": [ref]})  # fmt: skip
+    data["queries"] = [{"id": ref, "connection": "hall", "params": [3], "rows_hash": "h",
+                        "sql": "SELECT name FROM members WHERE ward = ?", "structure": "f",
+                        "ran": "2026-11-24T18:00:00Z", "reads": ["members.name"]}]  # fmt: skip
+    StoryLedger(engine).save(Story.model_validate(data), story.body)
+    return ref
+
+
+def test_approval_reads_a_storys_database_answers_again(home) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_agents.verifier import Answer
+
+    engine, root = home
+    story_id, plain = queued(home, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    ref = _with_an_answer(plain, story_id, engine)
+    seen: list[tuple[str, list[str]]] = []
+
+    def read_again(changed: bool) -> Any:
+        def answers(beat: str, given: list[Any], now: datetime) -> dict[str, Answer]:
+            seen.append((beat, [a.id for a in given]))
+            rows = (("Maria Alvarez", "3"),)
+            return {ref: Answer(ref, ("name", "ward"), rows, changed=changed)}
+
+        return answers
+
+    moved = Queue(engine, root / "stories", root / "site", answers=read_again(True))
+    with pytest.raises(QueueError, match="changed since the story was written"):
+        moved.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    assert seen == [("city-hall", [ref])]
+    # Nowhere to read it again: it can't pass unread
+    with pytest.raises(QueueError, match="can't be read"):
+        plain.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    same = Queue(engine, root / "stories", root / "site", answers=read_again(False))
+    same.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    assert same.story(story_id).frontmatter.status == "published"
+    exported = next(t for f in (root / "stories").rglob("*.md") if story_id in (t := f.read_text()))
+    assert ref in exported and "SELECT name FROM members" in exported  # what ran, not its rows
+
+
+def test_the_pipeline_reads_a_briefs_answers_again_or_counts_them_gone(home) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_agents.verifier import Answer
+    from newsroom_agents.writer import Brief
+    from newsroom_schema.story import QueryAnswer
+
+    engine, _ = home
+    given = QueryAnswer(id="q_0123456789abcdef", connection="hall", sql="SELECT 1", params=[],
+                        rows_hash="h", structure="f", ran=NOW, reads=[])  # fmt: skip
+    brief = Brief("city-hall", "brief", "x", [], [], [], "", answers=(given,))
+    model = ScriptedModel({})
+    blind = Pipeline.open(load_beat(CITY_HALL), engine, model, model)
+    assert blind._answers(brief, NOW)[given.id].gone  # nothing to read it with: it can't pass
+    seeing = Pipeline.open(load_beat(CITY_HALL), engine, model, model)
+    seeing.answers = lambda answers, now: {a.id: Answer(a.id, ("n",), (("1",),)) for a in answers}
+    assert seeing._answers(brief, NOW)[given.id].rows == (("1",),)
+    assert seeing._answers(Brief("city-hall", "brief", "x", [], [], [], ""), NOW) == {}
