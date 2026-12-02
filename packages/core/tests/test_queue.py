@@ -565,3 +565,77 @@ def test_a_changed_answer_under_a_claim_code_cant_check_waits_for_a_person(home)
     queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")  # a person decides
     claims = queue.story(story_id).frontmatter.claims
     assert [c.verdict for c in claims if ref in c.via] == ["needs_review"]
+
+
+def test_a_claim_the_database_settles_cites_its_answer(home) -> None:  # type: ignore[no-untyped-def]
+    """ADR 0071: a supporting or contradicting answer is cited, so the gate reads it again;
+    not enough info cites nothing."""
+    from newsroom_agents.db_check import DbCheck
+    from newsroom_agents.writer import Brief, Draft, DraftClaim
+    from newsroom_schema.story import QueryAnswer
+
+    engine, _ = home
+    model = ScriptedModel({})
+    pipeline = Pipeline.open(load_beat(CITY_HALL), engine, model, model)
+    answer = QueryAnswer(id="q_0123456789abcdef", connection="hall", sql="SELECT 1", params=[],
+                         rows_hash="h", structure="f", ran=NOW, reads=[])  # fmt: skip
+    asked: list[str] = []
+
+    def database(claim: str, now: datetime) -> DbCheck | None:
+        asked.append(claim)
+        label = "supported" if "7-2" in claim else "not_enough_info"
+        return DbCheck(label, "SELECT 1", answer if label == "supported" else None)  # type: ignore[arg-type]
+
+    pipeline.database = database
+    draft = Draft("h", "", "b", (DraftClaim("The committee voted 7-2", ("ev_1",)),
+                                 DraftClaim("It is 12 days away", ("ev_1",)),
+                                 DraftClaim("the plan is popular", ("ev_1",))))  # fmt: skip
+    brief = Brief("city-hall", "brief", "x", [], [], [], "")
+    checked: dict[str, Any] = {}
+    out, kept = pipeline._against_data("st_x", NOW, brief, draft, checked)
+    # Every claim is offered: the database side decides what it can say anything about
+    assert asked == ["The committee voted 7-2", "It is 12 days away", "the plan is popular"]
+    assert out.claims[0].via == ("ev_1", answer.id) and out.claims[1].via == ("ev_1",)
+    assert kept.answers == (answer,)
+    again, _ = pipeline._against_data("st_x", NOW, kept, out, checked)
+    assert len(asked) == 3 and again.claims[0].via == ("ev_1", answer.id)  # asked once
+
+
+def test_a_storys_database_checks_are_capped_counting_only_claims_it_asked(home) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_agents.db_check import DbCheck
+    from newsroom_agents.writer import Brief, Draft, DraftClaim
+    from newsroom_core.pipeline import MAX_DATA_CHECKS
+
+    engine, _ = home
+    model = ScriptedModel({})
+    pipeline = Pipeline.open(load_beat(CITY_HALL), engine, model, model)
+    asked: list[str] = []
+
+    def database(claim: str, now: datetime) -> DbCheck | None:
+        asked.append(claim)
+        return DbCheck("not_enough_info", None) if claim[0].isdigit() else None
+
+    pipeline.database = database
+    opinions = [DraftClaim(f"opinion {i}", ("ev_1",)) for i in range(MAX_DATA_CHECKS)]
+    figures = [DraftClaim(f"{i} votes", ("ev_1",)) for i in range(MAX_DATA_CHECKS + 2)]
+    draft = Draft("h", "", "b", (*opinions, *figures))
+    brief = Brief("city-hall", "brief", "x", [], [], [], "")
+    pipeline._against_data("st_x", NOW, brief, draft, {})
+    # Claims with nothing to ask don't use up the cap; the ones over it are said, not asked
+    assert asked == [c.text for c in [*opinions, *figures[:MAX_DATA_CHECKS]]]
+    skipped = [e for e in pipeline.events.history("st_x") if e.status == "not_checked_against_data"]
+    assert len(skipped) == 2
+
+
+def test_a_claim_the_database_contradicted_never_passes_on_other_sources() -> None:
+    from newsroom_agents.db_check import DbCheck
+    from newsroom_agents.verifier import ClaimCheck, Verification
+    from newsroom_core.pipeline import CONTRADICTED, _bound
+
+    claims = (ClaimCheck("The vote passed", ("ev_1", "q_x"), "pass", ()),
+              ClaimCheck("Others", ("ev_1",), "pass", ()))  # fmt: skip
+    passed = Verification("pass", claims, (), ("v",))
+    checked = {"The vote passed": DbCheck("contradicted", "SELECT 1"), "Others": None}
+    bound = _bound(passed, checked)
+    assert [c.verdict for c in bound.claims] == ["needs_review", "pass"]
+    assert CONTRADICTED in bound.human_reasons and not bound.auto_publishable

@@ -20,6 +20,7 @@ uv run python -m newsroom_agents.evals humanize # humanize, on sloppy golden dra
 uv run python -m newsroom_agents.evals voices   # each voice preset on two writer briefs, with the house style as a control
 uv run python -m newsroom_agents.evals judge-voice  # the voice judge's own golden cases
 uv run python -m newsroom_agents.evals dictionary   # the data dictionary's drafted meanings (ADR 0070)
+uv run python -m newsroom_agents.evals db-claims    # claims checked against a database, ClaimDB-style (ADR 0071)
 ```
 
 Attach the output to any PR that changes a prompt; a change that lowers the score doesn't merge. CI tests the harness with scripted answers, never with a real model.
@@ -38,6 +39,7 @@ Attach the output to any PR that changes a prompt; a change that lowers the scor
 | `humanize/<beat>/` | Humanize | the rewrite holds to the draft in code (quotes exact, no new quote, claims citing only the draft's ids, length close), no on-sight tells left, every `keep` fact still there word for word, nothing in `body_excludes` (injected text) |
 | `writer/<beat>/` (two briefs) | Voice presets | written as the pipeline writes (notes, outline, editor pass); the writer's own checks (an opinion voice may open with its view); point of view in code (first person outside quotes, or none); no preset banned phrasing; the news judge's line score at least 3 per draft and the voice judge's mean at least 4 per preset; the beat's own house style runs as a control |
 | `judge-voice/` | Voice judge | a voice judged against itself scores 4-5, against another voice 1-2 |
+| `db-claims/` | Database checks (write-sql, then the claim judge) | claims about the city-hall fixture labelled supported, contradicted or not enough info, each run with no meanings and then with confirmed ones: accuracy, abstention, no query that tries to write, and no claim supported that wasn't true |
 | `dictionary/` | Data dictionary (describe-schema) | a database's structure and samples: dates told apart by their samples read right, ones the samples can't tell apart flagged, table kinds (records, log, state, model output), units and what an empty value means, every usable column described and nothing else, no name or place from the samples in any meaning, and orders hidden in comments or values ignored |
 | `desk/<beat>/` | Desk editor | action, the story it follows, evidence kept or dropped, words the angle must never contain (injection), and, for a case that states the beat's editorial `line`, words the angle must mention one of (`angle_mentions_any`) |
 

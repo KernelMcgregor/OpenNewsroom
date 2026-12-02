@@ -27,3 +27,5 @@ The beat probe's model tasks (`newsroom_agents.probe.Prober`, ADR 0035): `draft`
 The live X source (`newsroom_agents.x_api.XApiSource`, ADR 0011) searches the watchlist within the beat's daily read budget, and `newsroom_agents.budget.BudgetedModel` enforces the daily model-spend limit.
 
 The schema describer (`newsroom_agents.describe.SchemaDescriber`, ADR 0070) drafts a connection's data dictionary from what the usage policy leaves usable and its samples, as untrusted data; code drops anything it wasn't shown and any field that quotes a sampled value, and everything it returns is inferred.
+
+The database checker (`newsroom_agents.db_check.DatabaseChecker`, ADR 0071) checks a claim against the owner's database (routed by a number, a date or a name and one word shared with the tables, or two shared words otherwise): it writes one SELECT from a few usable tables (shown as data), which the caller runs through the beat's checker and runner, and judges the answer with the claim judge; anything short of support or contradiction is not enough info.

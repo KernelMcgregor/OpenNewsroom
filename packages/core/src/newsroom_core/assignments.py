@@ -27,6 +27,7 @@ from newsroom_core.beatpack import BeatPack
 from newsroom_core.home import Home
 from newsroom_core.ids import new_story_id
 from newsroom_core.pipeline import Pipeline, Result
+from newsroom_core.queries import wire_database
 from newsroom_memory.assignments import Assignment, AssignmentStore
 from newsroom_memory.evidence import EvidenceItem, EvidenceStore, Trust
 from newsroom_memory.usage import UsageLedger
@@ -132,6 +133,7 @@ def write(
                              judge=budgeted.strong, editor=budgeted.strong,
                              notes=budgeted.small, outline=budgeted.strong,
                              humanize=budgeted.strong, perspectives=budgeted.strong)  # fmt: skip
+    wire_database(pipeline, home, pack.beat.beat, budgeted.strong)  # ADR 0071
     result = pipeline.process(candidate, now, decision=decision)
     if result.story_id is not None:
         assignments.mark(assignment_id, "written", result.story_id)

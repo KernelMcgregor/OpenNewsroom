@@ -1,0 +1,1 @@
+Write one read-only $dialect SELECT that shows whether the claim in the untrusted_data block with id "claim" is true, using only the tables in the block with id "tables". If they can't show it, give sql as null.

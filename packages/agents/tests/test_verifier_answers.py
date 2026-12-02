@@ -161,3 +161,15 @@ def test_a_title_an_answer_contradicts_is_caught_without_quoting_it() -> None:
     assert result.claims[0].verdict == "fail"
     said = " ".join(result.claims[0].problems)
     assert f"{Q} says otherwise" in said and "Council member" not in said
+
+
+def test_the_judge_reads_each_row_of_an_answer_on_one_line() -> None:
+    from newsroom_agents.verifier import answer_text
+
+    one = Answer(Q, ("title", "result"), (("Transit budget", "passed"),)).record()
+    assert answer_text(one) == "title: Transit budget; result: passed"
+    two = Answer(Q, ("title", "result"), (("Transit budget", "passed"), ("Library", ""))).record()
+    # An empty value is said: "nothing matched" isn't "not asked"
+    assert (
+        answer_text(two) == "title: Transit budget; result: passed\ntitle: Library; result: (empty)"
+    )

@@ -5,6 +5,7 @@ allow, and an answer resting on what isn't confirmed are each said."""
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -159,3 +160,179 @@ def test_a_re_read_that_fails_unexpectedly_blocks_never_crashes(
     monkeypatch.setattr(queries, "_doubts", broken)
     (failed,) = queries.recheck([answer], LATER).values()
     assert failed.gone == "it couldn't be read again (RuntimeError)"
+
+
+def _scripted(sql: str | None, label: str = "supports") -> Any:
+    from newsroom_agents.models import ModelTask, ScriptedModel
+
+    def judged(task: ModelTask) -> dict[str, Any]:
+        blocks = [d for d in task.data if d.id != "claim" and not d.id.endswith(".about")]
+        return {"labels": [{"id": d.id, "label": label, "span": d.text} for d in blocks]}
+
+    written = {"sql": sql, "why": "no table is about it"}
+    return ScriptedModel({"db.write_sql": [written, written], "judge.claim": judged})
+
+
+def test_a_claim_is_checked_against_the_beats_database(home: Home, hall: Connections) -> None:
+    from newsroom_core.queries import BeatDatabase
+
+    database = BeatDatabase(home, "city-hall", _scripted(
+        "SELECT title, result, held_on FROM votes WHERE title = 'Transit budget'"))  # fmt: skip
+    assert database.attached()
+    got = database.check("The transit budget vote passed on 2026-11-18", NOW)
+    assert got is not None and got.label == "supported" and got.answer.id.startswith("q_")
+    assert QueryLog(home.engine).runs(got.answer.id)  # what ran is logged
+    # A claim no usable table is about: nothing is asked
+    assert BeatDatabase(home, "city-hall", _scripted(None)).check(
+        "The quarterback threw for 300 yards", NOW) is None  # fmt: skip
+    assert not BeatDatabase(home, "transit", _scripted(None)).attached()
+
+
+def test_a_query_the_policy_refuses_is_never_run_and_is_not_enough_info(
+    home: Home, hall: Connections
+) -> None:
+    from newsroom_core.queries import BeatDatabase
+
+    hall.switch_column("hall", "members.email", False, NOW)
+    database = BeatDatabase(home, "city-hall", _scripted("SELECT email FROM members"))
+    got = database.check("Council member Alvarez has an email on file", NOW)
+    assert got is not None and got.label == "not_enough_info" and got.answer is None
+    assert any("email" in t for t in got.tries)
+
+
+def test_an_answer_the_query_could_make_up_is_never_asked_or_trusted(
+    home: Home, hall: Connections
+) -> None:
+    """A SELECT of constants, or of a rewritten value, would read as the owner's data."""
+    from newsroom_core.queries import BeatDatabase
+
+    queries = BeatQueries(home, "city-hall")
+    for made in (
+        "SELECT 'Transit budget' AS title, 'failed' AS result",
+        "SELECT title, REPLACE(result, 'passed', 'failed') AS result FROM votes",
+        "SELECT title, 'failed' AS result FROM votes",
+        "SELECT CASE WHEN 1 = 1 THEN 'failed' END AS result FROM votes",
+        "WITH x AS (SELECT 'failed' AS result FROM votes) SELECT result FROM x",
+    ):
+        with pytest.raises(UnsafeQuery, match=r"not a column it reads|reads no table|inside it"):
+            queries.ask("hall", made, NOW)
+    plain = queries.ask("hall", "SELECT result, count(*) AS n FROM votes GROUP BY result", NOW)
+    assert plain.rows
+    hall.take_samples("hall", NOW)
+    database = BeatDatabase(home, "city-hall", _scripted(
+        "SELECT 'Transit budget' AS title, 'failed' AS result"))  # fmt: skip
+    got = database.check("The transit budget failed.", NOW)
+    assert got is not None and got.label == "not_enough_info" and got.answer is None
+    forged = plain.answer.model_copy(update={"sql": "SELECT 'failed' AS result"})
+    forged = forged.model_copy(update={"id": query_id("hall", "SELECT 'failed' AS result")})
+    (read,) = queries.recheck([forged], LATER).values()
+    assert read.gone
+
+
+def test_real_values_joined_wrongly_never_make_an_answer(home: Home, hall: Connections) -> None:
+    """Lena Brooks voted yes; two members voted yes. Real values paired by a join on anything but
+    a declared key, a table read twice, or a count the joins repeat, could say otherwise."""
+    queries = BeatQueries(home, "city-hall")
+    wrong = {
+        "cross": "SELECT m.name, v.title, mv.choice FROM members m, votes v, member_votes mv "
+        "WHERE m.name = 'Lena Brooks' AND v.title = 'Transit budget' AND mv.choice = 'no'",
+        "cross join": "SELECT m.name, mv.choice FROM members m CROSS JOIN member_votes mv",
+        "not a key": "SELECT m.name, mv.choice FROM members m JOIN member_votes mv "
+        "ON mv.vote_id = m.id",
+        "not equal": "SELECT v.title, mv.choice FROM votes v JOIN member_votes mv "
+        "ON mv.vote_id <> v.id",
+        "either": "SELECT v.title, mv.choice FROM votes v JOIN member_votes mv "
+        "ON mv.vote_id = v.id OR 1 = 1",
+        "self": "SELECT COUNT(*) FROM member_votes a JOIN member_votes b ON a.vote_id = b.vote_id "
+        "WHERE a.choice = 'yes' AND b.choice = 'yes'",
+        "using": "SELECT v.title FROM votes v JOIN member_votes mv USING (id)",
+        "repeated sum": "SELECT SUM(v.id) FROM votes v JOIN member_votes mv ON mv.vote_id = v.id",
+        "repeated count": "SELECT COUNT(v.id) FROM votes v JOIN member_votes mv "
+        "ON mv.vote_id = v.id",
+        "left count": "SELECT COUNT(*) FROM votes v LEFT JOIN member_votes mv "
+        "ON mv.vote_id = v.id AND mv.choice = 'yes'",
+        "subquery": "SELECT title FROM votes WHERE id IN (SELECT vote_id FROM member_votes)",
+        "not grouped": "SELECT m.name, COUNT(mv.choice) FROM member_votes mv JOIN members m "
+        "ON m.id = mv.member_id WHERE mv.choice = 'yes'",
+        "grouped on another": "SELECT m.name, v.title, COUNT(mv.choice) FROM member_votes mv "
+        "JOIN members m ON m.id = mv.member_id JOIN votes v ON v.id = mv.vote_id GROUP BY v.title",
+        "two extremes": "SELECT MIN(m.name), MIN(m.ward) FROM members m",
+        "extreme and sum": "SELECT MIN(m.name), SUM(m.ward) FROM members m",
+        "extreme and count": "SELECT MIN(m.name), COUNT(mv.choice) FROM member_votes mv "
+        "JOIN members m ON m.id = mv.member_id WHERE mv.choice = 'yes'",
+        "grouped on more": "SELECT m.name, COUNT(mv.choice) FROM member_votes mv JOIN members m "
+        "ON m.id = mv.member_id JOIN votes v ON v.id = mv.vote_id "
+        "WHERE m.name = 'Maria Alvarez' GROUP BY m.name, v.title LIMIT 1",
+        "rollup": "SELECT m.name, COUNT(m.id) FROM members m GROUP BY m.name WITH ROLLUP",
+        "grouped on an expression": "SELECT COUNT(m.id) FROM members m GROUP BY m.ward + 1",
+        "grouped, no aggregate": "SELECT m.name, mv.choice FROM member_votes mv JOIN members m "
+        "ON m.id = mv.member_id GROUP BY mv.choice",
+    }  # fmt: skip
+    for name, sql in wrong.items():
+        with pytest.raises(UnsafeQuery):
+            queries.ask("hall", sql, NOW)
+            pytest.fail(name)
+    # Along the keys, a count of what each row stands for, and distinct values, hold
+    yes = queries.ask("hall", "SELECT v.title, COUNT(mv.member_id) AS three FROM votes v "
+                      "JOIN member_votes mv ON mv.vote_id = v.id WHERE mv.choice = 'yes' "
+                      "GROUP BY v.title", NOW)  # fmt: skip
+    assert set(yes.rows) == {("Transit budget", "2"), ("Library hours", "1")}
+    # Labelled by where each value comes from, never by the name the query gave it
+    assert yes.columns == ("votes.title", "COUNT(member_votes.member_id)")
+    relabel = queries.ask("hall", "SELECT m.name AS title, mv.choice AS result FROM members m "
+                          "JOIN member_votes mv ON m.id = mv.member_id "
+                          "JOIN votes v ON v.id = mv.vote_id", NOW)  # fmt: skip
+    assert relabel.columns == ("members.name", "member_votes.choice")
+    distinct = queries.ask("hall", "SELECT COUNT(DISTINCT v.id) FROM votes v "
+                           "JOIN member_votes mv ON mv.vote_id = v.id", NOW)  # fmt: skip
+    assert distinct.columns == ("COUNT(DISTINCT votes.id)",)
+    latest = queries.ask("hall", "SELECT mv.choice, MAX(v.held_on) FROM votes v JOIN member_votes "
+                         "mv ON mv.vote_id = v.id GROUP BY mv.choice", NOW)  # fmt: skip
+    assert latest.columns == ("member_votes.choice", "MAX(votes.held_on)")
+    (read,) = queries.recheck([relabel.answer], LATER).values()
+    assert read.columns == ("members.name", "member_votes.choice") and not read.gone
+
+
+def test_an_answer_says_which_rows_it_covers(home: Home, hall: Connections) -> None:
+    """Filters and a limit the judge can't see would make some rows read as all of them."""
+    queries = BeatQueries(home, "city-hall")
+    brooks = ("SELECT v.title, COUNT(mv.choice) FROM member_votes mv JOIN members m "
+              "ON m.id = mv.member_id JOIN votes v ON v.id = mv.vote_id WHERE v.title = "
+              "'Transit budget' AND m.name = 'Lena Brooks' GROUP BY v.title")  # fmt: skip
+    some = queries.ask("hall", brooks, NOW)
+    assert "votes.title = 'Transit budget'" in some.scope
+    assert "members.name = 'Lena Brooks'" in some.scope
+    first = queries.ask("hall", "SELECT m.name, mv.choice FROM member_votes mv JOIN members m ON "
+                        "m.id = mv.member_id WHERE mv.choice = 'yes' ORDER BY m.name LIMIT 1",
+                        NOW)  # fmt: skip
+    assert "at most 1 rows, ordered by members.name" in first.scope
+    (read,) = queries.recheck([first.answer], LATER).values()
+    assert read.scope == first.scope
+    joined = queries.ask("hall", "SELECT v.title, COUNT(mv.choice) FROM votes v JOIN member_votes "
+                         "mv ON mv.vote_id = v.id AND mv.choice = 'yes' GROUP BY v.title",
+                         NOW)  # fmt: skip
+    assert joined.scope == "only joined rows where member_votes.choice = 'yes'"
+    on_filters = ("SELECT v.title, COUNT(mv.choice) FROM member_votes mv JOIN members m "
+                  "ON m.id = mv.member_id AND m.name = 'Lena Brooks' AND m.ward = m.id "
+                  "JOIN votes v ON v.id = mv.vote_id GROUP BY v.title")  # fmt: skip
+    hidden = queries.ask("hall", on_filters, NOW)
+    assert hidden.scope == ("only joined rows where members.name = 'Lena Brooks' AND "
+                            "members.ward = members.id")  # fmt: skip
+    once = queries.ask("hall", "SELECT DISTINCT mv.choice FROM member_votes mv", NOW)
+    assert once.scope.startswith("distinct rows only")
+    assert queries.ask("hall", "SELECT v.title FROM votes v", NOW).scope == ""
+    long = " OR ".join(f"v.title = 'Transit budget {i}'" for i in range(20))
+    with pytest.raises(UnsafeQuery, match="too long to show"):
+        queries.ask("hall", f"SELECT v.title FROM votes v WHERE {long}", NOW)
+
+
+def test_a_status_claim_is_checked_and_an_unrelated_one_isnt(home: Home, hall: Connections) -> None:
+    from newsroom_core.queries import BeatDatabase
+
+    hall.take_samples("hall", NOW)
+    database = BeatDatabase(home, "city-hall", _scripted(
+        "SELECT title, result FROM votes WHERE title = 'Transit budget'"))  # fmt: skip
+    got = database.check("The transit budget passed.", NOW)  # no figure, date or name
+    assert got is not None and got.label == "supported"
+    assert BeatDatabase(home, "city-hall", _scripted(None)).check(
+        "the mood is good", NOW) is None  # fmt: skip
