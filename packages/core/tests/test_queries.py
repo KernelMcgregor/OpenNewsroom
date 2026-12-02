@@ -308,6 +308,18 @@ def test_an_answer_says_which_rows_it_covers(home: Home, hall: Connections) -> N
     assert "at most 1 rows, ordered by members.name" in first.scope
     (read,) = queries.recheck([first.answer], LATER).values()
     assert read.scope == first.scope
+    joined = queries.ask("hall", "SELECT v.title, COUNT(mv.choice) FROM votes v JOIN member_votes "
+                         "mv ON mv.vote_id = v.id AND mv.choice = 'yes' GROUP BY v.title",
+                         NOW)  # fmt: skip
+    assert joined.scope == "only joined rows where member_votes.choice = 'yes'"
+    on_filters = ("SELECT v.title, COUNT(mv.choice) FROM member_votes mv JOIN members m "
+                  "ON m.id = mv.member_id AND m.name = 'Lena Brooks' AND m.ward = m.id "
+                  "JOIN votes v ON v.id = mv.vote_id GROUP BY v.title")  # fmt: skip
+    hidden = queries.ask("hall", on_filters, NOW)
+    assert hidden.scope == ("only joined rows where members.name = 'Lena Brooks' AND "
+                            "members.ward = members.id")  # fmt: skip
+    once = queries.ask("hall", "SELECT DISTINCT mv.choice FROM member_votes mv", NOW)
+    assert once.scope.startswith("distinct rows only")
     assert queries.ask("hall", "SELECT v.title FROM votes v", NOW).scope == ""
     long = " OR ".join(f"v.title = 'Transit budget {i}'" for i in range(20))
     with pytest.raises(UnsafeQuery, match="too long to show"):

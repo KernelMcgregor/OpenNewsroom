@@ -390,7 +390,7 @@ def answer_labels(sql: str, dialect: Dialect, keys: Sequence[Key]) -> tuple[str,
     return _shape(sql, dialect, keys)[1]
 
 
-def answer_scope(sql: str, dialect: Dialect) -> str:
+def answer_scope(sql: str, dialect: Dialect, keys: Sequence[Key]) -> str:
     """Which rows a plain answer covers, from the query itself, each column named by its table:
     its filters, the groups it keeps, its order and how many rows it keeps. A count or a list
     covers only those ("1" on a transit budget vote is the votes Lena Brooks cast, not every
@@ -420,7 +420,36 @@ def answer_scope(sql: str, dialect: Dialect) -> str:
 
         return node.copy().transform(labelled).sql(dialect=dialect)
 
-    parts = []
+    def source(column: exp.Column) -> str:
+        where = column.args.get("table")
+        return names.get(_identifier(where, dialect), "?") if isinstance(
+            where, exp.Identifier) else only  # fmt: skip
+
+    # A key's own column pairs only join; every other condition in an ON filters, and is said
+    pairs = {frozenset({(child, _fold(c, dialect)), (parent, _fold(r, dialect))})
+             for child, columns, parent, references in keys
+             for c, r in zip(columns, references, strict=True)}  # fmt: skip
+    parts = ["distinct rows only: equal rows are shown once"] if root.args.get("distinct") else []
+    for join in root.args.get("joins") or []:
+        on = join.args.get("on")
+        conditions: list[exp.Expression] = (
+            [c for c in on.flatten() if isinstance(c, exp.Expression)]
+            if isinstance(on, exp.And)
+            else [on]
+            if on is not None
+            else []
+        )
+        shown = [
+            c for c in conditions
+            if not (isinstance(c, exp.EQ) and isinstance(c.this, exp.Column)
+                    and isinstance(c.expression, exp.Column)
+                    and frozenset({(source(c.this), _fold(c.this.name, dialect)),
+                                   (source(c.expression), _fold(c.expression.name, dialect))})
+                    in pairs)
+        ]  # fmt: skip
+        if shown:
+            side = "only joined rows where" if join.side != "LEFT" else "joined only where"
+            parts.append(f"{side} {' AND '.join(said(c) for c in shown)}")
     if isinstance(where := root.args.get("where"), exp.Where):
         parts.append(f"only rows where {said(where.this)}")
     if isinstance(having := root.args.get("having"), exp.Having):
@@ -429,8 +458,12 @@ def answer_scope(sql: str, dialect: Dialect) -> str:
     kept = limit.expression if isinstance(limit, exp.Limit) else None
     order = root.args.get("order")
     ordered = ", ".join(said(o) for o in order.expressions) if isinstance(order, exp.Order) else ""
-    if isinstance(kept, exp.Literal) and kept.is_int and int(kept.this) <= MAX_ROWS:
-        parts.append(f"at most {kept.this} rows" + (f", ordered by {ordered}" if ordered else ""))
+    by = f", ordered by {ordered}" if ordered else ""
+    if isinstance(kept, exp.Literal) and kept.is_int:
+        if int(kept.this) <= MAX_ROWS:  # not the checker's own cap, which a cut answer shows
+            parts.append(f"at most {kept.this} rows{by}")
+    elif kept is not None:
+        parts.append(f"at most {said(kept)} rows{by}")
     if isinstance(offset := root.args.get("offset"), exp.Offset):
         parts.append(f"skipping the first {said(offset.expression)} rows")
     return "; ".join(parts)
@@ -500,7 +533,7 @@ def _shape(sql: str, dialect: Dialect, keys: Sequence[Key]) -> tuple[list[str], 
                         "return the columns themselves (or a count, sum, average, min or max "
                         "of one)")  # fmt: skip
     problems += _apart(root, dialect, source)
-    if len(answer_scope(sql, dialect)) > MAX_SCOPE_CHARS:
+    if len(answer_scope(sql, dialect, keys)) > MAX_SCOPE_CHARS:
         problems.append("its filters are too long to show beside its answer: filter on less")
     return list(dict.fromkeys(problems)), tuple(labels)
 

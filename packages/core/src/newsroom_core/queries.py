@@ -82,8 +82,8 @@ class BeatQueries:
                              rows_hash=result.rows_hash, structure=structure, ran=now,
                              reads=list(checked.reads))  # fmt: skip
         labels = answer_labels(checked.sql, checked.dialect, self._keys(connection))
-        return Asked(answer, labels, rows, result.truncated,
-                     answer_scope(checked.sql, checked.dialect))  # fmt: skip
+        scope = answer_scope(checked.sql, checked.dialect, self._keys(connection))
+        return Asked(answer, labels, rows, result.truncated, scope)
 
     def recheck(self, answers: Iterable[QueryAnswer], now: datetime) -> dict[str, Answer]:
         """Each answer read again now, for the verifier (ADR 0071)."""
@@ -124,7 +124,7 @@ class BeatQueries:
         labels = answer_labels(checked.sql, checked.dialect, keys)
         return Answer(answer.id, labels, rows, changed=result.rows_hash != answer.rows_hash,
                       review=tuple(review), rows_hash=result.rows_hash,
-                      scope=answer_scope(checked.sql, checked.dialect))  # fmt: skip
+                      scope=answer_scope(checked.sql, checked.dialect, keys))  # fmt: skip
 
     def _keys(self, connection: str) -> list[Key]:
         """The connection's declared foreign keys, the only joins an answer may make."""
