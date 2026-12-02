@@ -592,8 +592,14 @@ def test_a_postgres_beat_reads_only_its_schemas_and_tables(home: Home, postgres:
         with pytest.raises(ConnectionProblem, match="nothing cage chose is usable"):
             connections.attach("pg", "cage", NOW, schemas=["conn_other"])
         connections.include_table("pg", "conn_other.bouts", NOW)
-        connections.attach("pg", "cage", NOW, tables=["conn_test.fighters"],
-                           schemas=["conn_other"])  # fmt: skip
+        with psycopg.connect(postgres, autocommit=True) as db:  # in the schema, reading out of it
+            db.execute("CREATE VIEW conn_other.peek AS SELECT note FROM conn_test.secrets")
+        connections.read_schema("pg", NOW)
+        connections.include_everything("pg", NOW)
+        chose = connections.attach("pg", "cage", NOW, tables=["conn_test.fighters"],
+                                   schemas=["conn_other"])  # fmt: skip
+        assert "conn_other.peek" not in chose.usable
+        assert chose.notes == ("conn_other.peek is left out: it reads tables not chosen for cage",)
         runner = connections.beat_runner("cage", "pg")
         runner.run(check_query("SELECT id FROM conn_other.bouts", "postgres"))
         for sql in ("SELECT note FROM conn_test.peek", "SELECT note FROM conn_test.secrets"):
@@ -609,3 +615,17 @@ def test_a_postgres_beat_reads_only_its_schemas_and_tables(home: Home, postgres:
     finally:
         with psycopg.connect(postgres, autocommit=True) as db:
             db.execute("DROP SCHEMA IF EXISTS conn_other CASCADE")
+
+
+def test_a_runner_holds_access_as_built_and_a_new_one_sees_a_change(
+    hall: Connections, home: Home
+) -> None:
+    from newsroom_connectors.sql.checker import UnsafeQuery, check_query
+
+    _beat(home, "transit")
+    hall.set_sampling("hall", True, NOW)
+    hall.attach("hall", "transit", NOW)
+    hall.beat_runner("transit", "hall")
+    hall.exclude_table("hall", "votes", NOW)
+    with pytest.raises(UnsafeQuery):
+        hall.beat_runner("transit", "hall").run(check_query("SELECT title FROM votes", "sqlite"))

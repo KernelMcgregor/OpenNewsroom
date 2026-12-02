@@ -523,6 +523,8 @@ def run_connect(args: argparse.Namespace) -> int:
             print(f"{args.name}: attached to {args.beat}")
             for table, columns in sorted(access.usable.items()):
                 print(f"  {table}: {', '.join(columns)}")
+            for note in access.notes:
+                print(f"note: {note}")
             return 0
         if args.connect_command == "sample":
             if args.name not in connections.names():

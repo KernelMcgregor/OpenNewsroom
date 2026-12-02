@@ -100,6 +100,7 @@ class BeatAccess:
     tables: tuple[str, ...] | None
     usable: dict[str, list[str]]
     schemas: tuple[str, ...] | None = None  # Postgres: every table in these, now and later
+    notes: tuple[str, ...] = ()  # what the choice leaves out, and why
 
 
 @dataclass(frozen=True)
@@ -185,7 +186,9 @@ class Connections:
 
     def beat_runner(self, beat: str, name: str, timeout_seconds: float = DEFAULT_TIMEOUT) -> Runner:
         """The runner a beat's agents use: only for a connection attached to a beat in this
-        newsroom, and only what it chose of what the owner's policy leaves usable."""
+        newsroom, and only what it chose of what the owner's policy leaves usable. It holds that
+        as of now: get a new one for each piece of work, so a later change of the owner's
+        applies."""
         found = next((a for a in self._access.of_beat(beat) if a.connection == name), None)
         if found is None or beat not in self._beats():
             raise ConnectionProblem([f"{name} isn't attached to {beat} (newsroom connect attach "
@@ -243,6 +246,14 @@ class Connections:
                                      for t in lost])  # fmt: skip
         if not any(narrowed.usable.values()):
             raise ConnectionProblem([f"nothing {beat} chose is usable on {name}"])
+        # In a chosen schema but reading outside the choice: left out, and said, never silently.
+        dropped = sorted(
+            table_name(t) for t in schema.tables
+            if t.schema_ in set(spaces or ()) and table_name(t) in can
+            and table_name(t) not in narrowed.usable
+        )  # fmt: skip
+        notes = tuple(f"{t} is left out: it reads tables not chosen for {beat}" for t in dropped)
+        narrowed = replace(narrowed, notes=notes)
         self._access.save(row, now)
         return narrowed
 
