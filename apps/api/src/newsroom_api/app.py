@@ -902,11 +902,15 @@ def create_app(
         try:
             _, described = connections.draft_meanings(name, opened_models().strong,
                                                       datetime.now(UTC))  # fmt: skip
+        except StaleDictionary as exc:
+            raise HTTPException(409, str(exc)) from exc
         except ConnectionProblem as exc:
             raise refused(exc) from exc
         except ModelError as exc:
-            log.warning("describe: %s", exc)
-            message = f"The model couldn't answer, so nothing changed; try again. ({exc})"
+            # Its text can echo a provider's key or the model's answer (sampled data): logged,
+            # redacted, and never sent back.
+            log.warning("describe: %s", redact(redact_database(home.root, str(exc))))
+            message = "The model couldn't answer, so nothing changed; try again."
             raise HTTPException(502, message) from exc
         notes = []
         if described.missing:

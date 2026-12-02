@@ -11,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import type {
   ColumnMeaning,
   Dictionary,
@@ -52,16 +53,20 @@ export function columnOf(
 /** The section: drafting, and what waits for review. */
 export function MeaningsSection({
   page,
+  load,
   busy,
   canDraft,
   onDraft,
   onOpen,
+  onRetry,
 }: {
   page: DictionaryPage | null;
+  load: "loading" | "ready" | "failed";
   busy: string | null;
   canDraft: boolean;
   onDraft: () => void;
   onOpen: (table: string) => void;
+  onRetry: () => void;
 }) {
   const id = useId();
   const review = page?.review ?? [];
@@ -78,7 +83,11 @@ export function MeaningsSection({
         drafted, not yet yours. Only meanings you confirm back a published check.
       </p>
       <div className="hairline mt-3 flex flex-wrap items-center gap-3 py-4">
-        <Button variant="default" disabled={busy !== null || !canDraft} onClick={onDraft}>
+        <Button
+          variant="default"
+          disabled={busy !== null || !canDraft || page === null}
+          onClick={onDraft}
+        >
           {busy === "describe" ? "Drafting meanings…" : "Draft meanings"}
         </Button>
         <p className="text-footnote text-muted-foreground">
@@ -87,6 +96,23 @@ export function MeaningsSection({
             : "Turn sampling on, with something usable, to draft meanings."}
         </p>
       </div>
+      {page === null && load === "loading" ? (
+        <div role="status" aria-busy="true" aria-label="Loading the meanings" className="py-3">
+          <Skeleton className="h-4 w-72" />
+        </div>
+      ) : null}
+      {page === null && load === "failed" ? (
+        <p className="py-3 text-footnote text-status-blocked-text">
+          The meanings couldn't be read, so none can be changed right now.{" "}
+          <button
+            type="button"
+            onClick={onRetry}
+            className="text-pane-accent-text underline-offset-4 hover:underline"
+          >
+            Try again
+          </button>
+        </p>
+      ) : null}
       {(page?.notes ?? []).map((note) => (
         <p key={note} className="text-footnote text-status-review-text">
           {note}.
@@ -168,6 +194,22 @@ function Suggestion({
   );
 }
 
+/** Everything accepting a suggestion would confirm: its meaning, and any unit or "when empty"
+ * it changes or clears. Nothing is confirmed unread. */
+export function suggested(meaning: ColumnMeaning): string {
+  const next = meaning.suggested ?? {};
+  const parts = [next.meaning ?? "(no meaning)"];
+  for (const [field, label] of [
+    ["unit", "unit"],
+    ["null_means", "when empty"],
+  ] as const) {
+    const now = meaning[field] ?? null;
+    const then = next[field] ?? null;
+    if (then !== now) parts.push(then ? `${label}: ${then}` : `${label} cleared`);
+  }
+  return parts.join("; ");
+}
+
 /** A table's own meaning: what one row is, and its kind. */
 export function TableMeaningEditor({
   table,
@@ -221,11 +263,15 @@ export function TableMeaningEditor({
           <span id={`${id}-k`} className="text-footnote font-medium">
             Kind
           </span>
-          <Select value={kind} onValueChange={(value) => setKind(value as TableKind)}>
+          <Select
+            value={kind || "none"}
+            onValueChange={(value) => setKind(value === "none" ? "" : (value as TableKind))}
+          >
             <SelectTrigger aria-labelledby={`${id}-k`} className="w-80">
               <SelectValue placeholder="Choose its kind" />
             </SelectTrigger>
             <SelectContent>
+              <SelectItem value="none">Not set</SelectItem>
               {(Object.keys(KINDS) as TableKind[]).map((k) => (
                 <SelectItem key={k} value={k}>
                   {KINDS[k]}
@@ -234,7 +280,7 @@ export function TableMeaningEditor({
             </SelectContent>
           </Select>
           <div className="flex gap-2">
-            <Button type="submit" variant="prominent" disabled={busy || !(description || kind)}>
+            <Button type="submit" variant="prominent" disabled={busy}>
               Save as mine
             </Button>
             <Button type="button" variant="ghost" onClick={() => setEditing(false)}>
@@ -371,7 +417,7 @@ export function ColumnMeaningLine({
           </div>
         </div>
         <div className="flex gap-2">
-          <Button type="submit" variant="prominent" size="sm" disabled={busy || !draft.meaning}>
+          <Button type="submit" variant="prominent" size="sm" disabled={busy}>
             Save as mine
           </Button>
           <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(false)}>
@@ -430,7 +476,7 @@ export function ColumnMeaningLine({
       {meaning?.suggested ? (
         <Suggestion
           busy={busy}
-          text={meaning.suggested.meaning ?? "(none)"}
+          text={suggested(meaning)}
           onTake={(take) => void onChange({ target, action: take ? "accept" : "dismiss" })}
         />
       ) : null}

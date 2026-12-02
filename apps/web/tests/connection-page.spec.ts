@@ -159,7 +159,10 @@ function meanings(): DictionaryPage {
               name: "id",
               meaning: "member id",
               state: "confirmed",
-              suggested: { meaning: "the member's id in the council's records" },
+              suggested: {
+                meaning: "the member's id in the council's records",
+                unit: "council id",
+              },
             },
           ],
         },
@@ -170,7 +173,11 @@ function meanings(): DictionaryPage {
 }
 
 /** The desk API for one connection, answering each change as the engine would, roughly. */
-async function mockConnection(page: Page, options: { missing?: boolean; stale?: boolean } = {}) {
+async function mockConnection(
+  page: Page,
+  options: { missing?: boolean; stale?: boolean; failDraft?: boolean; failMeanings?: number } = {},
+) {
+  let failMeanings = options.failMeanings ?? 0;
   await mockApi(page, []);
   let detail = start();
   let dictionary = meanings();
@@ -182,6 +189,10 @@ async function mockConnection(page: Page, options: { missing?: boolean; stale?: 
     if (options.missing)
       return route.fulfill({ status: 404, json: { detail: "no connection hall" } });
     if (request.method() === "GET") {
+      if (path.endsWith("/dictionary") && failMeanings > 0) {
+        failMeanings--;
+        return route.fulfill({ status: 500, json: { detail: "boom" } });
+      }
       return route.fulfill({ json: path.endsWith("/dictionary") ? dictionary : detail });
     }
     const action = path.split("/").pop() ?? "";
@@ -206,12 +217,14 @@ async function mockConnection(page: Page, options: { missing?: boolean; stale?: 
                 c.name !== column
                   ? c
                   : body.action === "accept"
-                    ? { name: c.name, meaning: c.suggested?.meaning, state: "confirmed" as const }
-                    : {
-                        name: c.name,
-                        meaning: (body.meaning as string | undefined) ?? c.meaning,
-                        state: "confirmed" as const,
-                      },
+                    ? { name: c.name, ...c.suggested, state: "confirmed" as const }
+                    : body.action === "dismiss"
+                      ? { ...c, suggested: undefined }
+                      : {
+                          name: c.name,
+                          meaning: (body.meaning as string | undefined) ?? c.meaning,
+                          state: "confirmed" as const,
+                        },
               ),
             },
       );
@@ -224,6 +237,12 @@ async function mockConnection(page: Page, options: { missing?: boolean; stale?: 
         review: dictionary.review.filter((r) => r !== body.target),
       };
       return route.fulfill({ json: dictionary });
+    }
+    if (action === "describe" && options.failDraft) {
+      return route.fulfill({
+        status: 502,
+        json: { detail: "The model couldn't answer, so nothing changed; try again." },
+      });
     }
     if (action === "describe") {
       dictionary = { ...dictionary, notes: ["Left out by the model: votes"] };
@@ -432,6 +451,9 @@ test("connection page: meanings, drafted and confirmed, flagged first", async ({
   await expect
     .poll(() => sent.at(-1)?.body)
     .toEqual({ target: "members.name", version: 5, action: "confirm" });
+  await expect(
+    page.getByText("Suggested: the member's id in the council's records; unit: council id"),
+  ).toBeVisible(); // everything Accept would confirm
   await page.getByRole("button", { name: "Accept" }).click();
   await expect
     .poll(() => sent.at(-1)?.body)
@@ -446,12 +468,49 @@ test("connection page: meanings, drafted and confirmed, flagged first", async ({
 test("connection page: a meaning changed since it was read is said, never overwritten", async ({
   page,
 }) => {
-  await mockConnection(page, { stale: true });
+  const sent = await mockConnection(page, { stale: true });
   await page.goto("/settings/connection?name=hall");
   await page
     .getByRole("region", { name: /Meanings/ })
     .getByRole("button", { name: "members.ward" })
     .click();
-  await page.getByRole("button", { name: "Confirm what members.name means" }).click();
+  await page.getByRole("button", { name: "Edit what members.ward means" }).click();
+  await page.getByRole("textbox", { name: "Meaning" }).fill("council ward");
+  await page.getByRole("button", { name: "Save as mine" }).click();
   await expect(page.getByText(/changed the meanings since you opened them/)).toBeVisible();
+  // The form closed with the read again: nothing typed goes over the newer save unseen
+  await expect(page.getByRole("textbox", { name: "Meaning" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Confirm what members.name means" }).click();
+  await expect.poll(() => sent.at(-1)?.body).toMatchObject({ version: 5, action: "confirm" });
+});
+
+test("connection page: a table's meaning, keeping mine, and what fails", async ({ page }) => {
+  const sent = await mockConnection(page, { failDraft: true, failMeanings: 1 });
+  await page.goto("/settings/connection?name=hall");
+  const section = page.getByRole("region", { name: /Meanings/ });
+  await expect(section.getByText("The meanings couldn't be read")).toBeVisible();
+  await section.getByRole("button", { name: "Try again" }).click();
+  await expect(section.getByText("3 to review")).toBeVisible();
+  await section.getByRole("button", { name: "Draft meanings" }).click();
+  await expect(page.getByText("The model couldn't answer, so nothing changed")).toBeVisible();
+
+  await section.getByRole("button", { name: "members.ward" }).click();
+  await page.getByRole("button", { name: "Keep mine" }).click();
+  await expect
+    .poll(() => sent.at(-1)?.body)
+    .toEqual({ target: "members.id", version: 4, action: "dismiss" });
+  await page.getByRole("button", { name: "Edit what members holds" }).click();
+  await page.getByLabel("What one row is").fill("One row per sitting council member");
+  await page.getByRole("combobox", { name: "Kind" }).click();
+  await page.getByRole("option", { name: "Changing state: true as of now" }).click();
+  await page.getByRole("button", { name: "Save as mine" }).click();
+  await expect
+    .poll(() => sent.at(-1)?.body)
+    .toEqual({
+      target: "members",
+      version: 5,
+      action: "edit",
+      description: "One row per sitting council member",
+      kind: "state",
+    });
 });

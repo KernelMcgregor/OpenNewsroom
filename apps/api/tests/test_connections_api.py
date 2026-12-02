@@ -318,3 +318,29 @@ def test_meanings_are_read_changed_from_their_version_and_drafted(home: Home, ha
     refused = post(client, "/api/connections/hall/meaning", empty)
     assert refused.status_code == 422 and "no meaning yet" in refused.json()["detail"]
     assert client.get("/api/connections/nope/dictionary").status_code == 404
+
+
+def test_a_meanings_every_change_and_a_failed_draft(home: Home, hall: str) -> None:
+    from typing import Any
+
+    from newsroom_agents.models import ModelError, Models, ModelTask, ScriptedModel
+
+    def broken(task: ModelTask) -> dict[str, Any]:
+        raise ModelError("sk-ant-secret-key leaked; output: Maria Alvarez")
+
+    failing = ScriptedModel({"connect.describe": broken})
+    client = TestClient(create_app(home, BEATS, hosts=TEST_HOSTS,
+                                   models=Models(small=failing, strong=failing)))  # fmt: skip
+    post(client, "/api/connections/hall/sampling", {"on": True})
+    failed = post(client, "/api/connections/hall/describe", {})
+    assert failed.status_code == 502 and "nothing changed" in failed.json()["detail"]
+    assert "Maria" not in failed.text and "sk-ant" not in failed.text
+    assert client.get("/api/connections/hall/dictionary").json()["dictionary"]["version"] == 0
+
+    table = {"target": "members", "version": 0, "action": "edit", "kind": "records",
+             "description": "council members"}  # fmt: skip
+    page = post(client, "/api/connections/hall/meaning", table).json()
+    assert page["dictionary"]["tables"][0]["kind"] == "records"
+    nothing = post(client, "/api/connections/hall/meaning",
+                   {"target": "members", "version": 1, "action": "accept"})  # fmt: skip
+    assert nothing.status_code == 422 and "no suggested change" in nothing.json()["detail"]

@@ -144,6 +144,8 @@ function ConnectionPage() {
     setBusy(label);
     try {
       setDetail(await change());
+      // A check or a choice can drop meanings back to inferred, or hide what they're of
+      setReloadMeanings((n) => n + 1);
       return true;
     } catch (failure) {
       toast.error(asApiError(failure).message);
@@ -199,6 +201,8 @@ function ConnectionPage() {
             <Sampling detail={shown} busy={busy} act={act} name={name} />
             <MeaningsSection
               page={dictionary ? meanings : null}
+              load={loadedMeanings.state === "error" ? "failed" : loadedMeanings.state}
+              onRetry={() => setReloadMeanings((n) => n + 1)}
               busy={busy}
               canDraft={shown.sampling && shown.tables.some((t) => t.state === "usable")}
               onDraft={() => void draftMeanings()}
@@ -535,14 +539,19 @@ function Tables({
             </div>
             {open ? (
               <ul id={`columns-${table.name}`} className="mt-3 flex flex-col">
-                <li>
-                  <TableMeaningEditor
-                    table={table.name}
-                    meaning={tableOf(dictionary, table.name)}
-                    busy={busy !== null || dictionary === null}
-                    onChange={onMeaning}
-                  />
-                </li>
+                {dictionary ? (
+                  <li>
+                    <TableMeaningEditor
+                      // A new version (a save, or one read again after a conflict) closes any
+                      // open form: it never sends what the owner typed over a newer save
+                      key={`${table.name}@${dictionary.version}`}
+                      table={table.name}
+                      meaning={tableOf(dictionary, table.name)}
+                      busy={busy !== null}
+                      onChange={onMeaning}
+                    />
+                  </li>
+                ) : null}
                 {table.columns.map((column) => (
                   <Column
                     key={column.name}
@@ -550,8 +559,9 @@ function Tables({
                     column={column}
                     sample={samples.get(`${table.name}.${column.name}`.toLowerCase())}
                     meaning={
-                      dictionary ? (
+                      dictionary && (column.state === "usable" || column.state === "pending") ? (
                         <ColumnMeaningLine
+                          key={`${table.name}.${column.name}@${dictionary.version}`}
                           target={`${table.name}.${column.name}`}
                           meaning={columnOf(dictionary, table.name, column.name)}
                           busy={busy !== null}
