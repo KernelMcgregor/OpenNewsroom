@@ -22,6 +22,7 @@ SCHEMAS = {
     "connection.schema.json": "connection.py",
     "database_schema.schema.json": "database_schema.py",
     "database_samples.schema.json": "database_samples.py",
+    "dictionary.schema.json": "dictionary.py",
 }
 
 

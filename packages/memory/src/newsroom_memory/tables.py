@@ -277,6 +277,17 @@ beat_connections = Table(
     Column("updated", DateTime(timezone=True), nullable=False),
 )
 
+# Each connection's data dictionary (ADR 0070): dictionary.schema.json, the working copy;
+# connections/<name>/dictionary.yaml is its export. `version` refuses a save from an older read.
+connection_dictionaries = Table(
+    "connection_dictionaries",
+    metadata,
+    Column("connection", String, primary_key=True),
+    Column("version", Integer, nullable=False),
+    Column("dictionary", JSON, nullable=False),
+    Column("updated", DateTime(timezone=True), nullable=False),
+)
+
 # Beat probe sessions (docs/beat-probe.md, ADR 0035): the profile being built and the questions
 # asked, until the owner confirms it and it becomes a beat.
 probe_sessions = Table(

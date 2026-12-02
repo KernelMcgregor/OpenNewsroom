@@ -93,3 +93,21 @@ def test_a_beats_access_is_kept_and_forgotten_with_its_connection(engine: Engine
     assert access.remove("city-hall", "mma") and not access.remove("city-hall", "mma")
     access.forget_connection("hall")
     assert access.of_connection("hall") == [] and access.of_beat("city-hall") == []
+
+
+def test_a_dictionary_save_from_an_older_read_is_refused(engine: Engine) -> None:
+    from newsroom_memory.connections import ConnectionDictionaries
+
+    migrate(engine)
+    store = ConnectionDictionaries(engine)
+    assert store.get("mma") is None
+    assert store.save("mma", {"connection": "mma", "tables": []}, 0, NOW)
+    assert not store.save("mma", {"connection": "mma", "tables": []}, 0, NOW)  # not new now
+    kept = store.get("mma")
+    assert kept is not None and kept[0] == 1 and kept[1]["version"] == 1
+    assert store.save("mma", {"connection": "mma", "tables": [{"name": "t"}]}, 1, LATER)
+    assert not store.save("mma", {"connection": "mma", "tables": []}, 1, LATER)  # stale
+    kept = store.get("mma")
+    assert kept is not None and kept[0] == 2 and kept[1]["tables"] == [{"name": "t"}]
+    store.forget("mma")
+    assert store.get("mma") is None

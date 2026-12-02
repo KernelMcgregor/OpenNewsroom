@@ -7,6 +7,7 @@ import sqlite3
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -658,3 +659,209 @@ def test_a_column_hidden_while_sampling_runs_is_never_stored(
     stored = hall._samples.get("hall")
     assert stored is not None
     assert not any(c["column"] == "email" for c in stored.samples["columns"])
+
+
+def test_meanings_are_kept_versioned_and_exported(hall: Connections, home: Home) -> None:
+    import yaml
+
+    from newsroom_core.connections import StaleDictionary
+
+    assert hall.dictionary("hall").version == 0 and hall.dictionary("hall").tables == []
+    d = hall.describe("hall", "Members.ward", NOW, meaning="council ward number")
+    ward = d.tables[0].columns[0]
+    assert (d.tables[0].name, ward.name, ward.state) == ("members", "ward", "confirmed")
+    assert d.version == 1
+    d = hall.describe("hall", "members", NOW, version=1, kind="records")
+    assert d.version == 2 and d.tables[0].kind == "records"
+    with pytest.raises(StaleDictionary):
+        hall.describe("hall", "votes", NOW, version=1, description="council votes")
+    with pytest.raises(ConnectionProblem, match=r"no column members\.nope"):
+        hall.describe("hall", "members.nope", NOW, meaning="x")
+    with pytest.raises(ConnectionProblem, match="no meaning yet"):
+        hall.confirm_meaning("hall", "votes.held_on", NOW)
+    exported = yaml.safe_load(hall.dictionary_file("hall").read_text())
+    assert exported["version"] == 2 and exported["tables"][0]["name"] == "members"
+    assert hall.dictionary_file("hall") == home.root / "connections" / "hall" / "dictionary.yaml"
+
+
+def test_a_dictionary_file_is_imported_back_only_with_names_it_has(
+    hall: Connections, tmp_path: Path
+) -> None:
+    import yaml
+
+    held = {"name": "held_on", "meaning": "the day of the vote", "state": "confirmed"}
+    votes = {"name": "votes", "state": "confirmed", "description": "council votes",
+             "kind": "records", "columns": [held]}  # fmt: skip
+    good = {"connection": "hall", "version": 9, "tables": [votes]}
+    (tmp_path / "d.yaml").write_text(yaml.safe_dump(good))
+    d = hall.import_dictionary("hall", tmp_path / "d.yaml", NOW)
+    assert d.version == 1 and d.tables[0].columns[0].meaning == "the day of the vote"
+    bad = {**good, "tables": [{"name": "votes", "state": "inferred",
+                               "columns": [{"name": "nope", "state": "inferred"}]}]}  # fmt: skip
+    (tmp_path / "bad.yaml").write_text(yaml.safe_dump(bad))
+    with pytest.raises(ConnectionProblem, match=r"no column votes\.nope"):
+        hall.import_dictionary("hall", tmp_path / "bad.yaml", NOW)
+    (tmp_path / "other.yaml").write_text(yaml.safe_dump({**good, "connection": "mma"}))
+    with pytest.raises(ConnectionProblem, match="dictionary of mma"):
+        hall.import_dictionary("hall", tmp_path / "other.yaml", NOW)
+
+
+def test_a_schema_change_drops_a_confirmed_meaning_back_to_inferred(
+    hall: Connections, tmp_path: Path
+) -> None:
+    hall.describe("hall", "members.ward", NOW, meaning="council ward number")
+    hall.describe("hall", "members.email", NOW, meaning="work email")
+    with sqlite3.connect(tmp_path / "hall.db") as db:
+        db.executescript("ALTER TABLE members DROP COLUMN email;"
+                         "ALTER TABLE members RENAME COLUMN ward TO old_ward;"
+                         "ALTER TABLE members ADD COLUMN ward TEXT;")  # fmt: skip
+    hall.read_schema("hall", NOW)
+    (members,) = hall.dictionary("hall").tables
+    assert [c.name for c in members.columns] == ["ward"]  # email is gone, and its meaning
+    assert members.columns[0].state == "inferred" and members.columns[0].flag
+    hall.remove("hall")
+    assert hall._dictionaries.get("hall") is None
+
+
+def test_a_meaning_past_the_contracts_limits_is_refused_before_it_is_kept(
+    hall: Connections,
+) -> None:
+    with pytest.raises(ConnectionProblem, match="at most 500"):
+        hall.describe("hall", "members.ward", NOW, meaning="x" * 600)
+    assert hall.dictionary("hall").version == 0  # nothing kept, and it still reads
+
+
+def test_a_schema_change_keeps_its_read_only_with_its_meanings_dropped_back(
+    hall: Connections, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import newsroom_core.connections as module
+
+    hall.describe("hall", "members.ward", NOW, meaning="council ward number")
+    with sqlite3.connect(tmp_path / "hall.db") as db:
+        db.executescript("ALTER TABLE members RENAME COLUMN ward TO old_ward;"
+                         "ALTER TABLE members ADD COLUMN ward TEXT;")  # fmt: skip
+    before = hall._reads.latest("hall")
+
+    def broken(*_: object, **__: object) -> object:
+        raise ConnectionProblem(["the dictionary couldn't be changed"])
+
+    monkeypatch.setattr(module, "after_change", broken)
+    with pytest.raises(ConnectionProblem):
+        hall.read_schema("hall", NOW)
+    assert hall._reads.latest("hall") == before  # not kept: the next check finds it again
+    monkeypatch.undo()
+    # Another process saved between the read and the drop: read again, drop again
+    real_save = hall._dictionaries.save
+    raced: list[bool] = []
+
+    def save_after_another(*args: object, **kwargs: object) -> bool:
+        if not raced:
+            raced.append(True)
+            hall.describe("hall", "members", NOW, description="council members")
+        return real_save(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(hall._dictionaries, "save", save_after_another)
+    hall.read_schema("hall", NOW)
+    (members,) = hall.dictionary("hall").tables
+    assert members.description == "council members"
+    assert {c.name: c.state for c in members.columns}["ward"] == "inferred"
+
+
+def test_the_file_follows_the_row_which_stays_the_truth(
+    hall: Connections, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import newsroom_core.connections as module
+
+    hall.describe("hall", "members.ward", NOW, meaning="ward")
+    path = hall.dictionary_file("hall")
+    path.write_text("connection: hall\nversion: 99\ntables: []\n")  # another process, newer
+    hall.describe("hall", "members.name", NOW, meaning="full name")
+    assert "version: 99" in path.read_text()
+
+    def unwritable(*_: object) -> None:
+        raise OSError("read-only file system")
+
+    monkeypatch.setattr(module, "_write_yaml", unwritable)
+    path.unlink()
+    kept = hall.describe("hall", "members.title", NOW, meaning="their title")
+    assert kept.version == 3  # kept, though the file couldn't be written
+
+
+def test_an_import_is_kept_by_the_catalogs_names_once_and_says_something(
+    hall: Connections, tmp_path: Path
+) -> None:
+    import yaml
+
+    def write(tables: Any) -> Path:
+        path = tmp_path / "d.yaml"
+        path.write_text(yaml.safe_dump({"connection": "hall", "version": 1, "tables": tables}))
+        return path
+
+    ward = {"name": "WARD", "meaning": "council ward", "state": "confirmed"}
+    d = hall.import_dictionary("hall", write([{"name": "Members", "state": "inferred",
+                                                "columns": [ward]}]), NOW)  # fmt: skip
+    assert (d.tables[0].name, d.tables[0].columns[0].name) == ("members", "ward")
+    twice = [{"name": "members", "state": "inferred", "columns": [ward, ward]}]
+    with pytest.raises(ConnectionProblem, match="in it twice"):
+        hall.import_dictionary("hall", write(twice), NOW)
+    empty = [{"name": "votes", "state": "confirmed", "columns": []}]
+    with pytest.raises(ConnectionProblem, match="confirmed but says nothing"):
+        hall.import_dictionary("hall", write(empty), NOW)
+    long = [{"name": "votes", "state": "inferred", "description": "x" * 600, "columns": []}]
+    with pytest.raises(ConnectionProblem, match=r"tables\.0\.description"):
+        hall.import_dictionary("hall", write(long), NOW)
+
+
+def test_postgres_targets_name_their_schema(home: Home) -> None:
+    from newsroom_memory.connections import SchemaRead
+
+    connections = Connections(home)
+    connections.add(Connection(name="pg", kind="postgres", secret="url"),
+                    "postgresql://reader:pw-long@db/x", NOW)  # fmt: skip
+    snapshot = {"tables": [{"schema": "public", "name": "members", "kind": "table",
+                            "foreign_keys": [], "columns": [
+                                {"name": "Ward", "type": "int", "nullable": True,
+                                 "primary_key": False}]}]}  # fmt: skip
+    connections._reads.add(SchemaRead("pg", NOW, "f", snapshot))
+    d = connections.describe("pg", "public.members", NOW, description="council members")
+    d = connections.describe("pg", "public.members.Ward", NOW, meaning="ward")
+    assert d.tables[0].name == "public.members" and d.tables[0].columns[0].name == "Ward"
+    with pytest.raises(ConnectionProblem, match="no table members"):
+        connections.describe("pg", "members.Ward", NOW, meaning="x")
+    with pytest.raises(ConnectionProblem, match="no column"):
+        connections.describe("pg", "public.members.ward", NOW, meaning="x")  # case kept
+
+
+def test_a_removed_connections_file_is_set_aside_for_the_next_of_its_name(
+    home: Home, tmp_path: Path
+) -> None:
+    path = tmp_path / "hall.db"
+    with sqlite3.connect(path) as db:
+        db.executescript(CITY_HALL_SQL.read_text())
+    connections = Connections(home)
+    for meaning in ("a", "b", "c"):
+        if "hall" not in connections.names():
+            connections.add(Connection(name="hall", kind="sqlite", path=str(path)), None, NOW)
+            connections.read_schema("hall", NOW)
+        connections.describe("hall", "members.ward", NOW, meaning=meaning)
+    connections.remove("hall")
+    folder = home.root / "connections" / "hall"
+    assert not (folder / "dictionary.yaml").exists()
+    assert len(list(folder.glob("dictionary.removed-*.yaml"))) == 1
+    connections.add(Connection(name="hall", kind="sqlite", path=str(path)), None, NOW)
+    connections.read_schema("hall", NOW)
+    connections.describe("hall", "members.ward", NOW, meaning="new meaning")
+    assert "new meaning" in (folder / "dictionary.yaml").read_text()
+
+
+def test_a_file_that_cant_be_set_aside_never_half_removes_a_connection(
+    hall: Connections, home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hall.describe("hall", "members.ward", NOW, meaning="ward")
+
+    def stuck(*_: object) -> None:
+        raise OSError("read-only file system")
+
+    monkeypatch.setattr(Path, "rename", stuck)
+    assert hall.remove("hall")
+    assert "hall" not in hall.names() and hall._dictionaries.get("hall") is None

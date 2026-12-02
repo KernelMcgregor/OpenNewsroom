@@ -254,7 +254,7 @@ This is the semantic layer, and probably the most useful part on its own.
 - Each meaning has a state like the probe's slots: **inferred** (dotted) or **confirmed** by the owner. Ambiguous ones are flagged first ("two date columns, I'm not sure which is which").
 - The owner edits them on the connection's page, from newsroom Settings or from any beat that uses it.
 - The owner can also add **example claims with their SQL** ("Fighter X's record" maps to a query). These are retrieved per claim, Vanna-style, and become eval cases.
-- Stored as a versioned file per connection (`connections/<name>/dictionary.yaml`) so it can be reviewed in git, WrenAI-style, with the database as the working copy.
+- Stored as a versioned file per connection (`connections/<name>/dictionary.yaml`, in the home) so it can be reviewed in git, WrenAI-style, with the database as the working copy (ADR 0070). A confirmed meaning is never overwritten by a redraft: the redraft is shown beside it to accept.
 - Only confirmed meanings can back a published verdict. A claim checked against an inferred column goes to a person.
 
 ### Table kinds: not all data is a fact
@@ -283,7 +283,7 @@ Every database-backed claim stores the query it ran, the value it got, when it r
 
 - At every connect, on a schedule (daily by default) and before every sweep that will check claims, we compute a **schema fingerprint** (a hash of tables, columns, types and keys the beat can see).
 - A changed fingerprint produces a diff by name: added, removed and changed tables, and added, removed, retyped and changed columns. A rename reads as one column removed and one added, on purpose: what was decided about the old name doesn't carry over to the new one unasked (ADR 0069).
-- Meanings for changed or removed columns drop back to **inferred** and the connection shows "Schema changed, review 3 columns" in Needs you.
+- Meanings for changed columns drop back to **inferred**, and those of removed columns are forgotten (a rename is a removal and an addition); the connection shows "Schema changed, review 3 columns" in Needs you (ADR 0070).
 - Until reviewed, claims touching those columns can't pass the gate on database evidence alone; they go to a person. Removed columns used by saved example queries are flagged.
 - Any change triggers a reinterpretation run automatically (the same step as \`newsroom connect describe\`, also a Reinterpret button on the connection's page). It drafts meanings for new tables and columns, redrafts changed ones, and rechecks neighbouring meanings a change might affect (a new column can clarify an old vague one). Confirmed meanings for unchanged columns are never overwritten; any suggested change to them is shown as a before-and-after for the owner to accept.
 
@@ -419,7 +419,7 @@ One ADR per step, each with its `docs/spec.md` update and evals. A step ships as
 - [x] Should sample values ever be sent to a hosted model, or only to the owner's chosen backend with a per-column opt-out? Decided 2026-12-01: only to the owner's own model backend, with sampling off until turned on and any column or table switched off (ADR 0069).
 - [ ] Nightly re-check of published claims: on by default or off?
 - [ ] MySQL next, or wait for demand?
-- [ ] Where does the dictionary file live for a connection shared by beats from different packs?
+- [x] Where does the dictionary file live for a connection shared by beats from different packs? Decided 2026-12-02: with the connection, in the home (`<home>/connections/<name>/dictionary.yaml`), not in a beat pack: a connection belongs to the newsroom (ADR 0070).
 - [ ] PDF support for documents in the first knowledge-base slice (meeting minutes) or later?
 
 ## Sources
