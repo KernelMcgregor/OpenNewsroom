@@ -584,7 +584,8 @@ def test_a_claim_the_database_settles_cites_its_answer(home) -> None:  # type: i
     def database(claim: str, now: datetime) -> DbCheck | None:
         asked.append(claim)
         label = "supported" if "7-2" in claim else "not_enough_info"
-        return DbCheck(label, "SELECT 1", answer if label == "supported" else None)  # type: ignore[arg-type]
+        return DbCheck(label, "SELECT 1", answer if label == "supported" else None,  # type: ignore[arg-type]
+                       shown="[database answer]\nvotes.result: passed")  # fmt: skip
 
     pipeline.database = database
     draft = Draft("h", "", "b", (DraftClaim("The committee voted 7-2", ("ev_1",)),
@@ -597,6 +598,10 @@ def test_a_claim_the_database_settles_cites_its_answer(home) -> None:  # type: i
     assert asked == ["The committee voted 7-2", "It is 12 days away", "the plan is popular"]
     assert out.claims[0].via == ("ev_1", answer.id) and out.claims[1].via == ("ev_1",)
     assert kept.answers == (answer,)
+    # The reviser reads the answer's rows, as data, and may cite it
+    assert [(r.id, r.text) for r in kept.read] == [
+        (answer.id, "[database answer]\nvotes.result: passed")
+    ]
     again, _ = pipeline._against_data("st_x", NOW, kept, out, checked)
     assert len(asked) == 3 and again.claims[0].via == ("ev_1", answer.id)  # asked once
 

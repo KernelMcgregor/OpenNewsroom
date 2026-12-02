@@ -20,7 +20,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
-from newsroom_agents.claim_judge import ClaimJudge
+from newsroom_agents.claim_judge import ClaimJudge, Passage
 from newsroom_agents.models import Model, ModelError, ModelTask, ModelUnavailable, Untrusted
 from newsroom_agents.prompts import Prompt
 from newsroom_agents.verifier import Answer, answer_passage
@@ -69,6 +69,7 @@ class DbCheck:
     why: str = ""  # the model's reason to abstain, or what went wrong
     tries: tuple[str, ...] = ()  # each failed query's error
     written: tuple[str, ...] = ()  # every query the model wrote, run or refused
+    shown: str = ""  # the answer as the judge read it: what it covers, then its rows
 
 
 def routes(claim: str) -> bool:
@@ -136,12 +137,15 @@ class DatabaseChecker:
         if not asked.rows:
             return DbCheck("not_enough_info", sql, asked.answer, "the answer was empty",
                            tuple(tries), tuple(written))  # fmt: skip
-        return DbCheck(self._judged(claim, asked), sql, asked.answer, tries=tuple(tries),
-                       written=tuple(written))  # fmt: skip
+        passage = answer_passage(
+            Answer(asked.answer.id, asked.columns, asked.rows, scope=asked.scope).record()
+        )
+        about = " ".join(passage.header.replace("[", " ").replace("]", " ").split())
+        return DbCheck(self._judged(claim, passage), sql, asked.answer, tries=tuple(tries),
+                       written=tuple(written), shown=f"[{about}]\n{passage.text}")  # fmt: skip
 
-    def _judged(self, claim: str, asked: Asked) -> Label:
-        ref = asked.answer.id
-        passage = answer_passage(Answer(ref, asked.columns, asked.rows, scope=asked.scope).record())
+    def _judged(self, claim: str, passage: Passage) -> Label:
+        ref = passage.id
         try:
             judgement = self._judge.judge(claim, [passage])
         except ModelUnavailable:

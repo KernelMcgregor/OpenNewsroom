@@ -21,6 +21,15 @@ TARGET_WORDS = {"breaking": 120, "follow_up": 200, "preview": 250, "recap": 300,
 
 
 @dataclass(frozen=True)
+class AnswerRead:
+    """A database answer as the writer reads it (ADR 0071): what it is and which rows it covers,
+    then its rows, each value labelled by its column. The owner's data: given as data."""
+
+    id: str  # q_<16 hex>
+    text: str
+
+
+@dataclass(frozen=True)
 class Brief:
     beat: str
     story_type: str
@@ -41,6 +50,9 @@ class Brief:
     # Database answers the story may cite (q_ ids, ADR 0071): what ran, never the rows, which
     # the verifier reads again from the owner's database before checking.
     answers: tuple[QueryAnswer, ...] = ()
+    # Those answers' rows as read, for the writer to correct a claim from (ADR 0071); never
+    # stored with the story, read again from the database each time
+    read: tuple[AnswerRead, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -165,16 +177,25 @@ def evidence_block(e: StoredEvidence) -> Untrusted:
 
 
 def brief_material(brief: Brief) -> tuple[Untrusted, ...]:
-    """The brief's evidence, records and coverage as untrusted data blocks, one per id."""
+    """The brief's evidence, records, database answers and coverage as untrusted data blocks,
+    one per id."""
     evidence = [evidence_block(e) for e in brief.evidence]
     records = [
         Untrusted(r.via, "\n".join(f"{k}: {v}" for k, v in r.fields.items() if v))
         for r in brief.records
     ]
+    answers = [Untrusted(a.id, a.text) for a in brief.read]
     coverage = [
         Untrusted(c.story_id, f"[our story, {c.published}]\n{c.headline}") for c in brief.coverage
     ]
-    return (*evidence, *records, *coverage)
+    return (*evidence, *records, *answers, *coverage)
+
+
+def material_ids(brief: Brief) -> list[str]:
+    """What a draft or an outline may cite: its evidence, records and database answers read."""
+    return (
+        [e.id for e in brief.evidence] + [r.via for r in brief.records] + [a.id for a in brief.read]
+    )
 
 
 def draft_schema(
@@ -184,9 +205,7 @@ def draft_schema(
     outline step): the lede and the order of the facts. It guides the draft and is never kept.
     `citable` narrows what claims may cite (humanize: only what the draft cited, ADR 0049)."""
     if citable is None:
-        citable = list(
-            dict.fromkeys([e.id for e in brief.evidence] + [r.via for r in brief.records])
-        )
+        citable = list(dict.fromkeys(material_ids(brief)))
     plan = {
         "type": "object",
         "additionalProperties": False,

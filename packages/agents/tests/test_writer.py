@@ -125,6 +125,24 @@ def test_the_writer_never_sees_the_disclosure_line() -> None:
     assert "Verified!" not in model.tasks[0].system
 
 
+def test_the_reviser_reads_a_database_answers_rows_as_data_and_may_cite_it() -> None:
+    """ADR 0071: a claim the database contradicts comes back with the answer's rows, so the
+    figure can be corrected from them."""
+    from newsroom_agents.writer import AnswerRead
+
+    read = AnswerRead("q_0123456789abcdef", "[database answer]\nvotes.yes: 6; votes.no: 3")
+    brief = replace(BRIEF, read=(read,))
+    fixed = {**ANSWER, "claims": [{"text": "It cleared 6-3", "via": ["q_0123456789abcdef"]}]}
+    w, model = writer({"writer.write": [ANSWER], "writer.revise": [fixed]})
+    revised = w.revise(brief, w.write(BRIEF), ["the claim: q_0123456789abcdef says otherwise"])
+    assert revised.claims[0].via == ("q_0123456789abcdef",)
+    task = model.tasks[1]
+    block = next(u for u in task.data if u.id == read.id)
+    assert block.text == read.text and "votes.yes" not in task.request
+    enum = task.schema["properties"]["claims"]["items"]["properties"]["via"]["items"]["enum"]
+    assert read.id in enum
+
+
 def test_a_brief_needs_something_to_cite() -> None:
     w, model = writer({"writer.write": [ANSWER]})
     with pytest.raises(ValueError, match="no evidence or records"):

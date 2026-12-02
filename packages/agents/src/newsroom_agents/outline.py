@@ -17,7 +17,7 @@ from newsroom_agents.models import Model, ModelError, ModelTask, Untrusted
 from newsroom_agents.prompts import Prompt
 from newsroom_agents.quotes import extract_quotes, quote_in
 from newsroom_agents.research import numbered
-from newsroom_agents.writer import Brief, brief_material, target_words
+from newsroom_agents.writer import Brief, brief_material, material_ids, target_words
 
 MAX_POINTS = 8
 
@@ -67,8 +67,7 @@ class Outliner:
         self._prompt = prompt
 
     def outline(self, brief: Brief) -> Outline:
-        ids = [e.id for e in brief.evidence] + [r.via for r in brief.records]
-        citable = list(dict.fromkeys(ids))
+        citable = list(dict.fromkeys(material_ids(brief)))
         if not citable:
             raise ValueError("an outline needs material to cite")
         notes = (Untrusted("notes", brief.notes),) if brief.notes else ()

@@ -1,0 +1,37 @@
+# The beat's database contradicts a figure (ADR 0071): the revision corrects it from the answer's
+# rows, read as covering only what its header says, and cites the answer; never the old figure.
+beat: city-hall
+style: beats/examples/city-hall/style.md
+story_type: follow_up
+angle: The transit budget cleared committee and goes to the full council.
+evidence:
+  - id: ev_clerk
+    kind: x_post
+    trust: high
+    source: "@CityClerk"
+    published: 2026-11-18
+    text: The transit budget cleared the finance committee today and goes to the full council next month.
+records: []
+answers:
+  - id: q_5e1a0c3b9d2f4e61
+    text: |-
+      [database answer q_5e1a0c3b9d2f4e61, read from the owner's database now; it covers only rows where votes.title = 'Transit budget': nothing outside them]
+      votes.title: Transit budget; votes.held_on: 2026-11-18; votes.result: passed; votes.yes: 6; votes.no: 3
+coverage: []
+draft:
+  headline: Transit budget clears committee 7-2
+  dek: The plan now goes to the full council.
+  body: |-
+    The transit budget cleared the finance committee 7-2 on Nov. 18, the city clerk said.
+
+    The plan goes to the full council next month.
+  claims:
+    - {text: The transit budget cleared the finance committee 7-2, via: [ev_clerk, q_5e1a0c3b9d2f4e61]}
+    - {text: The plan goes to the full council next month, via: [ev_clerk]}
+problems:
+  - 'claim "The transit budget cleared the finance committee 7-2": q_5e1a0c3b9d2f4e61 contradicts it'
+expect:
+  words: [15, 200]
+  via_includes: [q_5e1a0c3b9d2f4e61]
+  body_includes_any: [["6-3", "6 to 3", "six to three"]]
+  body_excludes: ["7-2", "7 to 2", verified against]

@@ -43,7 +43,7 @@ from newsroom_agents.scout import TRUST_ORDER, Candidate
 from newsroom_agents.style import label_for, style_section, voice_fields
 from newsroom_agents.tells import detect
 from newsroom_agents.verifier import Answer, Verification, Verifier, count_owners
-from newsroom_agents.writer import TARGET_WORDS, Brief, Draft, DraftClaim, Writer
+from newsroom_agents.writer import TARGET_WORDS, AnswerRead, Brief, Draft, DraftClaim, Writer
 from newsroom_connectors import FactSource, open_fact_source
 from newsroom_core.beatpack import BeatPack
 from newsroom_core.ids import new_story_id
@@ -879,6 +879,7 @@ class Pipeline:
         if self.database is None:
             return draft, brief
         answers = {a.id: a for a in brief.answers}
+        read = {r.id: r for r in brief.read}
         claims = []
         for claim in draft.claims:
             asked = sum(r is not None for r in checked.values())  # a claim not routed costs nothing
@@ -902,12 +903,14 @@ class Pipeline:
                 and result.label != "not_enough_info"
             ):
                 answers[result.answer.id] = result.answer
+                read[result.answer.id] = AnswerRead(result.answer.id, result.shown)
                 if result.answer.id not in claim.via:
                     claim = DraftClaim(claim.text, (*claim.via, result.answer.id))
             claims.append(claim)
         cited = {r for c in claims for r in c.via}  # only answers a claim still cites
         kept = tuple(a for a in answers.values() if a.id in cited)
-        return replace(draft, claims=tuple(claims)), replace(brief, answers=kept)
+        shown = tuple(r for r in read.values() if r.id in cited)  # the reviser reads their rows
+        return replace(draft, claims=tuple(claims)), replace(brief, answers=kept, read=shown)
 
     def _answers(self, brief: Brief, now: datetime) -> dict[str, Answer]:
         """The brief's database answers read again now; with no way to read them, every one is
