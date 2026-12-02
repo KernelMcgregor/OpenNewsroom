@@ -19,7 +19,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Switch } from "@/components/ui/switch";
 import {
   attachConnection,
   checkConnection,
@@ -75,12 +74,13 @@ function ConnectionPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
   const [beats, setBeats] = useState<Beat[]>([]);
+  const [beatsFailed, setBeatsFailed] = useState(false);
 
   useEffect(() => {
     if (loaded.state === "ready") setDetail(loaded.value);
   }, [loaded]);
   useEffect(() => {
-    listBeats().then(setBeats, () => setBeats([]));
+    listBeats().then(setBeats, () => setBeatsFailed(true));
   }, []);
 
   const shown = detail?.connection.settings.name === name ? detail : null;
@@ -153,6 +153,12 @@ function ConnectionPage() {
               onChoose={setChosen}
             />
             <Beats detail={shown} beats={beats} busy={busy} act={act} name={name} />
+            {beatsFailed ? (
+              <p className="mt-2 max-w-article text-footnote text-status-blocked-text">
+                The beats couldn't be listed, so none can be attached right now. Reload to try
+                again.
+              </p>
+            ) : null}
           </>
         ) : null}
       </main>
@@ -216,6 +222,8 @@ function Structure({ detail, busy, act, name }: Part) {
 /** The whole connection's sampling, its samples, and turning everything back on. */
 function Sampling({ detail, busy, act, name }: Part) {
   const id = useId();
+  const [confirming, setConfirming] = useState(false);
+  const left = leftOut(detail);
   const usable = detail.tables.some((t) => t.state === "usable");
   const users = detail.beats.map((b) => b.beat);
   return (
@@ -232,11 +240,14 @@ function Sampling({ detail, busy, act, name }: Part) {
             to tell what each column means.
           </p>
         </div>
-        <Switch
+        <Checkbox
           aria-labelledby={`${id}-label`}
           checked={detail.sampling}
           disabled={busy !== null || detail.read === undefined || detail.read === null}
-          onCheckedChange={(on) => void act("sampling", () => setConnectionSampling(name, on))}
+          onCheckedChange={(on) =>
+            void act("sampling", () => setConnectionSampling(name, on === true))
+          }
+          className="mt-0.5"
         />
       </div>
       <div className="hairline flex flex-wrap items-center gap-3 py-4">
@@ -254,15 +265,35 @@ function Sampling({ detail, busy, act, name }: Part) {
         </p>
       </div>
       <div className="hairline flex flex-wrap items-center gap-3 py-4">
-        <Button
-          variant="ghost"
-          disabled={busy !== null}
-          onClick={() => void act("all", () => includeWholeConnection(name))}
-        >
-          Turn everything back on
-        </Button>
+        {confirming ? (
+          <>
+            <Button
+              variant="prominent"
+              disabled={busy !== null}
+              onClick={async () => {
+                await act("all", () => includeWholeConnection(name));
+                setConfirming(false);
+              }}
+            >
+              Turn {left} back on
+            </Button>
+            <Button variant="ghost" disabled={busy !== null} onClick={() => setConfirming(false)}>
+              Keep my choices
+            </Button>
+          </>
+        ) : (
+          <Button
+            variant="ghost"
+            disabled={busy !== null || left === "nothing"}
+            onClick={() => setConfirming(true)}
+          >
+            Turn everything back on
+          </Button>
+        )}
         <p className="text-footnote text-muted-foreground">
-          Includes every table and switches every column back on, new ones waiting for review too.
+          {confirming
+            ? "Everything you switched off or excluded becomes usable, and is read at the next samples."
+            : "Includes every table and switches every column back on, new ones waiting for review too."}
         </p>
       </div>
       <div className="flex flex-col gap-1 pt-3 text-footnote">
@@ -280,6 +311,21 @@ function Sampling({ detail, busy, act, name }: Part) {
       </div>
     </section>
   );
+}
+
+/** What Turn everything back on would turn back on, in words: "2 columns and 1 table". */
+function leftOut(detail: ConnectionDetail): string {
+  const columns = detail.tables.flatMap((t) => t.columns).filter((c) => c.state === "off").length;
+  const tables = detail.tables.filter((t) => t.state === "excluded").length;
+  const waiting =
+    detail.tables.filter((t) => t.state === "pending").length +
+    detail.tables.flatMap((t) => t.columns).filter((c) => c.state === "pending").length;
+  const parts = [
+    columns ? `${columns} ${columns === 1 ? "column" : "columns"}` : "",
+    tables ? `${tables} ${tables === 1 ? "table" : "tables"}` : "",
+    waiting ? `${waiting} new ${waiting === 1 ? "name" : "names"}` : "",
+  ].filter(Boolean);
+  return parts.length ? parts.join(" and ") : "nothing";
 }
 
 function DiagramSection({
@@ -318,7 +364,7 @@ function DiagramSection({
         <ul className="mt-4 flex max-w-article flex-col gap-1 text-footnote">
           {detail.broken_joins.map((join) => (
             <li key={join} className="flex items-baseline gap-2 text-status-review-text">
-              <Dot tone="review" className="translate-y-[-1px]" />
+              <Dot tone="review" />
               {join[0]?.toUpperCase()}
               {join.slice(1)}.
             </li>
@@ -359,6 +405,7 @@ function Tables({
               <button
                 type="button"
                 aria-expanded={open}
+                aria-controls={`columns-${table.name}`}
                 onClick={() => onChoose(open ? null : table.name)}
                 className="flex min-w-0 flex-1 flex-col items-start text-left"
               >
@@ -406,18 +453,18 @@ function Tables({
                   </Button>
                 </div>
               ) : (
-                <Switch
+                <Checkbox
                   aria-label={`Include ${table.name}`}
                   checked={included}
                   disabled={busy !== null}
                   onCheckedChange={(on) =>
-                    void act("table", () => chooseConnectionTable(name, table.name, on))
+                    void act("table", () => chooseConnectionTable(name, table.name, on === true))
                   }
                 />
               )}
             </div>
             {open ? (
-              <ul className="mt-3 flex flex-col">
+              <ul id={`columns-${table.name}`} className="mt-3 flex flex-col">
                 {table.columns.map((column) => (
                   <Column
                     key={column.name}
@@ -457,7 +504,7 @@ function Column({
   const full = `${table.name}.${column.name}`;
   const labelId = useId();
   return (
-    <li className="flex items-start gap-3 border-t border-rule-hairline py-2 pl-2">
+    <li className="hairline flex items-start gap-3 py-2 pl-2">
       {column.state === "pending" ? (
         <div className="flex shrink-0 gap-2">
           <Button size="xs" disabled={busy !== null} onClick={() => onSwitch(true)}>
@@ -476,7 +523,8 @@ function Column({
         <Checkbox
           aria-label={`Sample ${full}`}
           checked={column.state !== "off"}
-          disabled={busy !== null}
+          // Hidden by something else (sampling off, an excluded table): nothing to switch here
+          disabled={busy !== null || column.state === "hidden"}
           onCheckedChange={(on) => onSwitch(on === true)}
           className="mt-0.5"
         />
@@ -535,6 +583,7 @@ function Beats({ detail, beats, busy, act, name }: Part & { beats: Beat[] }) {
   const free = beats.filter((b) => !attached.has(b.beat));
   const usable = detail.tables.filter((t) => t.state === "usable").map((t) => t.name);
   const [beat, setBeat] = useState("");
+  const [detaching, setDetaching] = useState<string | null>(null);
   const [only, setOnly] = useState<string[] | null>(null);
   const names = Object.fromEntries(beats.map((b) => [b.beat, b.name]));
   return (
@@ -561,15 +610,34 @@ function Beats({ detail, beats, busy, act, name }: Part & { beats: Beat[] }) {
                 </p>
               ))}
             </div>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={busy !== null}
-              aria-label={`Stop ${names[access.beat] ?? access.beat} using it`}
-              onClick={() => void act("detach", () => detachConnection(name, access.beat))}
-            >
-              Detach
-            </Button>
+            {detaching === access.beat ? (
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  disabled={busy !== null}
+                  onClick={async () => {
+                    await act("detach", () => detachConnection(name, access.beat));
+                    setDetaching(null);
+                  }}
+                >
+                  Detach {names[access.beat] ?? access.beat}?
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setDetaching(null)}>
+                  Keep it
+                </Button>
+              </div>
+            ) : (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busy !== null}
+                aria-label={`Stop ${names[access.beat] ?? access.beat} using it`}
+                onClick={() => setDetaching(access.beat)}
+              >
+                Detach
+              </Button>
+            )}
           </div>
         );
       })}
@@ -621,6 +689,11 @@ function Beats({ detail, beats, busy, act, name }: Part & { beats: Beat[] }) {
               <label htmlFor={`${id}-some`}>Only some tables</label>
             </div>
           </RadioGroup>
+          {only !== null && usable.length === 0 ? (
+            <p className="ml-8 text-footnote text-muted-foreground">
+              Nothing on it is usable yet: turn sampling on, or include a table.
+            </p>
+          ) : null}
           {only !== null ? (
             <div className="ml-8 flex flex-wrap gap-x-5 gap-y-2 text-footnote">
               {usable.map((table) => (

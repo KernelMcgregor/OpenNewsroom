@@ -41,7 +41,7 @@ function TableBox({ data }: NodeProps<Box>) {
     <div
       style={{ width: BOX_WIDTH }}
       className={classes(
-        "overflow-hidden rounded-group border border-rule-hairline bg-card text-left",
+        "overflow-hidden rounded-content border border-rule-hairline bg-card text-left",
         chosen && "ring-2 ring-pane-accent",
       )}
     >
@@ -89,7 +89,7 @@ function TableBox({ data }: NodeProps<Box>) {
         })}
         {table.columns.length === 0 ? (
           <li className="flex h-6 items-center px-3 text-caption text-muted-foreground">
-            No columns it can say
+            No columns readable
           </li>
         ) : null}
       </ul>
@@ -113,6 +113,9 @@ export function Diagram({
     id: p.table.name,
     type: "table",
     position: { x: p.x, y: p.y },
+    // Known sizes, so the first fit frames every box before any is measured
+    width: BOX_WIDTH,
+    height: p.height,
     data: { table: p.table, chosen: p.table.name === chosen },
     draggable: true,
     connectable: false,
@@ -128,15 +131,14 @@ export function Diagram({
           stroke: "var(--muted-foreground)",
           strokeDasharray: line.kind === "reads" ? "4 4" : undefined,
         },
-        labelStyle: { fill: "var(--muted-foreground)", fontSize: 11 },
+        labelStyle: { fill: "var(--muted-foreground)", fontSize: "var(--text-caption)" },
         labelBgStyle: { fill: "var(--card)" },
       })),
     [tables],
   );
   return (
-    <div
+    <figure
       className="h-diagram overflow-hidden rounded-panel border border-rule-hairline bg-card"
-      role="img"
       aria-label={`Diagram of ${tables.length} tables and the keys between them`}
     >
       <ReactFlow
@@ -145,14 +147,17 @@ export function Diagram({
         nodeTypes={NODE_TYPES}
         onNodeClick={(_, node) => onChoose(node.id)}
         nodesConnectable={false}
+        // The switches are in the list below, reached from the keyboard; the boxes are a view
+        nodesFocusable={false}
+        edgesFocusable={false}
         fitView
-        fitViewOptions={{ padding: 0.15 }}
+        fitViewOptions={{ padding: "48px" }}
         minZoom={0.2}
         proOptions={{ hideAttribution: false }}
       >
         <Background gap={16} size={1} color="var(--rule-hairline)" />
         <Controls showInteractive={false} position="bottom-right" />
       </ReactFlow>
-    </div>
+    </figure>
   );
 }

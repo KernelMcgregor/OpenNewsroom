@@ -36,6 +36,7 @@ function start(): ConnectionDetail {
         column("name"),
         column("ward", { type: "INTEGER" }),
         column("email", { state: "off" }),
+        column("phone", { state: "pending" }),
       ],
       foreign_keys: [],
     },
@@ -115,6 +116,13 @@ function start(): ConnectionDetail {
         },
         {
           table: "votes",
+          column: "title",
+          values: [],
+          more: false,
+          failed: "the query took longer than 10s",
+        },
+        {
+          table: "votes",
           column: "held_on",
           values: ["2026-11-18", "2026-11-04"],
           more: false,
@@ -160,6 +168,19 @@ async function mockConnection(page: Page, options: { missing?: boolean } = {}) {
       detail = { ...detail, beats: [...detail.beats, access] };
     }
     if (action === "check") detail = { ...detail, changes: [] };
+    if (action === "detach") {
+      detail = { ...detail, beats: detail.beats.filter((b) => b.beat !== body.beat) };
+    }
+    if (action === "include-all") {
+      detail = {
+        ...detail,
+        tables: detail.tables.map((t) => ({
+          ...t,
+          state: "usable",
+          columns: t.columns.map((c) => ({ ...c, state: "usable" })),
+        })),
+      };
+    }
     return route.fulfill({ json: detail });
   });
   return sent;
@@ -170,7 +191,7 @@ test("connection page: its diagram, the owner's choices and the samples", async 
   await page.goto("/settings/connection?name=hall");
   await expect(page.getByRole("heading", { level: 1, name: "hall" })).toBeVisible();
   await expect(page.getByText("Reads /data/city-hall.db, read-only")).toBeVisible();
-  await expect(page.getByRole("img", { name: /Diagram of 5 tables/ })).toBeVisible();
+  await expect(page.getByRole("figure", { name: /Diagram of 5 tables/ })).toBeVisible();
   await expect(
     page.getByText("Members and votes can no longer be joined through member_votes."),
   ).toBeVisible();
@@ -195,7 +216,7 @@ test("connection page: the owner's choices are sent as made", async ({ page }) =
       action: "column",
       body: { column: "members.email", on: true },
     });
-  await page.getByRole("switch", { name: "Include member_votes" }).click();
+  await page.getByRole("checkbox", { name: "Include member_votes" }).click();
   await expect
     .poll(() => sent.at(-1))
     .toEqual({
@@ -210,7 +231,7 @@ test("connection page: the owner's choices are sent as made", async ({ page }) =
       action: "table",
       body: { table: "wards", included: true },
     });
-  await page.getByRole("switch", { name: "Sample this connection" }).click();
+  await page.getByRole("checkbox", { name: "Sample this connection" }).click();
   await expect.poll(() => sent.at(-1)).toEqual({ action: "sampling", body: { on: false } });
   await expect(page.getByRole("button", { name: "Take samples" })).toBeDisabled();
   await page.getByRole("button", { name: "Check structure" }).click();
@@ -225,7 +246,10 @@ test("connection page: a beat is let in to only some tables", async ({ page }) =
   await page.getByRole("option", { name: "Transit" }).click();
   await page.getByRole("radio", { name: "Only some tables" }).click();
   await expect(page.getByRole("button", { name: "Attach" })).toBeDisabled();
-  await page.getByRole("checkbox", { name: "votes" }).click();
+  await page
+    .getByRole("form", { name: "Attach a beat" })
+    .getByRole("checkbox", { name: "votes" })
+    .click();
   await page.getByRole("button", { name: "Attach" }).click();
   await expect
     .poll(() => sent.at(-1))
@@ -243,4 +267,55 @@ test("connection page: none chosen, and one that isn't there", async ({ page }) 
   await expect(page.getByText("No connection chosen.")).toBeVisible();
   await page.goto("/settings/connection?name=hall");
   await expect(page.getByText("no connection hall")).toBeVisible();
+});
+
+test("connection page: a new column is reviewed, and a failed sample says why", async ({
+  page,
+}) => {
+  const sent = await mockConnection(page);
+  await page.goto("/settings/connection?name=hall");
+  await page.getByRole("button", { name: "members" }).click();
+  await page.getByRole("button", { name: "Keep it off" }).click();
+  await expect
+    .poll(() => sent.at(-1))
+    .toEqual({
+      action: "column",
+      body: { column: "members.phone", on: false },
+    });
+  await page.getByRole("button", { name: "Use it" }).click();
+  await expect
+    .poll(() => sent.at(-1))
+    .toEqual({
+      action: "column",
+      body: { column: "members.phone", on: true },
+    });
+  await page.getByRole("button", { name: /^votes/ }).click();
+  await expect(page.getByText("Couldn't be sampled: the query took longer than 10s")).toBeVisible();
+  await page.getByRole("button", { name: "Take samples" }).click();
+  await expect.poll(() => sent.at(-1)).toEqual({ action: "sample", body: {} });
+});
+
+test("connection page: turning everything back on and detaching ask first", async ({ page }) => {
+  const sent = await mockConnection(page);
+  await page.goto("/settings/connection?name=hall");
+  await page.getByRole("button", { name: "Turn everything back on" }).click();
+  // email and member_votes.choice, the excluded bridge, and the two waiting names
+  const confirm = page.getByRole("button", {
+    name: "Turn 2 columns and 1 table and 2 new names back on",
+  });
+  await expect(confirm).toBeVisible();
+  await page.getByRole("button", { name: "Keep my choices" }).click();
+  expect(sent).toEqual([]);
+  await page.getByRole("button", { name: "Turn everything back on" }).click();
+  await confirm.click();
+  await expect.poll(() => sent.at(-1)).toEqual({ action: "include-all", body: {} });
+  await expect(page.getByText("Excluded: never sampled or queried")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Stop City Hall using it" }).click();
+  await page.getByRole("button", { name: "Keep it" }).click();
+  expect(sent.at(-1)?.action).toBe("include-all");
+  await page.getByRole("button", { name: "Stop City Hall using it" }).click();
+  await page.getByRole("button", { name: "Detach City Hall?" }).click();
+  await expect.poll(() => sent.at(-1)).toEqual({ action: "detach", body: { beat: "city-hall" } });
+  await expect(page.getByText("No beat uses it yet.")).toBeVisible();
 });
