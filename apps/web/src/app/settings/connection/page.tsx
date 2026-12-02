@@ -124,7 +124,9 @@ function ConnectionPage() {
     try {
       setMeanings(await describeConnection(name));
     } catch (failure) {
-      toast.error(asApiError(failure).message);
+      const error = asApiError(failure);
+      toast.error(error.message);
+      if (error.status === 409) setReloadMeanings((n) => n + 1); // read again, as an edit does
     } finally {
       setBusy(null);
     }

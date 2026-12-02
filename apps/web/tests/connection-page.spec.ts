@@ -175,7 +175,13 @@ function meanings(): DictionaryPage {
 /** The desk API for one connection, answering each change as the engine would, roughly. */
 async function mockConnection(
   page: Page,
-  options: { missing?: boolean; stale?: boolean; failDraft?: boolean; failMeanings?: number } = {},
+  options: {
+    missing?: boolean;
+    stale?: boolean;
+    failDraft?: boolean;
+    staleDraft?: boolean;
+    failMeanings?: number;
+  } = {},
 ) {
   let failMeanings = options.failMeanings ?? 0;
   await mockApi(page, []);
@@ -237,6 +243,13 @@ async function mockConnection(
         review: dictionary.review.filter((r) => r !== body.target),
       };
       return route.fulfill({ json: dictionary });
+    }
+    if (action === "describe" && options.staleDraft) {
+      dictionary = { ...dictionary, dictionary: { ...dictionary.dictionary, version: 9 } };
+      return route.fulfill({
+        status: 409,
+        json: { detail: "hall: its dictionary changed since it was read: read it again" },
+      });
     }
     if (action === "describe" && options.failDraft) {
       return route.fulfill({
@@ -513,4 +526,17 @@ test("connection page: a table's meaning, keeping mine, and what fails", async (
       description: "One row per sitting council member",
       kind: "state",
     });
+});
+
+test("connection page: a draft that met a newer save reads the meanings again", async ({
+  page,
+}) => {
+  const sent = await mockConnection(page, { staleDraft: true });
+  await page.goto("/settings/connection?name=hall");
+  const section = page.getByRole("region", { name: /Meanings/ });
+  await section.getByRole("button", { name: "Draft meanings" }).click();
+  await expect(page.getByText(/changed since it was read/)).toBeVisible();
+  await section.getByRole("button", { name: "members.ward" }).click();
+  await page.getByRole("button", { name: "Confirm what members.name means" }).click();
+  await expect.poll(() => sent.at(-1)?.body).toMatchObject({ version: 9, action: "confirm" });
 });

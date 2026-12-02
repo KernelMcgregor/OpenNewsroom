@@ -115,7 +115,7 @@ export function MeaningsSection({
       ) : null}
       {(page?.notes ?? []).map((note) => (
         <p key={note} className="text-footnote text-status-review-text">
-          {note}.
+          {note.endsWith(".") ? note : `${note}.`}
         </p>
       ))}
       {page && review.length === 0 ? (

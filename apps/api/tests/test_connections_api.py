@@ -344,3 +344,9 @@ def test_a_meanings_every_change_and_a_failed_draft(home: Home, hall: str) -> No
     nothing = post(client, "/api/connections/hall/meaning",
                    {"target": "members", "version": 1, "action": "accept"})  # fmt: skip
     assert nothing.status_code == 422 and "no suggested change" in nothing.json()["detail"]
+
+
+def test_an_action_that_takes_no_words_refuses_them(client: TestClient, hall: str) -> None:
+    sent = {"target": "members", "version": 0, "action": "confirm", "meaning": "x"}
+    refused = post(client, "/api/connections/hall/meaning", sent)
+    assert refused.status_code == 422 and "takes no words" in refused.json()["detail"]

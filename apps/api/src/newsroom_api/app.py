@@ -879,6 +879,10 @@ def create_app(
         now = datetime.now(UTC)
         fields = request.model_dump(include={"meaning", "unit", "null_means", "description",
                                              "kind"}, exclude_unset=True)  # fmt: skip
+        if fields and request.action != "edit":
+            # Only an edit says what something means: words sent with another action would be
+            # dropped unseen, so they're refused instead
+            raise HTTPException(422, f"{request.action} takes no words: edit says what it means")
         try:
             if request.action == "edit":
                 connections.describe(name, request.target, now, request.version, **fields)
@@ -912,15 +916,20 @@ def create_app(
             log.warning("describe: %s", redact(redact_database(home.root, str(exc))))
             message = "The model couldn't answer, so nothing changed; try again."
             raise HTTPException(502, message) from exc
+
+        def few(names: tuple[str, ...]) -> str:
+            shown = ", ".join(names[:10])
+            return f"{shown} and {len(names) - 10} more" if len(names) > 10 else shown
+
         notes = []
         if described.missing:
-            notes.append(f"Left out by the model: {', '.join(described.missing)}")
+            notes.append(f"Left out by the model: {few(described.missing)}")
         if described.dropped:
             notes.append("Described what it wasn't shown, so dropped (a sign of text in the data "
-                         f"giving it orders): {', '.join(described.dropped)}")  # fmt: skip
+                         f"giving it orders): {few(described.dropped)}")  # fmt: skip
         if described.quoted:
             notes.append("Named a value from the data, so dropped for you to write: "
-                         f"{', '.join(described.quoted)}")  # fmt: skip
+                         f"{few(described.quoted)}")  # fmt: skip
         return meanings(name, notes)
 
     @app.get("/api/beats/{slug}/connections", response_model_exclude_none=True)
