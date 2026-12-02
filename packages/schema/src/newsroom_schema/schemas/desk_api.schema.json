@@ -585,6 +585,135 @@
         "role_sql": {"type": "string", "description": "Postgres with a password: the SQL that makes a read-only user"}
       }
     },
+    "UsageState": {
+      "description": "Under the owner's usage policy (ADR 0069): usable; off (a column switched off) or excluded (a table); waiting for review; or hidden (a view over something hidden, a table with every column off, or a column of a hidden table)",
+      "enum": ["usable", "off", "excluded", "pending", "hidden"]
+    },
+    "ConnectionColumn": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type", "nullable", "primary_key", "generated", "state"],
+      "properties": {
+        "name": {"type": "string"},
+        "type": {"type": "string"},
+        "nullable": {"type": "boolean"},
+        "primary_key": {"type": "boolean"},
+        "generated": {"type": "boolean"},
+        "comment": {"type": ["string", "null"]},
+        "state": {"$ref": "#/$defs/UsageState", "description": "A column is off, never excluded"}
+      }
+    },
+    "ConnectionForeignKey": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["columns", "table", "references"],
+      "properties": {
+        "columns": {"type": "array", "items": {"type": "string"}},
+        "table": {"type": "string", "description": "The table it points at, by its full name (schema.table on Postgres)"},
+        "references": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "ConnectionTable": {
+      "description": "A table or view of a connection, as last read: structure only, never a value, with what the owner's policy makes of it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "kind", "columns", "foreign_keys", "state"],
+      "properties": {
+        "name": {"type": "string", "description": "Its full name as the catalog gives it: schema.table on Postgres. What the owner's choices and a beat's are made by"},
+        "schema": {"type": ["string", "null"]},
+        "kind": {"enum": ["table", "view"]},
+        "rows": {"type": ["integer", "null"], "description": "The database's own estimate, if it has one"},
+        "comment": {"type": ["string", "null"]},
+        "reads": {"type": ["array", "null"], "items": {"type": "string"}, "description": "A view: the tables it reads; [\"?\"] if they can't be known"},
+        "columns": {"type": "array", "items": {"$ref": "#/$defs/ConnectionColumn"}},
+        "foreign_keys": {"type": "array", "items": {"$ref": "#/$defs/ConnectionForeignKey"}},
+        "state": {"$ref": "#/$defs/UsageState"}
+      }
+    },
+    "ConnectionSample": {
+      "description": "Values from the owner's database: untrusted text, shown as text only, and passed to a model only as delimited data.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["table", "column", "values", "more"],
+      "properties": {
+        "table": {"type": "string"},
+        "column": {"type": "string"},
+        "values": {"type": "array", "items": {"type": "string"}},
+        "more": {"type": "boolean", "description": "It has more distinct values than these"},
+        "min": {"type": ["string", "null"]},
+        "max": {"type": ["string", "null"]},
+        "failed": {"type": ["string", "null"]}
+      }
+    },
+    "ConnectionSamples": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["taken", "columns"],
+      "properties": {
+        "taken": {"type": "string", "format": "date-time"},
+        "columns": {"type": "array", "items": {"$ref": "#/$defs/ConnectionSample"}}
+      }
+    },
+    "BeatConnectionAccess": {
+      "description": "A beat's access to a connection (ADR 0069): what it chose (both null: everything usable) and what it can read now, never more than the policy.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["beat", "connection", "usable"],
+      "properties": {
+        "beat": {"type": "string"},
+        "connection": {"type": "string"},
+        "tables": {"type": ["array", "null"], "items": {"type": "string"}},
+        "schemas": {"type": ["array", "null"], "items": {"type": "string"}},
+        "usable": {"type": "array", "items": {"type": "string"}, "description": "The tables it can read now"},
+        "notes": {"type": "array", "items": {"type": "string"}, "description": "What its choice leaves out, and why (after attaching)"}
+      }
+    },
+    "ConnectionDetail": {
+      "description": "GET /api/connections/{name}/detail, and the answer to every change on it: its structure as last read, the owner's usage policy over it, its latest samples of what's usable, and the beats that use it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["connection", "sampling", "tables", "broken_joins", "notes", "beats"],
+      "properties": {
+        "connection": {"$ref": "#/$defs/DatabaseConnection"},
+        "read": {"type": ["string", "null"], "format": "date-time", "description": "When its structure was last read; null before the first read"},
+        "sampling": {"type": "boolean"},
+        "tables": {"type": "array", "items": {"$ref": "#/$defs/ConnectionTable"}},
+        "broken_joins": {"type": "array", "items": {"type": "string"}},
+        "notes": {"type": "array", "items": {"type": "string"}},
+        "samples": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/ConnectionSamples"}]},
+        "beats": {"type": "array", "items": {"$ref": "#/$defs/BeatConnectionAccess"}},
+        "changes": {"type": "array", "items": {"type": "string"}, "description": "After a check: what changed since the last one, in plain words; left out on a first read, with nothing to compare"}
+      }
+    },
+    "ConnectionSampling": {
+      "description": "POST /api/connections/{name}/sampling",
+      "type": "object", "additionalProperties": false, "required": ["on"],
+      "properties": {"on": {"type": "boolean"}}
+    },
+    "ConnectionTableChoice": {
+      "description": "POST /api/connections/{name}/table: include or exclude a table",
+      "type": "object", "additionalProperties": false, "required": ["table", "included"],
+      "properties": {"table": {"type": "string", "minLength": 1}, "included": {"type": "boolean"}}
+    },
+    "ConnectionColumnChoice": {
+      "description": "POST /api/connections/{name}/column: switch a column's sampling on or off",
+      "type": "object", "additionalProperties": false, "required": ["column", "on"],
+      "properties": {"column": {"type": "string", "minLength": 1, "description": "The table's full name and the column: table.column, or schema.table.column on Postgres"}, "on": {"type": "boolean"}}
+    },
+    "ConnectionAttach": {
+      "description": "POST /api/connections/{name}/attach: let a beat use it, all of what's usable or only these",
+      "type": "object", "additionalProperties": false, "required": ["beat"],
+      "properties": {
+        "beat": {"type": "string", "minLength": 1},
+        "tables": {"type": ["array", "null"], "items": {"type": "string"}},
+        "schemas": {"type": ["array", "null"], "items": {"type": "string"}}
+      }
+    },
+    "ConnectionDetach": {
+      "description": "POST /api/connections/{name}/detach",
+      "type": "object", "additionalProperties": false, "required": ["beat"],
+      "properties": {"beat": {"type": "string", "minLength": 1}}
+    },
     "DatabaseConnectionRemoved": {
       "description": "POST /api/connections/{name}/remove: the connection and its secret are gone.",
       "type": "object",

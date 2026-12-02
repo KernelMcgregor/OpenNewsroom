@@ -650,19 +650,8 @@ def _print_changes(name: str, report: SchemaReport) -> int:
     if not report.changes:
         print("unchanged since the last read")
         return 0
-    c = report.changes
-    named = [
-        ("added table", c.added_tables),
-        ("removed table", c.removed_tables),
-        ("changed table", c.changed_tables),
-        ("added column", c.added_columns),
-        ("removed column", c.removed_columns),
-        ("retyped column", c.retyped_columns),
-        ("changed column", c.changed_columns),
-    ]
-    for what, names in named:
-        for changed in names:
-            print(f"  {what} {changed}")
+    for line in report.changes.described():
+        print(f"  {line}")
     return 2
 
 

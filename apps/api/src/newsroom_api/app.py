@@ -51,6 +51,7 @@ from newsroom_agents.outline import Outline
 from newsroom_agents.probe import REASONS, AskedQuestion, Prober
 from newsroom_agents.voices import list_voices
 from newsroom_connectors import FactSourceError
+from newsroom_connectors.sql.introspect import table_name
 from newsroom_core.beat_details import BeatDetails as ShownDetails
 from newsroom_core.beat_details import Details, change_details, details
 from newsroom_core.beat_settings import BeatSettings as ShownSettings
@@ -58,6 +59,7 @@ from newsroom_core.beat_settings import change, view
 from newsroom_core.beatpack import BeatPackError, display_name
 from newsroom_core.beats import BeatLibrary, StaleBeat
 from newsroom_core.connections import (
+    BeatAccess,
     ConnectionProblem,
     Connections,
     needs_read_only_user,
@@ -97,6 +99,7 @@ from newsroom_schema.desk_api import (
     Approval,
     Beat,
     BeatBudget,
+    BeatConnectionAccess,
     BeatDetailsChange,
     BeatDetailsPage,
     BeatEntity,
@@ -105,7 +108,18 @@ from newsroom_schema.desk_api import (
     BeatSources,
     BeatVoice,
     ClaudeCodeStatus,
+    ConnectionAttach,
     ConnectionCheck,
+    ConnectionColumn,
+    ConnectionColumnChoice,
+    ConnectionDetach,
+    ConnectionDetail,
+    ConnectionForeignKey,
+    ConnectionSample,
+    ConnectionSamples,
+    ConnectionSampling,
+    ConnectionTable,
+    ConnectionTableChoice,
     DatabaseCheck,
     DatabaseConnection,
     DatabaseConnectionAdd,
@@ -731,6 +745,116 @@ def create_app(
                 raise HTTPException(404, f"no connection {name}")
         return DatabaseConnectionRemoved(removed=True)
 
+    def known_connection(name: str) -> None:
+        if name not in connections.names():
+            raise HTTPException(404, f"no connection {name}")
+
+    def refused(exc: ConnectionProblem) -> HTTPException:
+        return HTTPException(422, redact_database(home.root, "; ".join(exc.problems)))
+
+    def page(name: str) -> ConnectionDetail:
+        try:
+            return _detail(connections, name)
+        except ConnectionProblem as exc:  # removed while it was being read
+            raise HTTPException(404, f"no connection {name}") from exc
+
+    def changed(name: str, change: Callable[[], object]) -> ConnectionDetail:
+        """Make one change of the owner's (ADR 0069), one at a time, and send the result."""
+        known_connection(name)
+        with one_at_a_time:
+            try:
+                change()
+            except ConnectionProblem as exc:
+                raise refused(exc) from exc
+        return page(name)
+
+    @app.get("/api/connections/{name}/detail", response_model_exclude_none=True)
+    def connection_detail(name: str) -> ConnectionDetail:
+        """A connection's structure as last read, the owner's usage policy over it, its latest
+        samples of what's usable, and the beats that use it (ADR 0069). Never a secret."""
+        known_connection(name)
+        return page(name)
+
+    @app.post("/api/connections/{name}/check", response_model_exclude_none=True)
+    def check_connection_structure(name: str, request: NoFields) -> ConnectionDetail:
+        """Read its structure again, keep it if it changed, and say what changed. New names
+        wait for review once sampling has ever been on. Under the lock, so a read and a choice
+        of the owner's never cross: catalog reads are short, and time out."""
+        known_connection(name)
+        with one_at_a_time:
+            try:
+                report = connections.read_schema(name, datetime.now(UTC))
+            except ConnectionProblem as exc:
+                raise refused(exc) from exc
+        if report.changes is None:  # a first read: nothing to compare with
+            return page(name)
+        return page(name).model_copy(update={"changes": report.changes.described()})
+
+    @app.post("/api/connections/{name}/sampling", response_model_exclude_none=True)
+    def set_connection_sampling(name: str, request: ConnectionSampling) -> ConnectionDetail:
+        return changed(name, lambda: connections.set_sampling(name, request.on, datetime.now(UTC)))
+
+    @app.post("/api/connections/{name}/table", response_model_exclude_none=True)
+    def choose_connection_table(name: str, request: ConnectionTableChoice) -> ConnectionDetail:
+        now = datetime.now(UTC)
+        if request.included:
+            return changed(name, lambda: connections.include_table(name, request.table, now))
+        return changed(name, lambda: connections.exclude_table(name, request.table, now))
+
+    @app.post("/api/connections/{name}/column", response_model_exclude_none=True)
+    def choose_connection_column(name: str, request: ConnectionColumnChoice) -> ConnectionDetail:
+        now = datetime.now(UTC)
+        return changed(
+            name, lambda: connections.switch_column(name, request.column, request.on, now)
+        )
+
+    @app.post("/api/connections/{name}/include-all", response_model_exclude_none=True)
+    def include_whole_connection(name: str, request: NoFields) -> ConnectionDetail:
+        """Every table included and every column back on, names waiting for review too."""
+        return changed(name, lambda: connections.include_everything(name, datetime.now(UTC)))
+
+    @app.post("/api/connections/{name}/sample", response_model_exclude_none=True)
+    def sample_connection(name: str, request: NoFields) -> ConnectionDetail:
+        """Sample its usable columns now: a few values, min and max (ADR 0069). It can take a
+        while on a big database, so not under the lock approvals wait on: it only reads, then
+        replaces its own samples, filtered by the policy as it is when they're saved."""
+        known_connection(name)
+        try:
+            connections.take_samples(name, datetime.now(UTC))
+        except ConnectionProblem as exc:
+            raise refused(exc) from exc
+        return page(name)
+
+    @app.post("/api/connections/{name}/attach", response_model_exclude_none=True)
+    def attach_connection(name: str, request: ConnectionAttach) -> ConnectionDetail:
+        """Let a beat use it. What its choice leaves out is said with the beat's access."""
+        known_connection(name)
+        with one_at_a_time:
+            try:
+                attached = connections.attach(name, request.beat, datetime.now(UTC),
+                                              request.tables, request.schemas)  # fmt: skip
+            except ConnectionProblem as exc:
+                raise refused(exc) from exc
+        shown = page(name)
+        said = {"notes": list(attached.notes) or None}
+        beats = [b.model_copy(update=said) if b.beat == request.beat else b for b in shown.beats]
+        return shown.model_copy(update={"beats": beats})
+
+    @app.post("/api/connections/{name}/detach", response_model_exclude_none=True)
+    def detach_connection(name: str, request: ConnectionDetach) -> ConnectionDetail:
+        known_connection(name)
+        with one_at_a_time:
+            if not connections.detach(name, request.beat):
+                raise HTTPException(404, f"{name} isn't attached to {request.beat}")
+        return page(name)
+
+    @app.get("/api/beats/{slug}/connections", response_model_exclude_none=True)
+    def beat_connections(slug: str) -> list[BeatConnectionAccess]:
+        """The connections a beat may use, and what it can read on each now (ADR 0069)."""
+        if slug not in library.slugs():
+            raise HTTPException(404, f"no beat {slug}")
+        return [_access(connections, access) for access in connections.access(slug)]
+
     @app.get("/api/settings")
     def get_settings() -> Settings:
         """Every known setting (ADR 0037). A secret's value is never sent, only a hint."""
@@ -807,6 +931,91 @@ def _connection(connections: Connections, name: str) -> DatabaseConnection:
         secret_saved=connections.secret_saved(name),
         beats=[access.beat for access in connections.beats(name)],
     )
+
+
+def _detail(connections: Connections, name: str) -> ConnectionDetail:
+    """The connection's page (ADR 0069): every table and column of its last read structure,
+    with what the owner's policy makes of each."""
+    settings = connections.get(name)
+    usage = connections.usage(name)
+    policy = usage.policy
+    schema = connections.schema(name)
+
+    def key(table: str) -> str:
+        return table.lower() if settings.kind == "sqlite" else table
+
+    tables = []
+    for table in schema.tables if schema else []:
+        full = table_name(table)
+        readable = set(usage.usable.get(key(full), ()))
+        state = _state(full, policy.excluded_tables, policy.pending, key(full) in usage.usable)
+        columns = []
+        for column in table.columns:
+            named = f"{full}.{column.name}"
+            shown = _state(named, policy.off_columns, policy.pending, column.name in readable)
+            shown = "off" if shown == "excluded" else shown
+            columns.append(ConnectionColumn(
+                name=column.name, type=column.type, nullable=column.nullable,
+                primary_key=column.primary_key, generated=bool(column.generated),
+                comment=column.comment, state=shown))  # fmt: skip
+        keys = [ConnectionForeignKey(columns=fk.columns, references=fk.references,
+                                     table=f"{fk.schema_}.{fk.table}" if fk.schema_ else fk.table)
+                for fk in table.foreign_keys]  # fmt: skip
+        tables.append(ConnectionTable.model_validate({
+            "name": full, "schema": table.schema_, "kind": table.kind, "rows": table.rows,
+            "comment": table.comment, "reads": table.reads, "columns": columns,
+            "foreign_keys": keys, "state": state}))  # fmt: skip
+    kept = connections.samples(name)
+    samples = None
+    if kept is not None:
+        taken, found = kept
+        samples = ConnectionSamples(taken=taken, columns=[
+            ConnectionSample(table=c.table, column=c.column, values=c.values, more=bool(c.more),
+                             min=c.min, max=c.max, failed=c.failed)
+            for c in found.columns])  # fmt: skip
+    return ConnectionDetail(
+        connection=_connection(connections, name),
+        read=connections.read_at(name),
+        sampling=policy.sampling,
+        tables=tables,
+        broken_joins=usage.broken_joins,
+        notes=usage.notes,
+        samples=samples,
+        beats=[_access(connections, access) for access in connections.beats(name)],
+    )
+
+
+UsageState = Literal["usable", "off", "excluded", "pending", "hidden"]
+
+
+def _state(
+    name: str, chosen_out: frozenset[str], pending: frozenset[str], usable: bool
+) -> UsageState:
+    """What the owner's policy makes of one table or column: left out by the owner, waiting for
+    review, usable, or hidden by something else (a view over something hidden, say)."""
+    if name in chosen_out:
+        return "excluded"
+    if name in pending:
+        return "pending"
+    return "usable" if usable else "hidden"
+
+
+def _access(connections: Connections, access: BeatAccess) -> BeatConnectionAccess:
+    """A beat's access, by each table's name as the catalog gives it: SQLite's are folded to
+    lower case for the checker, and shown as the owner named them."""
+    schema = connections.schema(access.connection)
+    fold = connections.get(access.connection).kind == "sqlite"
+    shown = {table_name(t).lower(): table_name(t) for t in schema.tables} if schema else {}
+
+    def named(table: str) -> str:
+        return shown.get(table.lower(), table) if fold else table
+
+    return BeatConnectionAccess(
+        beat=access.beat, connection=access.connection,
+        tables=None if access.tables is None else [named(t) for t in access.tables],
+        schemas=None if access.schemas is None else list(access.schemas),
+        usable=sorted(named(t) for t in access.usable), notes=list(access.notes) or None,
+    )  # fmt: skip
 
 
 def _check(check: ShownCheck) -> DatabaseCheck:

@@ -480,8 +480,13 @@ class Connections:
         if taken.columns and all(c.failed for c in taken.columns):
             raise ConnectionProblem([f"{name}: no column could be sampled: "
                                      f"{taken.columns[0].failed}"])  # fmt: skip
+        latest = self._reads.latest(name)
+        if latest is None or latest.fingerprint != taken.fingerprint:
+            raise ConnectionProblem([f"{name}: its structure changed while it was sampled: "
+                                     "sample it again"])  # fmt: skip
+        # The owner may have hidden something while it ran: never stored, not even briefly.
+        taken = self._usable_only(name, taken)
         self._samples.save(SampleRow(name, now, taken.model_dump(mode="json")))
-        # The owner may have hidden something while it ran: dropped now, never kept.
         self._prune_samples(name)
         kept = self.samples(name)
         return kept[1] if kept else taken.model_copy(update={"columns": []})
@@ -536,6 +541,11 @@ class Connections:
             self._samples.forget(name)
         elif len(left.columns) < len(taken.columns):
             self._samples.save(replace(kept, samples=left.model_dump(mode="json")))
+
+    def read_at(self, name: str) -> datetime | None:
+        """When the connection's structure was last kept, or None if it never was."""
+        read = self._reads.latest(name)
+        return None if read is None else read.taken
 
     def schema(self, name: str) -> DatabaseSchema | None:
         """The connection's structure as last read, or None if it never was."""
