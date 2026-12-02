@@ -214,9 +214,12 @@ class Connections:
             # Its file is set aside, not left as the next connection of that name's: kept to
             # read, imported only if asked.
             exported = self.dictionary_file(name)
-            if exported.exists():
-                stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-                exported.rename(exported.with_name(f"dictionary.removed-{stamp}.yaml"))
+            try:  # best-effort, like the export: never a half-removed connection
+                if exported.exists():
+                    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+                    exported.rename(exported.with_name(f"dictionary.removed-{stamp}.yaml"))
+            except OSError as exc:
+                _log.warning("%s: removed, but %s couldn't be set aside: %s", name, exported, exc)
             save_database_secrets(self._home.root, name, {"password": "", "url": ""})
         return True
 

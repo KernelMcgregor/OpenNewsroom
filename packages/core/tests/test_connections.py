@@ -852,3 +852,16 @@ def test_a_removed_connections_file_is_set_aside_for_the_next_of_its_name(
     connections.read_schema("hall", NOW)
     connections.describe("hall", "members.ward", NOW, meaning="new meaning")
     assert "new meaning" in (folder / "dictionary.yaml").read_text()
+
+
+def test_a_file_that_cant_be_set_aside_never_half_removes_a_connection(
+    hall: Connections, home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hall.describe("hall", "members.ward", NOW, meaning="ward")
+
+    def stuck(*_: object) -> None:
+        raise OSError("read-only file system")
+
+    monkeypatch.setattr(Path, "rename", stuck)
+    assert hall.remove("hall")
+    assert "hall" not in hall.names() and hall._dictionaries.get("hall") is None

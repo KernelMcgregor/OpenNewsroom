@@ -142,3 +142,12 @@ def test_every_drafted_field_is_read_before_an_entry_is_confirmed() -> None:
     both = column_of(edit(d, "fighters", "active", meaning="still fighting", null_means=None),
                      "fighters", "active")  # fmt: skip
     assert both is not None and both.state == "confirmed" and both.null_means is None
+
+
+def test_review_tells_a_postgres_table_from_a_column() -> None:
+    """A Postgres table's name has a dot in it (schema.table): never read as a column."""
+    total = {"name": "total", "meaning": "order total", "state": "inferred"}
+    orders = {"name": "public.orders", "description": "one row per order", "state": "inferred",
+              "columns": [total]}  # fmt: skip
+    d = Dictionary.model_validate({"connection": "pg", "version": 0, "tables": [orders]})
+    assert to_review(d) == ["public.orders", "public.orders.total"]

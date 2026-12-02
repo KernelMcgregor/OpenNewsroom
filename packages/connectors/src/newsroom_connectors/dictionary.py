@@ -224,9 +224,7 @@ def to_review(dictionary: Dictionary) -> list[str]:
             flagged.append(name)
         elif entry.suggested is not None:
             suggested.append(name)
-        elif entry.state == "inferred" and any(
-            getattr(entry, f) for f in (COLUMN_FIELDS if "." in name else TABLE_FIELDS)
-        ):
+        elif entry.state == "inferred" and said(entry):  # by its kind, never its name's dots
             inferred.append(name)
     return [*flagged, *suggested, *inferred]
 
