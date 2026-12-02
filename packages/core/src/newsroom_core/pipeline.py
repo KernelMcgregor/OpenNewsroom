@@ -903,7 +903,8 @@ class Pipeline:
                 and result.label != "not_enough_info"
             ):
                 answers[result.answer.id] = result.answer
-                read[result.answer.id] = AnswerRead(result.answer.id, result.shown)
+                if result.shown:  # never an empty block the writer could cite
+                    read[result.answer.id] = AnswerRead(result.answer.id, result.shown)
                 if result.answer.id not in claim.via:
                     claim = DraftClaim(claim.text, (*claim.via, result.answer.id))
             claims.append(claim)

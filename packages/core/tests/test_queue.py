@@ -636,6 +636,64 @@ def test_a_storys_database_checks_are_capped_counting_only_claims_it_asked(home)
     assert len(skipped) == 2
 
 
+def test_a_figure_the_database_contradicts_is_corrected_from_its_rows_then_read_again(  # type: ignore[no-untyped-def]
+    home,
+) -> None:
+    """ADR 0071, end to end: the database contradicts 7-2; the reviser gets the answer's rows
+    as data and writes 6-3 citing it; the verifier reads the answer again before it passes."""
+    from newsroom_agents.db_check import DbCheck
+    from newsroom_agents.verifier import Answer
+    from newsroom_schema.story import QueryAnswer
+
+    engine, _ = home
+    pack = load_beat(CITY_HALL)
+    assert pack.sources.x_fixture
+    x = FixtureXSource(pack.root / pack.sources.x_fixture)
+    [candidate] = (Scout(pack.sources, pack.index, EvidenceStore(engine), x=x)
+                   .sweep(datetime(2026, 11, 24, tzinfo=UTC), NOW).candidates)  # fmt: skip
+    ref = "q_5e1a0c3b9d2f4e61"
+    answer = QueryAnswer(id=ref, connection="hall", sql="SELECT 1", params=[], rows_hash="h",
+                         structure="f", ran=NOW, reads=[])  # fmt: skip
+    shown = "[database answer]\nvotes.yes: 6; votes.no: 3"
+
+    def database(claim: str, now: datetime) -> DbCheck | None:
+        if "7-2" in claim:
+            return DbCheck("contradicted", "SELECT 1", answer, shown=shown)
+        return DbCheck("supported", "SELECT 1", answer, shown=shown) if "6-3" in claim else None
+
+    reads: list[list[str]] = []
+
+    def answers(given: list[QueryAnswer], now: datetime) -> dict[str, Answer]:
+        reads.append([a.id for a in given])
+        return {a.id: Answer(a.id, ("votes.yes", "votes.no"), (("6", "3"),), rows_hash="h")
+                for a in given}  # fmt: skip
+
+    def judged(task: Any) -> dict[str, Any]:
+        claim = next(d.text for d in task.data if d.id == "claim")
+        passages = [d for d in task.data if d.id.startswith("p") and "." not in d.id]
+        label = "contradicts" if "7-2" in claim else "supports"
+        return {"labels": [{"id": d.id, "label": label, "span": d.text} for d in passages]}
+
+    six_three = {"text": "The plan cleared committee 6-3", "via": [ref]}
+    fixed = {**STORY, "dek": "The plan cleared committee 6-3.",
+             "body": STORY["body"].replace("7-2 on Nov. 17", "6-3"),
+             "claims": [STORY["claims"][0], six_three, STORY["claims"][2]]}  # fmt: skip
+    model = ScriptedModel({"desk.decide": [PITCH], "writer.write": [STORY],
+                           "writer.revise": [fixed], "judge.claim": judged})  # fmt: skip
+    pipeline = Pipeline.open(pack, engine, model, model, judge=model)
+    pipeline.database, pipeline.answers = database, answers
+    result = pipeline.process(candidate, NOW)
+    revise = next(t for t in model.tasks if t.name == "writer.revise")
+    assert next(d.text for d in revise.data if d.id == ref) == shown  # the rows, as data
+    assert reads and ref in reads[-1]  # read again before the verifier passed it
+    assert result.story_id is not None
+    claims = Queue(engine, home[1] / "stories", home[1] / "site").story(
+        result.story_id).frontmatter.claims  # fmt: skip
+    corrected = next(c for c in claims if "6-3" in c.text)
+    assert corrected.via == [ref] and corrected.verdict == "pass"
+    assert not any("7-2" in c.text for c in claims)
+
+
 def test_a_claim_the_database_contradicted_never_passes_on_other_sources() -> None:
     from newsroom_agents.db_check import DbCheck
     from newsroom_agents.verifier import ClaimCheck, Verification
