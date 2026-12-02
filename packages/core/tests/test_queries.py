@@ -258,6 +258,10 @@ def test_real_values_joined_wrongly_never_make_an_answer(home: Home, hall: Conne
         "JOIN members m ON m.id = mv.member_id JOIN votes v ON v.id = mv.vote_id GROUP BY v.title",
         "two extremes": "SELECT MIN(m.name), MIN(m.ward) FROM members m",
         "extreme and sum": "SELECT MIN(m.name), SUM(m.ward) FROM members m",
+        "extreme and count": "SELECT MIN(m.name), COUNT(mv.choice) FROM member_votes mv "
+        "JOIN members m ON m.id = mv.member_id WHERE mv.choice = 'yes'",
+        "grouped, no aggregate": "SELECT m.name, mv.choice FROM member_votes mv JOIN members m "
+        "ON m.id = mv.member_id GROUP BY mv.choice",
     }  # fmt: skip
     for name, sql in wrong.items():
         with pytest.raises(UnsafeQuery):
@@ -274,9 +278,12 @@ def test_real_values_joined_wrongly_never_make_an_answer(home: Home, hall: Conne
                           "JOIN member_votes mv ON m.id = mv.member_id "
                           "JOIN votes v ON v.id = mv.vote_id", NOW)  # fmt: skip
     assert relabel.columns == ("members.name", "member_votes.choice")
-    distinct = queries.ask("hall", "SELECT COUNT(DISTINCT v.id), MAX(v.held_on) FROM votes v "
+    distinct = queries.ask("hall", "SELECT COUNT(DISTINCT v.id) FROM votes v "
                            "JOIN member_votes mv ON mv.vote_id = v.id", NOW)  # fmt: skip
-    assert distinct.columns == ("COUNT(DISTINCT votes.id)", "MAX(votes.held_on)")
+    assert distinct.columns == ("COUNT(DISTINCT votes.id)",)
+    latest = queries.ask("hall", "SELECT mv.choice, MAX(v.held_on) FROM votes v JOIN member_votes "
+                         "mv ON mv.vote_id = v.id GROUP BY mv.choice", NOW)  # fmt: skip
+    assert latest.columns == ("member_votes.choice", "MAX(votes.held_on)")
     (read,) = queries.recheck([relabel.answer], LATER).values()
     assert read.columns == ("members.name", "member_votes.choice") and not read.gone
 

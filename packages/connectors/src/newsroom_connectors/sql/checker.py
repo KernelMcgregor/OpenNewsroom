@@ -457,29 +457,30 @@ def _shape(sql: str, dialect: Dialect, keys: Sequence[Key]) -> tuple[list[str], 
 
 
 def _apart(root: exp.Select, dialect: Dialect, source: Any) -> list[str]:
-    """With an aggregate, one answer row can hold values from different rows: a column not
-    grouped on comes from any row (SQLite fills it from an arbitrary one), and two MIN or MAX
-    values come from two rows ("Dev Okafor" beside the lowest ward, which isn't his). So each
-    column returned beside an aggregate is grouped on, and a MIN or MAX stands alone, beside
-    only what's grouped on and counts."""
+    """With an aggregate, or a GROUP BY or HAVING, one answer row can hold values from different
+    rows: a column not grouped on comes from any one row (SQLite fills it from an arbitrary
+    one, and drops the rest), and a MIN or MAX is one row's value, so beside another aggregate
+    it reads as that row's ("Lena Brooks" beside a count of 3, which isn't hers). So each column
+    returned is grouped on, and a MIN or MAX stands beside nothing but grouped columns."""
     values = [o.this if isinstance(o, exp.Alias) else o for o in root.expressions]
-    if not any(isinstance(v, _AGGREGATES) for v in values):
-        return []
     group = root.args.get("group")
+    if not any(isinstance(v, _AGGREGATES) for v in values) and not (
+        group or root.args.get("having")
+    ):
+        return []
     grouped = {(source(c), _fold(c.name, dialect))
                for c in (group.expressions if isinstance(group, exp.Group) else [])
                if isinstance(c, exp.Column)}  # fmt: skip
     problems = [
-        f"{v.sql(dialect=dialect)[:60]} is returned beside an aggregate but not grouped "
-        "on: GROUP BY it, or it comes from any one row"
+        f"{v.sql(dialect=dialect)[:60]} is returned beside an aggregate or a GROUP BY but not "
+        "grouped on: GROUP BY it, or it comes from any one row"
         for v in values
         if isinstance(v, exp.Column) and (source(v), _fold(v.name, dialect)) not in grouped
     ]
-    extremes = [v for v in values if isinstance(v, exp.Min | exp.Max)]
-    others = [v for v in values if isinstance(v, exp.Sum | exp.Avg)]
-    if len(extremes) > 1 or (extremes and others):
-        problems.append("a MIN or MAX comes from one row: return one, beside only what's grouped "
-                        "on and counts, never another MIN, MAX, SUM or AVG")  # fmt: skip
+    aggregates = [v for v in values if isinstance(v, _AGGREGATES)]
+    if any(isinstance(v, exp.Min | exp.Max) for v in aggregates) and len(aggregates) > 1:
+        problems.append("a MIN or MAX is one row's value: return it beside only the columns "
+                        "grouped on, never another aggregate (a count included)")  # fmt: skip
     return problems
 
 
