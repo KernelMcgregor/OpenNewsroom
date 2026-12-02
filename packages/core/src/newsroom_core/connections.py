@@ -8,12 +8,26 @@ make one), every query runs on a read-only connection or transaction, and the SQ
 through only one SELECT. Test says what a connection can see, and why it could write if it could.
 """
 
+import os
+import tempfile
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
+import yaml
+
+from newsroom_connectors.dictionary import (
+    DictionaryError,
+    accept,
+    after_change,
+    confirm,
+    dismiss,
+    edit,
+    empty,
+)
 from newsroom_connectors.sql.introspect import (
     SchemaChanges,
     fingerprint,
@@ -44,6 +58,7 @@ from newsroom_memory.beats import BeatRecords
 from newsroom_memory.connections import (
     AccessRow,
     BeatConnections,
+    ConnectionDictionaries,
     ConnectionPolicies,
     ConnectionRecords,
     ConnectionRow,
@@ -56,9 +71,17 @@ from newsroom_memory.connections import (
 from newsroom_schema.connection import Connection
 from newsroom_schema.database_samples import DatabaseSamples
 from newsroom_schema.database_schema import DatabaseSchema, Table
+from newsroom_schema.dictionary import Dictionary
 
 Runner = SqliteRunner | PostgresRunner
 _POSTGRES_FIELDS = ("host", "port", "database", "user", "sslmode")
+
+
+class StaleDictionary(Exception):
+    """The dictionary was saved since it was read: read it again, then change it."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(f"{name}: its dictionary changed since it was read: read it again")
 
 
 class ConnectionProblem(ValueError):
@@ -122,6 +145,7 @@ class Connections:
         self._policies = ConnectionPolicies(home.engine)
         self._samples = ConnectionSamples(home.engine)
         self._access = BeatConnections(home.engine)
+        self._dictionaries = ConnectionDictionaries(home.engine)
         # The owner's changes, structure reads kept, removal and saving samples, one at a time
         # in this process: what's hidden is never stored (ADR 0069).
         self._guard = threading.RLock()
@@ -182,6 +206,7 @@ class Connections:
             self._policies.forget(name)
             self._samples.forget(name)
             self._access.forget_connection(name)  # a name added again is used by no beat
+            self._dictionaries.forget(name)  # its exported file stays, imported only if asked
             save_database_secrets(self._home.root, name, {"password": "", "url": ""})
         return True
 
@@ -358,6 +383,9 @@ class Connections:
                 self._reads.add(SchemaRead(name, now, printed, snapshot))
                 if changes:
                     self._drop_changed_samples(name, changes)
+                    if self._dictionaries.get(name) is not None:  # changed: back to inferred
+                        fold = self.get(name).kind == "sqlite"
+                        self.change_dictionary(name, lambda d: after_change(d, changes, fold), now)
                 self._prune_samples(name)  # a column gone, or waiting for review, has none
         return SchemaReport(schema, printed, changes)
 
@@ -463,6 +491,116 @@ class Connections:
         new = set(changes.added_tables) | set(changes.added_columns)
         if new:
             self._save_policy(replace(row, pending=tuple(set(row.pending) | new)), now)
+
+    # The data dictionary (ADR 0070): what each table and column means, inferred or confirmed.
+
+    def dictionary(self, name: str) -> Dictionary:
+        """The connection's dictionary as kept, or an empty one (version 0)."""
+        self.get(name)
+        kept = self._dictionaries.get(name)
+        return empty(name) if kept is None else Dictionary.model_validate(kept[1])
+
+    def change_dictionary(
+        self,
+        name: str,
+        change: Callable[[Dictionary], Dictionary],
+        now: datetime,
+        version: int | None = None,
+    ) -> Dictionary:
+        """Make one change to the dictionary and keep it as the next version, exported to
+        connections/<name>/dictionary.yaml. `version` is the one the change was made from: a
+        save since is refused (StaleDictionary), never overwritten."""
+        with self._guard:
+            current = self.dictionary(name)
+            if version is not None and version != current.version:
+                raise StaleDictionary(name)
+            try:
+                changed = change(current)
+            except DictionaryError as exc:
+                raise ConnectionProblem(list(exc.args[0])) from exc
+            saved = changed.model_dump(mode="json", exclude_none=True)
+            if not self._dictionaries.save(name, saved, current.version, now):
+                raise StaleDictionary(name)
+            kept = self.dictionary(name)
+            exported = kept.model_dump(mode="json", exclude_none=True)
+            _write_yaml(self.dictionary_file(name), exported)
+            return kept
+
+    def dictionary_file(self, name: str) -> Path:
+        return self._home.root / "connections" / name / "dictionary.yaml"
+
+    def describe(
+        self,
+        name: str,
+        target: str,
+        now: datetime,
+        version: int | None = None,
+        **values: Any,
+    ) -> Dictionary:
+        """The owner's own meaning for `table` or `table.column`: confirmed."""
+        table, column, fold = self._target(name, target)
+        return self.change_dictionary(
+            name, lambda d: edit(d, table, column, fold, **values), now, version
+        )
+
+    def confirm_meaning(
+        self, name: str, target: str, now: datetime, version: int | None = None
+    ) -> Dictionary:
+        table, column, fold = self._target(name, target)
+        return self.change_dictionary(name, lambda d: confirm(d, table, column, fold), now, version)
+
+    def settle_suggestion(
+        self, name: str, target: str, take: bool, now: datetime, version: int | None = None
+    ) -> Dictionary:
+        """Accept a suggested redraft of a confirmed meaning, or keep the meaning as it is."""
+        table, column, fold = self._target(name, target)
+        settle = accept if take else dismiss
+        return self.change_dictionary(name, lambda d: settle(d, table, column, fold), now, version)
+
+    def import_dictionary(self, name: str, path: Path, now: datetime) -> Dictionary:
+        """Read a dictionary file back (one reviewed in git, say), states as it says. Every
+        name in it must be in the connection's structure."""
+        try:
+            loaded = Dictionary.model_validate(yaml.safe_load(path.read_text()))
+        except (OSError, yaml.YAMLError, ValueError) as exc:
+            raise ConnectionProblem([f"{path}: {str(exc).splitlines()[0]}"]) from exc
+        if loaded.connection != name:
+            raise ConnectionProblem([f"{path} is the dictionary of {loaded.connection}, "
+                                     f"not {name}"])  # fmt: skip
+        problems = []
+        for table in loaded.tables:
+            try:
+                found = self._table(name, table.name)
+            except ConnectionProblem as exc:
+                problems += exc.problems
+                continue
+            have = {c.name for c in found.columns}
+            problems += [f"no column {table.name}.{c.name} in its structure"
+                         for c in table.columns if c.name not in have]  # fmt: skip
+        if problems:
+            raise ConnectionProblem(problems)
+        return self.change_dictionary(
+            name, lambda d: loaded.model_copy(update={"version": d.version}), now
+        )
+
+    def _target(self, name: str, target: str) -> tuple[str, str | None, bool]:
+        """`table` or `table.column` (`schema.table.column` on Postgres), as the catalog names
+        them; a whole table name wins over a table and a column."""
+        fold = self.get(name).kind == "sqlite"
+        try:
+            return table_name(self._table(name, target)), None, fold
+        except ConnectionProblem:
+            pass
+        table, _, column = target.rpartition(".")
+        if not table:
+            raise ConnectionProblem([f"no table {target} in its structure"])
+        found = self._table(name, table)
+        named = next((c.name for c in found.columns
+                      if (c.name.lower() == column.lower() if fold else c.name == column)),
+                     None)  # fmt: skip
+        if named is None:
+            raise ConnectionProblem([f"no column {target} in its structure"])
+        return table_name(found), named, fold
 
     def _save_policy(self, row: PolicyRow, now: datetime) -> None:
         with self._guard:
@@ -598,6 +736,20 @@ class Connections:
             return DatabaseCheck(ok=False, problems=[reason], notes=notes)
         tables = sorted(table_name(t) for t in seen.tables)
         return DatabaseCheck(ok=not problems, problems=problems, tables=tables, notes=notes)
+
+
+def _write_yaml(path: Path, data: dict[str, Any]) -> None:
+    """Atomically: a temp file beside it, then renamed over it, so a reader never sees half."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = yaml.safe_dump(data, sort_keys=False, allow_unicode=True, width=1_000_000)
+    fd, temp = tempfile.mkstemp(dir=path.parent, prefix=".dictionary.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as out:
+            out.write(text)
+        os.replace(temp, path)
+    except BaseException:
+        Path(temp).unlink(missing_ok=True)
+        raise
 
 
 def _waiting(n: int) -> str:

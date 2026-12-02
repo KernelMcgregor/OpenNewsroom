@@ -658,3 +658,65 @@ def test_a_column_hidden_while_sampling_runs_is_never_stored(
     stored = hall._samples.get("hall")
     assert stored is not None
     assert not any(c["column"] == "email" for c in stored.samples["columns"])
+
+
+def test_meanings_are_kept_versioned_and_exported(hall: Connections, home: Home) -> None:
+    import yaml
+
+    from newsroom_core.connections import StaleDictionary
+
+    assert hall.dictionary("hall").version == 0 and hall.dictionary("hall").tables == []
+    d = hall.describe("hall", "Members.ward", NOW, meaning="council ward number")
+    ward = d.tables[0].columns[0]
+    assert (d.tables[0].name, ward.name, ward.state) == ("members", "ward", "confirmed")
+    assert d.version == 1
+    d = hall.describe("hall", "members", NOW, version=1, kind="records")
+    assert d.version == 2 and d.tables[0].kind == "records"
+    with pytest.raises(StaleDictionary):
+        hall.describe("hall", "votes", NOW, version=1, description="council votes")
+    with pytest.raises(ConnectionProblem, match=r"no column members\.nope"):
+        hall.describe("hall", "members.nope", NOW, meaning="x")
+    with pytest.raises(ConnectionProblem, match="no meaning yet"):
+        hall.confirm_meaning("hall", "votes.held_on", NOW)
+    exported = yaml.safe_load(hall.dictionary_file("hall").read_text())
+    assert exported["version"] == 2 and exported["tables"][0]["name"] == "members"
+    assert hall.dictionary_file("hall") == home.root / "connections" / "hall" / "dictionary.yaml"
+
+
+def test_a_dictionary_file_is_imported_back_only_with_names_it_has(
+    hall: Connections, tmp_path: Path
+) -> None:
+    import yaml
+
+    held = {"name": "held_on", "meaning": "the day of the vote", "state": "confirmed"}
+    votes = {"name": "votes", "state": "confirmed", "description": "council votes",
+             "kind": "records", "columns": [held]}  # fmt: skip
+    good = {"connection": "hall", "version": 9, "tables": [votes]}
+    (tmp_path / "d.yaml").write_text(yaml.safe_dump(good))
+    d = hall.import_dictionary("hall", tmp_path / "d.yaml", NOW)
+    assert d.version == 1 and d.tables[0].columns[0].meaning == "the day of the vote"
+    bad = {**good, "tables": [{"name": "votes", "state": "inferred",
+                               "columns": [{"name": "nope", "state": "inferred"}]}]}  # fmt: skip
+    (tmp_path / "bad.yaml").write_text(yaml.safe_dump(bad))
+    with pytest.raises(ConnectionProblem, match=r"no column votes\.nope"):
+        hall.import_dictionary("hall", tmp_path / "bad.yaml", NOW)
+    (tmp_path / "other.yaml").write_text(yaml.safe_dump({**good, "connection": "mma"}))
+    with pytest.raises(ConnectionProblem, match="dictionary of mma"):
+        hall.import_dictionary("hall", tmp_path / "other.yaml", NOW)
+
+
+def test_a_schema_change_drops_a_confirmed_meaning_back_to_inferred(
+    hall: Connections, tmp_path: Path
+) -> None:
+    hall.describe("hall", "members.ward", NOW, meaning="council ward number")
+    hall.describe("hall", "members.email", NOW, meaning="work email")
+    with sqlite3.connect(tmp_path / "hall.db") as db:
+        db.executescript("ALTER TABLE members DROP COLUMN email;"
+                         "ALTER TABLE members RENAME COLUMN ward TO old_ward;"
+                         "ALTER TABLE members ADD COLUMN ward TEXT;")  # fmt: skip
+    hall.read_schema("hall", NOW)
+    (members,) = hall.dictionary("hall").tables
+    assert [c.name for c in members.columns] == ["ward"]  # email is gone, and its meaning
+    assert members.columns[0].state == "inferred" and members.columns[0].flag
+    hall.remove("hall")
+    assert hall._dictionaries.get("hall") is None

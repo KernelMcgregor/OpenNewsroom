@@ -17,6 +17,7 @@ from newsroom_agents.voices import list_voices
 from newsroom_agents.web_search import SearchError, TavilySearch, WebSearch
 from newsroom_agents.x_api import XApiError, XApiSource
 from newsroom_connectors import FactSourceError
+from newsroom_connectors.dictionary import to_review
 from newsroom_connectors.sql.introspect import table_name
 from newsroom_core.assignments import AssignmentError, TopicSearch, research, write
 from newsroom_core.beat_settings import BeatSettings, change, overlay, view
@@ -27,6 +28,7 @@ from newsroom_core.connections import (
     Connections,
     DatabaseCheck,
     SchemaReport,
+    StaleDictionary,
     Usage,
     check_connection,
     read_only_role_sql,
@@ -63,6 +65,7 @@ from newsroom_schema.beat_profile import Settings
 from newsroom_schema.connection import Connection
 from newsroom_schema.database_samples import DatabaseSamples
 from newsroom_schema.database_schema import DatabaseSchema
+from newsroom_schema.dictionary import Dictionary
 
 # Research older than this is marked stale: facts about the present move (ADR 0044).
 STALE = timedelta(hours=24)
@@ -330,10 +333,37 @@ def main(argv: list[str] | None = None) -> int:
     detached = connect_commands.add_parser("detach", help="stop a beat using it")
     detached.add_argument("name")
     detached.add_argument("beat")
+    meanings = connect_commands.add_parser(
+        "meanings", help="what each table and column means, inferred or confirmed (ADR 0070)"
+    )
+    meanings.add_argument("name")
+    meanings.add_argument("--import", dest="import_from", type=Path,
+                          help="read a dictionary.yaml back, as reviewed")  # fmt: skip
+    meaning = connect_commands.add_parser(
+        "meaning", help="say what a table or column means: confirmed, as yours"
+    )
+    meaning.add_argument("name")
+    meaning.add_argument("target", help="table or table.column (schema.table.column on Postgres)")
+    meaning.add_argument("--meaning", help="a column's meaning, in plain words")
+    meaning.add_argument("--unit", help="a column's unit: kg, USD, minutes")
+    meaning.add_argument("--null-means", dest="null_means", help="what an empty value means")
+    meaning.add_argument("--description", help="what a table holds")
+    meaning.add_argument("--kind", choices=["records", "log", "state", "model_output"],
+                         help="a table's kind")  # fmt: skip
+    confirmed = connect_commands.add_parser("confirm", help="agree with an inferred meaning")
+    confirmed.add_argument("name")
+    confirmed.add_argument("target")
+    suggestion = connect_commands.add_parser(
+        "suggestion", help="take or leave a suggested change to a confirmed meaning"
+    )
+    suggestion.add_argument("name")
+    suggestion.add_argument("target")
+    suggestion.add_argument("choice", choices=["accept", "dismiss"])
     dropped = connect_commands.add_parser("remove", help="forget a connection and its password")
     dropped.add_argument("name")
     for sub in (added, tested, listed_connections, dropped, shown_schema, checked_schema, usage,
-                sampling, excluded, included, column, sampled, attached, detached):  # fmt: skip
+                sampling, excluded, included, column, sampled, attached, detached, meanings,
+                meaning, confirmed, suggestion):  # fmt: skip
         _home_option(sub)
 
     args = parser.parse_args(argv)
@@ -508,6 +538,28 @@ def run_connect(args: argparse.Namespace) -> int:
                 _print_schema(report.schema)
                 return 0
             return _print_changes(args.name, report)
+        if args.connect_command in ("meanings", "meaning", "confirm", "suggestion"):
+            if args.name not in connections.names():
+                print(f"no connection {args.name!r}", file=sys.stderr)
+                return 3
+            now = datetime.now(UTC)
+            if args.connect_command == "meanings" and args.import_from:
+                connections.import_dictionary(args.name, args.import_from, now)
+            elif args.connect_command == "meaning":
+                fields = ("meaning", "unit", "null_means", "description", "kind")
+                values = {f: getattr(args, f) for f in fields if getattr(args, f) is not None}
+                if not values:
+                    print("say what it means: --meaning, --unit, --null-means, --description "
+                          "or --kind", file=sys.stderr)  # fmt: skip
+                    return 2
+                connections.describe(args.name, args.target, now, **values)
+            elif args.connect_command == "confirm":
+                connections.confirm_meaning(args.name, args.target, now)
+            elif args.connect_command == "suggestion":
+                connections.settle_suggestion(args.name, args.target, args.choice == "accept", now)
+            _print_dictionary(connections.dictionary(args.name))
+            print(f"kept in {connections.dictionary_file(args.name)}")
+            return 0
         if args.connect_command in ("attach", "detach"):
             if args.name not in connections.names():
                 print(f"no connection {args.name!r}", file=sys.stderr)
@@ -557,6 +609,9 @@ def run_connect(args: argparse.Namespace) -> int:
         return 0
     except ConnectionProblem as exc:
         print("\n".join(exc.problems), file=sys.stderr)
+        return 1
+    except StaleDictionary as exc:
+        print(str(exc), file=sys.stderr)
         return 1
     except (ValueError, OSError) as exc:
         print(str(exc), file=sys.stderr)
@@ -609,6 +664,33 @@ def _print_usage(usage: Usage) -> None:
         print(f"note: {warning}")
     for note in usage.notes:
         print(f"note: {note}")
+
+
+def _print_dictionary(dictionary: Dictionary) -> None:
+    """Each meaning, a dotted mark when inferred; what waits for review, flagged first."""
+    if not dictionary.tables:
+        print("no meanings yet")
+    for table in dictionary.tables:
+        mark = "·" if table.state == "inferred" else "✓"
+        about = ", ".join(x for x in (table.kind, table.description) if x)
+        print(f"{mark} {table.name}{': ' + about if about else ''}")
+        if table.flag:
+            print(f"    ? {table.flag}")
+        for column in table.columns:
+            mark = "·" if column.state == "inferred" else "✓"
+            extra = "; ".join(x for x in (column.unit and f"unit {column.unit}",
+                                          column.null_means and f"empty: {column.null_means}")
+                              if x)  # fmt: skip
+            print(f"  {mark} {column.name}: {column.meaning or '(no meaning yet)'}"
+                  f"{' (' + extra + ')' if extra else ''}")  # fmt: skip
+            if column.flag:
+                print(f"      ? {column.flag}")
+            if column.suggested is not None:
+                print(f"      suggested: {column.suggested.meaning or '(none)'}")
+    review = to_review(dictionary)
+    if review:
+        print(f"to review ({len(review)}): {', '.join(review)}")
+    print(f"version {dictionary.version}")
 
 
 def _print_samples(samples: DatabaseSamples) -> None:

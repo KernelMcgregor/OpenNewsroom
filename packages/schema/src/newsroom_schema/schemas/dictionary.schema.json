@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/KernelMcgregor/OpenNewsroom/schemas/dictionary.schema.json",
+  "title": "Dictionary",
+  "description": "A connection's data dictionary (docs/memory.md Part 3, ADR 0070): what each table and column means, drafted by the agent as inferred and confirmed by the owner. The database row is the working copy; connections/<name>/dictionary.yaml is its export. Meanings only: never a value from the database.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["connection", "version", "tables"],
+  "properties": {
+    "connection": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$"},
+    "version": {"type": "integer", "minimum": 0, "description": "Bumped on every save; a save from an older one is refused"},
+    "tables": {"type": "array", "items": {"$ref": "#/$defs/TableMeaning"}}
+  },
+  "$defs": {
+    "State": {
+      "description": "inferred: drafted, or dropped back after a schema change (shown dotted); confirmed: the owner's. Only confirmed meanings back a published verdict.",
+      "enum": ["inferred", "confirmed"]
+    },
+    "Kind": {
+      "description": "records: facts; log: facts as of each row's date; state: facts as of now, stamped when read; model_output: never a fact, only predictions from the newest run",
+      "enum": ["records", "log", "state", "model_output"]
+    },
+    "Suggested": {
+      "description": "A redraft of a confirmed meaning, kept beside it for the owner to accept or dismiss: a confirmed meaning is never overwritten",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "meaning": {"type": ["string", "null"]},
+        "unit": {"type": ["string", "null"]},
+        "null_means": {"type": ["string", "null"]},
+        "description": {"type": ["string", "null"]},
+        "kind": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/Kind"}]}
+      }
+    },
+    "ColumnMeaning": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "state"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "meaning": {"type": ["string", "null"], "maxLength": 500, "description": "Plain words: 'date of birth', 'date of the fighter's most recent bout'"},
+        "unit": {"type": ["string", "null"], "maxLength": 80, "description": "kg, USD, minutes, or a code list's name"},
+        "null_means": {"type": ["string", "null"], "maxLength": 200, "description": "What an empty value means: 'still active', 'not recorded'"},
+        "state": {"$ref": "#/$defs/State"},
+        "flag": {"type": ["string", "null"], "maxLength": 300, "description": "Why it's ambiguous, shown first for review: 'two date columns, not sure which is which'"},
+        "suggested": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/Suggested"}]}
+      }
+    },
+    "TableMeaning": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "state", "columns"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1, "description": "Its full name, as the catalog gives it: schema.table on Postgres"},
+        "description": {"type": ["string", "null"], "maxLength": 500},
+        "kind": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/Kind"}]},
+        "state": {"$ref": "#/$defs/State", "description": "The description's and kind's"},
+        "flag": {"type": ["string", "null"], "maxLength": 300},
+        "suggested": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/Suggested"}]},
+        "columns": {"type": "array", "items": {"$ref": "#/$defs/ColumnMeaning"}}
+      }
+    }
+  }
+}

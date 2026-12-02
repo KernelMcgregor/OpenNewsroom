@@ -254,7 +254,7 @@ This is the semantic layer, and probably the most useful part on its own.
 - Each meaning has a state like the probe's slots: **inferred** (dotted) or **confirmed** by the owner. Ambiguous ones are flagged first ("two date columns, I'm not sure which is which").
 - The owner edits them on the connection's page, from newsroom Settings or from any beat that uses it.
 - The owner can also add **example claims with their SQL** ("Fighter X's record" maps to a query). These are retrieved per claim, Vanna-style, and become eval cases.
-- Stored as a versioned file per connection (`connections/<name>/dictionary.yaml`) so it can be reviewed in git, WrenAI-style, with the database as the working copy.
+- Stored as a versioned file per connection (`connections/<name>/dictionary.yaml`, in the home) so it can be reviewed in git, WrenAI-style, with the database as the working copy (ADR 0070). A confirmed meaning is never overwritten by a redraft: the redraft is shown beside it to accept.
 - Only confirmed meanings can back a published verdict. A claim checked against an inferred column goes to a person.
 
 ### Table kinds: not all data is a fact
@@ -419,7 +419,7 @@ One ADR per step, each with its `docs/spec.md` update and evals. A step ships as
 - [x] Should sample values ever be sent to a hosted model, or only to the owner's chosen backend with a per-column opt-out? Decided 2026-12-01: only to the owner's own model backend, with sampling off until turned on and any column or table switched off (ADR 0069).
 - [ ] Nightly re-check of published claims: on by default or off?
 - [ ] MySQL next, or wait for demand?
-- [ ] Where does the dictionary file live for a connection shared by beats from different packs?
+- [x] Where does the dictionary file live for a connection shared by beats from different packs? Decided 2026-12-02: with the connection, in the home (`<home>/connections/<name>/dictionary.yaml`), not in a beat pack: a connection belongs to the newsroom (ADR 0070).
 - [ ] PDF support for documents in the first knowledge-base slice (meeting minutes) or later?
 
 ## Sources

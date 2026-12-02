@@ -208,3 +208,29 @@ def test_a_beat_is_attached_and_detached_from_the_cli(
     assert "beat city-hall: votes" in run(["connect", "usage", "hall", *home], capsys)[1]
     assert run(["connect", "detach", "hall", "city-hall", *home], capsys)[0] == 0
     assert run(["connect", "detach", "hall", "city-hall", *home], capsys)[0] == 3
+
+
+def test_meanings_are_written_confirmed_and_shown_from_the_cli(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    sql = Path(__file__).parents[3] / "beats" / "examples" / "city-hall" / "data" / "city-hall.sql"
+    db = tmp_path / "hall.db"
+    with sqlite3.connect(db) as conn:
+        conn.executescript(sql.read_text())
+    home = ["--home", str(tmp_path / "home")]
+    run(["connect", "add", "hall", "--sqlite", str(db), *home], capsys)
+    run(["connect", "check", "hall", *home], capsys)
+    assert "no meanings yet" in run(["connect", "meanings", "hall", *home], capsys)[1]
+    code, out = run(["connect", "meaning", "hall", "members.ward", "--meaning",
+                     "council ward number", *home], capsys)  # fmt: skip
+    assert code == 0 and "✓ ward: council ward number" in out and "version 1" in out
+    code, out = run(["connect", "meaning", "hall", "votes", "--kind", "records",
+                     "--description", "council votes", *home], capsys)  # fmt: skip
+    assert "✓ votes: records, council votes" in out
+    assert run(["connect", "meaning", "hall", "votes", *home], capsys)[0] == 2
+    code, out = run(["connect", "confirm", "hall", "members.email", *home], capsys)
+    assert code == 1 and "no meaning yet" in out
+    exported = tmp_path / "home" / "connections" / "hall" / "dictionary.yaml"
+    assert "council ward number" in exported.read_text()
+    code, out = run(["connect", "meanings", "hall", "--import", str(exported), *home], capsys)
+    assert code == 0 and "version 3" in out

@@ -11,6 +11,7 @@ from sqlalchemy import Engine, select, update
 from newsroom_memory.ledger import _dialect
 from newsroom_memory.tables import (
     beat_connections,
+    connection_dictionaries,
     connection_policies,
     connection_samples,
     connection_schemas,
@@ -283,3 +284,59 @@ class BeatConnections:
             )
             for r in rows
         ]
+
+
+class ConnectionDictionaries:
+    """Each connection's dictionary, as JSON, with a version: a save names the version it read,
+    and one made from an older read is refused (the check and the write are one statement)."""
+
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+
+    def get(self, connection: str) -> tuple[int, dict[str, Any]] | None:
+        with self._engine.connect() as conn:
+            row = conn.execute(
+                select(connection_dictionaries).where(
+                    connection_dictionaries.c.connection == connection
+                )
+            ).first()
+        return None if row is None else (int(row.version), dict(row.dictionary))
+
+    def save(
+        self, connection: str, dictionary: dict[str, Any], expected: int, now: datetime
+    ) -> bool:
+        """Keep it as version `expected + 1`, only if `expected` is the version kept now (0
+        for none yet). False if someone saved since."""
+        version = expected + 1
+        values = {"version": version, "dictionary": {**dictionary, "version": version},
+                  "updated": now.astimezone(UTC)}  # fmt: skip
+        with self._engine.begin() as conn:
+            # RETURNING, not rowcount: Postgres reports -1 for an insert that skips a conflict
+            if expected == 0:
+                done = conn.execute(
+                    _dialect(conn)
+                    .insert(connection_dictionaries)
+                    .values(connection=connection, **values)
+                    .on_conflict_do_nothing(index_elements=["connection"])
+                    .returning(connection_dictionaries.c.version)
+                )
+            else:
+                done = conn.execute(
+                    update(connection_dictionaries)
+                    .where(
+                        connection_dictionaries.c.connection == connection,
+                        connection_dictionaries.c.version == expected,
+                    )
+                    .values(**values)
+                    .returning(connection_dictionaries.c.version)
+                )
+            saved = done.first() is not None
+        return saved
+
+    def forget(self, connection: str) -> None:
+        with self._engine.begin() as conn:
+            conn.execute(
+                connection_dictionaries.delete().where(
+                    connection_dictionaries.c.connection == connection
+                )
+            )
