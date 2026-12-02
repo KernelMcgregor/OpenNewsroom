@@ -461,17 +461,30 @@ def _apart(root: exp.Select, dialect: Dialect, source: Any) -> list[str]:
     rows: a column not grouped on comes from any one row (SQLite fills it from an arbitrary
     one, and drops the rest), and a MIN or MAX is one row's value, so beside another aggregate
     it reads as that row's ("Lena Brooks" beside a count of 3, which isn't hers). So each column
-    returned is grouped on, and a MIN or MAX stands beside nothing but grouped columns."""
+    returned is grouped on, every column grouped on is returned (a count of a smaller group
+    than its line shows reads as the whole: "Maria Alvarez; 1" when she cast 2), and a MIN or
+    MAX stands beside nothing but grouped columns."""
     values = [o.this if isinstance(o, exp.Alias) else o for o in root.expressions]
     group = root.args.get("group")
     if not any(isinstance(v, _AGGREGATES) for v in values) and not (
         group or root.args.get("having")
     ):
         return []
-    grouped = {(source(c), _fold(c.name, dialect))
-               for c in (group.expressions if isinstance(group, exp.Group) else [])
-               if isinstance(c, exp.Column)}  # fmt: skip
+    items = group.expressions if isinstance(group, exp.Group) else []
+    if isinstance(group, exp.Group) and (
+        any(not isinstance(c, exp.Column) for c in items)
+        or any(v for k, v in group.args.items() if k != "expressions")
+    ):
+        return ["GROUP BY only columns: no expression, ROLLUP, CUBE or GROUPING SETS, whose "
+                "rows the labels don't show"]  # fmt: skip
+    grouped = {(source(c), _fold(c.name, dialect)) for c in items}
+    shown = {(source(v), _fold(v.name, dialect)) for v in values if isinstance(v, exp.Column)}
+    hidden = sorted(f"{t}.{c}" for t, c in grouped - shown)
     problems = [
+        f"it groups on {', '.join(hidden)} without returning it: return every column it groups "
+        "on, or a count reads as the whole of a bigger group"
+    ] if hidden else []  # fmt: skip
+    problems += [
         f"{v.sql(dialect=dialect)[:60]} is returned beside an aggregate or a GROUP BY but not "
         "grouped on: GROUP BY it, or it comes from any one row"
         for v in values

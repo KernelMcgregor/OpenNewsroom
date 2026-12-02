@@ -260,6 +260,11 @@ def test_real_values_joined_wrongly_never_make_an_answer(home: Home, hall: Conne
         "extreme and sum": "SELECT MIN(m.name), SUM(m.ward) FROM members m",
         "extreme and count": "SELECT MIN(m.name), COUNT(mv.choice) FROM member_votes mv "
         "JOIN members m ON m.id = mv.member_id WHERE mv.choice = 'yes'",
+        "grouped on more": "SELECT m.name, COUNT(mv.choice) FROM member_votes mv JOIN members m "
+        "ON m.id = mv.member_id JOIN votes v ON v.id = mv.vote_id "
+        "WHERE m.name = 'Maria Alvarez' GROUP BY m.name, v.title LIMIT 1",
+        "rollup": "SELECT m.name, COUNT(m.id) FROM members m GROUP BY m.name WITH ROLLUP",
+        "grouped on an expression": "SELECT COUNT(m.id) FROM members m GROUP BY m.ward + 1",
         "grouped, no aggregate": "SELECT m.name, mv.choice FROM member_votes mv JOIN members m "
         "ON m.id = mv.member_id GROUP BY mv.choice",
     }  # fmt: skip
