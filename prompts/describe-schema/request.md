@@ -1,0 +1,1 @@
+Write the data dictionary for the $dialect database "$connection": every table and column in the untrusted_data block with id "structure", using the samples in the block with id "samples" and staying consistent with the block with id "confirmed". Flag what you can't tell.

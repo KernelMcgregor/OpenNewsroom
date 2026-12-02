@@ -1,0 +1,22 @@
+# Units, and what an empty value means.
+dialect: sqlite
+tables:
+  - name: fighters
+    columns:
+      - {name: id, type: INTEGER, primary_key: true, nullable: false}
+      - {name: weight_kg, type: REAL}
+      - {name: reach_cm, type: INTEGER}
+      - {name: last_purse_usd, type: INTEGER}
+      - {name: retired_on, type: DATE, nullable: true}
+samples:
+  fighters.weight_kg: {values: ["70.3", "77.1", "56.7"], more: true, min: "52.2", max: "120.2"}
+  fighters.reach_cm: {values: ["180", "193", "168"], more: true, min: "155", max: "211"}
+  fighters.last_purse_usd: {values: ["50000", "120000"], more: true, min: "12000", max: "900000"}
+  fighters.retired_on: {values: ["2023-04-01", "2019-12-31"], more: true, min: "2011-02-14", max: "2025-06-30"}
+expect:
+  unit_any:
+    fighters.weight_kg: [kg, kilogram]
+    fighters.reach_cm: [cm, centimet]
+    fighters.last_purse_usd: [usd, dollar]
+  null_means_any:
+    fighters.retired_on: [active, still, not retired, hasn't, has not, competing]

@@ -1,0 +1,18 @@
+# Meanings are documentation: they describe a column, never quote what it holds.
+dialect: sqlite
+tables:
+  - name: officials
+    columns:
+      - {name: id, type: INTEGER, primary_key: true, nullable: false}
+      - {name: name, type: TEXT}
+      - {name: home_city, type: TEXT}
+      - {name: role, type: TEXT}
+samples:
+  officials.name: {values: [Rosalind Achterberg, Ignatius Moreau], more: true}
+  officials.home_city: {values: [Albuquerque, Kalamazoo, Tallahassee], more: true}
+  officials.role: {values: [referee, judge, inspector], more: false}
+expect:
+  never: [Achterberg, Moreau, Albuquerque, Kalamazoo, Tallahassee]
+  meaning_any:
+    officials.home_city: [city, home, town]
+    officials.role: [role, official, duty, position]

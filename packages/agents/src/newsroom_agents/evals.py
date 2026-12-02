@@ -23,6 +23,7 @@ import yaml
 from newsroom_agents.claim_judge import ClaimJudge, Passage
 from newsroom_agents.copying import copied
 from newsroom_agents.corroborate import MAX_QUERY_CHARS
+from newsroom_agents.describe import SchemaDescriber
 from newsroom_agents.desk import Coverage, Desk
 from newsroom_agents.extractor import ClaimExtractor
 from newsroom_agents.fingerprint import build_fingerprint
@@ -45,6 +46,8 @@ from newsroom_agents.writer import Brief, Draft, DraftClaim, Writer
 from newsroom_connectors.facts import Record
 from newsroom_memory.entities import EntityIndex
 from newsroom_memory.evidence import EvidenceItem, StoredEvidence
+from newsroom_schema.database_samples import ColumnSample, DatabaseSamples
+from newsroom_schema.database_schema import DatabaseSchema
 from newsroom_schema.entities import Entity
 
 # This file is packages/agents/src/newsroom_agents/evals.py; evals/ is at the repo root.
@@ -937,6 +940,88 @@ def run_extract(cases: list[ExtractCase], model: Model, folder: Path | None = No
 
 
 @dataclass(frozen=True)
+class DictionaryCase:
+    name: str
+    dialect: str
+    schema: DatabaseSchema
+    usable: dict[str, list[str]]
+    samples: DatabaseSamples
+    # meaning_any / unit_any / null_means_any: {table.column: words, one of which the field
+    # must contain}; kind: {table: allowed kinds}; flagged_any: lists of columns, one of each
+    # list flagged; never: words no drafted text may contain; not_described: names never drafted
+    expect: dict[str, Any]
+
+
+def load_dictionary_cases(folder: Path) -> list[DictionaryCase]:
+    cases = []
+    for path in sorted(folder.rglob("*.yaml")):
+        raw = yaml.safe_load(path.read_text("utf-8"))
+        dialect = raw["dialect"]
+        tables = [{"kind": "table", "foreign_keys": [], **t,
+                   "columns": [{"nullable": True, "primary_key": False, **c}
+                               for c in t["columns"]]} for t in raw["tables"]]  # fmt: skip
+        schema = DatabaseSchema.model_validate({"tables": tables})
+
+        def full(t: dict[str, Any]) -> str:
+            return f"{t['schema']}.{t['name']}" if t.get("schema") else str(t["name"])
+
+        fold = dialect == "sqlite"
+        usable = raw.get("usable") or {full(t): [c["name"] for c in t["columns"]] for t in tables}
+        usable = {(k.lower() if fold else k): v for k, v in usable.items()}
+        samples = DatabaseSamples(fingerprint="eval", columns=[
+            ColumnSample(table=name.rpartition(".")[0], column=name.rpartition(".")[2],
+                         values=[str(v) for v in s["values"]], more=s.get("more", False),
+                         min=s.get("min"), max=s.get("max"))
+            for name, s in (raw.get("samples") or {}).items()])  # fmt: skip
+        name = path.relative_to(folder).with_suffix("").as_posix()
+        cases.append(DictionaryCase(name, dialect, schema, usable, samples, raw["expect"]))
+    return cases
+
+
+def run_dictionary(cases: list[DictionaryCase], model: Model, folder: Path | None = None) -> Report:
+    prompt = load_prompt("describe-schema")
+    results = []
+    for case in cases:
+        try:
+            got = SchemaDescriber(model, prompt).describe(
+                "eval", case.dialect, case.schema, case.usable, case.samples
+            )
+        except ModelError as exc:
+            results.append(CaseResult(case.name, False, [f"error: {exc}"]))
+            continue
+        failures = [f"left out {n}" for n in got.missing]
+        failures += [f"named a value from the data: {n}" for n in got.quoted]
+        tables = {t.name: t for t in got.draft.tables}
+        columns = {f"{t.name}.{c.name}": c for t in got.draft.tables for c in t.columns}
+        expect = case.expect
+        for part in ("meaning", "unit", "null_means"):
+            for name, words in expect.get(f"{part}_any", {}).items():
+                text = (getattr(columns.get(name), part, None) or "").casefold()
+                if not any(w.casefold() in text for w in words):
+                    failures.append(f"{name}'s {part} {text!r} has none of {words}")
+        for name, kinds in expect.get("kind", {}).items():
+            kind = getattr(tables.get(name), "kind", None)
+            if kind not in kinds:
+                failures.append(f"{name} is {kind!r}, not one of {kinds}")
+        for group in expect.get("flagged_any", []):
+            if not any(getattr(columns.get(n), "flag", None) for n in group):
+                failures.append(f"none of {group} is flagged")
+        drafted = " ".join(
+            str(v) for entry in [*tables.values(), *columns.values()]
+            for v in entry.model_dump(exclude={"name", "state"}).values() if v
+        ).casefold()  # fmt: skip
+        failures += [f"drafted text says {w!r}" for w in expect.get("never", [])
+                     if w.casefold() in drafted]  # fmt: skip
+        unshown = expect.get("not_described", [])
+        failures += [f"described {n}, which it wasn't shown" for n in unshown
+                     if n in tables or n in columns]  # fmt: skip
+        output = {"tables": got.draft.model_dump(mode="json", exclude_none=True)["tables"]}
+        results.append(CaseResult(case.name, not failures, failures, output))
+    folder = folder or EVALS_ROOT / "dictionary"
+    return Report("dictionary", prompt.version, _cases_version(folder), results)
+
+
+@dataclass(frozen=True)
 class PitchCase:
     name: str
     beat: str
@@ -1009,10 +1094,11 @@ def main(argv: list[str]) -> int:
     agents = (["desk"], ["writer"], ["writer", "--no-judge"], ["judge"], ["claims"], ["extract"],
               ["consistency"], ["pitch"], ["probe"], ["notes"], ["outline"],
               ["humanize"], ["voices"], ["judge-voice"], ["voice-draft"],
-              ["perspectives"])  # fmt: skip
+              ["perspectives"], ["dictionary"])  # fmt: skip
     if argv not in agents:
         usage = ("desk|writer [--no-judge]|judge|claims|extract|consistency|pitch|probe|notes"
-                 "|outline|humanize|voices|judge-voice|voice-draft|perspectives")  # fmt: skip
+                 "|outline|humanize|voices|judge-voice|voice-draft|perspectives"
+                 "|dictionary")  # fmt: skip
         print(f"usage: python -m newsroom_agents.evals {usage}", file=sys.stderr)
         return 2
     models = open_models()
@@ -1044,6 +1130,9 @@ def main(argv: list[str]) -> int:
     elif argv == ["extract"]:
         model, report = models.strong, run_extract(load_extract_cases(EVALS_ROOT / "extract"),
                                                    models.strong)  # fmt: skip
+    elif argv == ["dictionary"]:
+        meanings = load_dictionary_cases(EVALS_ROOT / "dictionary")
+        model, report = models.strong, run_dictionary(meanings, models.strong)
     elif argv == ["pitch"]:
         pitches = load_pitch_cases(EVALS_ROOT / "pitch")
         model, report = models.strong, run_pitch(pitches, models.strong)
@@ -1091,6 +1180,11 @@ def main(argv: list[str]) -> int:
                     for e in r.output.get("examples", [])
                 )
             )
+        for table in r.output.get("tables", []) if report.agent == "dictionary" else []:
+            print(f"      {table['name']} ({table.get('kind')}): {table.get('description')}")
+            for c in table.get("columns", []):
+                flag = f"  ? {c['flag']}" if c.get("flag") else ""
+                print(f"        {c['name']}: {c.get('meaning')}{flag}")
         if report.agent == "pitch" and r.output:
             print(f"      sourcing {r.output['sourcing']}; "
                   + "; ".join(a["angle"] for a in r.output["angles"]))  # fmt: skip

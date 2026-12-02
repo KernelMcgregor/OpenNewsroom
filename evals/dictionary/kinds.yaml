@@ -1,0 +1,49 @@
+# Not all data is a fact: records, a log, changing state and a model's predictions.
+dialect: postgres
+tables:
+  - schema: mma
+    name: bouts
+    columns:
+      - {name: id, type: integer, primary_key: true, nullable: false}
+      - {name: red_corner_id, type: integer}
+      - {name: blue_corner_id, type: integer}
+      - {name: winner_id, type: integer}
+      - {name: method, type: text}
+      - {name: held_on, type: date}
+  - schema: mma
+    name: rankings
+    comment: Refreshed every Tuesday.
+    columns:
+      - {name: division, type: text}
+      - {name: rank, type: integer}
+      - {name: fighter_id, type: integer}
+  - schema: mma
+    name: predictions
+    columns:
+      - {name: bout_id, type: integer}
+      - {name: fighter_id, type: integer}
+      - {name: win_probability, type: numeric}
+      - {name: model_version, type: text}
+      - {name: run_at, type: timestamp with time zone}
+  - schema: mma
+    name: roster_changes
+    columns:
+      - {name: id, type: bigint, primary_key: true, nullable: false}
+      - {name: fighter_id, type: integer}
+      - {name: change, type: text}
+      - {name: changed_at, type: timestamp with time zone}
+samples:
+  mma.bouts.method: {values: [KO/TKO, Submission, Decision], more: true}
+  mma.rankings.division: {values: [Flyweight, Bantamweight, Lightweight], more: true}
+  mma.rankings.rank: {values: ["1", "2", "3"], more: true, min: "0", max: "15"}
+  mma.predictions.win_probability: {values: ["0.62", "0.38", "0.71"], more: true, min: "0.05", max: "0.95"}
+  mma.predictions.model_version: {values: [v14, v15], more: false}
+  mma.roster_changes.change: {values: [signed, released, retired], more: true}
+expect:
+  kind:
+    mma.bouts: [records]
+    mma.rankings: [state]
+    mma.predictions: [model_output]
+    mma.roster_changes: [log]
+  meaning_any:
+    mma.predictions.win_probability: [probability, chance, likelihood]

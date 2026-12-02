@@ -865,3 +865,34 @@ def test_a_file_that_cant_be_set_aside_never_half_removes_a_connection(
     monkeypatch.setattr(Path, "rename", stuck)
     assert hall.remove("hall")
     assert "hall" not in hall.names() and hall._dictionaries.get("hall") is None
+
+
+def test_meanings_are_drafted_from_whats_usable_and_never_overwrite_the_owners(
+    hall: Connections,
+) -> None:
+    from newsroom_agents.models import ModelTask, ScriptedModel
+
+    def reply(task: ModelTask) -> dict[str, Any]:
+        cols = {"id": "member id", "name": "full name", "title": "their role on the council",
+                "ward": "council ward"}  # fmt: skip
+        return {"tables": [{"name": "members", "description": "One row per council member",
+                            "kind": "records", "flag": None, "columns": [
+                                {"name": n, "meaning": m, "unit": None, "null_means": None,
+                                 "flag": None} for n, m in cols.items()]}]}  # fmt: skip
+
+    model = ScriptedModel({"connect.describe": reply})
+    with pytest.raises(ConnectionProblem, match="turn on sampling first"):
+        hall.draft_meanings("hall", model, NOW)
+    hall.set_sampling("hall", True, NOW)
+    hall.switch_column("hall", "members.email", False, NOW)
+    hall.describe("hall", "members.ward", NOW, meaning="ward the member represents")
+    d, described = hall.draft_meanings("hall", model, NOW)
+    assert hall.samples("hall") is not None  # sampled first, having none
+    shown = " ".join(block.text for task in model.tasks for block in task.data)
+    assert "email" not in shown and "city.example" not in shown
+    members = next(t for t in d.tables if t.name == "members")
+    by = {c.name: c for c in members.columns}
+    assert by["name"].meaning == "full name" and by["name"].state == "inferred"
+    assert by["ward"].meaning == "ward the member represents" and by["ward"].state == "confirmed"
+    assert by["ward"].suggested is not None and by["ward"].suggested.meaning == "council ward"
+    assert "votes" in described.missing  # the scripted model left it out, and it's said

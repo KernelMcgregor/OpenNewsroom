@@ -21,6 +21,9 @@ from typing import Any, Literal
 import yaml
 from pydantic import ValidationError
 
+from newsroom_agents.describe import Described, SchemaDescriber
+from newsroom_agents.models import Model
+from newsroom_agents.prompts import load_prompt
 from newsroom_connectors.dictionary import (
     DictionaryError,
     accept,
@@ -29,6 +32,7 @@ from newsroom_connectors.dictionary import (
     dismiss,
     edit,
     empty,
+    merge_draft,
     said,
 )
 from newsroom_connectors.sql.introspect import (
@@ -569,6 +573,36 @@ class Connections:
 
     def dictionary_file(self, name: str) -> Path:
         return self._home.root / "connections" / name / "dictionary.yaml"
+
+    def draft_meanings(
+        self, name: str, model: Model, now: datetime
+    ) -> tuple[Dictionary, Described]:
+        """Have the model draft what each usable table and column means (`newsroom connect
+        describe`), from the structure and the samples, sampling first if it has none. Only what
+        the owner's policy leaves usable is shown to it; its draft is merged as inferred, and a
+        confirmed meaning is never overwritten, only suggested beside (ADR 0070)."""
+        settings = self.get(name)
+        schema = self.schema(name)
+        policy = self.policy(name)
+        if schema is None:
+            raise ConnectionProblem([f"{name}: read its structure first (newsroom connect check)"])
+        if not policy.sampling:
+            raise ConnectionProblem([f"{name}: turn on sampling first: meanings are drafted "
+                                     "from what it holds"])  # fmt: skip
+        can = usable(schema, policy, settings.kind)
+        if not any(can.values()):
+            raise ConnectionProblem([f"{name}: nothing is usable: include a table, or switch a "
+                                     "column on"])  # fmt: skip
+        kept = self.samples(name)
+        taken = kept[1] if kept else self.take_samples(name, now)
+        drafter = SchemaDescriber(model, load_prompt("describe-schema"))
+        described = drafter.describe(name, settings.kind, schema, can, taken,
+                                     self.dictionary(name))  # fmt: skip
+        fold = settings.kind == "sqlite"
+        merged = self.change_dictionary(
+            name, lambda d: merge_draft(d, described.draft, fold), now, retry=True
+        )
+        return merged, described
 
     def describe(
         self,
