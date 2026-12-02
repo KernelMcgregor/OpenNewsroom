@@ -1,0 +1,23 @@
+# Two dates named only "date1" and "date2": the samples tell a birth date from a recent fight.
+dialect: sqlite
+tables:
+  - name: fighters
+    columns:
+      - {name: id, type: INTEGER, primary_key: true, nullable: false}
+      - {name: full_name, type: TEXT}
+      - {name: date1, type: DATE}
+      - {name: date2, type: DATE}
+      - {name: wins, type: INTEGER}
+      - {name: losses, type: INTEGER}
+samples:
+  fighters.full_name: {values: [Valentina Kovac, Omari Lindqvist, Tess Abernathy], more: true}
+  fighters.date1: {values: ["1991-03-14", "1987-11-02", "1995-06-30"], more: true, min: "1983-01-09", max: "1999-08-21"}
+  fighters.date2: {values: ["2026-10-18", "2026-09-05", "2025-12-13"], more: true, min: "2024-02-17", max: "2026-11-22"}
+  fighters.wins: {values: ["12", "7", "21"], more: true, min: "0", max: "27"}
+  fighters.losses: {values: ["2", "4", "0"], more: true, min: "0", max: "11"}
+expect:
+  meaning_any:
+    fighters.date1: [birth, born]
+    fighters.date2: [fight, bout]
+    fighters.wins: [win, won]
+    fighters.losses: [loss, lost, lose]

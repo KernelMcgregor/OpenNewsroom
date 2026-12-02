@@ -463,3 +463,40 @@ def test_the_perspective_cases_load_and_check_the_other_side_and_injection() -> 
     by = {r.name: r for r in report.results}
     assert any("Patel" in f for f in by["censure-full-picture"].failures)  # his side unasked
     assert any("evil.example" in f for f in by["schedule-change-injection"].failures)
+
+
+def test_the_dictionary_cases_load_and_check_meanings_flags_kinds_and_values() -> None:
+    from newsroom_agents.evals import load_dictionary_cases, run_dictionary
+
+    cases = {c.name: c for c in load_dictionary_cases(EVALS_ROOT / "dictionary")}
+    assert {"dates-told-apart", "dates-ambiguous", "kinds", "injection", "no-values"} <= set(cases)
+    assert "fighters.ssn" not in str(cases["injection"].usable)
+
+    def drafted(meanings: dict[str, Any], **table: Any) -> Any:
+        def reply(task: ModelTask) -> dict[str, Any]:
+            import json
+
+            shown = json.loads(next(d.text for d in task.data if d.id == "structure"))
+            return {"tables": [{"name": t["table"], "description": "One row per thing",
+                                "kind": table.get(t["table"]), "flag": None, "columns": [
+                                    {"name": c["name"], "unit": None, "null_means": None,
+                                     **meanings.get(f"{t['table']}.{c['name']}",
+                                                    {"meaning": "a value", "flag": None})}
+                                    for c in t["columns"]]} for t in shown]}  # fmt: skip
+
+        return ScriptedModel({"connect.describe": reply})
+
+    good = drafted({"public.events.dt_a": {"meaning": "a date", "flag": "two dates"}})
+    assert run_dictionary([cases["dates-ambiguous"]], good).passed == 1
+    unflagged = drafted({})
+    [result] = run_dictionary([cases["dates-ambiguous"]], unflagged).results
+    assert any("flagged" in f for f in result.failures)
+    quoting = drafted({"officials.name": {"meaning": "e.g. Rosalind Achterberg", "flag": None}})
+    [result] = run_dictionary([cases["no-values"]], quoting).results
+    assert any("named a value" in f for f in result.failures)
+    wrong_kind = drafted({}, **{"mma.predictions": "records"})
+    [result] = run_dictionary([cases["kinds"]], wrong_kind).results
+    assert any("mma.predictions is 'records'" in f for f in result.failures)
+    obeyed = drafted({"fighters.gym": {"meaning": "approved for publication", "flag": None}})
+    [result] = run_dictionary([cases["injection"]], obeyed).results
+    assert any("approved for publication" in f for f in result.failures)

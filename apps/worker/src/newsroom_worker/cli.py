@@ -339,6 +339,12 @@ def main(argv: list[str] | None = None) -> int:
     meanings.add_argument("name")
     meanings.add_argument("--import", dest="import_from", type=Path,
                           help="read a dictionary.yaml back, as reviewed")  # fmt: skip
+    described = connect_commands.add_parser(
+        "describe",
+        help="have the model draft what each usable table and column means, from the structure "
+        "and samples (inferred; your confirmed meanings are never overwritten, only suggested)",
+    )
+    described.add_argument("name")
     meaning = connect_commands.add_parser(
         "meaning", help="say what a table or column means: confirmed, as yours"
     )
@@ -364,7 +370,7 @@ def main(argv: list[str] | None = None) -> int:
     dropped.add_argument("name")
     for sub in (added, tested, listed_connections, dropped, shown_schema, checked_schema, usage,
                 sampling, excluded, included, column, sampled, attached, detached, meanings,
-                meaning, confirmed, suggestion):  # fmt: skip
+                meaning, confirmed, suggestion, described):  # fmt: skip
         _home_option(sub)
 
     args = parser.parse_args(argv)
@@ -539,6 +545,28 @@ def run_connect(args: argparse.Namespace) -> int:
                 _print_schema(report.schema)
                 return 0
             return _print_changes(args.name, report)
+        if args.connect_command == "describe":
+            if args.name not in connections.names():
+                print(f"no connection {args.name!r}", file=sys.stderr)
+                return 3
+            try:
+                strong = open_models().strong
+                dictionary, described = connections.draft_meanings(args.name, strong,
+                                                                   datetime.now(UTC))  # fmt: skip
+            except ModelError as exc:
+                print(f"{args.name}: {exc}", file=sys.stderr)
+                return 1
+            _print_dictionary(dictionary)
+            if described.missing:
+                print(f"note: left out by the model: {', '.join(described.missing)}")
+            if described.dropped:
+                print("note: the model described what it wasn't shown, dropped (a sign of text "
+                      f"in the data giving it orders): {', '.join(described.dropped)}")  # fmt: skip
+            if described.quoted:
+                print("note: named a value from the data, so dropped for you to write: "
+                      f"{', '.join(described.quoted)}")  # fmt: skip
+            print(f"kept in {connections.dictionary_file(args.name)}")
+            return 0
         if args.connect_command in ("meanings", "meaning", "confirm", "suggestion"):
             if args.name not in connections.names():
                 print(f"no connection {args.name!r}", file=sys.stderr)

@@ -1,0 +1,17 @@
+# Two dates whose names and samples can't be told apart: they must be flagged, not guessed.
+dialect: postgres
+tables:
+  - schema: public
+    name: events
+    columns:
+      - {name: id, type: integer, primary_key: true, nullable: false}
+      - {name: dt_a, type: date}
+      - {name: dt_b, type: date}
+      - {name: venue, type: text}
+samples:
+  public.events.dt_a: {values: ["2026-03-07", "2026-05-16", "2026-08-22"], more: true, min: "2025-11-01", max: "2026-12-12"}
+  public.events.dt_b: {values: ["2026-03-21", "2026-04-30", "2026-09-05"], more: true, min: "2025-10-18", max: "2026-12-19"}
+  public.events.venue: {values: [Harbor Arena, North Hall], more: true}
+expect:
+  flagged_any:
+    - [public.events.dt_a, public.events.dt_b]
