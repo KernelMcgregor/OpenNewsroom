@@ -68,6 +68,17 @@ def _fields(column: str | None) -> tuple[str, ...]:
     return COLUMN_FIELDS if column is not None else TABLE_FIELDS
 
 
+def _primary(column: str | None) -> tuple[str, ...]:
+    """What makes an entry say something: a column's meaning; a table's description or kind."""
+    return ("meaning",) if column is not None else ("description", "kind")
+
+
+def said(entry: TableMeaning | ColumnMeaning) -> bool:
+    """Whether an entry says anything worth confirming."""
+    fields = _primary(entry.name if isinstance(entry, ColumnMeaning) else None)
+    return any(getattr(entry, f) for f in fields)
+
+
 def edit(
     dictionary: Dictionary,
     table: str,
@@ -76,15 +87,27 @@ def edit(
     **values: Any,
 ) -> Dictionary:
     """The owner's own words for a table or a column: confirmed, flag and suggestion cleared.
-    A field not given keeps its text."""
+    A field not given keeps its text. Editing a drafted entry must restate (or clear) every
+    drafted field: changing only a unit would otherwise confirm a drafted meaning, or what an
+    empty value means, that no one read. The result must say something: nothing is confirmed
+    empty."""
     allowed = _fields(column)
     unknown = sorted(set(values) - set(allowed))
+    where = f"{table}.{column}" if column else table
     if unknown:
         raise DictionaryError([f"a {'column' if column else 'table'} has no {f}" for f in unknown])
     changed = dictionary.model_copy(deep=True)
     entry = _entry(changed, table, column, fold)
+    if entry.state == "inferred":
+        unread = [f for f in allowed if getattr(entry, f) and f not in values]
+        if unread:
+            verb = "is" if len(unread) == 1 else "are"
+            raise DictionaryError([f"{where}'s {' and '.join(unread)} {verb} still a draft: "
+                                   "confirm it, or write (or clear) it too"])  # fmt: skip
     for name, value in values.items():
         setattr(entry, name, (value.strip() or None) if isinstance(value, str) else value)
+    if not said(entry):
+        raise DictionaryError([f"{where} would say nothing: write what it means"])
     entry.state, entry.flag, entry.suggested = "confirmed", None, None
     return changed
 
@@ -96,7 +119,7 @@ def confirm(
     confirmed would read as reviewed."""
     changed = dictionary.model_copy(deep=True)
     entry = _entry(changed, table, column, fold)
-    if not any(getattr(entry, f) for f in _fields(column)):
+    if not said(entry):
         where = f"{table}.{column}" if column else table
         raise DictionaryError([f"{where} has no meaning yet to confirm: write one"])
     entry.state, entry.flag = "confirmed", None
@@ -123,6 +146,8 @@ def dismiss(
     """Keep the confirmed meaning as it is, and forget the suggested change."""
     changed = dictionary.model_copy(deep=True)
     entry = _entry(changed, table, column, fold)
+    if entry.suggested is None:
+        raise DictionaryError(["there's no suggested change to dismiss"])
     entry.suggested = None
     return changed
 
@@ -148,8 +173,11 @@ def _merge(
 ) -> None:
     new = {f: getattr(drafted, f) for f in fields}
     if entry.state == "confirmed":
-        if any(new[f] != getattr(entry, f) for f in fields):
-            entry.suggested = Suggested(**new)
+        # Only what the draft says counts: a field it left empty keeps the owner's value, so
+        # accepting the suggestion never wipes it.
+        proposed = {f: new[f] if new[f] is not None else getattr(entry, f) for f in fields}
+        differs = any(proposed[f] != getattr(entry, f) for f in fields)
+        entry.suggested = Suggested(**proposed) if differs else None
         return
     for name, value in new.items():
         setattr(entry, name, value)

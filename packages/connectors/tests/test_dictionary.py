@@ -70,7 +70,10 @@ def test_confirming_needs_something_to_confirm() -> None:
 
 
 def test_a_table_kind_and_description_are_edited_and_suggested_like_a_column() -> None:
-    d = edit(merge_draft(empty("mma"), draft()), "fighters", kind="state")
+    drafted = merge_draft(empty("mma"), draft())
+    with pytest.raises(DictionaryError, match="description is still a draft"):
+        edit(drafted, "fighters", kind="state")  # would confirm the drafted description unread
+    d = edit(drafted, "fighters", kind="state", description="One row per fighter")
     table = table_of(d, "fighters")
     assert table is not None and table.kind == "state" and table.state == "confirmed"
     assert table.description == "One row per fighter"  # a field not given keeps its text
@@ -81,7 +84,8 @@ def test_a_table_kind_and_description_are_edited_and_suggested_like_a_column() -
 
 def test_a_schema_change_drops_changed_meanings_back_and_forgets_gone_ones() -> None:
     d = merge_draft(empty("mma"), draft(("dob", "date of birth", None), ("w", "weight", None)))
-    d = edit(edit(d, "fighters", "dob", meaning="date of birth"), "fighters", kind="records")
+    d = edit(d, "fighters", "dob", meaning="date of birth")
+    d = edit(d, "fighters", kind="records", description="One row per fighter")
     d.tables.append(TableMeaning(name="old", state="confirmed", description="gone soon",
                                  columns=[ColumnMeaning(name="x", state="confirmed")]))  # fmt: skip
     after = after_change(d, SchemaChanges(removed_tables=["old"], changed_tables=["fighters"],
@@ -102,3 +106,39 @@ def test_on_sqlite_names_match_whatever_the_case() -> None:
     after = after_change(d, SchemaChanges(retyped_columns=["fighters.DOB"]), fold=True)
     dob = column_of(after, "fighters", "dob", fold=True)
     assert dob is not None and dob.state == "inferred"
+
+
+def test_nothing_is_confirmed_unread_or_empty() -> None:
+    d = merge_draft(empty("mma"), draft(("w", "weight", None)))
+    with pytest.raises(DictionaryError, match="still a draft"):
+        edit(d, "fighters", "w", unit="kg")  # would confirm a meaning no one read
+    both = column_of(edit(d, "fighters", "w", meaning="weight", unit="kg"), "fighters", "w")
+    assert both is not None and both.state == "confirmed" and both.unit == "kg"
+    with pytest.raises(DictionaryError, match="would say nothing"):
+        edit(d, "fighters", "new", meaning="   ")
+    with pytest.raises(DictionaryError, match="would say nothing"):
+        edit(d, "fighters", "new", unit="kg")
+    with pytest.raises(DictionaryError, match="no suggested change to dismiss"):
+        dismiss(d, "fighters", "w")
+
+
+def test_a_draft_suggests_only_what_it_says() -> None:
+    d = edit(empty("mma"), "fighters", "w", meaning="weight", unit="kg")
+    quiet = column_of(merge_draft(d, draft(("w", "weight", None))), "fighters", "w")
+    assert quiet is not None and quiet.suggested is None  # no unit drafted: nothing to suggest
+    other = merge_draft(d, draft(("w", "weigh-in weight", None)))
+    taken = column_of(accept(other, "fighters", "w"), "fighters", "w")
+    assert taken is not None and taken.meaning == "weigh-in weight" and taken.unit == "kg"
+    # A later draft that agrees again clears the old suggestion
+    agreed = column_of(merge_draft(other, draft(("w", "weight", None))), "fighters", "w")
+    assert agreed is not None and agreed.suggested is None
+
+
+def test_every_drafted_field_is_read_before_an_entry_is_confirmed() -> None:
+    d = merge_draft(empty("mma"), draft(("active", "still fighting", None)))
+    d.tables[0].columns[0].null_means = "retired"
+    with pytest.raises(DictionaryError, match="null_means is still a draft"):
+        edit(d, "fighters", "active", meaning="still fighting")
+    both = column_of(edit(d, "fighters", "active", meaning="still fighting", null_means=None),
+                     "fighters", "active")  # fmt: skip
+    assert both is not None and both.state == "confirmed" and both.null_means is None

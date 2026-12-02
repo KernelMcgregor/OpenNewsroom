@@ -343,7 +343,8 @@ def main(argv: list[str] | None = None) -> int:
         "meaning", help="say what a table or column means: confirmed, as yours"
     )
     meaning.add_argument("name")
-    meaning.add_argument("target", help="table or table.column (schema.table.column on Postgres)")
+    meaning.add_argument("target", help="table or table.column (schema.table.column on "
+                         "Postgres; a name with a dot in it can't be named)")  # fmt: skip
     meaning.add_argument("--meaning", help="a column's meaning, in plain words")
     meaning.add_argument("--unit", help="a column's unit: kg, USD, minutes")
     meaning.add_argument("--null-means", dest="null_means", help="what an empty value means")
@@ -676,6 +677,9 @@ def _print_dictionary(dictionary: Dictionary) -> None:
         print(f"{mark} {table.name}{': ' + about if about else ''}")
         if table.flag:
             print(f"    ? {table.flag}")
+        if table.suggested is not None:
+            shown = ", ".join(x for x in (table.suggested.kind, table.suggested.description) if x)
+            print(f"    suggested: {shown or '(none)'}")
         for column in table.columns:
             mark = "·" if column.state == "inferred" else "✓"
             extra = "; ".join(x for x in (column.unit and f"unit {column.unit}",
