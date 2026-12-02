@@ -402,7 +402,7 @@ One ADR per step, each with its `docs/spec.md` update and evals. A step ships as
 
 | Risk | Mitigation |
 | --- | --- |
-| SQL agent writes or leaks data | Read-only user, read-only transaction, single-SELECT parser, allow-list, timeouts, row caps; samples skippable per column |
+| SQL agent writes or leaks data | Read-only user, read-only transaction, single-SELECT parser, allow-list, timeouts, row caps; sampling off until the owner turns it on, a switched-off column or excluded table never sampled or queried, enforced by the checker (ADR 0069) |
 | Wrong column meaning gives a confident wrong verdict | Only confirmed meanings back published verdicts; ambiguous columns flagged first; "not enough info" allowed |
 | Schema changes silently break queries | Fingerprint on connect, daily and before checks; affected claims go to a person until reviewed |
 | Rewritten data (re-run predictions) corrupts memory | Model-output tables are never facts; claims store their query, value and time; current data wins and is stated |
@@ -414,7 +414,7 @@ One ADR per step, each with its `docs/spec.md` update and evals. A step ships as
 ## Open questions
 
 - [ ] Default embedding route: optional through LiteLLM only, or bundle a small local model?
-- [ ] Should sample values ever be sent to a hosted model, or only to the owner's chosen backend with a per-column opt-out?
+- [x] Should sample values ever be sent to a hosted model, or only to the owner's chosen backend with a per-column opt-out? Decided 2026-12-01: only to the owner's own model backend, with sampling off until turned on and any column or table switched off (ADR 0069).
 - [ ] Nightly re-check of published claims: on by default or off?
 - [ ] MySQL next, or wait for demand?
 - [ ] Where does the dictionary file live for a connection shared by beats from different packs?

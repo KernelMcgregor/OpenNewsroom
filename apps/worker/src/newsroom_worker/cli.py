@@ -61,6 +61,7 @@ from newsroom_memory.usage import UsageLedger
 from newsroom_schema import BeatProfile
 from newsroom_schema.beat_profile import Settings
 from newsroom_schema.connection import Connection
+from newsroom_schema.database_samples import DatabaseSamples
 from newsroom_schema.database_schema import DatabaseSchema
 
 # Research older than this is marked stale: facts about the present move (ADR 0044).
@@ -309,10 +310,17 @@ def main(argv: list[str] | None = None) -> int:
     column.add_argument("name")
     column.add_argument("column", help="table.column")
     column.add_argument("state", choices=["on", "off"])
+    sampled = connect_commands.add_parser(
+        "sample",
+        help="sample its usable columns: a few values each, and min and max for numbers and "
+        "dates (only once sampling is on; switched-off columns never)",
+    )
+    sampled.add_argument("name")
+    sampled.add_argument("--show", action="store_true", help="show the last samples, read nothing")
     dropped = connect_commands.add_parser("remove", help="forget a connection and its password")
     dropped.add_argument("name")
     for sub in (added, tested, listed_connections, dropped, shown_schema, checked_schema, usage,
-                sampling, excluded, included, column):  # fmt: skip
+                sampling, excluded, included, column, sampled):  # fmt: skip
         _home_option(sub)
 
     args = parser.parse_args(argv)
@@ -483,6 +491,20 @@ def run_connect(args: argparse.Namespace) -> int:
                 _print_schema(report.schema)
                 return 0
             return _print_changes(args.name, report)
+        if args.connect_command == "sample":
+            if args.name not in connections.names():
+                print(f"no connection {args.name!r}", file=sys.stderr)
+                return 3
+            if args.show:
+                kept = connections.samples(args.name)
+                if kept is None:
+                    print(f"{args.name}: not sampled yet (newsroom connect sample {args.name})")
+                    return 0
+                print(f"taken {kept[0]:%Y-%m-%d %H:%M} UTC")
+                _print_samples(kept[1])
+                return 0
+            _print_samples(connections.take_samples(args.name, datetime.now(UTC)))
+            return 0
         if args.connect_command == "test":
             if args.name not in connections.names():
                 print(f"no connection {args.name!r}", file=sys.stderr)
@@ -552,6 +574,23 @@ def _print_usage(usage: Usage) -> None:
         print(f"note: {warning}")
     for note in usage.notes:
         print(f"note: {note}")
+
+
+def _print_samples(samples: DatabaseSamples) -> None:
+    for column in samples.columns:
+        where = f"{column.table}.{column.column}"
+        if column.failed:
+            print(f"{where}: couldn't be sampled: {column.failed}")
+            continue
+        span = f"  ({_plain(column.min)} to {_plain(column.max)})" if column.min is not None else ""
+        values = ", ".join(_plain(v) for v in column.values) if column.values else "(all null)"
+        print(f"{where}: {values}{', …' if column.more else ''}{span}")
+
+
+def _plain(value: str | None) -> str:
+    """A database's value as text the terminal shows, never acts on (no control characters)."""
+    text = value or ""
+    return "".join(c if c.isprintable() else repr(c)[1:-1] for c in text)
 
 
 def _print_schema(schema: DatabaseSchema) -> None:

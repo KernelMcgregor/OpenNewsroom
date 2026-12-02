@@ -61,3 +61,17 @@ def test_a_policy_starts_closed_and_is_kept_by_name(engine: Engine) -> None:
     assert policies.get("hall") == chosen
     policies.forget("hall")
     assert policies.get("hall") == PolicyRow("hall")
+
+
+def test_only_the_newest_samples_are_kept(engine: Engine) -> None:
+    from newsroom_memory.connections import ConnectionSamples, SampleRow
+
+    migrate(engine)
+    samples = ConnectionSamples(engine)
+    assert samples.get("mma") is None
+    samples.save(SampleRow("mma", NOW, {"fingerprint": "a", "columns": []}))
+    samples.save(SampleRow("mma", LATER, {"fingerprint": "b", "columns": []}))
+    kept = samples.get("mma")
+    assert kept is not None and kept.taken == LATER and kept.samples["fingerprint"] == "b"
+    samples.forget("mma")
+    assert samples.get("mma") is None
