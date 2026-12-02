@@ -944,15 +944,20 @@ def _detail(connections: Connections, name: str) -> ConnectionDetail:
     def key(table: str) -> str:
         return table.lower() if settings.kind == "sqlite" else table
 
+    # SQLite ignores case in names: a choice kept as `wards` is the table `Wards`.
+    out = frozenset(key(n) for n in policy.excluded_tables)
+    off = frozenset(key(n) for n in policy.off_columns)
+    waiting = frozenset(key(n) for n in policy.pending)
+
     tables = []
     for table in schema.tables if schema else []:
         full = table_name(table)
         readable = set(usage.usable.get(key(full), ()))
-        state = _state(full, policy.excluded_tables, policy.pending, key(full) in usage.usable)
+        state = _state(key(full), out, waiting, key(full) in usage.usable)
         columns = []
         for column in table.columns:
             named = f"{full}.{column.name}"
-            shown = _state(named, policy.off_columns, policy.pending, column.name in readable)
+            shown = _state(key(named), off, waiting, column.name in readable)
             shown = "off" if shown == "excluded" else shown
             columns.append(ConnectionColumn(
                 name=column.name, type=column.type, nullable=column.nullable,

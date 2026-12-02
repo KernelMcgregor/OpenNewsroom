@@ -629,3 +629,32 @@ def test_a_runner_holds_access_as_built_and_a_new_one_sees_a_change(
     hall.exclude_table("hall", "votes", NOW)
     with pytest.raises(UnsafeQuery):
         hall.beat_runner("transit", "hall").run(check_query("SELECT title FROM votes", "sqlite"))
+
+
+def test_on_sqlite_choices_are_kept_by_the_catalogs_name(hall: Connections) -> None:
+    hall.set_sampling("hall", True, NOW)
+    assert hall.exclude_table("hall", "MEMBERS", NOW).excluded_tables == frozenset({"members"})
+    assert hall.include_table("hall", "Members", NOW).excluded_tables == frozenset()
+    assert hall.switch_column("hall", "Members.EMAIL", False, NOW).off_columns == frozenset(
+        {"members.email"}
+    )
+    assert hall.switch_column("hall", "MEMBERS.email", True, NOW).off_columns == frozenset()
+
+
+def test_a_column_hidden_while_sampling_runs_is_never_stored(
+    hall: Connections, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import newsroom_core.connections as module
+    from newsroom_connectors.sql.sample import take_samples as real
+
+    def owner_hides_email_meanwhile(*args: object, **kwargs: object) -> object:
+        taken = real(*args, **kwargs)  # type: ignore[arg-type]
+        hall.switch_column("hall", "members.email", False, NOW)
+        return taken
+
+    hall.set_sampling("hall", True, NOW)
+    monkeypatch.setattr(module, "take_samples", owner_hides_email_meanwhile)
+    hall.take_samples("hall", NOW)
+    stored = hall._samples.get("hall")
+    assert stored is not None
+    assert not any(c["column"] == "email" for c in stored.samples["columns"])

@@ -265,3 +265,20 @@ def test_each_state_is_said_as_the_owner_would_read_it(client: TestClient, hall:
     page = post(client, "/api/connections/hall/attach", {"beat": "city-hall",
                                                           "tables": ["Wards"]}).json()  # fmt: skip
     assert page["beats"][0]["tables"] == ["Wards"] and page["beats"][0]["usable"] == ["Wards"]
+
+
+def test_a_choice_in_another_case_still_shows_as_made(client: TestClient, hall: str) -> None:
+    with sqlite3.connect(hall) as db:
+        db.execute('CREATE TABLE "Wards" (id INTEGER PRIMARY KEY, "Name" TEXT)')
+    post(client, "/api/connections/hall/check", {})
+    post(client, "/api/connections/hall/sampling", {"on": True})
+    page = post(client, "/api/connections/hall/column", {"column": "WARDS.name", "on": False})
+    wards = next(t for t in page.json()["tables"] if t["name"] == "Wards")
+    assert {c["name"]: c["state"] for c in wards["columns"]}["Name"] == "off"
+    page = post(client, "/api/connections/hall/table", {"table": "wards", "included": False})
+    assert {t["name"]: t["state"] for t in page.json()["tables"]}["Wards"] == "excluded"
+    post(client, "/api/connections/hall/table", {"table": "WARDS", "included": True})
+    post(client, "/api/connections/hall/column", {"column": "wards.NAME", "on": True})
+    post(client, "/api/connections/hall/attach", {"beat": "city-hall", "tables": ["wards"]})
+    listed = client.get("/api/beats/city-hall/connections").json()
+    assert listed[0]["tables"] == ["Wards"] and listed[0]["usable"] == ["Wards"]
