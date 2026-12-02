@@ -488,13 +488,13 @@ def test_approval_reads_a_storys_database_answers_again(home) -> None:  # type: 
     def read_again(changed: bool) -> Any:
         def answers(beat: str, given: list[Any], now: datetime) -> dict[str, Answer]:
             seen.append((beat, [a.id for a in given]))
-            rows = (("Maria Alvarez", "3"),)
+            rows = (("Maria Alvarez", "4" if changed else "3"),)  # moved to ward 4, or not
             return {ref: Answer(ref, ("name", "ward"), rows, changed=changed)}
 
         return answers
 
     moved = Queue(engine, root / "stories", root / "site", answers=read_again(True))
-    with pytest.raises(QueueError, match="changed since the story was written"):
+    with pytest.raises(QueueError, match="3 is not in"):
         moved.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
     assert seen == [("city-hall", [ref])]
     # Nowhere to read it again: it can't pass unread
@@ -523,3 +523,45 @@ def test_the_pipeline_reads_a_briefs_answers_again_or_counts_them_gone(home) -> 
     seeing.answers = lambda answers, now: {a.id: Answer(a.id, ("n",), (("1",),)) for a in answers}
     assert seeing._answers(brief, NOW)[given.id].rows == (("1",),)
     assert seeing._answers(Brief("city-hall", "brief", "x", [], [], [], ""), NOW) == {}
+
+
+def test_the_gate_never_publishes_alone_what_a_re_read_says_needs_a_person(home) -> None:  # type: ignore[no-untyped-def]
+    """The gate judged the pipeline's check; approval reads the answer again. If that re-read
+    finds the answer now rests on what isn't confirmed, a person decides (ADR 0022, ADR 0071)."""
+    from newsroom_agents.verifier import Answer
+    from newsroom_core.queue import AUTO_APPROVER
+
+    engine, root = home
+    story_id, plain = queued(home, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    ref = _with_an_answer(plain, story_id, engine)
+
+    def unconfirmed(beat: str, given: list[Any], now: datetime) -> dict[str, Answer]:
+        review = ("it reads members.name, whose meaning isn't confirmed",)
+        return {ref: Answer(ref, ("name", "ward"), (("Maria Alvarez", "3"),), review=review)}
+
+    queue = Queue(engine, root / "stories", root / "site", answers=unconfirmed)
+    with pytest.raises(QueueError, match="can't publish alone"):
+        queue.approve(story_id, load_beat(CITY_HALL), LATER, by=AUTO_APPROVER)
+    assert queue.story(story_id).frontmatter.status == "queued"
+    queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")  # a person may
+    assert queue.story(story_id).frontmatter.status == "published"
+
+
+def test_a_changed_answer_under_a_claim_code_cant_check_waits_for_a_person(home) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_agents.verifier import Answer
+    from newsroom_core.queue import AUTO_APPROVER
+
+    engine, root = home
+    story_id, plain = queued(home, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    ref = _with_an_answer(plain, story_id, engine)
+
+    def moved(beat: str, given: list[Any], now: datetime) -> dict[str, Answer]:
+        return {ref: Answer(ref, ("name", "ward"), (("Bob Smith", "3"),), changed=True,
+                            rows_hash="h2")}  # fmt: skip
+
+    queue = Queue(engine, root / "stories", root / "site", answers=moved)
+    with pytest.raises(QueueError, match="can't publish alone"):
+        queue.approve(story_id, load_beat(CITY_HALL), LATER, by=AUTO_APPROVER)
+    queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")  # a person decides
+    claims = queue.story(story_id).frontmatter.claims
+    assert [c.verdict for c in claims if ref in c.via] == ["needs_review"]

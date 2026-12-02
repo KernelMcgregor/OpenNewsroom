@@ -21,7 +21,7 @@ from typing import Any
 
 from sqlalchemy import Engine
 
-from newsroom_agents.verifier import Answer, Verification, Verifier
+from newsroom_agents.verifier import ANSWER_NEEDS_HUMAN, Answer, Verification, Verifier
 from newsroom_agents.writer import Draft, DraftClaim
 from newsroom_connectors import open_fact_source
 from newsroom_core.beatpack import BeatPack
@@ -174,6 +174,17 @@ class Queue:
                 + "; ".join(check.problems)
                 + " (approve with --despite-problems to override)"
             )
+        # Approval checks with code only, so a claim code can't judge alone is no reason here;
+        # one resting on a database answer the re-read now doubts is.
+        doubted = [f"{c.text}: {'; '.join(c.problems)}" for c in check.claims
+                   if c.verdict != "pass" and any(r.startswith("q_") for r in c.via)]  # fmt: skip
+        if by == AUTO_APPROVER and (doubted or ANSWER_NEEDS_HUMAN in check.human_reasons):
+            # The gate judged the pipeline's check; this re-read is newer. A claim it finds
+            # needs a person (a database answer now resting on what isn't confirmed, say) keeps
+            # the story for a person, never published alone (ADR 0022, ADR 0071).
+            self._events.record(story_id, "approval_refused", now, by=by, problems=doubted)
+            raise QueueError(f"{story_id}: re-read now, a claim needs a person: it can't "
+                             "publish alone")  # fmt: skip
         override = check.outcome != "pass"  # reaching here while failing means an override
         if status == "published":  # live already: its record stays as the page shows it
             story = _with(story, status="approved")

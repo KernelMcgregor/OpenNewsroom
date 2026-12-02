@@ -74,9 +74,13 @@ class Answer:
     ref: str  # q_<16 hex>
     columns: tuple[str, ...]
     rows: tuple[tuple[str, ...], ...]  # as read now, each value as text
-    changed: bool = False  # its rows differ from when the story was written
+    # Its rows differ from when the story was last checked. A claim is checked against what
+    # the answer holds now: one whose figures moved fails, as a changed data row does; one that
+    # code can't hold to the rows (a name, a status) needs a person to confirm it still holds.
+    changed: bool = False
     review: tuple[str, ...] = ()  # why a person must confirm a claim resting on it
     gone: str = ""  # why it can't be read now
+    rows_hash: str = ""  # of what it holds now, to keep with the story
 
     def record(self) -> Record:
         """The answer as one data row for the checks: each value under its row and column."""
@@ -417,7 +421,10 @@ def _assess(
         # A contradiction older than the newest support is history the support replaced
         # (a vote moved, then moved again).
         if lab.label == "contradicts" and (latest is None or age(lab.id, False) >= latest):
-            problems.append(f'{lab.id} contradicts it: "{lab.span}"')
+            # A database answer's span is the owner's data, and problems are kept with the
+            # story: it's named, never quoted (ADR 0071).
+            said = "" if lab.id.startswith("q_") else f': "{lab.span}"'
+            problems.append(f"{lab.id} contradicts it{said}")
     doubt = ""
     if judgement.unproven:
         doubt = (f"the claim judge said {', '.join(judgement.unproven)} contradicts it but "
@@ -453,14 +460,14 @@ def _check_claim(
                 problems.append(f"{ref} can't be read now: {given.gone}")
                 blocks = True  # the owner's data, or their choices, moved under it: a person
                 continue
-            if given.changed:
-                problems.append(f"{ref}'s rows changed since the story was written: write it "
-                                "from what the database holds now")  # fmt: skip
             row = rows.get(ref)
             if row is not None:
                 cited_rows.append(row)
                 allowed += _row_facts(row)
             review += [f"{ref}: {r}" for r in given.review]
+            if given.changed:
+                review.append(f"{ref} changed since it was last checked: a person must confirm "
+                              "the claim still holds")  # fmt: skip
         elif ref.startswith("data:"):
             row = rows.get(ref)
             table, slash, key = ref.removeprefix("data:").partition("/")
@@ -495,7 +502,13 @@ def _check_claim(
     if missing and not blocks:
         verb = "is" if len(missing) == 1 else "are"
         problems.append(f"{', '.join(missing)} {verb} not in {', '.join(claim.via)}")
-    problems += _title_problems(decode(claim.text), cited_rows, titles)
+    # A database answer's values are the owner's data: never quoted into a problem, which is
+    # kept with the story; a title it contradicts is named, its own value left unsaid.
+    problems += _title_problems(decode(claim.text),
+                                [r for r in cited_rows if r.table != ANSWER], titles)  # fmt: skip
+    problems += _title_problems(decode(claim.text),
+                                [r for r in cited_rows if r.table == ANSWER], titles,
+                                quiet=True)  # fmt: skip
     verdict: Verdict = "fail" if problems else "pass"
     sources = [e for e in cited if e.item.kind != "search_result"]
     if verdict == "pass" and from_leads:
@@ -508,13 +521,15 @@ def _check_claim(
     elif verdict == "pass" and sources and not _well_sourced(sources):
         verdict = "needs_review"
         problems.append("one source, not high trust: a person must confirm it")
-    if verdict == "pass" and review:
+    if verdict != "fail" and review:
         verdict = "needs_review"
         problems += review
     return ClaimCheck(claim.text, claim.via, verdict, tuple(problems)), blocks
 
 
-def _title_problems(text: str, people: Iterable[Record], titles: set[str]) -> list[str]:
+def _title_problems(
+    text: str, people: Iterable[Record], titles: set[str], quiet: bool = False
+) -> list[str]:
     """A person named with a title that isn't the one their row holds today. Names match
     case-sensitively (so "will" isn't Will Young); titles match in any case. A first name
     alone never counts: in a title-case headline it can't be told from a word ("The Mayor Will
@@ -553,7 +568,10 @@ def _title_problems(text: str, people: Iterable[Record], titles: set[str]) -> li
         for pattern in patterns:
             for m in re.finditer(pattern, text):
                 used = next(o for o in others if o.casefold() == m.group(1).casefold())
-                problems.append(f"calls {name} '{used}'; {row.via} says '{title}'")
+                if quiet:  # a database answer: its value is the owner's data, never quoted
+                    problems.append(f"calls {name} '{used}'; {row.key} says otherwise")
+                else:
+                    problems.append(f"calls {name} '{used}'; {row.via} says '{title}'")
     return list(dict.fromkeys(problems))
 
 

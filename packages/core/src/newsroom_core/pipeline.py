@@ -530,22 +530,23 @@ class Pipeline:
             draft = self._edited(story_id, now, brief, draft)
         draft = self._humanized(story_id, now, brief, draft)
         by_id = {e.id: e for e in material}
-        verification = self.verifier.verify(draft, by_id, given, past, self._answers(brief, now))
+        read = self._answers(brief, now)
+        verification = self.verifier.verify(draft, by_id, given, past, read)
         for _ in range(MAX_REVISIONS):
             if verification.outcome != "fixable":
                 break
             log(story_id, "fixable", now, problems=list(verification.problems))
             draft = self.writer.revise(brief, draft, list(verification.problems))
             log(story_id, "revised", now, headline=draft.headline)
-            verification = self.verifier.verify(draft, by_id, given, past,
-                                                self._answers(brief, now))  # fmt: skip
+            read = self._answers(brief, now)
+            verification = self.verifier.verify(draft, by_id, given, past, read)
         blocked = verification.outcome != "pass"
         if not blocked:
             log(story_id, "verified", now)
 
         story = self._story(story_id, created, candidate, decision.story_type, draft,
                             verification, by_id, decision.follows, thread,
-                            brief.answers)  # fmt: skip
+                            _as_checked(brief.answers, read, now))  # fmt: skip
         validate_story(story)
         saved = False
         try:
@@ -996,3 +997,17 @@ def _candidate_key(candidate: Candidate) -> str:
     """Events for a candidate the desk skipped, which never got a story id."""
     digest = hashlib.sha256("+".join(candidate.evidence_ids).encode()).hexdigest()[:16]
     return f"cand_{digest}"
+
+
+def _as_checked(
+    answers: tuple[QueryAnswer, ...], read: dict[str, Answer], now: datetime
+) -> tuple[QueryAnswer, ...]:
+    """The answers as the story was last checked against them: a re-read's hash and time, so
+    the approval compares with what the story now says, not what it first said."""
+    kept = []
+    for answer in answers:
+        again = read.get(answer.id)
+        if again is not None and again.rows_hash and not again.gone:
+            answer = answer.model_copy(update={"rows_hash": again.rows_hash, "ran": now})
+        kept.append(answer)
+    return tuple(kept)

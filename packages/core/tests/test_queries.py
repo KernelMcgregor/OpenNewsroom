@@ -110,3 +110,24 @@ def test_a_models_output_and_a_changed_structure_need_a_person(
     hall.include_everything("hall", LATER)
     (changed,) = queries.recheck([answer], LATER).values()
     assert "the database's structure changed since it first ran" in changed.review
+
+
+def test_a_cut_answer_needs_a_person_and_a_changed_query_isnt_its_id(
+    home: Home, hall: Connections, tmp_path: Path
+) -> None:
+    from newsroom_schema.story import QueryAnswer
+
+    queries = BeatQueries(home, "city-hall")
+    big = 9007199254740993  # past what a float holds exactly
+    answer = queries.ask("hall", "SELECT name FROM members WHERE id < ?", NOW, (big,)).answer
+    kept = QueryAnswer.model_validate_json(answer.model_dump_json())  # as the ledger keeps it
+    assert kept.params == [big] and queries.recheck([kept], LATER)[kept.id].gone == ""
+    tampered = answer.model_copy(update={"sql": answer.sql.replace("<", "<=")})
+    (gone,) = queries.recheck([tampered], LATER).values()
+    assert gone.gone == "its query isn't the one its id names"
+    with sqlite3.connect(tmp_path / "hall.db") as db:
+        db.executemany("INSERT INTO members (id, name) VALUES (?, ?)",
+                       [(100 + n, f"Member {n}") for n in range(250)])  # fmt: skip
+    many = queries.ask("hall", "SELECT name FROM members", NOW).answer
+    (cut,) = queries.recheck([many], LATER).values()
+    assert any("was cut at" in r for r in cut.review)

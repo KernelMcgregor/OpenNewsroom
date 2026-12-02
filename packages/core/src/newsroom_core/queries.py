@@ -70,6 +70,11 @@ class BeatQueries:
     def _recheck(self, answer: QueryAnswer, now: datetime) -> Answer:
         params = tuple(answer.params)
         try:
+            checked = self._checked(answer.connection, answer.sql)
+            if query_id(answer.connection, checked.sql, params) != answer.id:
+                # What the story lists isn't the question its id names: it was changed since.
+                # Found before it runs, so an edited query never runs at all.
+                return Answer(answer.id, (), (), gone="its query isn't the one its id names")
             checked, result, structure = self._run(answer.connection, answer.sql, params)
         except UnsafeQuery as exc:
             why = "; ".join(exc.problems)
@@ -79,16 +84,24 @@ class BeatQueries:
         rows = _text_rows(result.rows)
         self._keep(answer.id, answer.connection, checked, params, now, result, structure, rows)
         review = self._doubts(answer.connection, checked, structure, answer.structure)
+        if result.truncated:
+            review.append(f"it was cut at {len(rows)} rows: a claim about all of them can't "
+                          "rest on it alone")  # fmt: skip
         return Answer(answer.id, result.columns, rows, changed=result.rows_hash != answer.rows_hash,
-                      review=tuple(review))  # fmt: skip
+                      review=tuple(review), rows_hash=result.rows_hash)  # fmt: skip
+
+    def _checked(self, connection: str, sql: str) -> CheckedQuery:
+        """The query as the checker writes it for the beat, without running it."""
+        settings = self._connections.get(connection)
+        self._connections.beat_runner(self._beat, connection)  # attached to the beat, or raises
+        access = next(a for a in self._connections.access(self._beat) if a.connection == connection)
+        return check_query(sql, settings.kind, readable=access.usable)
 
     def _run(
         self, connection: str, sql: str, params: Params
     ) -> tuple[CheckedQuery, QueryResult, str]:
-        settings = self._connections.get(connection)
+        checked = self._checked(connection, sql)
         runner = self._connections.beat_runner(self._beat, connection)
-        access = next(a for a in self._connections.access(self._beat) if a.connection == connection)
-        checked = check_query(sql, settings.kind, readable=access.usable)
         result = runner.run(checked, params)
         schema = self._connections.schema(connection)
         return checked, result, fingerprint(schema) if schema is not None else ""

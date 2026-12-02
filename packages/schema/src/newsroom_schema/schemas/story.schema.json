@@ -147,7 +147,7 @@
         "id": {"type": "string", "pattern": "^q_[0-9a-f]{16}$"},
         "connection": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$"},
         "sql": {"description": "As the checker wrote it out and it ran", "type": "string", "minLength": 1},
-        "params": {"type": "array", "items": {"type": ["string", "number", "boolean", "null"]}},
+        "params": {"type": "array", "items": {"type": ["string", "integer", "number", "boolean", "null"]}},
         "rows_hash": {"description": "sha256 of the columns and rows it read", "type": "string"},
         "structure": {"description": "The fingerprint of the structure it ran on", "type": "string"},
         "ran": {"type": "string", "format": "date-time"},

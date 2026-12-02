@@ -25,7 +25,8 @@ def _verifier_cases() -> Any:
     return module
 
 
-Facts = _verifier_cases().Facts
+V = _verifier_cases()
+Facts = V.Facts
 
 Q = "q_0123456789abcdef"
 CLAIM = DraftClaim("Council member Patel voted yes 14 times this year", (Q,))
@@ -53,10 +54,30 @@ def test_a_number_the_answer_doesnt_hold_fails() -> None:
     assert any("14 is not in" in p for p in result.problems)
 
 
-def test_rows_changed_since_writing_send_the_story_back() -> None:
-    result = verify(answer(changed=True))
-    assert result.outcome == "fixable"
-    assert any("changed since the story was written" in p for p in result.problems)
+def test_a_claim_is_checked_against_what_the_answer_holds_now() -> None:
+    """Present-tense facts: a claim whose figure moved fails, and goes back to the writer; one
+    whose figure still holds, on rows that changed, needs a person to confirm the rest."""
+    still = verify(answer(changed=True))
+    assert still.outcome == "pass" and still.claims[0].verdict == "needs_review"
+    assert any("changed since it was last checked" in p for p in still.claims[0].problems)
+    moved = verify(answer("15", changed=True))
+    assert moved.outcome == "fixable" and any("14 is not in" in p for p in moved.problems)
+
+
+def test_an_answers_values_are_never_quoted_into_a_problem() -> None:
+    """Problems are kept with the story; an answer's values are the owner's data."""
+    private = Answer(Q, ("member", "email", "yes_votes"), (("Dev Patel", "dev@private.example",
+                                                           "14"),))  # fmt: skip
+
+    def contradicts(task: ModelTask) -> dict[str, Any]:
+        blocks = [d for d in task.data if d.id != "claim" and not d.id.endswith(".about")]
+        return {"labels": [{"id": d.id, "label": "contradicts", "span": d.text} for d in blocks]}
+
+    judge = ClaimJudge(ScriptedModel({"judge.claim": contradicts}), load_prompt("judge-claims"))
+    result = verify(private, judge=judge)
+    assert result.claims[0].verdict == "fail"
+    assert not any("private.example" in p for p in (*result.problems, *result.claims[0].problems))
+    assert any(f"{Q} contradicts it" in p for p in result.problems)
 
 
 def test_an_answer_that_cant_be_read_now_blocks() -> None:
@@ -103,6 +124,40 @@ def test_the_judge_reads_an_answer_as_current_data_and_it_backs_the_story() -> N
     judge = ClaimJudge(ScriptedModel({"judge.claim": supports}), load_prompt("judge-claims"))
     result = verify(answer(), judge=judge)
     assert result.claims[0].verdict == "pass" and result.claims[0].supported_by == (Q,)
+    # An outlet's word with a confirmed answer behind it: the answer is the beat's own data,
+    # like a row (ADR 0022)
+    outlet = V.ev("ev_clerk", "Patel voted yes 14 times this year, the clerk said.")
+    both = DraftClaim("Council member Patel voted yes 14 times this year", (Q, "ev_clerk"))
+    draft = Draft(DRAFT.headline, "", DRAFT.body, (both,))
+    backed = Verifier(Facts(), judge=judge).verify(draft, {outlet.id: outlet},
+                                                    answers={Q: answer()})  # fmt: skip
+    assert backed.claims[0].verdict == "pass" and backed.backed
     about = " ".join(d.text for t in seen for d in t.data if d.id.endswith(".about"))
     assert "database answer" in about
     assert "DRAFT" not in str(seen[0].data) and "voting year" not in str(seen[0].data)
+
+
+def test_a_claim_code_cant_hold_to_a_changed_answer_needs_a_person() -> None:
+    """A name or a status: code can't tell whether it still holds, so a person must."""
+    chair = DraftClaim("Maria Alvarez chairs the transit committee", (Q,))
+    draft = Draft("The transit chair", "", "Maria Alvarez chairs the transit committee.",
+                  (chair,))  # fmt: skip
+    same = Answer(Q, ("chair",), (("Maria Alvarez",),))
+    assert verify(same, draft=draft).claims[0].verdict == "pass"
+    moved = Answer(Q, ("chair",), (("Bob Smith",),), changed=True)
+    result = verify(moved, draft=draft)
+    assert result.claims[0].verdict == "needs_review"
+    assert not any("Bob Smith" in p for p in result.claims[0].problems)
+
+
+def test_a_title_an_answer_contradicts_is_caught_without_quoting_it() -> None:
+    claim = DraftClaim("Mayor Patel voted yes 14 times this year", (Q,))
+    draft = Draft("Patel", "", "Mayor Patel voted yes 14 times this year.", (claim,))
+    titled = Answer(Q, ("name", "title", "yes_votes"),
+                    (("Dev Patel", "Council member", "14"),))  # fmt: skip
+    result = Verifier(
+        Facts(),
+    ).verify(draft, {}, answers={Q: titled})
+    assert result.claims[0].verdict == "fail"
+    said = " ".join(result.claims[0].problems)
+    assert f"{Q} says otherwise" in said and "Council member" not in said

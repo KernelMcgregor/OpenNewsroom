@@ -21,7 +21,7 @@ class QueryAnswer(BaseModel):
     """
     As the checker wrote it out and it ran
     """
-    params: list[str | float | bool | None]
+    params: list[str | int | float | bool | None]
     rows_hash: str
     """
     sha256 of the columns and rows it read
