@@ -150,3 +150,13 @@ def test_the_delivery_id_is_the_storys_and_the_url_stays_out_of_repr() -> None:
     assert h.render(approved, body).id == h.render(changed, body).id == approved.id
     secret_url = "https://hooks.example.com/T000/B000/tokentokentoken"
     assert "tokentoken" not in repr(Webhook(secret_url, SECRET))
+
+
+def test_a_storys_database_queries_are_never_sent() -> None:
+    query = {"id": "q_0123456789abcdef", "connection": "hall", "params": ["dev@private.example"],
+             "sql": "SELECT name FROM members WHERE email = ?", "rows_hash": "h",
+             "structure": "f", "ran": "2026-11-24T14:00:00Z",
+             "reads": ["members.email"]}  # fmt: skip
+    approved, body = story(status="approved", queries=[query])
+    sent = hook(FakeReceiver([])).render(approved, body).data.decode()
+    assert "SELECT" not in sent and "private.example" not in sent

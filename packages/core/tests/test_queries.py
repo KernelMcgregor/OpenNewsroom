@@ -1,0 +1,161 @@
+"""A beat's questions to its databases (ADR 0071): asked through its own policy-bound runner,
+logged, and read again before checking: changed rows, an answer the owner's choices no longer
+allow, and an answer resting on what isn't confirmed are each said."""
+
+import sqlite3
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from newsroom_connectors.sql.checker import UnsafeQuery
+from newsroom_core.connections import ConnectionProblem, Connections
+from newsroom_core.home import Home, open_home
+from newsroom_core.queries import BeatQueries, query_id
+from newsroom_memory.beats import BeatRecords, BeatRow
+from newsroom_memory.queries import QueryLog
+from newsroom_schema.connection import Connection
+
+NOW = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
+LATER = datetime(2026, 12, 3, 12, 0, tzinfo=UTC)
+CITY_HALL_SQL = Path(__file__).parents[3] / "beats/examples/city-hall/data/city-hall.sql"
+WARD = "SELECT name FROM members WHERE ward = ?"
+
+
+@pytest.fixture
+def home(tmp_path: Path) -> Home:
+    return open_home(tmp_path / "home")
+
+
+@pytest.fixture
+def hall(home: Home, tmp_path: Path) -> Connections:
+    with sqlite3.connect(tmp_path / "hall.db") as db:
+        db.executescript(CITY_HALL_SQL.read_text())
+    connections = Connections(home)
+    connections.add(Connection(name="hall", kind="sqlite", path=str(tmp_path / "hall.db")), None,
+                    NOW)  # fmt: skip
+    connections.read_schema("hall", NOW)
+    connections.set_sampling("hall", True, NOW)
+    BeatRecords(home.engine).save(BeatRow("city-hall", {}, {}, [], ""), NOW)
+    connections.attach("hall", "city-hall", NOW)
+    return connections
+
+
+def test_a_question_is_asked_for_the_beat_and_logged(home: Home, hall: Connections) -> None:
+    asked = BeatQueries(home, "city-hall").ask("hall", WARD, NOW, (3,))
+    answer = asked.answer
+    assert answer.id == query_id("hall", answer.sql, (3,)) and answer.id.startswith("q_")
+    assert asked.rows == (("Maria Alvarez",),) and answer.reads == ["members.name", "members.ward"]
+    assert answer.params == [3] and answer.structure
+    (run,) = QueryLog(home.engine).runs(answer.id)
+    assert run.rows == (("Maria Alvarez",),) and run.beat == "city-hall"
+    # The same question is the same answer
+    assert BeatQueries(home, "city-hall").ask("hall", WARD, LATER, (3,)).answer.id == answer.id
+
+
+def test_what_the_beat_cant_read_it_cant_ask(home: Home, hall: Connections) -> None:
+    hall.switch_column("hall", "members.email", False, NOW)
+    with pytest.raises(UnsafeQuery):
+        BeatQueries(home, "city-hall").ask("hall", "SELECT email FROM members", NOW)
+    with pytest.raises(ConnectionProblem, match="isn't attached"):
+        BeatQueries(home, "transit").ask("hall", WARD, NOW, (3,))
+
+
+def test_an_answer_read_again_says_what_changed_and_what_isnt_confirmed(
+    home: Home, hall: Connections, tmp_path: Path
+) -> None:
+    queries = BeatQueries(home, "city-hall")
+    answer = queries.ask("hall", WARD, NOW, (3,)).answer
+    (now,) = queries.recheck([answer], LATER).values()
+    assert now.rows == (("Maria Alvarez",),) and not now.changed and not now.gone
+    assert "what members holds isn't confirmed" in now.review
+    assert "it reads members.ward, whose meaning isn't confirmed" in now.review
+    hall.describe("hall", "members", NOW, kind="records", description="council members")
+    hall.describe("hall", "members.name", NOW, meaning="full name")
+    hall.describe("hall", "members.ward", NOW, meaning="council ward")
+    (confirmed,) = queries.recheck([answer], LATER).values()
+    assert confirmed.review == ()
+    with sqlite3.connect(tmp_path / "hall.db") as db:
+        db.execute("UPDATE members SET name = 'Maria Alvarez-Ruiz' WHERE ward = 3")
+    (moved,) = queries.recheck([answer], LATER).values()
+    assert moved.changed and moved.rows == (("Maria Alvarez-Ruiz",),)
+
+
+def test_an_answer_the_owners_choices_no_longer_allow_is_gone(
+    home: Home, hall: Connections
+) -> None:
+    queries = BeatQueries(home, "city-hall")
+    answer = queries.ask("hall", WARD, NOW, (3,)).answer
+    hall.switch_column("hall", "members.ward", False, NOW)
+    (off,) = queries.recheck([answer], LATER).values()
+    assert "no longer allow" in off.gone and off.rows == ()
+    hall.switch_column("hall", "members.ward", True, NOW)
+    hall.detach("hall", "city-hall")
+    (detached,) = queries.recheck([answer], LATER).values()
+    assert "isn't attached" in detached.gone
+
+
+def test_a_models_output_and_a_changed_structure_need_a_person(
+    home: Home, hall: Connections, tmp_path: Path
+) -> None:
+    queries = BeatQueries(home, "city-hall")
+    answer = queries.ask("hall", "SELECT title FROM votes", NOW).answer
+    hall.describe("hall", "votes", NOW, kind="model_output", description="predicted votes")
+    hall.describe("hall", "votes.title", NOW, meaning="what was voted on")
+    (predicted,) = queries.recheck([answer], LATER).values()
+    assert any("a model's output" in r for r in predicted.review)
+    with sqlite3.connect(tmp_path / "hall.db") as db:
+        db.execute("ALTER TABLE votes ADD COLUMN notes TEXT")
+    hall.read_schema("hall", LATER)
+    hall.include_everything("hall", LATER)
+    (changed,) = queries.recheck([answer], LATER).values()
+    assert "the database's structure changed since it first ran" in changed.review
+
+
+def test_a_cut_answer_needs_a_person_and_a_changed_query_isnt_its_id(
+    home: Home, hall: Connections, tmp_path: Path
+) -> None:
+    from newsroom_schema.story import QueryAnswer
+
+    queries = BeatQueries(home, "city-hall")
+    big = 9007199254740993  # past what a float holds exactly
+    answer = queries.ask("hall", "SELECT name FROM members WHERE id < ?", NOW, (big,)).answer
+    kept = QueryAnswer.model_validate_json(answer.model_dump_json())  # as the ledger keeps it
+    assert kept.params == [big] and queries.recheck([kept], LATER)[kept.id].gone == ""
+    tampered = answer.model_copy(update={"sql": answer.sql.replace("<", "<=")})
+    (gone,) = queries.recheck([tampered], LATER).values()
+    assert gone.gone == "its query isn't the one its id names"
+    with sqlite3.connect(tmp_path / "hall.db") as db:
+        db.executemany("INSERT INTO members (id, name) VALUES (?, ?)",
+                       [(100 + n, f"Member {n}") for n in range(250)])  # fmt: skip
+    many = queries.ask("hall", "SELECT name FROM members", NOW).answer
+    (cut,) = queries.recheck([many], LATER).values()
+    assert any("was cut at" in r for r in cut.review)
+
+
+def test_a_re_read_logs_the_owners_rows_only_when_they_changed(
+    home: Home, hall: Connections, tmp_path: Path
+) -> None:
+    queries = BeatQueries(home, "city-hall")
+    answer = queries.ask("hall", WARD, NOW, (3,)).answer
+    queries.recheck([answer], LATER)
+    queries.recheck([answer], LATER)
+    assert len(QueryLog(home.engine).runs(answer.id)) == 1  # the same rows: no new copy
+    with sqlite3.connect(tmp_path / "hall.db") as db:
+        db.execute("UPDATE members SET name = 'Maria Alvarez-Ruiz' WHERE ward = 3")
+    queries.recheck([answer], LATER)
+    assert len(QueryLog(home.engine).runs(answer.id)) == 2
+
+
+def test_a_re_read_that_fails_unexpectedly_blocks_never_crashes(
+    home: Home, hall: Connections, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    queries = BeatQueries(home, "city-hall")
+    answer = queries.ask("hall", WARD, NOW, (3,)).answer
+
+    def broken(*_: object) -> None:
+        raise RuntimeError("something odd")
+
+    monkeypatch.setattr(queries, "_doubts", broken)
+    (failed,) = queries.recheck([answer], LATER).values()
+    assert failed.gone == "it couldn't be read again (RuntimeError)"

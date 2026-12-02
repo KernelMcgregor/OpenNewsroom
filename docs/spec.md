@@ -373,7 +373,7 @@ review:                        # the verifier's report, for the person who appro
 Story body in markdown...
 ```
 
-The full contract is the JSON Schema in `packages/schema` (`story.schema.json`); the Python models are generated from it. `via` lists what supports a claim: fact-source rows (`data:<table>/<key>`), evidence ids, or both. Optional fields: `dek`, `thread`, `related`, `channels` and `hero`. See ADR 0003.
+The full contract is the JSON Schema in `packages/schema` (`story.schema.json`); the Python models are generated from it. `via` lists what supports a claim: fact-source rows (`data:<table>/<key>`), evidence ids, database answers (`q_<16 hex>`, with what ran listed under `queries`; ADR 0071), or any of them together. Optional fields: `dek`, `thread`, `related`, `channels` and `hero`. See ADR 0003.
 
 **Publishers (plug-in interface: `render(story) -> payload`, `publish(payload) -> result`)**
 

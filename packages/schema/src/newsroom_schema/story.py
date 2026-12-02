@@ -7,6 +7,36 @@ from typing import Annotated, Literal
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 
+class QueryAnswer(BaseModel):
+    """
+    A database answer a claim cites (ADR 0071). Its id is a hash of the connection, the SQL as checked and its parameters, so the same question is the same id.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: Annotated[str, Field(pattern="^q_[0-9a-f]{16}$")]
+    connection: Annotated[str, Field(pattern="^[a-z][a-z0-9_]{0,39}$")]
+    sql: Annotated[str, Field(min_length=1)]
+    """
+    As the checker wrote it out and it ran
+    """
+    params: list[str | int | float | bool | None]
+    rows_hash: str
+    """
+    sha256 of the columns and rows it read
+    """
+    structure: str
+    """
+    The fingerprint of the structure it ran on
+    """
+    ran: AwareDatetime
+    reads: list[str]
+    """
+    Every column it read, table.column: each one's meaning decides whether the answer can back a claim alone
+    """
+
+
 class Source(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -23,9 +53,14 @@ class Claim(BaseModel):
     )
     text: Annotated[str, Field(min_length=1)]
     verdict: Literal["pass", "fail", "needs_review"]
-    via: list[Annotated[str, StringConstraints(pattern=r"^(data:[a-z0-9_]+/\S+|ev_[A-Za-z0-9]+)$")]]
+    via: list[
+        Annotated[
+            str,
+            StringConstraints(pattern=r"^(data:[a-z0-9_]+/\S+|ev_[A-Za-z0-9]+|q_[0-9a-f]{16})$"),
+        ]
+    ]
     """
-    What supports the claim: fact-source rows (data:<table>/<key>) and/or evidence ids. At least one for an agent's story; none for a person's, whose claims nothing has checked (ADR 0046).
+    What supports the claim: fact-source rows (data:<table>/<key>), evidence ids, and/or database answers (q_ ids, ADR 0071). At least one for an agent's story; none for a person's, whose claims nothing has checked (ADR 0046).
     """
 
 
@@ -136,6 +171,10 @@ class Story(BaseModel):
     """
     sources: list[Source]
     claims: list[Claim]
+    queries: list[QueryAnswer] | None = None
+    """
+    The database answers its claims cite (q_ ids, ADR 0071): what ran, on which connection, and a hash of the rows it read. Never the rows: they are the owner's data, kept in the newsroom's query log, and the verifier reads them again before it publishes.
+    """
     channels: dict[str, ChannelState] | None = None
     """
     Per-publisher state, keyed by publisher name.

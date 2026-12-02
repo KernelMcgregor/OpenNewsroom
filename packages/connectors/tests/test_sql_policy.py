@@ -254,3 +254,14 @@ def test_on_sqlite_a_choice_holds_whatever_the_case() -> None:
     assert usable(schema, excluded, "sqlite") == {}
     off = UsagePolicy(sampling=True, off_columns=frozenset({"WARDS.Note"}))
     assert usable(schema, off, "sqlite") == {"wards": ["id"]}
+
+
+def test_a_checked_query_says_which_columns_it_reads() -> None:
+    """For the gate (ADR 0071): a claim is held to the meaning of every column its query read."""
+    can = {"members": ["id", "name", "ward"], "votes": ["id", "title"]}
+    checked = check_query("SELECT m.name, count(*) FROM members m JOIN votes v ON v.id = m.id "
+                          "WHERE m.ward = 3 GROUP BY m.name", "sqlite", readable=can)  # fmt: skip
+    assert checked.reads == ("members.id", "members.name", "members.ward", "votes.id")
+    star = check_query("SELECT * FROM votes", "sqlite", readable=can)
+    assert star.reads == ("votes.id", "votes.title")
+    assert check_query("SELECT 1", "sqlite").reads == ()

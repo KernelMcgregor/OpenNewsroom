@@ -1,0 +1,163 @@
+"""A beat's questions to its databases, as answers a story may cite (docs/memory.md Part 4;
+ADR 0071). Each answer is a `q_` id, a hash of the connection, the SQL as checked and its
+parameters, so the same question is the same id.
+
+`ask` runs a question through the beat's own runner: only a connection attached to the beat,
+only what the owner's usage policy and the beat's choice leave readable, read-only. Every run is
+logged with its rows (the query log, never a story file). `recheck` runs a story's answer again
+before it's checked, and says what the verifier needs: what it holds now, whether that changed,
+whether it can still be read at all, and why a person must confirm a claim resting on it (a
+column whose meaning isn't confirmed, a table of a model's output, a structure that changed).
+"""
+
+import hashlib
+import json
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+
+from newsroom_agents.verifier import Answer
+from newsroom_connectors.dictionary import column_of, table_of
+from newsroom_connectors.sql.checker import CheckedQuery, UnsafeQuery, check_query
+from newsroom_connectors.sql.introspect import fingerprint
+from newsroom_connectors.sql.runners import QueryFailed, QueryResult
+from newsroom_core.connections import ConnectionProblem, Connections
+from newsroom_core.home import Home
+from newsroom_memory.queries import QueryLog, QueryRun
+from newsroom_schema.story import QueryAnswer
+
+Params = Sequence[str | int | float | bool | None]
+
+
+def query_id(connection: str, sql: str, params: Params = ()) -> str:
+    """`q_` and 16 hex characters of a hash of the question: the same question, the same id."""
+    said = json.dumps([connection, sql, list(params)], separators=(",", ":"), default=str)
+    return "q_" + hashlib.sha256(said.encode()).hexdigest()[:16]
+
+
+@dataclass(frozen=True)
+class Asked:
+    answer: QueryAnswer  # what a story keeps: never the rows
+    columns: tuple[str, ...]
+    rows: tuple[tuple[str, ...], ...]  # as text, for the writer's brief
+    truncated: bool
+
+
+class BeatQueries:
+    def __init__(self, home: Home, beat: str) -> None:
+        self._connections = Connections(home)
+        self._log = QueryLog(home.engine)
+        self._beat = beat
+
+    def ask(self, connection: str, sql: str, now: datetime, params: Params = ()) -> Asked:
+        """Run one question for the beat. UnsafeQuery, QueryFailed or ConnectionProblem when it
+        can't be asked: the checker refused it, the database failed, or the beat can't use the
+        connection."""
+        checked, result, structure = self._run(connection, sql, params)
+        qid = query_id(connection, checked.sql, params)
+        rows = _text_rows(result.rows)
+        self._keep(qid, connection, checked, params, now, result, structure, rows)
+        answer = QueryAnswer(id=qid, connection=connection, sql=checked.sql, params=list(params),
+                             rows_hash=result.rows_hash, structure=structure, ran=now,
+                             reads=list(checked.reads))  # fmt: skip
+        return Asked(answer, result.columns, rows, result.truncated)
+
+    def recheck(self, answers: Iterable[QueryAnswer], now: datetime) -> dict[str, Answer]:
+        """Each answer read again now, for the verifier (ADR 0071)."""
+        return {a.id: self._recheck(a, now) for a in answers}
+
+    def _recheck(self, answer: QueryAnswer, now: datetime) -> Answer:
+        params = tuple(answer.params)
+        try:
+            checked = self._checked(answer.connection, answer.sql)
+            if query_id(answer.connection, checked.sql, params) != answer.id:
+                # What the story lists isn't the question its id names: it was changed since.
+                # Found before it runs, so an edited query never runs at all.
+                return Answer(answer.id, (), (), gone="its query isn't the one its id names")
+            result = self._connections.beat_runner(self._beat, answer.connection).run(
+                checked, params
+            )
+            schema = self._connections.schema(answer.connection)
+            structure = fingerprint(schema) if schema is not None else ""
+            rows = _text_rows(result.rows)
+            self._keep(answer.id, answer.connection, checked, params, now, result, structure,
+                       rows)  # fmt: skip
+            review = self._doubts(answer.connection, checked, structure, answer.structure)
+        except UnsafeQuery as exc:
+            why = "; ".join(exc.problems)
+            return Answer(answer.id, (), (), gone=f"the owner's choices no longer allow it: {why}")
+        except (QueryFailed, ConnectionProblem) as exc:
+            return Answer(answer.id, (), (), gone=str(exc).splitlines()[0])
+        except Exception as exc:  # whatever it was, a person looks: nothing passes unread
+            return Answer(answer.id, (), (),
+                          gone=f"it couldn't be read again ({type(exc).__name__})")  # fmt: skip
+        if result.truncated:
+            review.append(f"it was cut at {len(rows)} rows: a claim about all of them can't "
+                          "rest on it alone")  # fmt: skip
+        return Answer(answer.id, result.columns, rows, changed=result.rows_hash != answer.rows_hash,
+                      review=tuple(review), rows_hash=result.rows_hash)  # fmt: skip
+
+    def _checked(self, connection: str, sql: str) -> CheckedQuery:
+        """The query as the checker writes it for the beat, without running it."""
+        settings = self._connections.get(connection)
+        self._connections.beat_runner(self._beat, connection)  # attached to the beat, or raises
+        access = next(a for a in self._connections.access(self._beat) if a.connection == connection)
+        return check_query(sql, settings.kind, readable=access.usable)
+
+    def _run(
+        self, connection: str, sql: str, params: Params
+    ) -> tuple[CheckedQuery, QueryResult, str]:
+        checked = self._checked(connection, sql)
+        runner = self._connections.beat_runner(self._beat, connection)
+        result = runner.run(checked, params)
+        schema = self._connections.schema(connection)
+        return checked, result, fingerprint(schema) if schema is not None else ""
+
+    def _doubts(
+        self, connection: str, checked: CheckedQuery, structure: str, ran_on: str
+    ) -> list[str]:
+        """Why a claim resting on this answer needs a person: anything it reads whose meaning
+        the owner hasn't confirmed, a table whose kind is a model's output (never a fact), and
+        a structure changed since it first ran."""
+        dictionary = self._connections.dictionary(connection)
+        fold = self._connections.get(connection).kind == "sqlite"
+        doubts = []
+        if structure != ran_on:
+            doubts.append("the database's structure changed since it first ran")
+        for table in sorted(checked.tables):
+            meaning = table_of(dictionary, table, fold)
+            if meaning is not None and meaning.kind == "model_output":
+                doubts.append(f"it reads {table}, a model's output: never a fact, only a "
+                              "prediction from the newest run")  # fmt: skip
+            elif meaning is None or meaning.state != "confirmed" or meaning.kind is None:
+                doubts.append(f"what {table} holds isn't confirmed")
+        for read in checked.reads:
+            table, _, column = read.rpartition(".")
+            entry = column_of(dictionary, table, column, fold)
+            if entry is None or entry.state != "confirmed" or not entry.meaning:
+                doubts.append(f"it reads {read}, whose meaning isn't confirmed")
+        return doubts
+
+    def _keep(
+        self,
+        qid: str,
+        connection: str,
+        checked: CheckedQuery,
+        params: Params,
+        now: datetime,
+        result: QueryResult,
+        structure: str,
+        rows: tuple[tuple[str, ...], ...],
+    ) -> None:
+        # A copy of the owner's rows only when they're new: a re-read that found the same rows
+        # adds nothing, so checks and approvals don't grow the log
+        if self._log.last_hash(qid) == result.rows_hash:
+            return
+        self._log.add(QueryRun(qid, self._beat, connection, checked.sql, tuple(params), now,
+                               result.rows_hash, structure, result.columns, rows,
+                               result.truncated, checked.reads))  # fmt: skip
+
+
+def _text_rows(rows: Iterable[Sequence[Any]]) -> tuple[tuple[str, ...], ...]:
+    return tuple(tuple("" if v is None else str(v) for v in row) for row in rows)

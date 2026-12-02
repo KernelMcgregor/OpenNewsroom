@@ -16,6 +16,10 @@ Checks, in order:
 3. Titles. Anywhere in the copy, anyone the beat's data knows (a row with a name and a title),
    named with another title the data holds, fails: before the name, or in apposition.
 4. Coverage. Every date, score and number in the copy must belong to a claim or an exact quote.
+   Database answers (q_ ids, ADR 0071) are read again from the owner's database before checking,
+   like data rows: a claim's numbers must be in what the answer holds now; one whose rows changed
+   since writing goes back to the writer; one that can't be read now blocks for a person; and
+   one resting on an unconfirmed meaning, a model's output or a changed schema needs a person.
 
 5. Judged (v2, ADR 0016), when the verifier has a claim judge: every claim the code checks
    passed goes to a separate model call that sees only the claim and the passages it cites. A
@@ -35,6 +39,7 @@ import unicodedata
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from types import MappingProxyType
 from typing import Literal
 from urllib.parse import urlparse
 
@@ -58,6 +63,35 @@ Verdict = Literal["pass", "fail", "needs_review"]
 _NEWEST = datetime.max.replace(tzinfo=UTC)
 _OLDEST = datetime.min.replace(tzinfo=UTC)
 _SOURCING = ("not high trust", "web search")  # the sourcing rule's needs_review problems
+
+
+@dataclass(frozen=True)
+class Answer:
+    """A database answer a claim cites (ADR 0071), read again now by the caller, through the
+    beat's own policy-bound runner. Values are the owner's data: read as data, never as
+    instructions, here or by the claim judge."""
+
+    ref: str  # q_<16 hex>
+    columns: tuple[str, ...]
+    rows: tuple[tuple[str, ...], ...]  # as read now, each value as text
+    # Its rows differ from when the story was last checked. A claim is checked against what
+    # the answer holds now: one whose figures moved fails, as a changed data row does; one that
+    # code can't hold to the rows (a name, a status) needs a person to confirm it still holds.
+    changed: bool = False
+    review: tuple[str, ...] = ()  # why a person must confirm a claim resting on it
+    gone: str = ""  # why it can't be read now
+    rows_hash: str = ""  # of what it holds now, to keep with the story
+
+    def record(self) -> Record:
+        """The answer as one data row for the checks: each value under its row and column."""
+        fields = {f"{n}.{c}" if len(self.rows) > 1 else c: str(v)
+                  for n, row in enumerate(self.rows, 1)
+                  for c, v in zip(self.columns, row, strict=False)}  # fmt: skip
+        return Record(ANSWER, self.ref, MappingProxyType(fields))
+
+
+ANSWER = "database answer"  # a Record's table, for an answer read as a row
+ANSWER_NEEDS_HUMAN = "a claim rests on a database answer a person must confirm"
 
 
 @dataclass(frozen=True)
@@ -123,6 +157,7 @@ class Verifier:
         evidence: Mapping[str, StoredEvidence],
         records: Iterable[str] = (),
         past: Sequence[Passage] = (),
+        answers: Mapping[str, Answer] | None = None,
     ) -> Verification:
         """`records`: data rows the writer was given (data:<table>/<key>), re-read now; the copy's
         statements are judged against them as well as against what the claims cite. `past`: the
@@ -138,7 +173,11 @@ class Verifier:
         copy, claim_texts = decode(raw_copy), decode(raw_claims)
         if not draft.claims:
             problems.append("the story lists no claims")
+        answers = answers or {}
         rows = self._read_rows(draft.claims)
+        for ref in dict.fromkeys(r for c in draft.claims for r in c.via if r.startswith("q_")):
+            got = answers.get(ref)
+            rows[ref] = got.record() if got is not None and not got.gone else None
         problems.extend(self._copied(draft, evidence, rows))
         people = self._people()  # everyone the data knows, cited or not
         titles = {p.fields["title"] for p in people}
@@ -146,7 +185,7 @@ class Verifier:
         checks = []
         tables = set(self._facts.tables())
         for claim in draft.claims:
-            check, blocks = _check_claim(claim, evidence, rows, titles, tables)
+            check, blocks = _check_claim(claim, evidence, rows, titles, tables, answers)
             checks.append(check)
             blocked = blocked or blocks
             if check.verdict == "fail":
@@ -192,6 +231,9 @@ class Verifier:
             reasons.append("a claim rests on one source that isn't high trust, or on web search")
         if judge_failed:
             reasons.append("the claim judge couldn't judge a claim: a person must check it")
+        if any(c.verdict == "needs_review" and any(r.startswith("q_") and answers.get(r)
+               and answers[r].review for r in c.via) for c in checks):  # fmt: skip
+            reasons.append(ANSWER_NEEDS_HUMAN)
         full = None not in (self._judge, self._extractor, self._consistency)
         backed = _backed(checks, evidence, rows)
         return Verification(outcome, tuple(checks), tuple(problems), tuple(reasons), full, backed)
@@ -342,7 +384,9 @@ def _passages(
         row = rows.get(ref)
         if row is not None:
             text = "\n".join(f"{k}: {v}" for k, v in row.fields.items() if v and k != "id")
-            passages.append(Passage(ref, f"data row {row.table}/{row.key}", text, None))
+            about = (f"{ANSWER} {row.key}, read from the owner's database now"
+                     if row.table == ANSWER else f"data row {row.table}/{row.key}")  # fmt: skip
+            passages.append(Passage(ref, about, text, None))
         elif ref in evidence and evidence[ref].item.kind != "search_result":
             item = evidence[ref].item
             when = item.published_at.date().isoformat() if item.published_at else "undated"
@@ -360,7 +404,8 @@ def _assess(
     judgement = judge.judge(text, passages)
     # Data rows are current. Undated evidence is as old as can be when it supports, and as
     # new as can be when it contradicts: it never outranks a dated passage in its favour.
-    rows_now = {p.id for p in passages if p.published is None and p.id.startswith("data:")}
+    rows_now = {p.id for p in passages if p.published is None
+                and (p.id.startswith("data:") or p.id.startswith("q_"))}  # fmt: skip
     published = {p.id: p.published for p in passages}
 
     def age(ref: str, supporting: bool) -> datetime:
@@ -376,7 +421,10 @@ def _assess(
         # A contradiction older than the newest support is history the support replaced
         # (a vote moved, then moved again).
         if lab.label == "contradicts" and (latest is None or age(lab.id, False) >= latest):
-            problems.append(f'{lab.id} contradicts it: "{lab.span}"')
+            # A database answer's span is the owner's data, and problems are kept with the
+            # story: it's named, never quoted (ADR 0071).
+            said = "" if lab.id.startswith("q_") else f': "{lab.span}"'
+            problems.append(f"{lab.id} contradicts it{said}")
     doubt = ""
     if judgement.unproven:
         doubt = (f"the claim judge said {', '.join(judgement.unproven)} contradicts it but "
@@ -390,8 +438,11 @@ def _check_claim(
     rows: Mapping[str, Record | None],
     titles: set[str],
     tables: set[str],
+    answers: Mapping[str, Answer] | None = None,
 ) -> tuple[ClaimCheck, bool]:
+    answers = answers or {}
     problems: list[str] = []
+    review: list[str] = []  # why a person must confirm what a database answer says
     blocks = False
     allowed: list[Fact] = []
     cited_rows: list[Record] = []
@@ -400,7 +451,24 @@ def _check_claim(
     if not claim.via:
         problems.append("cites nothing")
     for ref in claim.via:
-        if ref.startswith("data:"):
+        if ref.startswith("q_"):
+            given = answers.get(ref)
+            if given is None:
+                problems.append(f"cites {ref}, which the story wasn't given")
+                continue
+            if given.gone:
+                problems.append(f"{ref} can't be read now: {given.gone}")
+                blocks = True  # the owner's data, or their choices, moved under it: a person
+                continue
+            row = rows.get(ref)
+            if row is not None:
+                cited_rows.append(row)
+                allowed += _row_facts(row)
+            review += [f"{ref}: {r}" for r in given.review]
+            if given.changed:
+                review.append(f"{ref} changed since it was last checked: a person must confirm "
+                              "the claim still holds")  # fmt: skip
+        elif ref.startswith("data:"):
             row = rows.get(ref)
             table, slash, key = ref.removeprefix("data:").partition("/")
             if row is None and slash and key and table in tables:
@@ -434,7 +502,13 @@ def _check_claim(
     if missing and not blocks:
         verb = "is" if len(missing) == 1 else "are"
         problems.append(f"{', '.join(missing)} {verb} not in {', '.join(claim.via)}")
-    problems += _title_problems(decode(claim.text), cited_rows, titles)
+    # A database answer's values are the owner's data: never quoted into a problem, which is
+    # kept with the story; a title it contradicts is named, its own value left unsaid.
+    problems += _title_problems(decode(claim.text),
+                                [r for r in cited_rows if r.table != ANSWER], titles)  # fmt: skip
+    problems += _title_problems(decode(claim.text),
+                                [r for r in cited_rows if r.table == ANSWER], titles,
+                                quiet=True)  # fmt: skip
     verdict: Verdict = "fail" if problems else "pass"
     sources = [e for e in cited if e.item.kind != "search_result"]
     if verdict == "pass" and from_leads:
@@ -447,10 +521,15 @@ def _check_claim(
     elif verdict == "pass" and sources and not _well_sourced(sources):
         verdict = "needs_review"
         problems.append("one source, not high trust: a person must confirm it")
+    if verdict != "fail" and review:
+        verdict = "needs_review"
+        problems += review
     return ClaimCheck(claim.text, claim.via, verdict, tuple(problems)), blocks
 
 
-def _title_problems(text: str, people: Iterable[Record], titles: set[str]) -> list[str]:
+def _title_problems(
+    text: str, people: Iterable[Record], titles: set[str], quiet: bool = False
+) -> list[str]:
     """A person named with a title that isn't the one their row holds today. Names match
     case-sensitively (so "will" isn't Will Young); titles match in any case. A first name
     alone never counts: in a title-case headline it can't be told from a word ("The Mayor Will
@@ -489,7 +568,10 @@ def _title_problems(text: str, people: Iterable[Record], titles: set[str]) -> li
         for pattern in patterns:
             for m in re.finditer(pattern, text):
                 used = next(o for o in others if o.casefold() == m.group(1).casefold())
-                problems.append(f"calls {name} '{used}'; {row.via} says '{title}'")
+                if quiet:  # a database answer: its value is the owner's data, never quoted
+                    problems.append(f"calls {name} '{used}'; {row.key} says otherwise")
+                else:
+                    problems.append(f"calls {name} '{used}'; {row.via} says '{title}'")
     return list(dict.fromkeys(problems))
 
 
