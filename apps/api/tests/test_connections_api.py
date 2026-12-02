@@ -282,3 +282,71 @@ def test_a_choice_in_another_case_still_shows_as_made(client: TestClient, hall: 
     post(client, "/api/connections/hall/attach", {"beat": "city-hall", "tables": ["wards"]})
     listed = client.get("/api/beats/city-hall/connections").json()
     assert listed[0]["tables"] == ["Wards"] and listed[0]["usable"] == ["Wards"]
+
+
+def test_meanings_are_read_changed_from_their_version_and_drafted(home: Home, hall: str) -> None:
+    from typing import Any
+
+    from newsroom_agents.models import Models, ModelTask, ScriptedModel
+
+    def reply(task: ModelTask) -> dict[str, Any]:
+        return {"tables": [{"name": "members", "description": "council members",
+                            "kind": "records", "flag": None, "columns": [
+            {"name": "ward", "meaning": "council ward", "unit": None, "null_means": None,
+             "flag": "two numbers; not sure"}]}]}  # fmt: skip
+
+    scripted = ScriptedModel({"connect.describe": reply})
+    client = TestClient(create_app(home, BEATS, hosts=TEST_HOSTS,
+                                   models=Models(small=scripted, strong=scripted)))  # fmt: skip
+    page = client.get("/api/connections/hall/dictionary").json()
+    assert page == {"dictionary": {"connection": "hall", "version": 0, "tables": []}, "review": []}
+    off = post(client, "/api/connections/hall/describe", {})
+    assert off.status_code == 422 and "turn on sampling first" in off.json()["detail"]
+    post(client, "/api/connections/hall/sampling", {"on": True})
+    page = post(client, "/api/connections/hall/describe", {}).json()
+    assert page["review"][0] == "members.ward"  # flagged first
+    assert any("Left out by the model" in n for n in page["notes"])
+    version = page["dictionary"]["version"]
+    edit = {"target": "members.ward", "version": version, "action": "edit",
+            "meaning": "the ward the member represents"}  # fmt: skip
+    page = post(client, "/api/connections/hall/meaning", edit).json()
+    ward = page["dictionary"]["tables"][0]["columns"][0]
+    assert ward["state"] == "confirmed" and "flag" not in ward
+    stale = post(client, "/api/connections/hall/meaning", edit)  # from the version before
+    assert stale.status_code == 409 and "read it again" in stale.json()["detail"]
+    empty = {"target": "members.title", "version": version + 1, "action": "confirm"}
+    refused = post(client, "/api/connections/hall/meaning", empty)
+    assert refused.status_code == 422 and "no meaning yet" in refused.json()["detail"]
+    assert client.get("/api/connections/nope/dictionary").status_code == 404
+
+
+def test_a_meanings_every_change_and_a_failed_draft(home: Home, hall: str) -> None:
+    from typing import Any
+
+    from newsroom_agents.models import ModelError, Models, ModelTask, ScriptedModel
+
+    def broken(task: ModelTask) -> dict[str, Any]:
+        raise ModelError("sk-ant-secret-key leaked; output: Maria Alvarez")
+
+    failing = ScriptedModel({"connect.describe": broken})
+    client = TestClient(create_app(home, BEATS, hosts=TEST_HOSTS,
+                                   models=Models(small=failing, strong=failing)))  # fmt: skip
+    post(client, "/api/connections/hall/sampling", {"on": True})
+    failed = post(client, "/api/connections/hall/describe", {})
+    assert failed.status_code == 502 and "nothing changed" in failed.json()["detail"]
+    assert "Maria" not in failed.text and "sk-ant" not in failed.text
+    assert client.get("/api/connections/hall/dictionary").json()["dictionary"]["version"] == 0
+
+    table = {"target": "members", "version": 0, "action": "edit", "kind": "records",
+             "description": "council members"}  # fmt: skip
+    page = post(client, "/api/connections/hall/meaning", table).json()
+    assert page["dictionary"]["tables"][0]["kind"] == "records"
+    nothing = post(client, "/api/connections/hall/meaning",
+                   {"target": "members", "version": 1, "action": "accept"})  # fmt: skip
+    assert nothing.status_code == 422 and "no suggested change" in nothing.json()["detail"]
+
+
+def test_an_action_that_takes_no_words_refuses_them(client: TestClient, hall: str) -> None:
+    sent = {"target": "members", "version": 0, "action": "confirm", "meaning": "x"}
+    refused = post(client, "/api/connections/hall/meaning", sent)
+    assert refused.status_code == 422 and "takes no words" in refused.json()["detail"]

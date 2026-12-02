@@ -5,6 +5,14 @@ export type Status = ("draft" | "ready_to_write" | "queued" | "approved" | "publ
  * Under the owner's usage policy (ADR 0069): usable; off (a column switched off) or excluded (a table); waiting for review; or hidden (a view over something hidden, a table with every column off, or a column of a hidden table)
  */
 export type UsageState = ("usable" | "off" | "excluded" | "pending" | "hidden")
+/**
+ * inferred: drafted, or dropped back after a schema change (shown dotted); confirmed: the owner's. Only confirmed meanings back a published verdict.
+ */
+export type MeaningState = ("inferred" | "confirmed")
+/**
+ * records: facts; log: facts as of each row's date; state: facts as of now, stamped when read; model_output: never a fact, only predictions from the newest run
+ */
+export type TableKind = ("records" | "log" | "state" | "model_output")
 
 /**
  * What the desk API (ADR 0031) answers: the web UI's contract with the engine. Generated into Pydantic models (newsroom_schema.desk_api) and TypeScript types.
@@ -72,6 +80,14 @@ ConnectionColumnChoice?: ConnectionColumnChoice
 ConnectionAttach?: ConnectionAttach
 ConnectionDetach?: ConnectionDetach
 DatabaseConnectionRemoved?: DatabaseConnectionRemoved
+MeaningState?: MeaningState
+TableKind?: TableKind
+SuggestedMeaning?: SuggestedMeaning
+ColumnMeaning?: ColumnMeaning
+TableMeaning?: TableMeaning
+Dictionary?: Dictionary
+DictionaryPage?: DictionaryPage
+MeaningChange?: MeaningChange
 }
 export interface Verdicts {
 pass: number
@@ -900,4 +916,91 @@ beat: string
  */
 export interface DatabaseConnectionRemoved {
 removed: true
+}
+/**
+ * A redraft of a confirmed meaning, kept beside it for the owner to accept or dismiss: a confirmed meaning is never overwritten
+ */
+export interface SuggestedMeaning {
+meaning?: (string | null)
+unit?: (string | null)
+null_means?: (string | null)
+description?: (string | null)
+kind?: (null | TableKind)
+}
+export interface ColumnMeaning {
+name: string
+/**
+ * Plain words: 'date of birth', 'date of the fighter's most recent bout'
+ */
+meaning?: (string | null)
+/**
+ * kg, USD, minutes, or a code list's name
+ */
+unit?: (string | null)
+/**
+ * What an empty value means: 'still active', 'not recorded'
+ */
+null_means?: (string | null)
+state: MeaningState
+/**
+ * Why it's ambiguous, shown first for review: 'two date columns, not sure which is which'
+ */
+flag?: (string | null)
+suggested?: (null | SuggestedMeaning)
+}
+export interface TableMeaning {
+/**
+ * Its full name, as the catalog gives it: schema.table on Postgres
+ */
+name: string
+description?: (string | null)
+kind?: (null | TableKind)
+/**
+ * inferred: drafted, or dropped back after a schema change (shown dotted); confirmed: the owner's. Only confirmed meanings back a published verdict.
+ */
+state: ("inferred" | "confirmed")
+flag?: (string | null)
+suggested?: (null | SuggestedMeaning)
+columns: ColumnMeaning[]
+}
+/**
+ * A connection's data dictionary (ADR 0070): a copy of dictionary.schema.json, so the web app's types come from this contract; a test fails if the two drift.
+ */
+export interface Dictionary {
+connection: string
+/**
+ * Bumped on every save; a save from an older one is refused
+ */
+version: number
+tables: TableMeaning[]
+}
+/**
+ * GET /api/connections/{name}/dictionary, and the answer to every change of a meaning: the dictionary, and what waits for the owner's review, flagged first.
+ */
+export interface DictionaryPage {
+dictionary: Dictionary
+/**
+ * table or table.column, flagged first, then suggestions, then inferred
+ */
+review: string[]
+/**
+ * After a draft: what the model left out, described without being shown, or quoted from the data
+ */
+notes?: string[]
+}
+/**
+ * POST /api/connections/{name}/meaning: one change to one table's or column's meaning, made from the version read. edit: the owner's words, confirmed (a drafted entry's every drafted field restated); confirm: agree with what's there; accept or dismiss: a suggested change to a confirmed meaning.
+ */
+export interface MeaningChange {
+/**
+ * table or table.column (schema.table.column on Postgres)
+ */
+target: string
+version: number
+action: ("edit" | "confirm" | "accept" | "dismiss")
+meaning?: (string | null)
+unit?: (string | null)
+null_means?: (string | null)
+description?: (string | null)
+kind?: (null | TableKind)
 }

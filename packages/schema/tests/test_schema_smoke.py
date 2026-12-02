@@ -51,3 +51,15 @@ def test_the_desks_connection_settings_are_the_connection_schema() -> None:
     connection = load_schema("connection")
     assert desk["properties"] == connection["properties"]
     assert desk["required"] == connection["required"]
+
+
+def test_the_desks_dictionary_is_the_dictionary_schema() -> None:
+    """desk_api's Dictionary copies dictionary.schema.json (ADR 0070), its parts renamed."""
+    from newsroom_schema import load_schema
+
+    desk = load_schema("desk_api")["$defs"]
+    dictionary = load_schema("dictionary")
+    root = {k: v for k, v in dictionary.items() if k in ("type", "additionalProperties",
+                                                        "required", "properties")}  # fmt: skip
+    copied = {k: v for k, v in desk["Dictionary"].items() if k != "description"}
+    assert _resolved(copied, desk) == _resolved(root, dictionary["$defs"])

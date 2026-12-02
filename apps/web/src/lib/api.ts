@@ -15,8 +15,10 @@ import type {
   DatabaseConnection,
   DatabaseConnectionAdd,
   DatabaseConnectionAdded,
+  DictionaryPage,
   HandDraft,
   HandWritten,
+  MeaningChange,
   Outline,
   QuoteCheck,
   Settings,
@@ -315,6 +317,27 @@ export function detachConnection(name: string, beat: string): Promise<Connection
 /** The connections a beat may use, and what it can read on each now. */
 export function beatConnections(slug: string): Promise<BeatConnectionAccess[]> {
   return call(`/api/beats/${encodeURIComponent(slug)}/connections`);
+}
+
+/** What each table and column means, inferred or confirmed (ADR 0070). */
+export function getDictionary(name: string): Promise<DictionaryPage> {
+  return call(`/api/connections/${encodeURIComponent(name)}/dictionary`);
+}
+
+/** One change to one meaning, from the version read; a save since answers 409. */
+export function changeMeaning(name: string, change: MeaningChange): Promise<DictionaryPage> {
+  return call(`/api/connections/${encodeURIComponent(name)}/meaning`, {
+    method: "POST",
+    body: JSON.stringify(change),
+  });
+}
+
+/** Have the model draft meanings for what's usable; it can take a minute or two. */
+export function describeConnection(name: string): Promise<DictionaryPage> {
+  return call(`/api/connections/${encodeURIComponent(name)}/describe`, {
+    method: "POST",
+    body: "{}",
+  });
 }
 
 /** One tiny task on the configured small model, as saved. */

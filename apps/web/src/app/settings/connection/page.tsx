@@ -2,9 +2,17 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useId, useState } from "react";
+import { type ReactNode, Suspense, useEffect, useId, useState } from "react";
 import { toast } from "sonner";
 import { Diagram } from "@/components/connection/diagram";
+import {
+  type Change,
+  ColumnMeaningLine,
+  columnOf,
+  MeaningsSection,
+  TableMeaningEditor,
+  tableOf,
+} from "@/components/connection/meanings";
 import { DeskShell } from "@/components/desk-shell";
 import { classes, Dot, Quiet, SectionHead } from "@/components/editorial";
 import { Problem } from "@/components/problem";
@@ -21,11 +29,14 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   attachConnection,
+  changeMeaning,
   checkConnection,
   chooseConnectionColumn,
   chooseConnectionTable,
+  describeConnection,
   detachConnection,
   getConnectionDetail,
+  getDictionary,
   includeWholeConnection,
   listBeats,
   sampleConnection,
@@ -37,6 +48,8 @@ import type {
   ConnectionDetail,
   ConnectionSample,
   ConnectionTable,
+  Dictionary,
+  DictionaryPage,
 } from "@/lib/api-types";
 import { asApiError, useLoad } from "@/lib/load";
 
@@ -75,6 +88,49 @@ function ConnectionPage() {
   const [chosen, setChosen] = useState<string | null>(null);
   const [beats, setBeats] = useState<Beat[]>([]);
   const [beatsFailed, setBeatsFailed] = useState(false);
+  const [reloadMeanings, setReloadMeanings] = useState(0);
+  const loadedMeanings = useLoad(
+    () => (name ? getDictionary(name) : new Promise<never>(() => {})),
+    [name, reloadMeanings],
+  );
+  const [meanings, setMeanings] = useState<DictionaryPage | null>(null);
+  useEffect(() => {
+    if (loadedMeanings.state === "ready") setMeanings(loadedMeanings.value);
+  }, [loadedMeanings]);
+  const dictionary = meanings?.dictionary.connection === name ? meanings.dictionary : null;
+
+  /** One change to one meaning, from the version on screen: a save since is said, and the
+   * meanings read again, never overwritten. */
+  const changeOne: Change = async (change) => {
+    if (!dictionary) return false;
+    setBusy("meaning");
+    try {
+      setMeanings(await changeMeaning(name, { ...change, version: dictionary.version }));
+      return true;
+    } catch (failure) {
+      const error = asApiError(failure);
+      if (error.status === 409) {
+        toast.error("Someone changed the meanings since you opened them. They're read again.");
+        setReloadMeanings((n) => n + 1);
+      } else toast.error(error.message);
+      return false;
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  async function draftMeanings() {
+    setBusy("describe");
+    try {
+      setMeanings(await describeConnection(name));
+    } catch (failure) {
+      const error = asApiError(failure);
+      toast.error(error.message);
+      if (error.status === 409) setReloadMeanings((n) => n + 1); // read again, as an edit does
+    } finally {
+      setBusy(null);
+    }
+  }
 
   useEffect(() => {
     if (loaded.state === "ready") setDetail(loaded.value);
@@ -90,6 +146,8 @@ function ConnectionPage() {
     setBusy(label);
     try {
       setDetail(await change());
+      // A check or a choice can drop meanings back to inferred, or hide what they're of
+      setReloadMeanings((n) => n + 1);
       return true;
     } catch (failure) {
       toast.error(asApiError(failure).message);
@@ -143,6 +201,15 @@ function ConnectionPage() {
           <>
             <Structure detail={shown} busy={busy} act={act} name={name} />
             <Sampling detail={shown} busy={busy} act={act} name={name} />
+            <MeaningsSection
+              page={dictionary ? meanings : null}
+              load={loadedMeanings.state === "error" ? "failed" : loadedMeanings.state}
+              onRetry={() => setReloadMeanings((n) => n + 1)}
+              busy={busy}
+              canDraft={shown.sampling && shown.tables.some((t) => t.state === "usable")}
+              onDraft={() => void draftMeanings()}
+              onOpen={choose}
+            />
             <DiagramSection detail={shown} chosen={chosen} onChoose={choose} />
             <Tables
               detail={shown}
@@ -151,6 +218,8 @@ function ConnectionPage() {
               name={name}
               chosen={chosen}
               onChoose={setChosen}
+              dictionary={dictionary}
+              onMeaning={changeOne}
             />
             <Beats detail={shown} beats={beats} busy={busy} act={act} name={name} />
             {beatsFailed ? (
@@ -383,7 +452,14 @@ function Tables({
   name,
   chosen,
   onChoose,
-}: Part & { chosen: string | null; onChoose: (table: string | null) => void }) {
+  dictionary,
+  onMeaning,
+}: Part & {
+  chosen: string | null;
+  onChoose: (table: string | null) => void;
+  dictionary: Dictionary | null;
+  onMeaning: Change;
+}) {
   const id = useId();
   const samples = new Map<string, ConnectionSample>();
   for (const s of detail.samples?.columns ?? [])
@@ -465,12 +541,36 @@ function Tables({
             </div>
             {open ? (
               <ul id={`columns-${table.name}`} className="mt-3 flex flex-col">
+                {dictionary ? (
+                  <li>
+                    <TableMeaningEditor
+                      // A new version (a save, or one read again after a conflict) closes any
+                      // open form: it never sends what the owner typed over a newer save
+                      key={`${table.name}@${dictionary.version}`}
+                      table={table.name}
+                      meaning={tableOf(dictionary, table.name)}
+                      busy={busy !== null}
+                      onChange={onMeaning}
+                    />
+                  </li>
+                ) : null}
                 {table.columns.map((column) => (
                   <Column
                     key={column.name}
                     table={table}
                     column={column}
                     sample={samples.get(`${table.name}.${column.name}`.toLowerCase())}
+                    meaning={
+                      dictionary && (column.state === "usable" || column.state === "pending") ? (
+                        <ColumnMeaningLine
+                          key={`${table.name}.${column.name}@${dictionary.version}`}
+                          target={`${table.name}.${column.name}`}
+                          meaning={columnOf(dictionary, table.name, column.name)}
+                          busy={busy !== null}
+                          onChange={onMeaning}
+                        />
+                      ) : null
+                    }
                     busy={busy}
                     onSwitch={(on) =>
                       void act("column", () =>
@@ -492,12 +592,14 @@ function Column({
   table,
   column,
   sample,
+  meaning,
   busy,
   onSwitch,
 }: {
   table: ConnectionTable;
   column: ConnectionColumn;
   sample: ConnectionSample | undefined;
+  meaning: ReactNode;
   busy: string | null;
   onSwitch: (on: boolean) => void;
 }) {
@@ -545,6 +647,7 @@ function Column({
               .join(" · ")}
           </span>
         </p>
+        {meaning}
         <p className="text-caption text-muted-foreground">
           <SampleLine column={column} sample={sample} />
         </p>

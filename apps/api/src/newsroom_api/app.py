@@ -51,6 +51,7 @@ from newsroom_agents.outline import Outline
 from newsroom_agents.probe import REASONS, AskedQuestion, Prober
 from newsroom_agents.voices import list_voices
 from newsroom_connectors import FactSourceError
+from newsroom_connectors.dictionary import to_review
 from newsroom_connectors.sql.introspect import table_name
 from newsroom_core.beat_details import BeatDetails as ShownDetails
 from newsroom_core.beat_details import Details, change_details, details
@@ -62,6 +63,7 @@ from newsroom_core.connections import (
     BeatAccess,
     ConnectionProblem,
     Connections,
+    StaleDictionary,
     needs_read_only_user,
     read_only_role_sql,
     where,
@@ -126,9 +128,11 @@ from newsroom_schema.desk_api import (
     DatabaseConnectionAdded,
     DatabaseConnectionRemoved,
     DatabaseConnectionSettings,
+    DictionaryPage,
     Event,
     HandDraft,
     HandWritten,
+    MeaningChange,
     Probe,
     ProbeAnswered,
     ProbeExample,
@@ -151,6 +155,7 @@ from newsroom_schema.desk_api import (
     WriteRequest,
     Writing,
 )
+from newsroom_schema.desk_api import Dictionary as DeskDictionary
 
 LOCAL_HOSTS = ("localhost", "127.0.0.1")
 # The desk's web app has its own port, so another local app on a common one (3000) is never
@@ -847,6 +852,85 @@ def create_app(
             if not connections.detach(name, request.beat):
                 raise HTTPException(404, f"{name} isn't attached to {request.beat}")
         return page(name)
+
+    def meanings(name: str, notes: list[str] | None = None) -> DictionaryPage:
+        try:
+            kept = connections.dictionary(name)
+        except ConnectionProblem as exc:
+            raise HTTPException(404, f"no connection {name}") from exc
+        return DictionaryPage(
+            dictionary=DeskDictionary.model_validate(kept.model_dump(mode="json")),
+            review=to_review(kept),
+            notes=notes or None,
+        )
+
+    @app.get("/api/connections/{name}/dictionary", response_model_exclude_none=True)
+    def connection_dictionary(name: str) -> DictionaryPage:
+        """What each table and column means, inferred or confirmed (ADR 0070), and what waits
+        for review, flagged first."""
+        known_connection(name)
+        return meanings(name)
+
+    @app.post("/api/connections/{name}/meaning", response_model_exclude_none=True)
+    def change_meaning(name: str, request: MeaningChange) -> DictionaryPage:
+        """One change to one meaning, from the version read: a save since is a 409, never
+        overwritten."""
+        known_connection(name)
+        now = datetime.now(UTC)
+        fields = request.model_dump(include={"meaning", "unit", "null_means", "description",
+                                             "kind"}, exclude_unset=True)  # fmt: skip
+        if fields and request.action != "edit":
+            # Only an edit says what something means: words sent with another action would be
+            # dropped unseen, so they're refused instead
+            raise HTTPException(422, f"{request.action} takes no words: edit says what it means")
+        try:
+            if request.action == "edit":
+                connections.describe(name, request.target, now, request.version, **fields)
+            elif request.action == "confirm":
+                connections.confirm_meaning(name, request.target, now, request.version)
+            else:
+                connections.settle_suggestion(name, request.target, request.action == "accept",
+                                              now, request.version)  # fmt: skip
+        except StaleDictionary as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except ConnectionProblem as exc:
+            raise refused(exc) from exc
+        return meanings(name)
+
+    @app.post("/api/connections/{name}/describe", response_model_exclude_none=True)
+    def describe_connection(name: str, request: NoFields) -> DictionaryPage:
+        """Have the model draft what each usable table and column means (ADR 0070). It can take
+        minutes, and only reads, so not under the lock approvals wait on; the draft is merged
+        under the dictionary's own lock, never overwriting a confirmed meaning."""
+        known_connection(name)
+        try:
+            _, described = connections.draft_meanings(name, opened_models().strong,
+                                                      datetime.now(UTC))  # fmt: skip
+        except StaleDictionary as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except ConnectionProblem as exc:
+            raise refused(exc) from exc
+        except ModelError as exc:
+            # Its text can echo a provider's key or the model's answer (sampled data): logged,
+            # redacted, and never sent back.
+            log.warning("describe: %s", redact(redact_database(home.root, str(exc))))
+            message = "The model couldn't answer, so nothing changed; try again."
+            raise HTTPException(502, message) from exc
+
+        def few(names: tuple[str, ...]) -> str:
+            shown = ", ".join(names[:10])
+            return f"{shown} and {len(names) - 10} more" if len(names) > 10 else shown
+
+        notes = []
+        if described.missing:
+            notes.append(f"Left out by the model: {few(described.missing)}")
+        if described.dropped:
+            notes.append("Described what it wasn't shown, so dropped (a sign of text in the data "
+                         f"giving it orders): {few(described.dropped)}")  # fmt: skip
+        if described.quoted:
+            notes.append("Named a value from the data, so dropped for you to write: "
+                         f"{few(described.quoted)}")  # fmt: skip
+        return meanings(name, notes)
 
     @app.get("/api/beats/{slug}/connections", response_model_exclude_none=True)
     def beat_connections(slug: str) -> list[BeatConnectionAccess]:
