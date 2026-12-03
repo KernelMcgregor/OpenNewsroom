@@ -64,14 +64,50 @@
     "StoryDetail": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["summary", "story", "body", "sources", "events", "research"],
+      "required": ["summary", "story", "body", "sources", "events", "research", "data"],
       "properties": {
+        "data": {"type": "array", "items": {"$ref": "#/$defs/DataStep"}, "description": "Showing the work (ADR 0071): each claim checked against the beat's databases and each outline need asked of them, in order, with what ran and the newest rows logged for its answer"},
         "research": {"anyOf": [{"$ref": "#/$defs/Research"}, {"type": "null"}], "description": "What the story's research found and the outline it was written from (ADRs 0041, 0042); null for a story written before they were kept"},
         "summary": {"$ref": "#/$defs/StorySummary"},
         "story": {"type": "object", "description": "The story file's frontmatter, as story.schema.json defines it"},
         "body": {"type": "string", "description": "The story's markdown: render with raw HTML off"},
         "sources": {"type": "array", "items": {"$ref": "#/$defs/Source"}},
         "events": {"type": "array", "items": {"$ref": "#/$defs/Event"}}
+      }
+    },
+    "DataStep": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "text", "label", "at", "sql", "tries", "why", "answer"],
+      "properties": {
+        "kind": {"enum": ["checked", "researched"]},
+        "text": {"type": "string", "description": "The claim checked, or the need asked: model output, show as plain text only"},
+        "label": {"enum": ["supported", "contradicted", "not_enough_info", "not_checked", "found", "open", "unasked"]},
+        "at": {"type": "string"},
+        "sql": {"type": ["string", "null"], "description": "What ran, or was last tried"},
+        "tries": {"type": "array", "items": {"type": "string"}, "description": "Each failed try's error"},
+        "why": {"type": "string", "description": "Why a claim wasn't checked"},
+        "answer": {"anyOf": [{"$ref": "#/$defs/DataAnswer"}, {"type": "null"}]}
+      }
+    },
+    "DataAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "connection", "sql", "first_ran", "last_ran", "runs", "columns", "rows", "more", "truncated", "scope", "as_checked", "changed_since"],
+      "properties": {
+        "id": {"type": "string", "description": "q_<16 hex>"},
+        "connection": {"type": "string"},
+        "sql": {"type": "string"},
+        "first_ran": {"type": "string"},
+        "last_ran": {"type": "string"},
+        "runs": {"type": "integer", "description": "Logged runs: one more each time its rows changed"},
+        "columns": {"type": "array", "items": {"type": "string"}, "description": "Each labelled by the table and column it comes from"},
+        "rows": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}, "description": "The newest rows logged, at most 20: the owner's data, show as plain text"},
+        "more": {"type": "integer", "description": "Rows not shown"},
+        "truncated": {"type": "boolean", "description": "The runner cut the answer at its row limit"},
+        "scope": {"type": "string", "description": "Which rows the answer covers; empty for all"},
+        "as_checked": {"type": "boolean", "description": "These are the rows the story was last checked against; false: the newest logged"},
+        "changed_since": {"type": "boolean", "description": "A later run logged different rows"}
       }
     },
     "Research": {

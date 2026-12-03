@@ -81,6 +81,52 @@ class Event(BaseModel):
     note: dict[str, Any]
 
 
+class DataAnswer(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: str
+    """
+    q_<16 hex>
+    """
+    connection: str
+    sql: str
+    first_ran: str
+    last_ran: str
+    runs: int
+    """
+    Logged runs: one more each time its rows changed
+    """
+    columns: list[str]
+    """
+    Each labelled by the table and column it comes from
+    """
+    rows: list[list[str]]
+    """
+    The newest rows logged, at most 20: the owner's data, show as plain text
+    """
+    more: int
+    """
+    Rows not shown
+    """
+    truncated: bool
+    """
+    The runner cut the answer at its row limit
+    """
+    scope: str
+    """
+    Which rows the answer covers; empty for all
+    """
+    as_checked: bool
+    """
+    These are the rows the story was last checked against; false: the newest logged
+    """
+    changed_since: bool
+    """
+    A later run logged different rows
+    """
+
+
 class NotedQuestion(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -1121,6 +1167,34 @@ class MeaningChange(BaseModel):
     kind: Literal["records", "log", "state", "model_output"] | None = None
 
 
+class DataStep(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["checked", "researched"]
+    text: str
+    """
+    The claim checked, or the need asked: model output, show as plain text only
+    """
+    label: Literal[
+        "supported", "contradicted", "not_enough_info", "not_checked", "found", "open", "unasked"
+    ]
+    at: str
+    sql: str | None
+    """
+    What ran, or was last tried
+    """
+    tries: list[str]
+    """
+    Each failed try's error
+    """
+    why: str
+    """
+    Why a claim wasn't checked
+    """
+    answer: DataAnswer | None
+
+
 class NotedSource(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -1238,6 +1312,10 @@ class StoryDetail(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
+    data: list[DataStep]
+    """
+    Showing the work (ADR 0071): each claim checked against the beat's databases and each outline need asked of them, in order, with what ran and the newest rows logged for its answer
+    """
     research: Research | None
     """
     What the story's research found and the outline it was written from (ADRs 0041, 0042); null for a story written before they were kept

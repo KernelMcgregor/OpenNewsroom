@@ -54,6 +54,7 @@ from newsroom_core.settings import (
     save_settings,
 )
 from newsroom_core.storyfile import StoryFileError, render_story
+from newsroom_core.work import Step, data_work
 from newsroom_memory.assignments import Assignment, AssignmentStore
 from newsroom_memory.events import EventLog
 from newsroom_memory.ledger import StoryLedger
@@ -1064,6 +1065,44 @@ def _render_research(research: Research) -> str:
     return "\n".join(_printable(line) for line in lines) + "\n"
 
 
+_LABELS = {"supported": "supported", "contradicted": "contradicted",
+           "not_enough_info": "not enough info", "not_checked": "not checked",
+           "found": "found", "open": "open: nothing answered it",
+           "unasked": "not asked: over the cap"}  # fmt: skip
+
+
+def _render_data(steps: list[Step]) -> str:
+    """Showing the work (ADR 0071): each claim checked against the beat's databases and each
+    outline need asked of them, with what ran and the newest rows logged, for `queue show`.
+    The claims and needs are model output, the rows the owner's data: printed as plain text."""
+    lines = ["database:"]
+    for step in steps:
+        what = "checked" if step.kind == "checked" else "asked"
+        lines.append(f"  {what}: {step.text}")
+        lines.append(f"    {_LABELS.get(step.label, step.label)}"
+                     + (f" ({step.why})" if step.why else ""))  # fmt: skip
+        lines += [f"    failed try: {t}" for t in step.tries]
+        if step.sql and step.answer is None:
+            lines.append(f"    sql: {' '.join(step.sql.split())}")
+        shown = step.answer
+        if shown is None:
+            continue
+        lines.append(f"    {shown.id} on {shown.connection}: {' '.join(shown.sql.split())}")
+        if shown.scope:
+            lines.append(f"    covers {shown.scope}")
+        runs = f"{shown.runs} run{'s' if shown.runs != 1 else ''} logged"
+        which = "rows the story was checked against" if shown.as_checked else "newest rows"
+        since = "; changed since" if shown.changed_since else ""
+        lines.append(f"    {runs}; {which}, {shown.last_ran:%Y-%m-%d %H:%M}{since}")
+        for row in shown.rows:
+            lines.append("      " + "; ".join(f"{c}: {v}" for c, v in zip(shown.columns, row,
+                                                                       strict=False)))  # fmt: skip
+        if shown.more or shown.truncated:
+            lines.append(f"      ... {shown.more} more" + (", cut at the row limit"
+                                                          if shown.truncated else ""))  # fmt: skip
+    return "\n".join(_printable(line) for line in lines) + "\n"
+
+
 def run_voices() -> int:
     """The voice presets (ADR 0051): name, point of view, opinion, and its example."""
     for voice in list_voices():
@@ -1120,6 +1159,14 @@ def run_queue(args: argparse.Namespace) -> int:
                     print(_render_research(research), end="")
                 except (KeyError, TypeError, AttributeError) as exc:  # an odd row: say so, go on
                     print(f"research: unreadable ({exc!r})")
+            checked = {q.id: q.rows_hash for q in shown.frontmatter.queries or []}
+            try:
+                steps = data_work(home, EventLog(home.engine).history(args.story_id), checked)
+            except Exception as exc:  # an odd row: say so, go on, as research does
+                print(f"database: unreadable ({exc!r})")
+                steps = []
+            if steps:
+                print(_render_data(steps), end="")
             print("history:")
             for event in EventLog(home.engine).history(args.story_id):
                 print(f"  {event.at:%Y-%m-%d %H:%M}  {event.status}")

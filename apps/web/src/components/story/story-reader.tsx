@@ -12,7 +12,8 @@ import { annotate, type Claim, claimsOf } from "@/lib/claims";
 import { isWaiting, statusOf, typeName, when } from "@/lib/desk";
 import { safeHref } from "@/lib/links";
 import { cn } from "@/lib/utils";
-import { type OutlineEdit, ResearchPanel } from "./research-panel";
+import { DataWork } from "./data-work";
+import { asked, type OutlineEdit, ResearchPanel } from "./research-panel";
 import { VERDICT_STYLE, VerdictDot } from "./verdict";
 
 function outletOf(source: Source | undefined, id: string): string {
@@ -214,7 +215,11 @@ export function StoryReader({
         )}
         {/* Hidden, not empty, for a story written before research was kept (§10: data first). */}
         {waiting ? <LastTry detail={detail} /> : null}
-        {detail.research ? <ResearchPanel research={detail.research} edit={outlineEdit} /> : null}
+        {detail.research ? (
+          <ResearchPanel research={detail.research} edit={outlineEdit} asked={asked(detail.data)} />
+        ) : null}
+        {/* Hidden, not empty, for a story that asked no database (§10: data first). */}
+        {detail.data.length > 0 ? <DataWork steps={detail.data} /> : null}
       </article>
 
       <aside className="mt-10 flex flex-col gap-10 lg:col-span-4 lg:mt-0">

@@ -117,7 +117,11 @@ export const DETAILS: Record<string, StoryDetail> = {
         lede: "The full council vote on the transit budget moves to March 12.",
         points: [
           { text: "The new date, from the council.", via: ["ev_council"] },
-          { text: "The committee's 7-2 vote last week.", via: ["data:votes/5521", "ev_council"] },
+          {
+            text: "The committee's 7-2 vote last week.",
+            via: ["data:votes/5521", "ev_council", "q_5e1a0c3b9d2f4e61"],
+            needs: ["How did each committee member vote on the transit budget?"],
+          },
           { text: "Riders' groups asked for the delay, the Ledger reports.", via: ["ev_ledger"] },
         ],
       },
@@ -125,8 +129,49 @@ export const DETAILS: Record<string, StoryDetail> = {
         ev_council: "@CityCouncil",
         ev_ledger: "City Ledger",
         "data:votes/5521": "votes 5521",
+        q_5e1a0c3b9d2f4e61: "database answer",
       },
     },
+    data: [
+      {
+        kind: "researched",
+        text: "How did each committee member vote on the transit budget?",
+        label: "found",
+        at: "2026-11-27T17:50:00Z",
+        sql: "SELECT m.name, mv.choice FROM member_votes mv JOIN members m ON m.id = mv.member_id WHERE mv.vote_id = 5521",
+        tries: ["no such column: mv.vote — use a column the tables list"],
+        why: "",
+        answer: {
+          id: "q_5e1a0c3b9d2f4e61",
+          connection: "hall",
+          sql: "SELECT m.name, mv.choice FROM member_votes AS mv JOIN members AS m ON m.id = mv.member_id WHERE mv.vote_id = 5521 LIMIT 201",
+          first_ran: "2026-11-27T17:50:00Z",
+          last_ran: "2026-11-27T18:04:00Z",
+          runs: 1,
+          columns: ["members.name", "member_votes.choice"],
+          rows: [
+            ["Maria Alvarez", "yes"],
+            ["Dev Okafor", "no"],
+            ["Lena Brooks", "yes"],
+          ],
+          more: 0,
+          truncated: false,
+          scope: "only rows where member_votes.vote_id = 5521",
+          as_checked: true,
+          changed_since: false,
+        },
+      },
+      {
+        kind: "checked",
+        text: "Riders' groups had asked for the delay",
+        label: "not_enough_info",
+        at: "2026-11-27T18:02:00Z",
+        sql: null,
+        tries: [],
+        why: "",
+        answer: null,
+      },
+    ],
   },
   [BLOCKED.id]: {
     summary: BLOCKED,
@@ -155,6 +200,7 @@ export const DETAILS: Record<string, StoryDetail> = {
     ],
     events: [{ at: "2026-11-27T16:40:00Z", status: "queued", note: { blocked: true } }],
     research: null, // written before research was kept: the panel stays hidden
+    data: [], // asked no database: the section stays hidden
   },
 };
 
@@ -246,6 +292,7 @@ DETAILS[WAITING.id] = {
   sources: CLEAN_DETAIL.sources,
   events: [{ at: "2026-11-27T19:30:00Z", status: "ready_to_write", note: {} }],
   research: CLEAN_DETAIL.research,
+  data: [],
 };
 
 /** A person's own story (ADR 0046), queued for their approval: not fact-checked. */
@@ -271,4 +318,5 @@ DETAILS[YOURS.id] = {
   sources: CLEAN_DETAIL.sources,
   events: [{ at: "2026-11-27T19:50:00Z", status: "drafted_by_hand", note: {} }],
   research: CLEAN_DETAIL.research,
+  data: [],
 };

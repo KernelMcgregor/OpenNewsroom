@@ -168,3 +168,44 @@ test("the Research panel reads on a phone", async ({ page }) => {
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
   await shoot(page, "story-research-phone");
 });
+
+test("the Database section shows what the story asked and the rows it got", async ({ page }) => {
+  await mockApi(page);
+  await page.goto(`/story?id=${CLEAN.id}#database`);
+  const work = page.getByRole("region", { name: /Database/ });
+  await expect(work).toContainText("2 steps");
+  const found = work.getByRole("listitem").filter({ hasText: "How did each committee member" });
+  await expect(found).toContainText("Outline asked");
+  await expect(found).toContainText("Found");
+  await expect(found).toContainText("Failed try: no such column");
+  await expect(found).toContainText("covers only rows where member_votes.vote_id = 5521");
+  await expect(found).toContainText("rows the story was checked against");
+  await expect(found.getByRole("columnheader", { name: "members.name" })).toBeVisible();
+  await expect(found.getByRole("cell", { name: "Lena Brooks" })).toBeVisible();
+  const checked = work.getByRole("listitem").filter({ hasText: "Riders' groups had asked" });
+  await expect(checked).toContainText("Not enough info");
+  await expect(checked.getByRole("table")).toHaveCount(0);
+  // The outline says what each need came to
+  const research = page.getByRole("region", { name: /Research/ });
+  await expect(research).toContainText(
+    "Needs: How did each committee member vote on the transit budget? · Found in the database",
+  );
+  await expect(research).toContainText("database answer");
+  await work.scrollIntoViewIfNeeded();
+  await shoot(page, "story-database");
+});
+
+test("a story that asked no database has no Database section", async ({ page }) => {
+  await mockApi(page);
+  await page.goto(`/story?id=${BLOCKED.id}`);
+  await expect(page.getByRole("heading", { name: BLOCKED.headline, level: 1 })).toBeVisible();
+  await expect(page.getByRole("region", { name: /Database/ })).toHaveCount(0);
+});
+
+test("the Database section reads on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockApi(page);
+  await page.goto(`/story?id=${CLEAN.id}#database`);
+  await expect(page.getByRole("region", { name: /Database/ })).toBeVisible();
+  await shoot(page, "story-database-phone");
+});

@@ -267,6 +267,32 @@ def test_show_prints_the_research_a_story_was_written_from(
     assert out.index("outline:") < out.index("history:")
 
 
+def test_show_prints_what_the_story_asked_of_its_databases(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Showing the work (ADR 0071): each check and need, its tries, its SQL and its rows."""
+    from newsroom_memory.events import EventLog
+    from newsroom_memory.queries import QueryLog, QueryRun
+
+    root, story_id = queue_one(tmp_path, {"desk.decide": [C.PITCH], "writer.write": [C.STORY]})
+    engine, at = open_home(root).engine, datetime(2026, 12, 3, tzinfo=UTC)
+    ref, sql = "q_5e1a0c3b9d2f4e61", "SELECT v.result FROM votes v"
+    QueryLog(engine).add(QueryRun(ref, "city-hall", "hall", sql, (), at, "h", "f", ("result",),
+                                  (("passed",),), False, ()))  # fmt: skip
+    events = EventLog(engine)
+    events.record(story_id, "checked_against_data", at, claim="The budget passed",
+                  label="supported", sql="SELECT v.result FROM votes v",
+                  tries=["no such column: outcome"], answer=ref)  # fmt: skip
+    events.record(story_id, "research_gaps", at, asked=["Pay?"], found=[], open=["Pay?"])
+    common = ["--home", str(root), "--beats-dir", str(REPO / "beats")]
+    code, out = cli(["queue", "show", story_id, *common], capsys)
+    assert code == 0 and out.index("database:") < out.index("history:")
+    assert "checked: The budget passed\n    supported" in out
+    assert "failed try: no such column: outcome" in out
+    assert f"{ref} on hall: SELECT v.result FROM votes v" in out and "result: passed" in out
+    assert "asked: Pay?\n    open: nothing answered it" in out
+
+
 def test_show_survives_an_odd_research_row_and_strips_control_characters(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

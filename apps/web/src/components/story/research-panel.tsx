@@ -5,7 +5,7 @@ import { useState } from "react";
 import { SectionHead } from "@/components/editorial";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import type { Outline, Research } from "@/lib/api-types";
+import type { DataStep, Outline, Research } from "@/lib/api-types";
 
 /** Editing the outline before Write article (ADR 0045): the person's words for the lede and
  * each point, and points left out. The sources a point rests on stay as they are. */
@@ -16,11 +16,31 @@ export interface OutlineEdit {
   onChange: (outline: Outline | null) => void;
 }
 
+/** What came of each outline need asked of the beat's databases (ADR 0071), by its words. */
+export function asked(steps: DataStep[]): Record<string, string> {
+  const words: Record<string, string> = {
+    found: "Found in the database",
+    open: "Asked · nothing answered it",
+    unasked: "Not asked",
+  };
+  return Object.fromEntries(
+    steps.filter((s) => s.kind === "researched").map((s) => [s.text, words[s.label] ?? s.label]),
+  );
+}
+
 /** What a story was written from (ADRs 0041, 0042): the research summary, the outline, and
  * what each source gave it. Working notes, not the article: sans, on the page's solid surface.
  * Everything here is model output about scraped text, so it's plain text only; quotes shown
  * as quotes were checked against their source, and ones that failed are never shown as quotes. */
-export function ResearchPanel({ research, edit }: { research: Research; edit?: OutlineEdit }) {
+export function ResearchPanel({
+  research,
+  edit,
+  asked: outcomes = {},
+}: {
+  research: Research;
+  edit?: OutlineEdit;
+  asked?: Record<string, string>;
+}) {
   const { notes, labels } = research;
   const outline = edit?.outline ?? research.outline;
   const name = (id: string) => labels[id] ?? id;
@@ -62,11 +82,11 @@ export function ResearchPanel({ research, edit }: { research: Research; edit?: O
       ) : null}
 
       {outline && edit ? (
-        <OutlineEditor edit={{ ...edit, outline }} name={name} />
+        <OutlineEditor edit={{ ...edit, outline }} name={name} asked={outcomes} />
       ) : outline ? (
         <div className="hairline py-4">
           <h3 className="text-footnote font-semibold">Outline</h3>
-          <OutlineView outline={outline} name={name} />
+          <OutlineView outline={outline} name={name} asked={outcomes} />
         </div>
       ) : null}
 
@@ -142,7 +162,15 @@ function unquoted(text: string): string {
   return text.replace(/^["'“”‘’«»„]+|["'“”‘’«»„]+$/g, "");
 }
 
-export function OutlineView({ outline, name }: { outline: Outline; name: (id: string) => string }) {
+export function OutlineView({
+  outline,
+  name,
+  asked: outcomes = {},
+}: {
+  outline: Outline;
+  name: (id: string) => string;
+  asked?: Record<string, string>;
+}) {
   return (
     <>
       <p className="mt-2 text-body">
@@ -157,6 +185,11 @@ export function OutlineView({ outline, name }: { outline: Outline; name: (id: st
             <span className="block text-caption font-normal text-muted-foreground">
               {point.via.map(name).join(", ")}
             </span>
+            {(point.needs ?? []).map((need) => (
+              <span key={need} className="block text-caption font-normal text-muted-foreground">
+                Needs: {need} · {outcomes[need] ?? "Not asked"}
+              </span>
+            ))}
           </li>
         ))}
       </ol>
@@ -164,7 +197,15 @@ export function OutlineView({ outline, name }: { outline: Outline; name: (id: st
   );
 }
 
-function OutlineEditor({ edit, name }: { edit: OutlineEdit; name: (id: string) => string }) {
+function OutlineEditor({
+  edit,
+  name,
+  asked: outcomes,
+}: {
+  edit: OutlineEdit;
+  name: (id: string) => string;
+  asked: Record<string, string>;
+}) {
   const [open, setOpen] = useState(false);
   const { outline, onChange, disabled } = edit;
   const setPoint = (at: number, text: string) =>
@@ -244,7 +285,7 @@ function OutlineEditor({ edit, name }: { edit: OutlineEdit; name: (id: string) =
           </p>
         </div>
       ) : (
-        <OutlineView outline={outline} name={name} />
+        <OutlineView outline={outline} name={name} asked={outcomes} />
       )}
     </div>
   );
