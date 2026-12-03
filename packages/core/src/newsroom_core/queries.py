@@ -101,8 +101,8 @@ class BeatQueries:
                 continue  # read for this check already: a revision's re-read isn't a new check
             try:
                 self._connections.read_schema(connection, now, keep=True)
-                self._read[connection] = now
                 self._touched[connection] = self._connections.touched(connection)
+                self._read[connection] = now  # only once both held: a failure is tried again
             except ConnectionProblem as exc:
                 unreadable[connection] = f"its structure can't be read now: {exc.problems[0]}"
             except Exception as exc:  # whatever it was, a person looks: nothing passes unread

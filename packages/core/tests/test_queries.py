@@ -496,6 +496,12 @@ def test_a_structure_read_that_fails_unexpectedly_makes_answers_gone_never_a_cra
     def broken(*args: Any, **kwargs: Any) -> Any:
         raise RuntimeError("the dictionary moved under it")
 
+    monkeypatch.setattr(Connections, "touched", broken)
+    (gone,) = queries.recheck([answer], LATER).values()
+    assert gone.gone == "its structure couldn't be read again (RuntimeError)"
+    # A revision's re-read in the same check is tried again, never let through as read
+    (again,) = queries.recheck([answer], LATER).values()
+    assert again.gone
     monkeypatch.setattr(Connections, "read_schema", broken)
     (gone,) = queries.recheck([answer], LATER).values()
     assert gone.gone == "its structure couldn't be read again (RuntimeError)"
