@@ -36,5 +36,27 @@ def test_a_changed_connection_needs_the_owner_until_reviewed(tmp_path: Path) -> 
                                                      "Review 2 changes")  # fmt: skip
     assert need.href == "/settings/connection?name=hall" and need.at == LATER
     assert needs(home, beat="city-hall") == [need] and needs(home, beat="transit") == []
+    assert needs(home, beat="no-such-beat") == []
+    # Waiting since the oldest open change, whatever came after
+    with sqlite3.connect(tmp_path / "hall.db") as db:
+        db.execute("ALTER TABLE votes DROP COLUMN result")
+    connections.read_schema("hall", LATER.replace(day=5))
+    [both] = needs(home)
+    assert both.at == LATER and both.detail == "Review 3 changes"
     connections.review_changes("hall", LATER, connections.changes("hall")[0].id)
     assert needs(home) == []
+
+
+def test_needs_are_oldest_first_across_connections(tmp_path: Path) -> None:
+    home = open_home(tmp_path / "home")
+    connections = Connections(home)
+    for name, found in (("late", LATER), ("early", NOW)):
+        path = tmp_path / f"{name}.db"
+        with sqlite3.connect(path) as db:
+            db.executescript(CITY_HALL_SQL.read_text())
+        connections.add(Connection(name=name, kind="sqlite", path=str(path)), None, NOW)
+        connections.read_schema(name, NOW)
+        with sqlite3.connect(path) as db:
+            db.execute("ALTER TABLE votes DROP COLUMN result")
+        connections.read_schema(name, found)
+    assert [n.connection for n in needs(home)] == ["early", "late"]

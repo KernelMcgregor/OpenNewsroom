@@ -42,13 +42,13 @@ function Today() {
       ).flat(),
     [beat, refresh],
   );
-  // Newest first, so today's stories are all in the first 500 unless a day makes more.
   // Needs you beyond stories (ADR 0072): a changed database, say. A failure to list them hides
   // them, never the stories.
   const needsOwner = useLoad(() => listNeeds(beat), [beat, refresh]);
   const others = needsOwner.state === "ready" ? needsOwner.value : [];
   // Counted and "nothing needs you" said only once these are in too (a failure hides them)
   const settled = needsOwner.state !== "loading";
+  // Newest first, so today's stories are all in the first 500 unless a day makes more.
   const recent = useLoad(() => listStories("all", { beat, limit: 500 }), [beat, refresh]);
 
   const now = new Date();

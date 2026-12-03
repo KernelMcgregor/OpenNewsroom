@@ -6,6 +6,7 @@ that no one has reviewed (ADR 0072). Plain reads of what's kept; nothing is chec
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
+from urllib.parse import quote
 
 from newsroom_core.connections import ConnectionProblem, Connections
 from newsroom_core.home import Home
@@ -43,5 +44,5 @@ def needs(home: Home, beat: str | None = None) -> list[Need]:
         found.append(Need(
             "schema_changed", f"Schema changed: {name}",
             f"Review {count} change{'s' if count != 1 else ''}",
-            f"/settings/connection?name={name}", open_changes[-1].found, name))  # fmt: skip
+            f"/settings/connection?name={quote(name)}", open_changes[-1].found, name))  # fmt: skip
     return sorted(found, key=lambda n: n.at)
