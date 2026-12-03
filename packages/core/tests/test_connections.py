@@ -952,8 +952,11 @@ def test_a_reinterpretation_redrafts_only_what_a_change_touched_and_its_neighbou
     assert "member_votes" in shown and '"members"' not in shown
     votes = next(t for t in result[0].tables if t.name == "votes")
     held = next(c for c in votes.columns if c.name == "held_on")
-    # Dropped back to inferred by the change; the redraft is the new inferred meaning
-    assert held.state == "inferred" and held.meaning == "the day of the vote, as text"
+    # Dropped back by the change, the owner's words stay, flagged; the redraft waits beside
+    # them, the before and after, for the owner to accept
+    assert held.state == "inferred" and held.meaning == "the day the council voted"
+    assert held.flag and held.suggested is not None
+    assert held.suggested.meaning == "the day of the vote, as text"
     members = next(t for t in result[0].tables if t.name == "members")
     assert next(c for c in members.columns if c.name == "name").state == "confirmed"
     hall.review_changes("hall", LATER, hall.changes("hall")[0].id)

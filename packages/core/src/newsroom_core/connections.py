@@ -731,6 +731,9 @@ class Connections:
         (ADR 0072): `draft_meanings` over `reinterpret_scope` only. A confirmed meaning is
         never overwritten, only given a suggestion beside it. None when nothing usable is in
         scope (nothing to redraft)."""
+        if not self.policy(name).sampling:
+            raise ConnectionProblem([f"{name}: turn on sampling first: meanings are drafted "
+                                     "from what it holds"])  # fmt: skip
         scope = self.reinterpret_scope(name)
         if not scope:
             return None

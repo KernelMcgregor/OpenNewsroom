@@ -153,8 +153,9 @@ def dismiss(
 
 
 def merge_draft(dictionary: Dictionary, draft: Dictionary, fold: bool = False) -> Dictionary:
-    """A draft's meanings, inferred. An inferred one is replaced, flag and all; a confirmed one
-    is kept, and a different draft of it becomes its suggestion: never overwritten."""
+    """A draft's meanings, inferred. An inferred one is replaced, flag and all; a confirmed one,
+    or one a schema change set back from confirmed, is kept, and a different draft of it
+    becomes its suggestion: never overwritten."""
     changed = dictionary.model_copy(deep=True)
     for drafted in draft.tables:
         table = _entry(changed, drafted.name, None, fold)
@@ -172,7 +173,9 @@ def _merge(
     fields: tuple[str, ...],
 ) -> None:
     new = {f: getattr(drafted, f) for f in fields}
-    if entry.state == "confirmed":
+    # The owner's words, set back by a schema change, are theirs still: a redraft waits beside
+    # them as a suggestion (the before and after, ADR 0072), never in their place
+    if entry.state == "confirmed" or entry.flag == DROPPED_BACK:
         # Only what the draft says counts: a field it left empty keeps the owner's value, so
         # accepting the suggestion never wipes it.
         proposed = {f: new[f] if new[f] is not None else getattr(entry, f) for f in fields}
@@ -233,10 +236,13 @@ def flag_examples(dictionary: Dictionary, changes: SchemaChanges, fold: bool = F
     return changed
 
 
+DROPPED_BACK = "the schema changed: check this still holds"
+
+
 def _drop_back(entry: TableMeaning | ColumnMeaning) -> None:
     if entry.state == "confirmed":
         entry.state = "inferred"
-        entry.flag = entry.flag or "the schema changed: check this still holds"
+        entry.flag = entry.flag or DROPPED_BACK
 
 
 def to_review(dictionary: Dictionary) -> list[str]:

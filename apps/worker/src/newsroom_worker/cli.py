@@ -576,6 +576,10 @@ def run_connect(args: argparse.Namespace) -> int:
             if args.name not in connections.names():
                 print(f"no connection {args.name!r}", file=sys.stderr)
                 return 3
+            if args.changed and not connections.policy(args.name).sampling:
+                print(f"{args.name}: turn on sampling first: meanings are drafted from what it "
+                      "holds", file=sys.stderr)  # fmt: skip
+                return 1
             if args.changed and not connections.reinterpret_scope(args.name):
                 print(f"{args.name}: nothing usable to redraft: no open change touches a usable "
                       "table (new names wait for your review)")  # fmt: skip

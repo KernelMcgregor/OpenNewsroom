@@ -175,3 +175,29 @@ def test_an_example_reading_what_was_removed_is_flagged_never_deleted() -> None:
     assert flagged["gone table"] == "it reads wards, wards.name, which was removed"
     assert flagged["already"] == "an earlier reason"
     assert flag_examples(kept, SchemaChanges(added_columns=["votes.x"])).examples == kept.examples
+
+
+def test_a_redraft_of_a_meaning_a_schema_change_set_back_is_only_suggested() -> None:
+    """ADR 0072: the owner's words survive a reinterpretation run."""
+    from newsroom_connectors.dictionary import (
+        DROPPED_BACK,
+        accept,
+        after_change,
+        edit,
+        empty,
+        merge_draft,
+    )
+    from newsroom_connectors.sql.introspect import SchemaChanges
+
+    mine = edit(empty("hall"), "votes", "held_on", meaning="the day the council voted")
+    set_back = after_change(mine, SchemaChanges(retyped_columns=["votes.held_on"]))
+    draft = Dictionary(connection="hall", version=0, tables=[TableMeaning(
+        name="votes", state="inferred", columns=[ColumnMeaning(
+            name="held_on", meaning="the vote's day, as text", state="inferred")])])  # fmt: skip
+    merged = merge_draft(set_back, draft)
+    held = merged.tables[0].columns[0]
+    assert (held.meaning, held.flag) == ("the day the council voted", DROPPED_BACK)
+    assert held.suggested is not None and held.suggested.meaning == "the vote's day, as text"
+    taken = accept(merged, "votes", "held_on").tables[0].columns[0]
+    assert (taken.meaning, taken.state, taken.flag) == ("the vote's day, as text", "confirmed",
+                                                        None)  # fmt: skip
