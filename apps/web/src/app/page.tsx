@@ -7,6 +7,7 @@ import { DeskShell } from "@/components/desk-shell";
 import { Quiet, SectionHead } from "@/components/editorial";
 import { Problem } from "@/components/problem";
 import { Masthead } from "@/components/today/masthead";
+import { NeedRow } from "@/components/today/need-row";
 import {
   LeadStory,
   QueuedRow,
@@ -14,7 +15,7 @@ import {
   StoryRow,
   storyHref,
 } from "@/components/today/story-rows";
-import { approveStory, listBeats, listStories } from "@/lib/api";
+import { approveStory, listBeats, listNeeds, listStories } from "@/lib/api";
 import type { StorySummary } from "@/lib/api-types";
 import { beatName, dailyCount, needsYouOrder, utcDay } from "@/lib/desk";
 import { asApiError, useLoad } from "@/lib/load";
@@ -42,6 +43,10 @@ function Today() {
     [beat, refresh],
   );
   // Newest first, so today's stories are all in the first 500 unless a day makes more.
+  // Needs you beyond stories (ADR 0072): a changed database, say. A failure to list them hides
+  // them, never the stories.
+  const needsOwner = useLoad(() => listNeeds(beat), [beat, refresh]);
+  const others = needsOwner.state === "ready" ? needsOwner.value : [];
   const recent = useLoad(() => listStories("all", { beat, limit: 500 }), [beat, refresh]);
 
   const now = new Date();
@@ -113,10 +118,10 @@ function Today() {
                 id="needs-you"
                 label="Needs you"
                 tone="review"
-                count={queued.state === "ready" ? queued.value.length : undefined}
+                count={queued.state === "ready" ? queued.value.length + others.length : undefined}
               />
               {queued.state === "loading" ? <RowsSkeleton lead rows={2} /> : null}
-              {queued.state === "ready" && queued.value.length === 0 ? (
+              {queued.state === "ready" && queued.value.length === 0 && others.length === 0 ? (
                 <Quiet>Nothing needs you right now.</Quiet>
               ) : null}
               {queued.state === "ready"
@@ -127,6 +132,9 @@ function Today() {
                       <QueuedRow key={story.id} story={story} busy={busy} onApprove={approve} />
                     ),
                   )
+                : null}
+              {queued.state === "ready"
+                ? others.map((need) => <NeedRow key={`${need.kind}:${need.href}`} need={need} />)
                 : null}
             </section>
             <aside aria-labelledby="done-today" className="mt-7 lg:col-span-4">

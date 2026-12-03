@@ -181,11 +181,32 @@ async function mockConnection(
     failDraft?: boolean;
     staleDraft?: boolean;
     failMeanings?: number;
+    changes?: boolean;
   } = {},
 ) {
   let failMeanings = options.failMeanings ?? 0;
   await mockApi(page, []);
   let detail = start();
+  if (options.changes) {
+    detail = {
+      ...detail,
+      connection: { ...detail.connection, to_review: 3 },
+      history: [
+        {
+          id: 3,
+          found: "2026-11-27T10:00:00Z",
+          changes: ["retyped column members.ward", "added column members.phone"],
+        },
+        { id: 2, found: "2026-11-26T10:00:00Z", changes: ["removed column votes.result"] },
+        {
+          id: 1,
+          found: "2026-11-20T10:00:00Z",
+          changes: ["added table wards"],
+          reviewed: "2026-11-21T10:00:00Z",
+        },
+      ],
+    };
+  }
   let dictionary = meanings();
   let stale = options.stale ?? false;
   const sent: { action: string; body: Record<string, unknown> }[] = [];
@@ -280,6 +301,21 @@ async function mockConnection(
           examples,
         },
       };
+      return route.fulfill({ json: dictionary });
+    }
+    if (action === "reviewed") {
+      const through = body.through as number;
+      detail = {
+        ...detail,
+        connection: { ...detail.connection, to_review: 0 },
+        history: (detail.history ?? []).map((c) =>
+          c.id <= through && !c.reviewed ? { ...c, reviewed: "2026-11-28T09:00:00Z" } : c,
+        ),
+      };
+      return route.fulfill({ json: detail });
+    }
+    if (action === "reinterpret") {
+      dictionary = { ...dictionary, notes: ["Left out by the model: votes"] };
       return route.fulfill({ json: dictionary });
     }
     if (action === "describe" && options.staleDraft) {
@@ -635,4 +671,37 @@ test("connection page: an example saved over a newer save is said and read again
     .fill("SELECT v.title FROM votes v");
   await section.getByRole("button", { name: "Add example" }).click();
   await expect(page.getByText(/changed this connection's dictionary/)).toBeVisible();
+});
+
+test("connection page: schema changes are listed, reinterpreted and marked reviewed", async ({
+  page,
+}) => {
+  const sent = await mockConnection(page, { changes: true });
+  await page.goto("/settings/connection?name=hall");
+  const section = page.getByRole("region", { name: /Schema changes/ });
+  await expect(section.getByText("3 to review")).toBeVisible();
+  await expect(section.getByText("retyped column members.ward")).toBeVisible();
+  await expect(section.getByText("removed column votes.result")).toBeVisible();
+  await expect(section.getByText("added table wards")).toBeHidden(); // reviewed: folded away
+  await section.scrollIntoViewIfNeeded();
+  await shoot(page, "connection-page-changes");
+  await section.getByRole("button", { name: "Reinterpret" }).click();
+  await expect.poll(() => sent.at(-1)?.action).toBe("reinterpret");
+  await expect(page.getByText("Left out by the model: votes").first()).toBeVisible();
+  await section.getByRole("button", { name: "Mark reviewed" }).click();
+  // Only what was shown: the newest change on screen
+  await expect.poll(() => sent.at(-1)).toEqual({ action: "reviewed", body: { through: 3 } });
+  await expect(section.getByRole("button", { name: "Mark reviewed" })).toHaveCount(0);
+  await section.getByText("Reviewed (3)").click();
+  await expect(section.getByText("added table wards")).toBeVisible();
+});
+
+test("connection page: a connection with no changes says so", async ({ page }) => {
+  await mockConnection(page);
+  await page.goto("/settings/connection?name=hall");
+  await expect(
+    page
+      .getByRole("region", { name: /Schema changes/ })
+      .getByText("No changes since its structure was first read."),
+  ).toBeVisible();
 });

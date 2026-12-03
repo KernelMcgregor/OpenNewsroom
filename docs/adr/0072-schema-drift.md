@@ -3,7 +3,7 @@
 Date: 2026-12-03
 
 ## Status
-Accepted. Step 6 of `docs/memory.md`'s build order, the first of milestone 2. Built: changes kept and checked (issue #218); the reinterpretation run and flagged examples (#219). Next: changes in Needs you (#220), the nightly re-check (#221, #222).
+Accepted. Step 6 of `docs/memory.md`'s build order, the first of milestone 2. Built: changes kept and checked (issue #218); the reinterpretation run and flagged examples (#219); changes in Needs you and on the connection's page (#220). Next: the nightly re-check (#221, #222).
 
 ## Context
 ADR 0069 reads a connection's structure and fingerprints it; a check that finds a change drops what it touched back (meanings to inferred, new names held for review) and moves the baseline, reporting each change once. Nothing kept that report, nothing said a connection had changed until someone ran `newsroom connect check`, and on SQLite the gate never noticed: only Postgres compares a live fingerprint per query. `docs/memory.md` Part 3 (When the schema changes) asks for a check at every connect, daily and before every sweep that will check claims, the connection showing "schema changed, review N columns", and claims touching changed columns kept from passing on database evidence alone until reviewed.
@@ -29,7 +29,9 @@ ADR 0069 reads a connection's structure and fingerprints it; a check that finds 
 
 ## Decision: where it shows
 - `newsroom connect check NAME | --all [--reviewed]`: what changed, and "N changes to review since …"; exit 2 when anything changed, 1 when a connection couldn't be read (that outranks a change), and every connection is checked whatever one of them does. `newsroom connect list` says "schema changed: N changes to review".
-- Desk API: `DatabaseConnection.to_review` (the open count) and `ConnectionDetail.history` (every change, newest first, reviewed or not). The desk's Needs you row and the page come with #220.
+- Desk API: `DatabaseConnection.to_review` (the open count) and `ConnectionDetail.history` (every change, newest first, reviewed or not).
+- **Needs you** (amended 2026-12-03, issue #220): `newsroom_core.needs` lists what needs the owner that isn't a story, `GET /api/desk/needs?beat=` serves it (oldest first; with a beat, only connections it uses), and Today shows each after the stories in Needs you: "Schema changed: hall · Review 3 changes", opening the connection's page. Its count includes them. A failure to list them hides them, never the stories. The same list will carry the nightly re-check's suggestions (#222) and leads (#238).
+- **The connection's page** gains a Schema changes section: each open change and when it was found, **Mark reviewed** (it sends the newest id on screen, so a change found since stays open), **Reinterpret** (the run above; the meanings below update, and its notes are said), and the reviewed history, folded away.
 
 ## Decision: the drift eval
 `evals/schema-drift/` (`uv run python -m newsroom_agents.evals schema-drift`): code only, no model, run in CI as a test. On the city-hall fixture, under an answer a story cites: a rename and a drop (found; the gate: gone), a retype (found; review, touched) and a column added to another table (found; review under ADR 0071's broad rule, never touched). 4/4.
