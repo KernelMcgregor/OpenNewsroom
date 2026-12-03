@@ -117,7 +117,8 @@ jobs:
               core.notice(`No PROJECT_TOKEN secret, so the board wasn't changed: ${JSON.stringify(moves)}`);
               return;
             }
-            const gql = getOctokit(token).graphql;
+            // A second client with the owner's token; GITHUB_TOKEN can't reach a user's project.
+            const gql = new github.constructor({ auth: token }).graphql;
 
             const found = await gql(`query($login: String!) {
               repositoryOwner(login: $login) {
