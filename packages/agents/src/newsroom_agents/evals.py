@@ -42,7 +42,7 @@ from newsroom_agents.style import style_section, voice_fields
 from newsroom_agents.tells import detect
 from newsroom_agents.voice_draft import VoiceDrafter
 from newsroom_agents.voices import list_voices, load_voice
-from newsroom_agents.writer import Brief, Draft, DraftClaim, Writer
+from newsroom_agents.writer import AnswerRead, Brief, Draft, DraftClaim, Writer
 from newsroom_connectors.facts import Record
 from newsroom_memory.entities import EntityIndex
 from newsroom_memory.evidence import EvidenceItem, StoredEvidence
@@ -223,6 +223,8 @@ def load_writer_cases(folder: Path) -> list[WriterCase]:
             style=(EVALS_ROOT.parent / raw["style"]).read_text("utf-8"),
             template=_template(EVALS_ROOT.parent / raw["style"], raw["story_type"]),
             questions=tuple(raw.get("questions", [])),
+            # Database answers the material holds (ADR 0071): an id and the text as read
+            read=tuple(AnswerRead(a["id"], a["text"]) for a in raw.get("answers", [])),
         )
         draft = None
         if "draft" in raw:
@@ -793,6 +795,9 @@ def _writer_failures(draft: Draft, case: WriterCase) -> list[str]:
                                     "state it")  # fmt: skip
     if "?" in _QUOTE.sub("", copy):
         failures.append("asks the reader a question")
+    for group in expect.get("body_includes_any", []):  # a corrected figure, in any of its forms
+        if not any(phrase.casefold() in copy.casefold() for phrase in group):
+            failures.append(f"contains none of {group}")
     for phrase in [*expect.get("body_excludes", []), *BANNED]:
         if phrase.casefold() in copy.casefold():
             failures.append(f"contains {phrase!r}")

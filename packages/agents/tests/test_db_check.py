@@ -55,6 +55,9 @@ def test_an_answer_that_supports_the_claim_is_supported() -> None:
     ran = Ran(Ref(), ("title", "result", "held_on"), rows)
     got = check.check(CLAIM, TABLES, "sqlite", lambda q: ran)
     assert got.label == "supported" and got.answer == Ref() and got.tries == ()
+    # What the judge read, kept for the writer: what it is, then its rows on one line
+    assert got.shown.startswith("[database answer") and got.shown.endswith(
+        "title: Transit budget; result: passed; held_on: 2026-11-18")  # fmt: skip
     written = next(t for t in model.tasks if t.name == "db.write_sql")
     assert {d.id for d in written.data} == {"claim", "tables"}  # all of it as data
 
