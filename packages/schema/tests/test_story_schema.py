@@ -124,3 +124,29 @@ def test_only_a_persons_story_may_have_claims_with_no_sources() -> None:
     assert schema_errors({**unsigned, "claims": empty})  # no author: an agent's story
     assert schema_errors({**story, "author": "agent", "claims": empty})
     assert schema_errors({**story, "author": "human", "claims": empty}) == []
+
+
+@pytest.mark.parametrize(
+    ("fact", "ok"),
+    [
+        (None, True),  # a claim with no label: every story from before labels (ADR 0074)
+        (
+            {"kind": "fact", "entity": "event/a-vs-b", "attribute": "date", "value": "March 12"},
+            True,
+        ),
+        ({"kind": "attributed", "entity": None, "attribute": None, "value": None}, True),
+        ({"kind": "rumour"}, False),
+        ({"kind": "fact", "attribute": "Fight Date"}, False),
+        ({"kind": "fact", "entity": "Not An Id"}, False),
+    ],
+)
+def test_a_claims_fact_label_is_checked(fact: dict[str, Any] | None, ok: bool) -> None:
+    data = copy.deepcopy(example_frontmatter())
+    if fact is not None:
+        data["claims"][0]["fact"] = fact
+    assert (schema_errors(data) == []) is ok
+    if ok:
+        Story.model_validate(data)
+    else:
+        with pytest.raises(ValidationError):
+            Story.model_validate(data)

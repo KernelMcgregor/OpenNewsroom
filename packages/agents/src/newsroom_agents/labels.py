@@ -5,10 +5,12 @@ world, what someone said, or an opinion), the entity it's about, the attribute i
 its value. The facts ledger keeps them when the story goes out, and a newer fact with the same
 entity and attribute closes an older one, so code holds every label:
 - an entity must be one the story names; any other is dropped;
-- a value must be in the claim's own words; one it doesn't say is dropped, so a value is
-  never made up (and a fact with no value never closes a known one);
+- a value must be in the claim's own words, whole words or numbers (never "9" from "29"),
+  and is kept as the claim says it; one it doesn't say is dropped, so a value is never made
+  up (and a fact with no value never closes a known one);
 - an attribute must be a short snake_case name;
-- an answer that doesn't label every claim exactly once is unusable: nothing is labelled.
+- an answer that doesn't label every claim exactly once is unusable: nothing is labelled;
+- a story's first MAX_CLAIMS claims are labelled; any after are left unlabelled.
 When a fact was true is worked out in code from its evidence, never asked of the model.
 """
 
@@ -72,14 +74,24 @@ def _held(kind: Kind, item: dict[str, Any], claim: str, entities: set[str]) -> L
         entity = None
     if not isinstance(attribute, str) or not _ATTRIBUTE.match(attribute):
         attribute = None
-    if not isinstance(value, str) or not value.strip() or _flat(value) not in _flat(claim):
-        value = None  # never a value the claim doesn't state in its own words
-    return Label(kind, entity, attribute, value.strip() if value else None)
+    said = _said(value, claim) if isinstance(value, str) else None
+    return Label(kind, entity, attribute, said)  # never a value the claim doesn't state
 
 
-def _flat(text: str) -> str:
-    quotes = {0x2018: "'", 0x2019: "'", 0x201C: '"', 0x201D: '"'}
-    return " ".join(text.translate(quotes).split()).casefold()
+def _said(value: str, claim: str) -> str | None:
+    """The value as the claim says it: its words in order, whole, whatever the case, spacing
+    or quote marks. None when the claim doesn't say it."""
+    words = value.translate(_QUOTES).split()
+    if not words:
+        return None
+    # Whole: no letter or digit either side, nor one joined on by - . , / : ("7-2", "4.5")
+    pattern = (r"(?<!\w)(?<!\w[-.,/:])" + r"\s+".join(map(re.escape, words))
+               + r"(?!\w)(?![-.,/:]\w)")  # fmt: skip
+    found = re.search(pattern, claim.translate(_QUOTES), re.IGNORECASE)
+    return claim[found.start() : found.end()] if found else None  # quotes map one to one
+
+
+_QUOTES = {0x2018: "'", 0x2019: "'", 0x201C: '"', 0x201D: '"'}
 
 
 _SCHEMA: dict[str, Any] = {

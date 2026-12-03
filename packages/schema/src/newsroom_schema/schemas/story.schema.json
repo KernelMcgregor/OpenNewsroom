@@ -252,7 +252,7 @@
       "required": ["kind"],
       "properties": {
         "kind": {"enum": ["fact", "attributed", "opinion"], "description": "fact: about the world; attributed: what someone said; opinion: a view"},
-        "entity": {"type": ["string", "null"], "pattern": "^[a-z]+/[a-z0-9][a-z0-9-]*$"},
+        "entity": {"anyOf": [{"$ref": "#/$defs/EntityId"}, {"type": "null"}]},
         "attribute": {"type": ["string", "null"], "pattern": "^[a-z][a-z0-9_]{0,39}$", "description": "Which of the entity's attributes: date, record, title, result"},
         "value": {"type": ["string", "null"], "maxLength": 200, "description": "What it says that attribute is, in the claim's own words"}
       }

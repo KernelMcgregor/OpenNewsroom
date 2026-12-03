@@ -867,12 +867,16 @@ class Pipeline:
         names = {e.id: e.name for e in self.pack.entities}
         entities = [(e, names.get(e, e)) for e in candidate.entities]
         try:
-            return self.labeller.label([c.text for c in verification.claims], entities)
+            labels = self.labeller.label([c.text for c in verification.claims], entities)
         except ModelUnavailable:
             raise
         except ModelError as exc:
             self.events.record(story_id, "labels_skipped", now, reason=str(exc)[:300])
             return []
+        if len(labels) < len(verification.claims):  # past the labeller's cap: left unlabelled
+            self.events.record(story_id, "labels_truncated", now, labelled=len(labels),
+                               claims=len(verification.claims))  # fmt: skip
+        return labels
 
     def _thread(
         self, candidate: Candidate, decision: DeskDecision, threads: dict[str, str | None]

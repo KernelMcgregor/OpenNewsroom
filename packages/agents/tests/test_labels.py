@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from newsroom_agents.labels import ClaimLabeller, Label
+from newsroom_agents.labels import MAX_CLAIMS, ClaimLabeller, Label
 from newsroom_agents.models import ModelError, ModelTask, ScriptedModel
 from newsroom_agents.prompts import load_prompt
 
@@ -47,6 +47,25 @@ def test_what_the_claim_or_story_cant_show_is_dropped() -> None:
     got = lab.label(CLAIMS, ENTITIES)
     assert got[0].value is None and got[1].entity is None and got[1].attribute is None
     assert got[2].value is None  # the claim says "March 12", not an ISO date
+
+
+def test_a_value_is_whole_words_kept_as_the_claim_says_it() -> None:
+    """Review: "9" is never read from "29 members", "2" never from "7-2"; and the value kept is
+    the claim's own spelling, not the model's."""
+    claims = ["The council has 29 members", "The plan cleared committee 7-2",
+              "The vote moves to March  12"]  # fmt: skip
+    lab, _ = labeller([label(1, "fact", None, "members", "9"),
+                       label(2, "fact", None, "result", "2"),
+                       label(3, "fact", None, "date", "march 12")])  # fmt: skip
+    first, second, third = lab.label(claims, [])
+    assert first.value is None and second.value is None and third.value == "March  12"
+
+
+def test_only_the_first_claims_up_to_the_cap_are_labelled() -> None:
+    claims = [f"Claim number {n}" for n in range(1, MAX_CLAIMS + 2)]
+    lab, model = labeller([label(n, "opinion", None, None, None) for n in range(1, MAX_CLAIMS + 1)])
+    assert len(lab.label(claims, [])) == MAX_CLAIMS
+    assert f"Claim number {MAX_CLAIMS + 1}" not in model.tasks[0].data[0].text
 
 
 def test_an_answer_that_doesnt_label_every_claim_once_is_unusable() -> None:

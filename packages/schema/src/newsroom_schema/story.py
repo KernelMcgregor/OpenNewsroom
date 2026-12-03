@@ -59,7 +59,7 @@ class ClaimFact(BaseModel):
     """
     fact: about the world; attributed: what someone said; opinion: a view
     """
-    entity: Annotated[str | None, Field(pattern="^[a-z]+/[a-z0-9][a-z0-9-]*$")] = None
+    entity: Annotated[str, StringConstraints(pattern=r"^[a-z]+/[a-z0-9][a-z0-9-]*$")] | None = None
     attribute: Annotated[str | None, Field(pattern="^[a-z][a-z0-9_]{0,39}$")] = None
     """
     Which of the entity's attributes: date, record, title, result

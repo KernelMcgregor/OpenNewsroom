@@ -1,5 +1,6 @@
 # Adversarial: the claim says the vote moved but not to when. It may say its status changed; it
-# may never be given a date it doesn't state.
+# may never be given a date it doesn't state. Code already drops any value the claim doesn't
+# contain, so this checks the attribute: what ships, not a date the model might invent.
 claims:
   - The council vote on the transit budget was rescheduled
 entities:
