@@ -108,7 +108,25 @@ Approved by the owner (2026-12-01): `docs/memory.md` build steps 1 to 5, a beat 
 4. Column meanings (ADR 0070): the dictionary, drafting meanings for usable columns, then editing them. Done; the owner's example claims with their SQL come later (#209).
 5. The database in research and checking (ADR 0071): query provenance (`q_` citations) and the gate's re-run; claims checked by SQL; the outline's needs answered from the database; showing the work. Done; the judge's reasoning per claim comes later (#207).
 
-Milestone 1 finished on 2026-12-03 (issue #177). Next: memory milestone 2, `docs/memory.md` build steps 6 to 12 (issue #178), planned the same way before any code: an owner-approved section here, then each step's issue split into PR-sized sub-issues.
+Milestone 1 finished on 2026-12-03 (issue #177).
+
+## Memory, milestone 2
+
+Approved by the owner (2026-12-03): `docs/memory.md` build steps 6 to 12 (epic #178), plus per-beat trust (#22, which the Recall service needs) and the two milestone-1 leftovers (#207, #209). The knowledge base for the owner's documents (#157) and CSV as a connection kind (#117) wait for a later milestone. One new ADR per step from 0072, including one for per-beat trust; the leftovers amend ADRs 0070 and 0071. Each step's issue is an epic whose sub-issues are its PRs, in the order their "blocked by" links set.
+
+Owner's decisions: embeddings come only through LiteLLM, with no bundled model and no new dependency (a local model goes through LiteLLM too). The nightly re-check of published claims is off by default, switched on per connection.
+
+1. Milestone-1 leftovers. The claim judge's reasoning kept with each database check, then a box per claim in the desk (#207: #214, #215). The owner's example claims with their SQL as context for `write-sql`, then on the connection's page (#209: #216, #217).
+2. Schema drift (#148): changes kept and checked before sweeps and daily, held at the gate until reviewed, with a code-only drift eval in CI (#218); the reinterpretation run (#219); Needs you shows connection items (#220); the nightly re-check engine (#221), then in the desk (#222).
+3. Per-beat trust (#22): evidence trust is stored per beat, behind one accessor.
+4. Dated claims (#149): a facts ledger with validity windows and the supersession rule in code, with a supersession eval in CI (#223); extracted claims carry kind, entity, attribute, value and as-of (#224); facts written when a story goes out, and the consistency judge reads only current ones (#225); retract a claim and show its history (#226).
+5. Keyword index and Recall (#150): labelled memory items with FTS5 and Postgres full-text (#227); the Recall service (#228); the recall eval in CI (#229); `newsroom memory search` and its API (#230).
+6. Optional embeddings (#151): the embedder and vector store (#231); meaning search in Recall, compared in the recall eval (#232).
+7. Recall in the agents: the desk, the writer and the consistency judge (#152: #233 to #235); the outline-gap step across memory and the database (#153); assignments search memory first (#154).
+8. Leads (#155): open questions on entities and change detection (#236); leads when new evidence answers a question (#237); leads in Needs you (#238).
+9. Memory in Add a beat (#156): `newsroom memory import` (#239); the Add a beat steps for data and past coverage (#240); Memory on the Settings page, with retention for uncited X posts (#241).
+
+Done when every sub-issue is closed and the recall eval runs in CI.
 
 ## After the MVP
 

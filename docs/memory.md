@@ -1,6 +1,6 @@
 # Newsroom Memory, Knowledge Base and Data Connections: Spec
 
-Agreed 2026-12-01. Status: nothing built yet. Companion to `docs/spec.md` (Newsroom memory, Your knowledge base, Verification) and `docs/beat-settings.md`.
+Agreed 2026-12-01. Status: milestone 1 (build steps 1 to 5) is built, except CSV as a connection kind (#117, later); milestone 2 (steps 6 to 12) is in progress (`docs/build-plan.md`, epic #178). Companion to `docs/spec.md` (Newsroom memory, Your knowledge base, Verification) and `docs/beat-settings.md`.
 
 ## Summary
 
@@ -32,6 +32,8 @@ The running example is an MMA beat: in 2025 the researcher found a single-source
 - Fine-tuning any model.
 
 ## What exists today
+
+As of 2026-12-01, before milestone 1. Since then, database connections, schema descriptions and the beat settings page have been built (ADRs 0067 to 0071).
 
 - **Entity recall:** the pipeline's coverage lookup pulls our stories by entity, newest first, ten at most, with no time window yet.
 - **Dedupe:** a candidate whose items are all cited by an existing story is skipped. Threads are assigned in code (ADR 0013).
@@ -189,7 +191,7 @@ One `Recall` service in `packages/memory`. No model call at search time.
 
 A reranking model can be added later if the evals show it pays off.
 
-**Embeddings are optional.** Keyword and entity search always work, including offline and on the Claude Code backend. Meaning search turns on when an embedding model is set (any LiteLLM provider, or a local model). Each vector records the model and size that made it, so changing models re-embeds rather than mixing.
+**Embeddings are optional.** Keyword and entity search always work, including offline and on the Claude Code backend. Meaning search turns on when an embedding model is set, through LiteLLM only (a local model goes through LiteLLM too); no model is bundled (owner's decision, 2026-12-03). Each vector records the model and size that made it, so changing models re-embeds rather than mixing.
 
 **One memory, filtered by beat.** All beats share the archive, so a story on one beat can find research from another. Each result keeps its beat of origin and its trust level from that beat. Recall from another beat can inform research but can't count as corroboration unless the receiving beat trusts that source too.
 
@@ -276,7 +278,7 @@ Every database-backed claim stores the query it ran, when it ran, and a hash of 
 
 - **What we published stays honest:** the story said what the data said at that time, and memory keeps it as of that date.
 - **Before publishing,** the gate re-runs the query; if the value changed since drafting, the story goes back for a revision.
-- **After publishing,** an optional nightly re-check re-runs recent claims' queries. A changed value on a records or changing-state table becomes a suggested correction or follow-up for a person. A changed model-output value is ignored.
+- **After publishing,** an optional nightly re-check (off by default, switched on per connection) re-runs recent claims' queries. A changed value on a records or changing-state table becomes a suggested correction or follow-up for a person. A changed model-output value is ignored.
 - The spec's existing rule holds: current data wins over memory, and the writer says when something has changed.
 
 ### When the schema changes
@@ -334,7 +336,7 @@ The UI design comes later; this spec only requires the data be stored with the c
 - API keys and the Claude Code connection (ADR 0037).
 - **Connections:** every database, with status (connected, schema changed, failing), which beats use it, Test, and a link to its page.
 - **A connection's page:** credentials, schema browser, column meanings with inferred and confirmed states, table kinds, beat access (schemas, tables, hidden columns), example queries, and the schema change history.
-- **Memory:** embedding model (optional), retention for uncited X posts, "import past coverage".
+- **Memory:** embedding model (optional, a LiteLLM provider only), retention for uncited X posts, "import past coverage".
 
 ### Beat settings (new page)
 
@@ -388,9 +390,9 @@ After the description: "Connect your data?" Pick an existing connection or add o
 3. **Schema introspection and fingerprint,** schema browser, beat access (schemas, tables, hidden columns).
 4. **Column meanings:** drafting, flagged ambiguity, editing, table kinds, the dictionary file. Dictionary eval.
 5. **Database in research and checking:** routing, schema linking, SQL writing, judge, the researcher's outline needs answered from the database as evidence the writer uses, query provenance on claims, gate re-check. ClaimDB-style eval. The CSV connector becomes one more connection kind.
-6. **Schema drift handling** in Needs you, and the optional nightly re-check of claims.
+6. **Schema drift handling** in Needs you, and the optional nightly re-check of claims (off by default).
 7. **Claim ledger validity:** valid-from and until, superseded and retracted, kinds; consistency judge respects them.
-8. **Keyword index and Recall service** over stories, notes, outlines, questions and cited evidence, with labels and beat filtering. Recall eval.
+8. **Keyword index and Recall service** over stories, notes, outlines, questions and cited evidence, with labels and beat filtering. Recall eval. Needs evidence trust stored per beat first (#22).
 9. **Optional embeddings** with sqlite-vec and pgvector.
 10. **Recall into the agents:** desk, writer, consistency judge, then the researcher's outline-gap step (RaPID) querying both memory and the database, then assign.
 11. **Change detection and open-question leads** on the desk.
@@ -415,9 +417,9 @@ One ADR per step, each with its `docs/spec.md` update and evals. A step ships as
 
 ## Open questions
 
-- [ ] Default embedding route: optional through LiteLLM only, or bundle a small local model?
+- [x] Default embedding route: optional through LiteLLM only, or bundle a small local model? Decided 2026-12-03: LiteLLM only, no bundled model and no new dependency.
 - [x] Should sample values ever be sent to a hosted model, or only to the owner's chosen backend with a per-column opt-out? Decided 2026-12-01: only to the owner's own model backend, with sampling off until turned on and any column or table switched off (ADR 0069).
-- [ ] Nightly re-check of published claims: on by default or off?
+- [x] Nightly re-check of published claims: on by default or off? Decided 2026-12-03: off by default, switched on per connection.
 - [ ] MySQL next, or wait for demand?
 - [x] Where does the dictionary file live for a connection shared by beats from different packs? Decided 2026-12-02: with the connection, in the home (`<home>/connections/<name>/dictionary.yaml`), not in a beat pack: a connection belongs to the newsroom (ADR 0070).
 - [ ] PDF support for documents in the first knowledge-base slice (meeting minutes) or later?
