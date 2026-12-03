@@ -249,7 +249,7 @@ The detailed design, with research memory, recall, database connections with edi
 | Stories        | Every published and rejected story, with its markdown, status and channels   | Dedupe, follow-ups, archive                            |
 | Story threads  | Ongoing storylines ("the transit budget"), each linking its stories in order | Continuity: proposal, hearing, vote, fallout           |
 | Entity index   | Which entities each story and source mentions                                | Exact lookup: "everything we have on Maria Alvarez"    |
-| Evidence store | Every fetched page and post: URL, timestamp, raw text, trust score           | Quote checks, citations, no refetching                 |
+| Evidence store | Every fetched page and post: URL, timestamp, raw text; each beat's own trust in it (ADR 0073) | Quote checks, citations, no refetching                 |
 | Claim ledger   | Each checked claim, its verdict and supporting evidence or data row          | Verification and consistency                           |
 | Embeddings     | Vectors for stories and evidence chunks (pgvector or sqlite-vec)             | Fuzzy recall of related but differently worded stories |
 

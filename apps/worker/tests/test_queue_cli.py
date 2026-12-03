@@ -48,7 +48,7 @@ def queue_one(tmp_path: Path, answers: dict[str, Any]) -> tuple[Path, str]:
     assert pack.sources.x_fixture
     x = FixtureXSource(pack.root / pack.sources.x_fixture)
     [candidate] = (
-        Scout(pack.sources, pack.index, EvidenceStore(home.engine), x=x)
+        Scout(pack.sources, pack.index, EvidenceStore(home.engine, beat="city-hall"), x=x)
         .sweep(datetime(2026, 11, 24, tzinfo=UTC), NOW)
         .candidates
     )
@@ -333,7 +333,7 @@ def _waiting(tmp_path: Path) -> tuple[Path, str]:
     assert pack.sources.x_fixture
     x = FixtureXSource(pack.root / pack.sources.x_fixture)
     [candidate] = (
-        Scout(pack.sources, pack.index, EvidenceStore(home.engine), x=x)
+        Scout(pack.sources, pack.index, EvidenceStore(home.engine, beat="city-hall"), x=x)
         .sweep(datetime(2026, 11, 24, tzinfo=UTC), NOW)
         .candidates
     )

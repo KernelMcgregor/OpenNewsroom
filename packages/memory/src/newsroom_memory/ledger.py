@@ -2,8 +2,8 @@
 memory). Saving a story replaces its previous version and link rows in one transaction.
 
 Threads, entities and evidence are shared across stories. The first story to mention one
-creates its row; later stories must agree with it (same beat; same url, kind and trust) or
-the save is refused.
+creates its row; later stories must agree with it (same beat; same url and kind) or the save
+is refused. A source's trust is its beat's (ADR 0073), recorded by each story as written.
 
 The ledger records whatever story it is given. Which status changes are allowed (a published
 story never going back to draft, say) is the pipeline's state machine, not the ledger.
@@ -19,6 +19,7 @@ from sqlalchemy import Connection, Engine, Table, delete, insert, select, update
 from sqlalchemy.dialects import postgresql, sqlite
 
 from newsroom_memory.tables import (
+    beat_evidence,
     claims,
     entities,
     evidence,
@@ -70,7 +71,18 @@ class StoryLedger:
                 _ensure(conn, entities, {"id": entity_id, "kind": entity_id.split("/", 1)[0]}, [])
             for s in story.sources:
                 row = {"id": s.id, "url": s.url, "kind": s.kind, "trust": s.trust}
-                _ensure(conn, evidence, row, ["url", "kind", "trust"])
+                # Trust is the beat's, and can change with its sources (issue #22, ADR 0073):
+                # a story records the trust it was written with; the stored row's url and kind
+                # never change. Only a row this save creates (a source never fetched) takes the
+                # story's rating for its beat: a story never vouches for what was fetched.
+                # Two saves racing on a new source can both see it unknown: harmless, the rating
+                # insert is per (beat, item) and does nothing on conflict.
+                known = conn.execute(select(evidence.c.id).where(evidence.c.id == s.id)).first()
+                _ensure(conn, evidence, row, ["url", "kind"])
+                if known is None:
+                    rated = {"beat": story.beat, "evidence_id": s.id, "trust": s.trust}
+                    conn.execute(_dialect(conn).insert(beat_evidence).values(**rated)
+                                 .on_conflict_do_nothing())  # fmt: skip
             values: dict[str, Any] = {
                 "beat": story.beat,
                 "type": story.type,

@@ -419,11 +419,13 @@ def create_app(
         if row is None:
             raise HTTPException(404, f"no story {story_id}")
         sources = []
+        beat_store = store.for_beat(row.frontmatter.beat)  # the beat's own trust (issue #22)
         for source in row.frontmatter.sources:
-            stored = store.get(source.id)
+            stored = beat_store.get(source.id)
             item = stored.item if stored else None
             sources.append(Source(
-                id=source.id, url=source.url, kind=source.kind, trust=source.trust,
+                id=source.id, url=source.url, kind=source.kind,
+                trust=item.trust if item else source.trust,  # the beat's rating now
                 outlet=item.source if item else None, title=item.title if item else None,
                 published_at=_stamp(item.published_at) if item else None,
                 text=item.text if item else None,
@@ -1409,7 +1411,7 @@ def _read_research(research: ResearchStore, store: EvidenceStore, story_id: str)
         if source_id.startswith("q_"):  # its query and rows are in the story's data steps
             labels[source_id] = "database answer"
             continue
-        stored = store.get(source_id)
+        stored = store.get(source_id)  # names only: never its trust, which is a beat's
         item = stored.item if stored else None
         labels[source_id] = (item.source or item.title or source_id) if item else source_id
     outline = None if kept.outline is None else {

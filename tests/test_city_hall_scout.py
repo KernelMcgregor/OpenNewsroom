@@ -17,7 +17,7 @@ def test_city_hall_fixture_sweep(tmp_path: Path) -> None:
     assert pack.sources.x_fixture
     engine = create_engine(f"sqlite:///{tmp_path / 'newsroom.db'}")
     migrate(engine)
-    store = EvidenceStore(engine)
+    store = EvidenceStore(engine, beat="city-hall")
     scout = Scout(
         pack.sources, pack.index, store, x=FixtureXSource(pack.root / pack.sources.x_fixture)
     )

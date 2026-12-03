@@ -18,7 +18,7 @@ story says (ADR 0027).
 
 import urllib.parse
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Protocol
 
@@ -74,9 +74,19 @@ class Corroborator:
         self._search, self._articles, self._index, self._store = search, articles, index, store
         # The beat's outlets that can be a second source, by site.
         self._outlets: dict[str, _Outlet] = {}
+        # What the beat's feeds say each host is worth now (ADR 0073), every feed counted: a
+        # host whose feeds disagree (a medium and a low tenant on one shared host) says nothing.
+        self._host_trust: dict[str, set[Trust]] = {}
+        self._site_trust: dict[str, set[Trust]] = {}  # every feed on a site: the most it's worth
         for feed in sources.rss or []:
+            self._site_trust.setdefault(_site(feed.url), set()).add(feed.trust)
             if feed.trust != "low" and feed.full_text is not False:
                 self._outlets.setdefault(_site(feed.url), _Outlet(feed.url, feed.trust))
+            host = _host(feed.url)
+            self._host_trust.setdefault(host, set()).add(feed.trust)
+            label, _, rest = host.partition(".")
+            if label in _FEED_LABELS and "." in rest:  # feeds.bbc.co.uk serves bbc.co.uk
+                self._host_trust.setdefault(rest, set()).add(feed.trust)
 
     def find(
         self,
@@ -99,13 +109,15 @@ class Corroborator:
         if not wanted:
             return Corroboration((), ())
         cutoff = now - timedelta(days=DAYS)
-        recent = [e for e in self._store.recent_articles(cutoff - timedelta(days=DAYS))
-                  if (e.item.published_at or e.fetched_at or now) >= cutoff]  # fmt: skip
+        hosts = self._hosts(wanted)
+        stored = self._store.recent_articles(cutoff - timedelta(days=DAYS))
+        recent = [self._rated(e) for e in stored  # as this beat rates the outlet
+                  if (e.item.published_at or e.fetched_at or now) >= cutoff
+                  and _site(e.item.url) in wanted]  # fmt: skip
         # First what the beat's feeds already brought in: free, and already read in full.
-        found = [e.id for e in self._usable(recent, subjects, owned, wanted, exclude)]
+        found = [self._kept(e) for e in self._usable(recent, subjects, owned, wanted, exclude)]
         if found or not search or self._search is None or self._articles is None:
             return Corroboration(tuple(found), ())
-        hosts = self._hosts(wanted)
         notes: list[str] = []
         searched: list[str] = []
         more = searches() if searches is not None else ()
@@ -142,11 +154,12 @@ class Corroborator:
             if outlet is None or outlet in owned or len(found) >= MAX_ADDED:
                 continue  # not a host one of the outlets publishes on (shared hosting, strangers)
             if (ev := self._store.by_url(hit.url)) is not None:
-                # Stored already, kind and trust fixed (ADR 0015): an outlet's article can
-                # corroborate; a search lead stays a lead.
+                # Stored already, its kind fixed (ADR 0015) and read as this beat rates it (ADR
+                # 0073): an outlet's article can corroborate; a search lead stays a lead.
                 stored = self._store.get(ev)
+                stored = self._rated(stored) if stored else None
                 if stored and self._usable([stored], subjects, owned, wanted, exclude):
-                    found.append(ev)
+                    found.append(self._kept(stored))
                 continue
             try:
                 text = self._articles.read(hit.url, self._outlets[outlet].feed_url)
@@ -160,6 +173,29 @@ class Corroborator:
                                 None, hit.published_at)  # fmt: skip
             found.append(self._store.add(item, fetched_at=now))
             owned.add(outlet)
+
+    def _rated(self, stored: StoredEvidence) -> StoredEvidence:
+        """As this beat rates it now (ADR 0073): an article on a host the beat's feeds all rate
+        the same takes that rating, up or down, so a change to its sources applies; anywhere
+        else (no feed there, or feeds of different trust sharing it) the beat's stored rating,
+        a lead if it never rated it, never above the most its feeds on the site give now. In
+        memory: kept only if it corroborates."""
+        item = stored.item
+        if item.kind != "article" or not item.text.strip():
+            return stored
+        trusts = self._host_trust.get(_host(item.url), set())
+        if len(trusts) == 1:
+            (now,) = trusts
+        else:  # never above what the beat's feeds on the site give now (a feed removed since)
+            most = max(self._site_trust.get(_site(item.url), {"low"}), key=_RANK.__getitem__)
+            now = min(item.trust, most, key=_RANK.__getitem__)
+        return stored if item.trust == now else replace(stored, item=replace(item, trust=now))
+
+    def _kept(self, used: StoredEvidence) -> str:
+        """A stored article that corroborates: its rating, as this beat read it, kept as the
+        beat's own (ADR 0073), so the story is checked with it."""
+        self._store.rate(used.id, used.item.trust)
+        return used.id
 
     def _usable(
         self,
@@ -200,6 +236,9 @@ class Corroborator:
         """Does the text name who the story is about (two of its subjects, or its one)?"""
         named = {m.entity_id for m in self._index.find_mentions(text)}
         return len(named & set(subjects)) >= min(2, len(subjects))
+
+
+_RANK: dict[Trust, int] = {"low": 0, "medium": 1, "high": 2}
 
 
 def _host(url: str) -> str:

@@ -49,6 +49,11 @@ STORY: dict[str, Any] = {
 FABRICATED = {**STORY, "body": STORY["body"] + '\n\n"We will win this vote," she added.'}
 
 
+def _hall(engine: Any) -> EvidenceStore:
+    """The city-hall beat's store: evidence as that beat rated it (ADR 0073)."""
+    return EvidenceStore(engine, beat="city-hall")
+
+
 def stored(engine: Any, story_id: str | None) -> StoryFile:
     """The story as the ledger holds it: the source of truth (ADR 0033)."""
     assert story_id is not None
@@ -69,7 +74,7 @@ def setup(tmp_path: Path) -> Iterator[tuple[BeatPack, Any, Path]]:
 def run(setup: tuple[BeatPack, Any, Path], answers: dict[str, Any], pack: BeatPack | None = None):  # type: ignore[no-untyped-def]
     base, engine, _ = setup
     pack = pack or base
-    store = EvidenceStore(engine)
+    store = _hall(engine)
     assert pack.sources.x_fixture
     x = FixtureXSource(pack.root / pack.sources.x_fixture)
     [candidate] = (
@@ -189,7 +194,7 @@ def test_a_follow_up_links_the_story_it_follows(setup) -> None:  # type: ignore[
         "evidence_ids": [NEWS],
     }  # fmt: skip  (the earlier story already cites the rest)
     pack = load_beat(CITY_HALL)
-    store = EvidenceStore(engine)
+    store = _hall(engine)
     assert pack.sources.x_fixture
     x = FixtureXSource(pack.root / pack.sources.x_fixture)
     [candidate] = (
@@ -235,7 +240,7 @@ def test_a_vanished_data_row_blocks_on_the_first_pass(setup) -> None:  # type: i
     from newsroom_agents.verifier import Verifier
 
     base, engine, _ = setup
-    store = EvidenceStore(engine)
+    store = _hall(engine)
     assert base.sources.x_fixture
     x = FixtureXSource(base.root / base.sources.x_fixture)
     [candidate] = (
@@ -334,7 +339,7 @@ def _again(
     assert pack.sources.x_fixture
     x = FixtureXSource(pack.root / pack.sources.x_fixture)
     [candidate] = (
-        Scout(pack.sources, pack.index, EvidenceStore(engine), x=x)
+        Scout(pack.sources, pack.index, _hall(engine), x=x)
         .sweep(datetime(2026, 11, 24, tzinfo=UTC), NOW)
         .candidates
     )
@@ -435,7 +440,7 @@ def test_the_writer_always_sees_the_story_it_follows(setup, monkeypatch) -> None
     pack = load_beat(CITY_HALL)
     assert pack.sources.x_fixture
     x = FixtureXSource(pack.root / pack.sources.x_fixture)
-    [candidate] = Scout(pack.sources, pack.index, EvidenceStore(engine), x=x).sweep(
+    [candidate] = Scout(pack.sources, pack.index, _hall(engine), x=x).sweep(
         datetime(2026, 11, 24, tzinfo=UTC), NOW).candidates  # fmt: skip
     model = ScriptedModel({"desk.decide": [{**PITCH, "evidence_ids": [NEWS]}]})
     with pytest.raises(Exception, match="no scripted answer"):  # stop at the writer
@@ -539,7 +544,7 @@ def test_the_editor_flags_sentences_and_the_writer_fixes_only_those(setup) -> No
     answers: dict[str, Any] = {"desk.decide": [PITCH], "writer.write": [STORY],
                                "judge.writing": [notes], "writer.edit": [edited]}  # fmt: skip
     model = ScriptedModel(answers)
-    store = EvidenceStore(engine)
+    store = _hall(engine)
     assert pack.sources.x_fixture
     x = FixtureXSource(pack.root / pack.sources.x_fixture)
     [candidate] = Scout(pack.sources, pack.index, store, x=x).sweep(
@@ -561,7 +566,7 @@ def test_a_clean_draft_is_not_edited(setup) -> None:  # type: ignore[no-untyped-
                            "judge.writing": [clean]})  # fmt: skip
     assert pack.sources.x_fixture
     x = FixtureXSource(pack.root / pack.sources.x_fixture)
-    [candidate] = Scout(pack.sources, pack.index, EvidenceStore(engine), x=x).sweep(
+    [candidate] = Scout(pack.sources, pack.index, _hall(engine), x=x).sweep(
         datetime(2026, 11, 24, tzinfo=UTC), NOW).candidates  # fmt: skip
     Pipeline.open(pack, engine, model, model, editor=model).process(candidate, NOW)
     assert not any(t.name == "writer.edit" for t in model.tasks)
@@ -573,7 +578,7 @@ def test_a_clean_draft_is_not_edited(setup) -> None:  # type: ignore[no-untyped-
 def _store(engine: Any, url: str, kind: str, trust: str, source: str, text: str) -> str:
     from newsroom_memory.evidence import EvidenceItem
 
-    return EvidenceStore(engine).add(EvidenceItem(url, kind, trust, text, source, None, NOW), NOW)  # type: ignore[arg-type]
+    return _hall(engine).add(EvidenceItem(url, kind, trust, text, source, None, NOW), NOW)  # type: ignore[arg-type]
 
 
 def test_one_source_with_the_beats_data_becomes_a_brief(setup) -> None:  # type: ignore[no-untyped-def]
@@ -664,7 +669,7 @@ def test_an_edit_that_changes_a_quote_is_still_caught(setup) -> None:  # type: i
     model = ScriptedModel(answers)
     assert pack.sources.x_fixture
     x = FixtureXSource(pack.root / pack.sources.x_fixture)
-    [candidate] = Scout(pack.sources, pack.index, EvidenceStore(engine), x=x).sweep(
+    [candidate] = Scout(pack.sources, pack.index, _hall(engine), x=x).sweep(
         datetime(2026, 11, 24, tzinfo=UTC), NOW).candidates  # fmt: skip
     result = Pipeline.open(pack, engine, model, model, editor=model).process(candidate, NOW)
     assert result.action == "blocked" and "We will win this vote" in result.reason
@@ -676,7 +681,7 @@ def test_an_unusable_editor_is_skipped_and_a_spent_budget_stops_the_run(setup) -
     pack, engine, _ = setup
     assert pack.sources.x_fixture
     x = FixtureXSource(pack.root / pack.sources.x_fixture)
-    [candidate] = Scout(pack.sources, pack.index, EvidenceStore(engine), x=x).sweep(
+    [candidate] = Scout(pack.sources, pack.index, _hall(engine), x=x).sweep(
         datetime(2026, 11, 24, tzinfo=UTC), NOW).candidates  # fmt: skip
     model = ScriptedModel({"desk.decide": [PITCH], "writer.write": [STORY]})  # no judge answer
     result = Pipeline.open(pack, engine, model, model, editor=model).process(candidate, NOW)
@@ -790,7 +795,7 @@ def test_a_single_source_brief_is_thin_so_never_published_alone(setup) -> None: 
 
     candidate = Candidate(("person/maria-alvarez",), (ev,), NOW, NOW, "medium")
     decision = DeskDecision("pitch", "r", "breaking", "The mayor may present a plan.", None, (ev,))
-    stored = [EvidenceStore(engine).get(ev)]
+    stored = [_hall(engine).get(ev)]
     decided, lead, thin = pipeline._sourcing(candidate, decision, stored)  # type: ignore[arg-type]
     assert (decided.story_type, lead, thin) == ("brief", "", True)
 
@@ -872,7 +877,7 @@ def test_a_story_with_two_outlets_or_a_high_trust_one_isnt_corroborated(setup) -
     for ids in [(one, two), (official,)]:
         candidate = Candidate(("person/maria-alvarez",), ids, NOW, NOW, "medium")
         decision = DeskDecision("pitch", "r", "breaking", "A plan.", None, ids)
-        stored = [e for e in map(EvidenceStore(engine).get, ids) if e is not None]
+        stored = [e for e in map(_hall(engine).get, ids) if e is not None]
         *_, added, tried = pipeline._corroborated(candidate, decision, stored, set(), NOW)
         assert added == frozenset() and not tried
     assert corroborator.asked == []
@@ -880,7 +885,7 @@ def test_a_story_with_two_outlets_or_a_high_trust_one_isnt_corroborated(setup) -
     pipeline.corroborator = _FakeCorroborator(engine, [])
     candidate = Candidate(("person/maria-alvarez",), (one,), NOW, NOW, "medium")
     decision = DeskDecision("pitch", "r", "breaking", "A plan.", None, (one,))
-    stored = [e for e in [EvidenceStore(engine).get(one)] if e is not None]
+    stored = [e for e in [_hall(engine).get(one)] if e is not None]
     *_, added, tried = pipeline._corroborated(candidate, decision, stored, set(), NOW)
     assert added == frozenset() and tried
 
@@ -894,7 +899,7 @@ def test_one_outlet_under_two_names_is_still_one_source(setup) -> None:  # type:
     feed = _store(engine, "https://www.herald.example/a", "article", "medium", "The Herald", "x")
     found = _store(engine, "https://news.herald.example/b", "article", "medium", "herald.example",
                    "x")  # fmt: skip
-    a, b = (EvidenceStore(engine).get(e) for e in (feed, found))
+    a, b = (_hall(engine).get(e) for e in (feed, found))
     assert a and b and owner(a) == owner(b) == "herald.example"
 
 
@@ -909,7 +914,7 @@ def test_one_feed_linking_to_two_domains_is_one_source(setup) -> None:  # type: 
         ("https://www.herald.example/3", "Herald"),
     ]
     ids = [_store(engine, url, "article", "medium", name, "x") for url, name in rows]
-    stored = [e for e in map(EvidenceStore(engine).get, ids) if e is not None]
+    stored = [e for e in map(_hall(engine).get, ids) if e is not None]
     assert count_owners(stored[:2]) == 1
     assert count_owners(stored) == 2
 
@@ -936,7 +941,7 @@ NOTES = {
 
 def _researched(setup, notes: list[dict[str, Any]], outline: list[dict[str, Any]] | None = None):  # type: ignore[no-untyped-def]
     pack, engine, _ = setup
-    store = EvidenceStore(engine)
+    store = _hall(engine)
     assert pack.sources.x_fixture
     x = FixtureXSource(pack.root / pack.sources.x_fixture)
     [candidate] = (
@@ -1055,7 +1060,7 @@ def _waiting(setup, answers: dict[str, Any]):  # type: ignore[no-untyped-def]
 
     base, engine, _ = setup
     pack = replace(base, beat=base.beat.model_copy(update={"writing": Writing(auto_write=False)}))
-    store = EvidenceStore(engine)
+    store = _hall(engine)
     assert pack.sources.x_fixture
     x = FixtureXSource(pack.root / pack.sources.x_fixture)
     [candidate] = (
@@ -1300,7 +1305,7 @@ HUMANIZED = {k: v for k, v in STORY.items()}  # the plain story: quotes and clai
 def _humanize_run(setup, humanize: list[dict[str, Any]], story: dict[str, Any], pack=None):  # type: ignore[no-untyped-def]
     base, engine, _ = setup
     pack = pack or base
-    store = EvidenceStore(engine)
+    store = _hall(engine)
     assert pack.sources.x_fixture
     x = FixtureXSource(pack.root / pack.sources.x_fixture)
     [candidate] = (
@@ -1435,7 +1440,7 @@ def _depth(setup, depth: str | None, answers: dict[str, Any] | None = None):  # 
     one = _store(engine, "https://a.example/1", "article", "medium", "A", "A plan.")
     candidate = Candidate(("person/maria-alvarez",), (one,), NOW, NOW, "medium")
     decision = DeskDecision("pitch", "r", "breaking", "A plan.", None, (one,))
-    stored = [e for e in [EvidenceStore(engine).get(one)] if e is not None]
+    stored = [e for e in [_hall(engine).get(one)] if e is not None]
     found = pipeline._perspectives(candidate, decision, stored, NOW)
     pipeline._corroborated(candidate, decision, stored, set(), NOW,
                            tuple(p.search for p in found if p.search))  # fmt: skip
@@ -1484,7 +1489,7 @@ def test_deep_asks_every_story_its_questions_but_searches_only_where_it_looks(se
     for ids in [(one, two), (official,)]:
         candidate = Candidate(("person/maria-alvarez",), ids, NOW, NOW, "medium")
         decision = DeskDecision("pitch", "r", "breaking", "A plan.", None, ids)
-        stored = [e for e in map(EvidenceStore(engine).get, ids) if e is not None]
+        stored = [e for e in map(_hall(engine).get, ids) if e is not None]
         found = pipeline._perspectives(candidate, decision, stored, NOW)
         assert [p.who for p in found] == ["Basic facts", "Riders"]
         pipeline._corroborated(candidate, decision, stored, set(), NOW,
@@ -1500,7 +1505,7 @@ def test_a_deep_storys_questions_reach_its_notes_and_outline(setup) -> None:  # 
 
     base, engine, _ = setup
     pack = replace(base, beat=base.beat.model_copy(update={"research": Research(depth="deep")}))
-    store = EvidenceStore(engine)
+    store = _hall(engine)
     assert pack.sources.x_fixture
     x = FixtureXSource(pack.root / pack.sources.x_fixture)
     [candidate] = (Scout(pack.sources, pack.index, store, x=x)
@@ -1542,7 +1547,7 @@ def test_without_notes_every_question_reaches_the_outline_as_open(setup) -> None
 
     base, engine, _ = setup
     pack = replace(base, beat=base.beat.model_copy(update={"research": Research(depth="deep")}))
-    store = EvidenceStore(engine)
+    store = _hall(engine)
     assert pack.sources.x_fixture
     x = FixtureXSource(pack.root / pack.sources.x_fixture)
     [candidate] = (Scout(pack.sources, pack.index, store, x=x)
@@ -1587,7 +1592,7 @@ def _gapped(setup, answers: dict[str, Any], find: Any, auto: bool = True):  # ty
         update={"writing": Writing(auto_write=False)}))  # fmt: skip
     assert pack.sources.x_fixture
     x = FixtureXSource(pack.root / pack.sources.x_fixture)
-    [candidate] = (Scout(pack.sources, pack.index, EvidenceStore(engine), x=x)
+    [candidate] = (Scout(pack.sources, pack.index, _hall(engine), x=x)
                    .sweep(datetime(2026, 11, 24, tzinfo=UTC), NOW).candidates)  # fmt: skip
     model = ScriptedModel(answers)
     pipeline = Pipeline.open(pack, engine, model, model, notes=model, outline=model)

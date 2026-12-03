@@ -79,7 +79,7 @@ def engine(tmp_path: Path) -> Iterator[Engine]:
 
 
 def scout(engine: Engine, x: FakeX | None = None, feeds: FakeFeeds | None = None) -> Scout:
-    return Scout(SOURCES, INDEX, EvidenceStore(engine), x=x, feeds=feeds)
+    return Scout(SOURCES, INDEX, EvidenceStore(engine, beat="city-hall"), x=x, feeds=feeds)
 
 
 def test_posts_become_evidence_with_watchlist_trust(engine: Engine) -> None:
@@ -87,7 +87,7 @@ def test_posts_become_evidence_with_watchlist_trust(engine: Engine) -> None:
     result = scout(engine, x=x).sweep(SINCE, NOW)
     assert x.asked == ["@ParksBoard", "@ParksReporter"]
     [candidate] = result.candidates
-    stored = EvidenceStore(engine).get(candidate.evidence_ids[0])
+    stored = EvidenceStore(engine, beat="city-hall").get(candidate.evidence_ids[0])
     assert stored is not None
     assert stored.item.url == "https://x.com/ParksBoard/status/1"
     assert (stored.item.kind, stored.item.trust, stored.item.source) == (
@@ -131,7 +131,7 @@ def test_items_naming_no_entity_are_skipped(engine: Engine) -> None:
 def test_rss_entries_become_articles(engine: Engine) -> None:
     feeds = FakeFeeds({"https://example.com/parks.rss": RSS})
     [candidate] = scout(engine, feeds=feeds).sweep(SINCE, NOW).candidates
-    stored = EvidenceStore(engine).get(candidate.evidence_ids[0])
+    stored = EvidenceStore(engine, beat="city-hall").get(candidate.evidence_ids[0])
     assert stored is not None
     item = stored.item
     assert (item.url, item.kind, item.trust, item.source) == (
@@ -195,7 +195,8 @@ BAD_LINKS = b"""<?xml version="1.0"?><rss version="2.0"><channel><title>Parks Da
 def test_feed_links_must_be_http_and_times_are_sane(engine: Engine) -> None:
     feeds = FakeFeeds({"https://example.com/parks.rss": BAD_LINKS})
     [candidate] = scout(engine, feeds=feeds).sweep(SINCE, NOW).candidates
-    urls = [EvidenceStore(engine).get(ev).item.url for ev in candidate.evidence_ids]  # type: ignore[union-attr]
+    hall = EvidenceStore(engine, beat="city-hall")
+    urls = [hall.get(ev).item.url for ev in candidate.evidence_ids]  # type: ignore[union-attr]
     assert urls == ["https://example.com/undated", "https://example.com/future"]
     assert candidate.first_seen == candidate.last_seen == NOW  # undated and future: seen now
 
@@ -203,7 +204,7 @@ def test_feed_links_must_be_http_and_times_are_sane(engine: Engine) -> None:
 def test_a_watched_entitys_own_post_is_about_them(engine: Engine) -> None:
     index = EntityIndex([Entity(id="person/ana-ruiz", name="Ana Ruiz", x_handles=["@ParksBoard"])])
     x = FakeX([post(1, "@ParksBoard", "Big news on Tuesday.", 9)])
-    sweep = Scout(SOURCES, index, EvidenceStore(engine), x=x).sweep(SINCE, NOW)
+    sweep = Scout(SOURCES, index, EvidenceStore(engine, beat="city-hall"), x=x).sweep(SINCE, NOW)
     assert [c.entities for c in sweep.candidates] == [("person/ana-ruiz",)]
 
 
@@ -277,7 +278,7 @@ SCRIPTED = b"""<?xml version="1.0"?><rss version="2.0"><channel><title>Parks Dai
 def test_script_and_style_text_is_dropped(engine: Engine) -> None:
     feeds = FakeFeeds({"https://example.com/parks.rss": SCRIPTED})
     [candidate] = scout(engine, feeds=feeds).sweep(SINCE, NOW).candidates
-    stored = EvidenceStore(engine).get(candidate.evidence_ids[0])
+    stored = EvidenceStore(engine, beat="city-hall").get(candidate.evidence_ids[0])
     assert stored is not None
     assert stored.item.text == "Parks Board vote\n\nThe Parks Board voted."
 
@@ -315,10 +316,12 @@ def test_search_hits_are_stored_as_leads(engine: Engine) -> None:
     other = SearchResult("https://news.example.org/cats", "Cat show", "Cats.", NOW)
     seeded = SOURCES.model_copy(update={"search_seeds": ["pool vote", "parks"]})
     search = FakeSearch({"pool vote": [hit, other]})
-    result = Scout(seeded, INDEX, EvidenceStore(engine), search=search).sweep(SINCE, NOW)
+    result = Scout(seeded, INDEX, EvidenceStore(engine, beat="city-hall"), search=search).sweep(
+        SINCE, NOW
+    )
     assert search.asked == ["pool vote", "parks"]
     [candidate] = result.candidates  # the cat show names no entity
-    stored = EvidenceStore(engine).get(candidate.evidence_ids[0])
+    stored = EvidenceStore(engine, beat="city-hall").get(candidate.evidence_ids[0])
     assert stored is not None
     assert (stored.item.kind, stored.item.trust, stored.item.source) == (
         "search_result", "low", "news.example.org")  # fmt: skip
@@ -328,7 +331,7 @@ def test_search_hits_are_stored_as_leads(engine: Engine) -> None:
 def test_a_failing_search_is_reported_and_does_not_spoil_the_x_read(engine: Engine) -> None:
     seeded = SOURCES.model_copy(update={"search_seeds": ["pool vote"]})
     x = FakeX([post(1, "@ParksBoard", "The Parks Board meets Tuesday.", 9)])
-    result = Scout(seeded, INDEX, EvidenceStore(engine), x=x,
+    result = Scout(seeded, INDEX, EvidenceStore(engine, beat="city-hall"), x=x,
                    search=FakeSearch({}, fail=True)).sweep(SINCE, NOW)  # fmt: skip
     assert result.x_complete and any("search" in e for e in result.errors)
     assert len(result.candidates) == 1
@@ -362,10 +365,12 @@ def test_a_spent_search_budget_stops_the_seeds_and_old_or_claimed_hits_are_dropp
         hit("https://blog.example.com/parks", NOW),  # ... or another part of it
         hit("https://news.example/undated", None),  # undated: can't tell if it's news
     ]})  # fmt: skip
-    result = Scout(seeded, INDEX, EvidenceStore(engine), search=search).sweep(SINCE, NOW)
+    result = Scout(seeded, INDEX, EvidenceStore(engine, beat="city-hall"), search=search).sweep(
+        SINCE, NOW
+    )
     assert search.asked == ["flaky", "pool", "spent"]
     [candidate] = result.candidates
-    [stored] = [EvidenceStore(engine).get(e) for e in candidate.evidence_ids]
+    [stored] = [EvidenceStore(engine, beat="city-hall").get(e) for e in candidate.evidence_ids]
     assert stored is not None and stored.item.source == "news.example"
 
 
@@ -388,14 +393,14 @@ FEED = "https://example.com/parks.rss"
 def with_articles(
     engine: Engine, articles: FakeArticles, sources: Sources = SOURCES, rss: bytes = RSS
 ) -> Scout:
-    return Scout(sources, INDEX, EvidenceStore(engine), feeds=FakeFeeds({FEED: rss}),
-                 articles=articles)  # fmt: skip
+    hall = EvidenceStore(engine, beat="city-hall")
+    return Scout(sources, INDEX, hall, feeds=FakeFeeds({FEED: rss}), articles=articles)
 
 
 def test_a_new_item_on_the_beat_is_stored_with_its_full_article(engine: Engine) -> None:
     articles = FakeArticles({})
     [candidate] = with_articles(engine, articles).sweep(SINCE, NOW).candidates
-    item = EvidenceStore(engine).get(candidate.evidence_ids[0]).item  # type: ignore[union-attr]
+    item = EvidenceStore(engine, beat="city-hall").get(candidate.evidence_ids[0]).item  # type: ignore[union-attr]
     assert item.text == ('Parks Board delays pool vote\n\nThe Parks Board voted 4-3 to delay. '
                          '"Not yet," Ana Ruiz said.')  # fmt: skip
     assert item.kind == "article" and item.trust == "medium"
@@ -405,7 +410,7 @@ def test_a_new_item_on_the_beat_is_stored_with_its_full_article(engine: Engine) 
 def test_an_article_that_cant_be_read_keeps_the_teaser(engine: Engine) -> None:
     articles = FakeArticles({"https://example.com/pool": RuntimeError("returned 403")})
     result = with_articles(engine, articles).sweep(SINCE, NOW)
-    item = EvidenceStore(engine).get(result.candidates[0].evidence_ids[0]).item  # type: ignore[union-attr]
+    item = EvidenceStore(engine, beat="city-hall").get(result.candidates[0].evidence_ids[0]).item  # type: ignore[union-attr]
     assert item.text == "Parks Board delays pool vote\n\nThe Parks Board put off its vote."
     assert result.errors == ["https://example.com/pool: article not read: returned 403"]
 
@@ -415,7 +420,7 @@ def test_a_page_about_something_else_keeps_the_teaser(engine: Engine) -> None:
     over the feed's own teaser."""
     articles = FakeArticles({"https://example.com/pool": "Subscribe to keep reading."})
     [candidate] = with_articles(engine, articles).sweep(SINCE, NOW).candidates
-    item = EvidenceStore(engine).get(candidate.evidence_ids[0]).item  # type: ignore[union-attr]
+    item = EvidenceStore(engine, beat="city-hall").get(candidate.evidence_ids[0]).item  # type: ignore[union-attr]
     assert item.text.endswith("The Parks Board put off its vote.")
 
 
@@ -424,7 +429,7 @@ def test_a_paywall_showing_the_headline_keeps_the_teaser(engine: Engine) -> None
     paywall = "Parks Board delays pool vote\n\nSubscribe to keep reading."
     articles = FakeArticles({"https://example.com/pool": paywall})
     [candidate] = with_articles(engine, articles).sweep(SINCE, NOW).candidates
-    item = EvidenceStore(engine).get(candidate.evidence_ids[0]).item  # type: ignore[union-attr]
+    item = EvidenceStore(engine, beat="city-hall").get(candidate.evidence_ids[0]).item  # type: ignore[union-attr]
     assert item.text == "Parks Board delays pool vote\n\nThe Parks Board put off its vote."
 
 
@@ -432,7 +437,7 @@ def test_the_headline_isnt_stored_twice(engine: Engine) -> None:
     page = "Parks Board delays pool vote\n\nThe Parks Board voted 4-3 to delay."
     articles = FakeArticles({"https://example.com/pool": page})
     [candidate] = with_articles(engine, articles).sweep(SINCE, NOW).candidates
-    item = EvidenceStore(engine).get(candidate.evidence_ids[0]).item  # type: ignore[union-attr]
+    item = EvidenceStore(engine, beat="city-hall").get(candidate.evidence_ids[0]).item  # type: ignore[union-attr]
     assert item.text == page
 
 
@@ -481,7 +486,7 @@ def test_full_articles_are_grouped_by_who_they_are_about_not_every_name_in_them(
             f"{filler}\n\nDirector Ana Ruiz was not at the meeting.")  # fmt: skip
     ruiz = ("Director Ruiz to present parks plan\n\nAna Ruiz will present a parks plan in "
             f"March.\n\n{filler}\n\nThe Parks Board has not seen the plan.")  # fmt: skip
-    store = EvidenceStore(engine)
+    store = EvidenceStore(engine, beat="city-hall")
     for url, text in (("https://example.com/pool", pool), ("https://example.com/plan", ruiz)):
         title = text.split("\n\n")[0]
         store.add(EvidenceItem(url, "article", "medium", text, "Parks Daily", title, NOW), NOW)
@@ -494,7 +499,7 @@ def test_full_articles_are_grouped_by_who_they_are_about_not_every_name_in_them(
 
 def test_an_item_whose_lede_names_no_one_groups_by_everything_it_names(engine: Engine) -> None:
     text = "Weekend roundup\n\n" + "Nothing to see. " * 60 + "\n\nAna Ruiz spoke on Friday."
-    store = EvidenceStore(engine)
+    store = EvidenceStore(engine, beat="city-hall")
     ev = store.add(EvidenceItem("https://example.com/r", "article", "medium", text, "Parks Daily",
                                 "Weekend roundup", NOW), NOW)  # fmt: skip
     inbox = Inbox(engine)
@@ -528,7 +533,7 @@ def test_an_item_with_no_subjects_links_to_nothing() -> None:
 
 def test_a_candidate_names_everyone_its_items_name(engine: Engine) -> None:
     text = "Parks Board delays pool vote\n\n" + "Background. " * 40 + "\n\nAna Ruiz was absent."
-    store = EvidenceStore(engine)
+    store = EvidenceStore(engine, beat="city-hall")
     ev = store.add(EvidenceItem("https://example.com/p", "article", "medium", text, "Daily",
                                 "Parks Board delays pool vote", NOW), NOW)  # fmt: skip
     inbox = Inbox(engine)

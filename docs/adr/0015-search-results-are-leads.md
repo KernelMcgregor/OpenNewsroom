@@ -3,6 +3,8 @@
 Date: 2026-11-27
 
 ## Status
+Amended by ADR 0073: a stored item's trust is each beat's own, not fixed per URL; its url and kind still never change.
+
 Accepted. Amends ADR 0014 and the verifier's rules in ADR 0008.
 
 ## Context

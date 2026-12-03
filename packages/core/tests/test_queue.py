@@ -51,7 +51,7 @@ def home(tmp_path: Path) -> Iterator[tuple[Any, Path]]:
 def queued(home: tuple[Any, Path], answers: dict[str, Any], pack: Any = None) -> tuple[str, Queue]:
     engine, root = home
     pack = pack or load_beat(CITY_HALL)
-    store = EvidenceStore(engine)
+    store = EvidenceStore(engine, beat="city-hall")
     x = FixtureXSource(pack.root / pack.sources.x_fixture)
     [candidate] = (
         Scout(pack.sources, pack.index, store, x=x)
@@ -267,7 +267,7 @@ def test_a_story_the_claim_judge_failed_needs_the_override_and_keeps_its_record(
     pack = load_beat(CITY_HALL)
     assert pack.sources.x_fixture
     x = FixtureXSource(pack.root / pack.sources.x_fixture)
-    [candidate] = (Scout(pack.sources, pack.index, EvidenceStore(engine), x=x)
+    [candidate] = (Scout(pack.sources, pack.index, EvidenceStore(engine, beat="city-hall"), x=x)
                    .sweep(datetime(2026, 11, 24, tzinfo=UTC), NOW).candidates)  # fmt: skip
 
     def contradicts(task: Any) -> dict[str, Any]:
@@ -687,7 +687,7 @@ def test_a_figure_the_database_contradicts_is_corrected_from_its_rows_then_read_
     pack = load_beat(CITY_HALL)
     assert pack.sources.x_fixture
     x = FixtureXSource(pack.root / pack.sources.x_fixture)
-    [candidate] = (Scout(pack.sources, pack.index, EvidenceStore(engine), x=x)
+    [candidate] = (Scout(pack.sources, pack.index, EvidenceStore(engine, beat="city-hall"), x=x)
                    .sweep(datetime(2026, 11, 24, tzinfo=UTC), NOW).candidates)  # fmt: skip
     ref = "q_5e1a0c3b9d2f4e61"
     answer = QueryAnswer(id=ref, connection="hall", sql="SELECT 1", params=[], rows_hash="h",
@@ -744,3 +744,27 @@ def test_a_claim_the_database_contradicted_never_passes_on_other_sources() -> No
     bound = _bound(passed, checked)
     assert [c.verdict for c in bound.claims] == ["needs_review", "pass"]
     assert CONTRADICTED in bound.human_reasons and not bound.auto_publishable
+
+
+def test_each_beat_reads_its_own_trust_in_a_shared_source(home) -> None:  # type: ignore[no-untyped-def]
+    """Issue #22 (ADR 0073): another beat rating a source differently never changes what this
+    beat's pipeline and approval read; this beat's own rating does."""
+    from dataclasses import replace
+
+    from newsroom_memory.evidence import EvidenceItem, EvidenceStore
+
+    engine, _ = home
+    post = EvidenceItem(url="https://x.com/CityCouncil/status/1", kind="x_post", trust="high",
+                        text="The vote moves to March 12.", source="@CityCouncil")  # fmt: skip
+    ev = EvidenceStore(engine, beat="city-hall").add(post, fetched_at=NOW)
+    EvidenceStore(engine, beat="transit").add(replace(post, trust="low"), fetched_at=NOW)
+    model = ScriptedModel({})
+    pipeline = Pipeline.open(load_beat(CITY_HALL), engine, model, model)
+    assert pipeline.store.get(ev).item.trust == "high"  # type: ignore[union-attr]
+    # The adversarial way round: a low-trust beat stored it first; city-hall still reads high
+    other = EvidenceStore(engine, beat="transit").add(
+        replace(post, url="https://x.com/CityCouncil/status/2", trust="low"), NOW
+    )
+    EvidenceStore(engine, beat="city-hall").add(
+        replace(post, url="https://x.com/CityCouncil/status/2"), NOW)  # fmt: skip
+    assert pipeline.store.get(other).item.trust == "high"  # type: ignore[union-attr]

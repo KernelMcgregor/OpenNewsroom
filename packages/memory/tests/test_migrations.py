@@ -72,3 +72,40 @@ def test_a_step_that_breaks_foreign_keys_rolls_back(tmp_path: Path) -> None:
     with eng.connect() as conn:
         assert conn.exec_driver_sql("SELECT count(*) FROM story_entities").scalar() == 0
     eng.dispose()
+
+
+def test_the_trust_backfill_keeps_each_beats_reading(engine: Engine) -> None:
+    """Migration 0023 (ADR 0073): stories' sources, the inbox and pitched assignments keep the
+    rating they were read with; an item two beats hold is left unrated (a lead), never given
+    one beat's rating as the other's."""
+    import json
+    from datetime import UTC, datetime
+
+    from sqlalchemy import text
+
+    from newsroom_memory.db import downgrade, migrate
+
+    migrate(engine, "0022")
+    at = datetime(2026, 12, 1, tzinfo=UTC)
+    with engine.begin() as conn:
+        for ev, trust in (("ev_a", "high"), ("ev_b", "medium"), ("ev_c", "low"),
+                          ("ev_d", "high")):  # fmt: skip
+            conn.execute(text("INSERT INTO evidence (id, url, kind, trust) VALUES (:i, :u, "
+                              "'article', :t)"), {"i": ev, "u": f"https://x.example/{ev}",
+                                                  "t": trust})  # fmt: skip
+        conn.execute(text("INSERT INTO inbox (beat, evidence_id, added_at, attempts) VALUES "
+                          "('transit', 'ev_b', :at, 0)"), {"at": at})  # fmt: skip
+        for beat in ("transit", "city-hall"):  # held by two beats: whose rating it is is lost
+            conn.execute(text("INSERT INTO inbox (beat, evidence_id, added_at, attempts) VALUES "
+                              "(:b, 'ev_d', :at, 0)"), {"b": beat, "at": at})  # fmt: skip
+        pitch = json.dumps({"evidence_ids": ["ev_c"], "angles": [{"evidence_ids": ["ev_a"]}]})
+        conn.execute(text("INSERT INTO assignments (id, beat, topic, created, status, pitch) "
+                          "VALUES ('as_1', 'parks', 't', :at, 'pitched', :p)"),
+                     {"at": at, "p": pitch})  # fmt: skip
+    migrate(engine)
+    with engine.connect() as conn:
+        rows = set(conn.execute(text("SELECT beat, evidence_id, trust FROM beat_evidence")))
+    assert rows == {("transit", "ev_b", "medium"), ("parks", "ev_c", "low"),
+                    ("parks", "ev_a", "high")}  # fmt: skip
+    downgrade(engine, "0022")
+    migrate(engine)

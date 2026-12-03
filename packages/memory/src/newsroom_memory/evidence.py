@@ -4,20 +4,21 @@ citations and no refetching all read from here.
 Evidence is untrusted input. It is cleaned and capped on the way in, and a URL is stored once:
 what we fetched first is the record, so a later edit can't rewrite what a story cited. A row a
 story created before anything was fetched (no text yet) is filled in by the first fetch that
-isn't a web search result (ADR 0015). Kind and trust never change once stored.
+isn't a web search result (ADR 0015). Its url and kind never change once stored; its trust is
+each beat's own (ADR 0073): read it through a store bound to the beat.
 """
 
 import hashlib
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Any, Literal
 
-from sqlalchemy import Engine, false, select
+from sqlalchemy import Engine, and_, false, func, literal, select
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.sql.elements import ColumnElement
 
-from newsroom_memory.tables import evidence
+from newsroom_memory.tables import beat_evidence, evidence
 
 MAX_TEXT_CHARS = 100_000
 MAX_SOURCE_CHARS = 200
@@ -54,16 +55,29 @@ class StoredEvidence:
 
 
 class EvidenceStore:
-    def __init__(self, engine: Engine) -> None:
+    """Every fetched post and page, once per URL. Bound to a beat (`beat=`, or `for_beat`), it
+    keeps and reads that beat's own trust in each item (issue #22, ADR 0073): two beats can
+    rate the same source differently, and each reads its own rating. An item the beat never
+    rated reads as low (a lead), never as another beat's rating."""
+
+    def __init__(self, engine: Engine, beat: str | None = None) -> None:
         self._engine = engine
+        self._beat = beat
+
+    def for_beat(self, beat: str) -> "EvidenceStore":
+        return EvidenceStore(self._engine, beat)
 
     def add(self, item: EvidenceItem, fetched_at: datetime) -> str:
-        """Store an item and return its id. A URL already fetched keeps its first version."""
+        """Store an item and return its id. A URL already fetched keeps its first version.
+        Bound to a beat, the item's trust is that beat's rating, its newest: a change to the
+        beat's sources applies when the item is next fetched (or, for an article, when it
+        corroborates)."""
         ev = evidence_id(item.url)
         dialect = postgresql if self._engine.dialect.name == "postgresql" else sqlite
         # Only an empty placeholder is filled, and never by a search result (a lead, ADR 0015):
-        # the placeholder's kind and trust came from a story file, and a snippet must not borrow
-        # them. A stored row's kind and trust never change (the ledger checks them).
+        # the placeholder's kind came from a story file, and a snippet must not borrow it. A
+        # stored row's url and kind never change (the ledger checks them); its trust is each
+        # beat's own (ADR 0073).
         replaceable: ColumnElement[bool] = evidence.c.raw_text.is_(None)
         if item.kind == "search_result":
             replaceable = false()
@@ -80,26 +94,66 @@ class EvidenceStore:
                 .values(id=ev, url=item.url, kind=item.kind, trust=item.trust, **fetched)
                 .on_conflict_do_update(index_elements=["id"], set_=fetched, where=replaceable)
             )
-            stored_url = conn.execute(select(evidence.c.url).where(evidence.c.id == ev)).scalar()
+            stored_url, stored_kind = conn.execute(
+                select(evidence.c.url, evidence.c.kind).where(evidence.c.id == ev)
+            ).one()
             if stored_url != item.url:  # raised inside the transaction, so nothing is written
                 raise ValueError(f"{ev} is already stored for {stored_url}, not {item.url}")
+            # The beat's newest rating of the item as stored; a search hit for a stored article
+            # says nothing about it (ADR 0015): never a rating, so it never lowers one
+            if self._beat is not None and stored_kind == item.kind:
+                conn.execute(
+                    dialect.insert(beat_evidence)
+                    .values(beat=self._beat, evidence_id=ev, trust=item.trust)
+                    .on_conflict_do_update(
+                        index_elements=["beat", "evidence_id"], set_={"trust": item.trust}
+                    )
+                )
         return ev
 
+    def rate(self, evidence_id: str, trust: Trust) -> None:
+        """Keep a rating as this beat's own, its newest."""
+        if self._beat is None:
+            return
+        dialect = postgresql if self._engine.dialect.name == "postgresql" else sqlite
+        with self._engine.begin() as conn:
+            conn.execute(
+                dialect.insert(beat_evidence)
+                .values(beat=self._beat, evidence_id=evidence_id, trust=trust)
+                .on_conflict_do_update(index_elements=["beat", "evidence_id"],
+                                       set_={"trust": trust})
+            )  # fmt: skip
+
     def get(self, evidence_id: str) -> StoredEvidence | None:
+        """With a beat, the item's trust is the beat's rating; one it never rated reads as
+        low."""
+        query = select(evidence, self._rating()).where(evidence.c.id == evidence_id)
+        if self._beat is not None:
+            query = query.select_from(self._joined())
         with self._engine.connect() as conn:
-            row = conn.execute(select(evidence).where(evidence.c.id == evidence_id)).first()
+            row = conn.execute(query).first()
         if row is None:
             return None
         item = EvidenceItem(
             url=row.url,
             kind=row.kind,
-            trust=row.trust,
+            trust=row.rated,
             text=row.raw_text or "",
             source=row.source,
             title=row.title,
             published_at=_utc(row.published_at),
         )
         return StoredEvidence(row.id, item, _utc(row.fetched_at))
+
+    def _rating(self) -> Any:
+        if self._beat is None:  # no beat, no rating: a lead (a missing binding fails safe)
+            return literal("low").label("rated")
+        # Never another beat's rating: an item this beat never rated is a lead to it
+        return func.coalesce(beat_evidence.c.trust, literal("low")).label("rated")
+
+    def _joined(self) -> Any:
+        on = and_(beat_evidence.c.evidence_id == evidence.c.id, beat_evidence.c.beat == self._beat)
+        return evidence.outerjoin(beat_evidence, on)
 
     def recent_articles(self, since: datetime, limit: int = 500) -> list[StoredEvidence]:
         """Articles fetched since `since`, newest first (corroboration, ADR 0030)."""
