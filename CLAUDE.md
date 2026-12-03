@@ -36,6 +36,77 @@ If a request conflicts with the spec, stop and ask. If a decision changes the sp
 6. **Branch and PR.** `git pull origin main` first, work on a short-lived branch, open a PR into `main`. Never push to `main` directly.
 7. **Review before opening the PR.** Run the `spec-reviewer` agent on the diff (and `/code-review` for bug-hunting). Resolve blockers first; CI and the Claude review on the PR come after.
 
+## Issues and the project board
+
+Work is tracked in GitHub issues, and every issue is on one project board, **Open Newsroom** (the owner's GitHub Projects board). Its columns are **Backlog → Todo → In Progress → In Review → Done**.
+
+**You move cards through labels and PRs.** Claude Code sessions can't reach GitHub's Projects API, so `.github/workflows/project-board.yml` moves cards for you when you do these steps. The owner can always see from the board what is being worked on, so never skip one.
+
+| You do | The card moves to |
+| --- | --- |
+| Add `status: agent working` to the issue | **In Progress** |
+| Open the PR (not a draft) saying `Closes #N` | **In Review**, and the label comes off by itself |
+| The PR merges | **Done**, and the issue closes |
+| Stop or get blocked: comment why, then remove `status: agent working` | **Todo** |
+| Close the PR without merging, or turn it back into a draft | **Todo** (or In Progress if the label is still on) |
+| File a new issue | the board, in the column the owner set for new items |
+
+Only `Closes`, `Fixes` or `Resolves` followed by `#N` link a PR to an issue. Write one per issue (`Closes #126, closes #127`). `Part of #N` links nothing and moves nothing; use it only for an epic or an issue the PR doesn't finish. A PR that merges without a closing keyword leaves its issue open and its card stuck, so check yours before opening the PR. A draft PR moves nothing until it's marked ready.
+
+### Labels and milestones
+
+| Label | Means | Where it goes |
+| --- | --- | --- |
+| `area: …` (below) | Which part of the product | Every issue gets at least one; two when it spans two areas. PRs don't need one. |
+| `epic` | A parent issue; its sub-issues are the PRs | Only on issues that have sub-issues. Never work on an epic directly. |
+| `status: agent working` | An agent is on this issue now (card in In Progress) | Add it when you start. It comes off by itself when your PR opens; remove it yourself only if you stop or get blocked. |
+| `needs owner` | A decision or action only the owner can take | Add it when you hit one, with a comment asking the question. Don't start the issue; never remove the label yourself. |
+| `bug`, `enhancement`, `documentation` | The kind of work | One per issue. |
+| `duplicate`, `wontfix` | Why it was closed without a fix | Close as "not planned" with a comment. |
+
+| Area label | Covers |
+| --- | --- |
+| `area: memory & data` | Memory, recall, database connections, column meanings (`docs/memory.md`) |
+| `area: research & sourcing` | Scout, desk editor, corroboration, perspectives, X and web search |
+| `area: writing & voice` | Writer, outline, editor pass, humanize, voices, their prompts and evals |
+| `area: verifier` | Claim checks, quotes, copy guard, the publish gate |
+| `area: desk app` | The web desk (`apps/web`, `packages/ui`) and the desk API |
+| `area: beats & setup` | Add a beat, the beat probe, beat settings |
+| `area: publishing & media` | Publishers, embeds, images |
+| `area: packages & live stories` | Packages, sections, live stories, corrections |
+| `area: project & launch` | Licence, README, benchmark, demo, example beats |
+
+**Milestones** are the build order, lower numbers first (`1 · Fixes and quick wins`, `3 · Memory M2 …`); a finished milestone is closed. Every issue gets exactly one. If a milestone and `docs/build-plan.md` disagree, the build plan wins; say so in your plan.
+
+### Before you plan
+
+- Find the issues for the task: search open issues by keyword and area label (`gh api -X GET search/issues -f q='repo:KernelMcgregor/OpenNewsroom is:issue is:open label:"area: verifier" quote'`). Read the issue, its parent (`gh api repos/KernelMcgregor/OpenNewsroom/issues/<N>/parent`), its sub-issues (`…/issues/<N>/sub_issues`), what blocks it (`…/issues/<N>/dependencies/blocked_by`) and the docs it cites. Name the issues in your plan.
+- An issue may have sub-issues. Work on one sub-issue per PR, in the order their "blocked by" links set.
+- Don't start an issue that is blocked by an open issue, or labelled `needs owner`: say so and stop.
+- If no issue exists for the task, propose one in your plan and file it once the plan is approved.
+
+### Report on the issue as you go
+
+Follow the `work-an-issue` skill: it has the commands and comment templates. The issue's comments are the owner's record of what happened, so write them for a person who wasn't watching.
+
+- **Start:** add `status: agent working`, and comment your plan: the approach, the files, the tests, and anything you're unsure of.
+- **While you work:** comment when something changes the plan: a decision you made that the spec didn't settle, a dead end, a surprise in the code.
+- **If an issue turns out to be more than one small PR,** split it into sub-issues (`gh api -X POST repos/KernelMcgregor/OpenNewsroom/issues/<parent>/sub_issues -F sub_issue_id=<child id>`, where the id is the issue's numeric `id`, not its number: `gh api repos/KernelMcgregor/OpenNewsroom/issues/<N> --jq .id`). Label the parent `epic`.
+- **When you open the PR:** the PR body says `Closes #N` for each issue it finishes, and `Part of #N` for the epic or any issue it only advances. When it finishes an epic's last open sub-issue, it says `Closes #<epic>` instead, because GitHub doesn't close parents by itself. Then comment the implementation report on each issue: the PR, what was built, how it departs from the spec or the issue and why, problems hit and how they were solved, the test, lint and eval results, and every issue filed or touched (`#N`).
+- **If you stop or are blocked:** comment what's done, what's left and what blocks it, then remove `status: agent working` so the card goes back to Todo.
+
+### Record everything you find
+
+Open an issue for any outstanding work, out-of-scope bug, follow-up, review finding you didn't fix, or deferred decision, even a small one. Never leave it only in a PR description, a code comment, a TODO, or a comment on another issue: one finding, one issue. Every issue you file gets:
+- an area label, a kind label and a milestone;
+- a context line saying where it was found: "Found while working on #N (PR #P)";
+- a place in the hierarchy: a sub-issue of the epic it belongs to, and "blocked by" links where it must wait (`gh api -X POST repos/KernelMcgregor/OpenNewsroom/issues/<N>/dependencies/blocked_by -F issue_id=<blocker id>`). A follow-up must not block the next build step unless it really has to;
+- a comment on the issue you're working on naming it ("Filed #X: …"), and a mention in your PR.
+
+If what you found **stops your current issue** (a bug underneath it, a missing piece, a decision only the owner can make): file it as above, link your issue as blocked by it, comment on your issue, then stop as described under "If you stop or are blocked". For a decision, add `needs owner` to the new issue with the question. Don't work around it silently.
+
+**Issue format:** a title that says the problem or the thing to build; a short context paragraph citing the spec, ADR or file; **Fix:** or the list of what to build; **Blocked by:** if any; **Done when:** with the tests, evals, ADR and screenshots it needs.
+
 ## Hard rules (the product's trust guarantees)
 
 - Nothing publishes without passing the verifier, or an explicit human approval. A story a person writes themselves skips the verifier and publishes only on a person's approval, never through the publish gate (ADR 0046).

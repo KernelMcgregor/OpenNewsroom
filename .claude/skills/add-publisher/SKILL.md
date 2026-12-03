@@ -5,6 +5,8 @@ description: Use when adding or changing a publisher plug-in in packages/publish
 
 # Add or change a publisher
 
+Track the work on its GitHub issue with the `work-an-issue` skill: label it when you start, comment your plan and your report, and file an issue for anything you find outside the task.
+
 A publisher turns a verified story (its database row, the source of truth: ADR 0033) into one channel's format. It never edits the story.
 
 1. Implement the interface: `render(story) -> payload` and `publish(payload) -> result`.

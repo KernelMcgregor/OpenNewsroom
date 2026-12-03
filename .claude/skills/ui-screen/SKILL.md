@@ -5,6 +5,8 @@ description: Use when building or changing any screen or component in apps/web o
 
 # Build a UI screen
 
+Track the work on its GitHub issue with the `work-an-issue` skill: label it when you start, comment your plan and your report, and file an issue for anything you find outside the task.
+
 1. Read `docs/ui-style-guide.md` in full (it wins over `docs/design.md`), then the §7 recipe for this screen. For Today and the story reader, §10 (editorial theme) and `docs/design-refs/` too.
 2. Pane is the one component system (`apps/web/src/components/ui`, installed via the shadcn registry). Plain shadcn only for what Pane lacks (Table, Calendar, Skeleton, Breadcrumb, Resizable). Never edit the installed Pane files or `lib/glass/config.ts`.
 3. Glass is for chrome, solid is for content. Serif (`font-serif`) for headlines, titles and article text only; controls, labels and kickers stay sans.

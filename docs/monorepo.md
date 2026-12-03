@@ -95,9 +95,9 @@ Small skills in `.claude/skills/` that teach agents this codebase:
 ## Workflow
 
 1. Brainstorm and write a plan (Superpowers) for each feature.
-2. Implement in a git worktree with tests first.
+2. Pick up the issue (`status: agent working`) and implement in a git worktree with tests first.
 3. Run lint, types, tests and evals locally.
-4. Open a small PR; a review sub-agent checks it against the spec, then you review.
+4. Open a small PR; a review sub-agent checks it against the spec, then you review. The PR says `Closes #N` for its issue, so the project board moves it (see "Issues and the project board" in `CLAUDE.md`).
 5. Merge only with green CI.
 
 ## Sources
