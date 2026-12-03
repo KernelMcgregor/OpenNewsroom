@@ -684,3 +684,29 @@ def test_a_story_of_unknown_type_waits(tmp_path: Path) -> None:
     report = RunReport()
     assert not _may_publish_alone(pack, Result("queued", "st_x", clean, "r"), report)
     assert any("story type is unknown" in line for line in report.lines)
+
+
+def test_a_sweep_says_what_the_nightly_recheck_found_and_survives_its_failure(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """ADR 0072: the re-check's lines reach the sweep's report; its failure is an error there,
+    and never costs the sweep its record."""
+    from sqlalchemy import func, select
+
+    from newsroom_core import run as module
+    from newsroom_memory.tables import sweeps
+
+    home = open_home(tmp_path / "home")
+    monkeypatch.setattr(module, "recheck_due", lambda home, now: ["hall: suggests 1"])
+    report = run_once(load_beat(CITY_HALL), home, models({}), NOW, offline=True)
+    assert "hall: suggests 1" in report.lines
+
+    def broken(home: Any, now: Any) -> list[str]:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(module, "recheck_due", broken)
+    later = NOW + timedelta(hours=1)
+    report = run_once(load_beat(CITY_HALL), home, models({}), later, offline=True)
+    assert "nightly re-check: RuntimeError" in report.errors
+    with home.engine.connect() as conn:  # both sweeps recorded, the failed re-check's too
+        assert conn.execute(select(func.count()).select_from(sweeps)).scalar_one() == 2

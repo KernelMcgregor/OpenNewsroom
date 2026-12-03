@@ -105,7 +105,7 @@ def recheck(home: Home, name: str, now: datetime) -> list[str]:
         said.append(f"{name}: only the newest {MAX_STORIES} published stories were read again")
     if suggested:
         said.append(f"{name}: the nightly re-check suggests {suggested} correction or "
-                    "follow-up(s): see Needs you")  # fmt: skip
+                    f"follow-up(s): newsroom connect recheck {name} --list")  # fmt: skip
     if unread:
         said.append(f"{name}: {unread} published answer(s) couldn't be read again")
     return said

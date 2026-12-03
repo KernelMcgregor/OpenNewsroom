@@ -64,6 +64,7 @@ from newsroom_memory.events import EventLog
 from newsroom_memory.ledger import StoryLedger
 from newsroom_memory.probes import ProbeStore
 from newsroom_memory.research import Research, ResearchStore
+from newsroom_memory.suggestions import Suggestions
 from newsroom_memory.usage import UsageLedger
 from newsroom_schema import BeatProfile
 from newsroom_schema.beat_profile import Settings
@@ -403,6 +404,8 @@ def main(argv: list[str] | None = None) -> int:
     switched = rechecked.add_mutually_exclusive_group()
     switched.add_argument("--on", action="store_true", help="re-check each night")
     switched.add_argument("--off", action="store_true", help="stop the nightly re-check")
+    switched.add_argument("--list", action="store_true",
+                          help="what the re-check suggests that waits for a person")  # fmt: skip
     dropped = connect_commands.add_parser("remove", help="forget a connection and its password")
     dropped.add_argument("name")
     for sub in (added, tested, listed_connections, dropped, shown_schema, checked_schema, usage,
@@ -581,6 +584,14 @@ def run_connect(args: argparse.Namespace) -> int:
                 print(f"no connection {args.name!r}", file=sys.stderr)
                 return 3
             now = datetime.now(UTC)
+            if args.list:
+                waiting = [s for s in Suggestions(home.engine).open() if s.connection == args.name]
+                if not waiting:
+                    print(f"{args.name}: nothing waits")
+                for s in waiting:
+                    kind = s.kind.replace("_", "-")
+                    print(f"{s.id}. {kind} for {s.story_id} ({s.found:%Y-%m-%d}): {s.detail}")
+                return 0
             if args.on or args.off:
                 connections.set_recheck(args.name, args.on, now)
                 print(f"{args.name}: nightly re-check {'on' if args.on else 'off'}")

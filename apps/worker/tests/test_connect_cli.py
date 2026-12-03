@@ -365,5 +365,6 @@ def test_the_nightly_recheck_is_switched_and_run_from_the_cli(
     assert "re-checked nightly" in run(["connect", "list", *home], capsys)[1]
     code, out = run(["connect", "recheck", "hall", *home], capsys)
     assert code == 0 and "nothing changed under a published story" in out
+    assert "nothing waits" in run(["connect", "recheck", "hall", "--list", *home], capsys)[1]
     assert run(["connect", "recheck", "hall", "--off", *home], capsys)[1].strip().endswith("off")
     assert run(["connect", "recheck", "nope", *home], capsys)[0] == 3
