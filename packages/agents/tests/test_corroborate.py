@@ -304,3 +304,25 @@ def test_the_perspective_step_is_asked_only_when_a_search_will_run(store: Eviden
     found = c.find("Ana Ruiz is resigning", ("person/ana-ruiz",), _have(store), NOW,
                    searches=perspectives)  # fmt: skip
     assert asked == ["asked"] and found.searched == ("Ana Ruiz is resigning", "one")
+
+
+def test_a_stored_article_corroborates_as_this_beat_rates_its_outlet(tmp_path: Path) -> None:
+    """Issue #22 (ADR 0073), the reviewer's case: city-hall stored an article from an outlet it
+    rates high; transit rates that outlet medium. Transit's corroboration reads it as medium,
+    never as city-hall's high, so it can't pass a claim alone on another beat's say-so."""
+    engine = create_engine(f"sqlite:///{tmp_path / 'c.db'}")
+    migrate(engine)
+    herald = EvidenceItem("https://feeds.herald.example/ruiz", "article", "high", STORY,
+                          "Herald", "Ruiz to resign", NOW)  # fmt: skip
+    ev = EvidenceStore(engine, beat="city-hall").add(herald, NOW)
+    transit_sources = Sources.model_validate({"rss": [
+        {"url": "https://www.ledger.example/rss", "trust": "medium"},
+        {"url": "https://feeds.herald.example/news.xml", "trust": "medium"}]})  # fmt: skip
+    transit = EvidenceStore(engine, beat="transit")
+    assert transit.get(ev).item.trust == "low"  # type: ignore[union-attr]  # never rated: a lead
+    c = Corroborator(FakeSearch([]), FakeArticles(), transit_sources, INDEX, transit)
+    found = c.find("Parks Director Ana Ruiz is resigning", ("person/ana-ruiz",), _have(transit),
+                   NOW)  # fmt: skip
+    assert found.evidence_ids == (ev,)
+    assert transit.get(ev).item.trust == "medium"  # type: ignore[union-attr]
+    assert EvidenceStore(engine, beat="city-hall").get(ev).item.trust == "high"  # type: ignore[union-attr]

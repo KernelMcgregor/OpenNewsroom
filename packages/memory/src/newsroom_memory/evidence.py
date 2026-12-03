@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from sqlalchemy import Engine, and_, false, func, select
+from sqlalchemy import Engine, and_, false, func, literal, select
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -56,7 +56,8 @@ class StoredEvidence:
 class EvidenceStore:
     """Every fetched post and page, once per URL. Bound to a beat (`beat=`, or `for_beat`), it
     keeps and reads that beat's own trust in each item (issue #22, ADR 0073): two beats can
-    rate the same source differently, and each reads its own rating."""
+    rate the same source differently, and each reads its own rating. An item the beat never
+    rated reads as low (a lead), never as another beat's rating."""
 
     def __init__(self, engine: Engine, beat: str | None = None) -> None:
         self._engine = engine
@@ -104,8 +105,8 @@ class EvidenceStore:
         return ev
 
     def get(self, evidence_id: str) -> StoredEvidence | None:
-        """With a beat, the item's trust is the beat's rating; one it never rated reads the
-        first rating stored."""
+        """With a beat, the item's trust is the beat's rating; one it never rated reads as
+        low."""
         query = select(evidence, self._rating()).where(evidence.c.id == evidence_id)
         if self._beat is not None:
             query = query.select_from(self._joined())
@@ -127,7 +128,8 @@ class EvidenceStore:
     def _rating(self) -> Any:
         if self._beat is None:
             return evidence.c.trust.label("rated")
-        return func.coalesce(beat_evidence.c.trust, evidence.c.trust).label("rated")
+        # Never another beat's rating: an item this beat never rated is a lead to it
+        return func.coalesce(beat_evidence.c.trust, literal("low")).label("rated")
 
     def _joined(self) -> Any:
         on = and_(beat_evidence.c.evidence_id == evidence.c.id, beat_evidence.c.beat == self._beat)

@@ -326,7 +326,8 @@ def _waiting_home(tmp_path: Path) -> tuple[Home, str]:
     pack = replace(base, beat=base.beat.model_copy(update={"writing": Writing(auto_write=False)}))
     assert pack.sources.x_fixture
     x = FixtureXSource(pack.root / pack.sources.x_fixture)
-    [candidate] = (Scout(pack.sources, pack.index, EvidenceStore(home.engine), x=x)
+    hall = EvidenceStore(home.engine, beat="city-hall")
+    [candidate] = (Scout(pack.sources, pack.index, hall, x=x)
                    .sweep(datetime(2026, 11, 24, tzinfo=UTC), NOW).candidates)  # fmt: skip
     model = ScriptedModel({"desk.decide": [C.PITCH], "research.notes": [C.NOTES],
                            "outline": [C.OUTLINE]})  # fmt: skip

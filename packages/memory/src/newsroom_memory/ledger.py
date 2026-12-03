@@ -73,11 +73,14 @@ class StoryLedger:
                 row = {"id": s.id, "url": s.url, "kind": s.kind, "trust": s.trust}
                 # Trust is the beat's, and can change with its sources (issue #22, ADR 0073):
                 # a story records the trust it was written with; the stored row's url and kind
-                # never change. A beat that never rated it takes the story's rating.
+                # never change. Only a row this save creates (a source never fetched) takes the
+                # story's rating for its beat: a story never vouches for what was fetched.
+                known = conn.execute(select(evidence.c.id).where(evidence.c.id == s.id)).first()
                 _ensure(conn, evidence, row, ["url", "kind"])
-                rated = {"beat": story.beat, "evidence_id": s.id, "trust": s.trust}
-                first = _dialect(conn).insert(beat_evidence).values(**rated)
-                conn.execute(first.on_conflict_do_nothing(index_elements=["beat", "evidence_id"]))
+                if known is None:
+                    rated = {"beat": story.beat, "evidence_id": s.id, "trust": s.trust}
+                    conn.execute(_dialect(conn).insert(beat_evidence).values(**rated)
+                                 .on_conflict_do_nothing())  # fmt: skip
             values: dict[str, Any] = {
                 "beat": story.beat,
                 "type": story.type,

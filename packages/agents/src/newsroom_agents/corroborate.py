@@ -18,7 +18,7 @@ story says (ADR 0027).
 
 import urllib.parse
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Protocol
 
@@ -99,8 +99,10 @@ class Corroborator:
         if not wanted:
             return Corroboration((), ())
         cutoff = now - timedelta(days=DAYS)
-        recent = [e for e in self._store.recent_articles(cutoff - timedelta(days=DAYS))
-                  if (e.item.published_at or e.fetched_at or now) >= cutoff]  # fmt: skip
+        stored = self._store.recent_articles(cutoff - timedelta(days=DAYS))
+        recent = [self._rated(e, now) for e in stored  # rated as this beat rates the outlet
+                  if (e.item.published_at or e.fetched_at or now) >= cutoff
+                  and _site(e.item.url) in wanted]  # fmt: skip
         # First what the beat's feeds already brought in: free, and already read in full.
         found = [e.id for e in self._usable(recent, subjects, owned, wanted, exclude)]
         if found or not search or self._search is None or self._articles is None:
@@ -145,6 +147,7 @@ class Corroborator:
                 # Stored already, kind and trust fixed (ADR 0015): an outlet's article can
                 # corroborate; a search lead stays a lead.
                 stored = self._store.get(ev)
+                stored = self._rated(stored, now) if stored else None
                 if stored and self._usable([stored], subjects, owned, wanted, exclude):
                     found.append(ev)
                 continue
@@ -160,6 +163,16 @@ class Corroborator:
                                 None, hit.published_at)  # fmt: skip
             found.append(self._store.add(item, fetched_at=now))
             owned.add(outlet)
+
+    def _rated(self, stored: StoredEvidence, now: datetime) -> StoredEvidence:
+        """An article from an outlet this beat watches, rated as this beat rates the outlet
+        (ADR 0073), before it can corroborate: never as another beat stored it. Anything else
+        is read as the beat rated it (low, a lead, if it never did)."""
+        outlet = self._outlets.get(_site(stored.item.url))
+        if outlet is None or stored.item.kind != "article":
+            return stored
+        self._store.add(replace(stored.item, trust=outlet.trust), stored.fetched_at or now)
+        return self._store.get(stored.id) or stored
 
     def _usable(
         self,

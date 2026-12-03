@@ -51,7 +51,7 @@ def home(tmp_path: Path) -> Iterator[tuple[Any, Path]]:
 def queued(home: tuple[Any, Path], answers: dict[str, Any], pack: Any = None) -> tuple[str, Queue]:
     engine, root = home
     pack = pack or load_beat(CITY_HALL)
-    store = EvidenceStore(engine)
+    store = EvidenceStore(engine, beat="city-hall")
     x = FixtureXSource(pack.root / pack.sources.x_fixture)
     [candidate] = (
         Scout(pack.sources, pack.index, store, x=x)
@@ -267,7 +267,7 @@ def test_a_story_the_claim_judge_failed_needs_the_override_and_keeps_its_record(
     pack = load_beat(CITY_HALL)
     assert pack.sources.x_fixture
     x = FixtureXSource(pack.root / pack.sources.x_fixture)
-    [candidate] = (Scout(pack.sources, pack.index, EvidenceStore(engine), x=x)
+    [candidate] = (Scout(pack.sources, pack.index, EvidenceStore(engine, beat="city-hall"), x=x)
                    .sweep(datetime(2026, 11, 24, tzinfo=UTC), NOW).candidates)  # fmt: skip
 
     def contradicts(task: Any) -> dict[str, Any]:
@@ -687,7 +687,7 @@ def test_a_figure_the_database_contradicts_is_corrected_from_its_rows_then_read_
     pack = load_beat(CITY_HALL)
     assert pack.sources.x_fixture
     x = FixtureXSource(pack.root / pack.sources.x_fixture)
-    [candidate] = (Scout(pack.sources, pack.index, EvidenceStore(engine), x=x)
+    [candidate] = (Scout(pack.sources, pack.index, EvidenceStore(engine, beat="city-hall"), x=x)
                    .sweep(datetime(2026, 11, 24, tzinfo=UTC), NOW).candidates)  # fmt: skip
     ref = "q_5e1a0c3b9d2f4e61"
     answer = QueryAnswer(id=ref, connection="hall", sql="SELECT 1", params=[], rows_hash="h",

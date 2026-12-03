@@ -1410,7 +1410,7 @@ def _read_research(research: ResearchStore, store: EvidenceStore, story_id: str)
         if source_id.startswith("q_"):  # its query and rows are in the story's data steps
             labels[source_id] = "database answer"
             continue
-        stored = store.get(source_id)
+        stored = store.get(source_id)  # names only: never its trust, which is a beat's
         item = stored.item if stored else None
         labels[source_id] = (item.source or item.title or source_id) if item else source_id
     outline = None if kept.outline is None else {
