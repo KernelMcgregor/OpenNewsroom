@@ -226,7 +226,8 @@ test("a claim's box shows what its verdict rests on, and the meanings it relied 
   ).not.toContainText("rests on");
   // The meanings, confirmed or inferred
   await expect(claim).toContainText("members voting no");
-  await expect(claim.getByText("Inferred").first()).toBeVisible();
+  await expect(claim.getByText("(drafted, not yet confirmed)").first()).toBeAttached();
+  await expect(claim.getByText("(confirmed)").first()).toBeAttached();
   await claim.scrollIntoViewIfNeeded();
   await shoot(page, "story-claim-box");
 });

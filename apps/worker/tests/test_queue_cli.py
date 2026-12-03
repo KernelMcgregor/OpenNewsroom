@@ -278,7 +278,7 @@ def test_show_prints_what_the_story_asked_of_its_databases(
     engine, at = open_home(root).engine, datetime(2026, 12, 3, tzinfo=UTC)
     ref, sql = "q_5e1a0c3b9d2f4e61", "SELECT v.result FROM votes v"
     QueryLog(engine).add(QueryRun(ref, "city-hall", "hall", sql, (), at, "h", "f", ("result",),
-                                  (("passed",),), False, ()))  # fmt: skip
+                                  (("passed",),), False, ("votes.result",)))  # fmt: skip
     events = EventLog(engine)
     events.record(story_id, "checked_against_data", at, claim="The budget passed",
                   label="supported", sql="SELECT v.result FROM votes v",
@@ -299,6 +299,8 @@ def test_show_prints_what_the_story_asked_of_its_databases(
     assert 'rests on: "result: passed"' in out and "    > result: passed" in out
     assert "verified: The budget passed\n    supported" in out
     assert "rows it read" in out
+    # A connection that's gone has no meanings to show
+    assert "column meanings" not in out
 
 
 def test_show_survives_an_odd_research_row_and_strips_control_characters(
@@ -420,3 +422,19 @@ def test_show_prints_the_perspective_questions(
     assert code == 0
     assert "question (answered by the sources): When is the vote?" in out
     assert "question (open): Why was it moved?" in out
+
+
+def test_show_prints_the_meanings_of_what_an_answer_read() -> None:
+    """The column meanings a verdict relied on, as the dictionary holds them now."""
+    from newsroom_core.work import Meaning, Shown, Step
+    from newsroom_worker.cli import _render_data
+
+    at = datetime(2026, 12, 3, tzinfo=UTC)
+    shown = Shown("q_5e1a0c3b9d2f4e61", "hall", "SELECT v.result FROM votes v", at, at, 1,
+                  ("votes.result",), (("passed",),), 0, False, "", meanings=(
+                      Meaning("votes.result", "how the vote came out", "confirmed"),
+                      Meaning("votes.held_on", "", "none")))  # fmt: skip
+    out = _render_data([Step("checked", "It passed", "supported", at, answer=shown)])
+    assert "column meanings, as they stand now:" in out
+    assert "votes.result: how the vote came out (confirmed)" in out
+    assert "votes.held_on: no meaning yet" in out

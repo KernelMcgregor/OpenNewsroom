@@ -167,16 +167,16 @@ def _meanings(
     connections: Connections, connection: str, reads: Iterable[str]
 ) -> tuple[Meaning, ...]:
     """Each column read, with its meaning as the dictionary holds it now; a connection removed
-    since has none."""
+    since has none to show (nothing to ask the owner to fill in)."""
     try:
         dictionary = connections.dictionary(connection)
         fold = connections.get(connection).kind == "sqlite"
     except ConnectionProblem:
-        dictionary, fold = None, False
+        return ()
     found = []
     for read in dict.fromkeys(reads):
         table, _, column = read.rpartition(".")
-        entry = column_of(dictionary, table, column, fold) if dictionary else None
+        entry = column_of(dictionary, table, column, fold)
         if entry is None or not entry.meaning:
             found.append(Meaning(read, "", "none"))
         else:

@@ -2,6 +2,7 @@
 
 import { ChevronDown } from "lucide-react";
 import { useId, useState } from "react";
+import { Said } from "@/components/connection/meanings";
 import { classes, Dot, TONE_TEXT } from "@/components/editorial";
 import {
   Table,
@@ -59,7 +60,7 @@ export function DataBox({ steps, label }: { steps: DataStep[]; label: string }) 
         />
       </button>
       {open ? (
-        <ol id={panel} className="mt-2 flex flex-col gap-4 border-l-2 border-rule-hairline pl-3">
+        <ol id={panel} className="mt-2 flex flex-col gap-4 pl-3">
           {steps.map((step, n) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: the story's own record, in order
             <li key={n} className="flex flex-col gap-2">
@@ -203,14 +204,8 @@ export function AnswerRows({ answer, step }: { answer: DataAnswer; step: DataSte
   );
 }
 
-const STATE: Record<DataMeaning["state"], string> = {
-  confirmed: "Confirmed",
-  inferred: "Inferred",
-  none: "No meaning yet",
-};
-
-/** What each column the answer read means, as the dictionary holds it now: an inferred
- * meaning is dotted, as on the connection's page (ADR 0070). */
+/** What each column the answer read means, as the dictionary holds it now, marked as on the
+ * connection's page (ADR 0070): dotted while drafted, a check once confirmed. */
 function Meanings({ meanings }: { meanings: DataMeaning[] }) {
   if (meanings.length === 0) return null;
   return (
@@ -221,22 +216,10 @@ function Meanings({ meanings }: { meanings: DataMeaning[] }) {
           <li key={m.column} className="flex flex-wrap gap-x-2">
             <span className="font-mono text-caption">{m.column}</span>
             {m.meaning ? (
-              <span
-                className={classes(
-                  m.state === "inferred" && "underline decoration-dotted underline-offset-4",
-                )}
-              >
-                {m.meaning}
-              </span>
-            ) : null}
-            <span
-              className={classes(
-                "text-caption",
-                m.state === "confirmed" ? "text-muted-foreground" : "text-status-review-text",
-              )}
-            >
-              {STATE[m.state]}
-            </span>
+              <Said text={m.meaning} inferred={m.state !== "confirmed"} />
+            ) : (
+              <span className="text-muted-foreground">No meaning yet</span>
+            )}
           </li>
         ))}
       </ul>
