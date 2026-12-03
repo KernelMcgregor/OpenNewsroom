@@ -395,10 +395,7 @@ def create_app(
     @app.post("/api/connections/{name}/recheck", response_model_exclude_none=True)
     def switch_recheck(name: str, request: RecheckSwitch) -> ConnectionDetail:
         """The nightly re-check of published stories' answers, on or off (ADR 0072)."""
-        known_connection(name)
-        with one_at_a_time:
-            connections.set_recheck(name, request.on, datetime.now(UTC))
-        return page(name)
+        return changed(name, lambda: connections.set_recheck(name, request.on, datetime.now(UTC)))
 
     @app.get("/api/stories")
     def stories(
@@ -834,10 +831,8 @@ def create_app(
         """The owner has reviewed the open changes they were shown, up to `through` (ADR
         0072): claims on what they touched can pass again, once their meanings are
         confirmed. A change found since stays open."""
-        known_connection(name)
-        with one_at_a_time:
-            connections.review_changes(name, datetime.now(UTC), request.through)
-        return page(name)
+        now = datetime.now(UTC)
+        return changed(name, lambda: connections.review_changes(name, now, request.through))
 
     @app.post("/api/connections/{name}/check", response_model_exclude_none=True)
     def check_connection_structure(name: str, request: NoFields) -> ConnectionDetail:
