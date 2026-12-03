@@ -79,6 +79,7 @@ from newsroom_memory.connections import (
     StructureChange,
     StructureChanges,
 )
+from newsroom_memory.suggestions import Suggestions
 from newsroom_schema.connection import Connection
 from newsroom_schema.database_samples import DatabaseSamples
 from newsroom_schema.database_schema import DatabaseSchema, Table
@@ -220,6 +221,7 @@ class Connections:
                 return False
             self._reads.forget(name)  # a name added again is a new database, with no history
             self._changes.forget(name)
+            Suggestions(self._home.engine).forget_connection(name)  # and its re-checks
             self._policies.forget(name)
             self._samples.forget(name)
             self._access.forget_connection(name)  # a name added again is used by no beat

@@ -150,3 +150,37 @@ def test_a_story_drafted_long_ago_and_published_lately_is_read_again(
         db.execute("UPDATE members SET ward = 4 WHERE name = 'Maria Alvarez'")
     recheck(home, "hall", NIGHT)
     assert len(Suggestions(home.engine).open()) == 1
+
+
+def test_rows_back_as_published_close_the_suggestion(home: Home, tmp_path: Path) -> None:
+    _published(home, WARD)
+    with sqlite3.connect(tmp_path / "hall.db") as db:
+        db.execute("UPDATE members SET ward = 4 WHERE name = 'Maria Alvarez'")
+    recheck(home, "hall", NIGHT)
+    with sqlite3.connect(tmp_path / "hall.db") as db:
+        db.execute("UPDATE members SET ward = 3 WHERE name = 'Maria Alvarez'")
+    recheck(home, "hall", NIGHT + timedelta(days=1))
+    assert Suggestions(home.engine).open() == []
+
+
+def test_a_failed_run_waits_a_day_and_a_manual_one_waits_for_the_sweeps(
+    home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from newsroom_core import recheck as module
+
+    Connections(home).set_recheck("hall", True, NOW)
+
+    def broken(*args: object) -> list[str]:
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(module, "recheck", broken)
+    assert recheck_due(home, NIGHT) == ["hall: the nightly re-check failed (RuntimeError)"]
+    assert recheck_due(home, NIGHT + timedelta(hours=1)) == []  # not at every sweep
+    with module._newsroom_lock(home) as held:
+        assert held and module.recheck_now(home, "hall", NIGHT) is None
+
+
+def test_removing_a_connection_forgets_its_rechecks(home: Home) -> None:
+    Suggestions(home.engine).ran("hall", NOW)
+    Connections(home).remove("hall")
+    assert Suggestions(home.engine).last_ran("hall") is None

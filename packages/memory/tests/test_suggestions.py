@@ -35,3 +35,17 @@ def test_when_each_connection_last_ran_is_kept(engine: Engine) -> None:
     kept.ran("hall", NOW)
     kept.ran("hall", LATER)
     assert kept.last_ran("hall") == LATER and kept.last_ran("other") is None
+
+
+def test_rows_back_as_published_settle_it_and_a_removed_connection_takes_its_own(
+    engine: Engine,
+) -> None:
+    migrate(engine)
+    kept = Suggestions(engine)
+    kept.add("st_a", "correction", "hall", "q_0123456789abcdef", "h2", NOW, "changed")
+    kept.add("st_b", "correction", "other", "q_fedcba9876543210", "h2", NOW, "changed")
+    kept.ran("hall", NOW)
+    assert kept.settle_unchanged("st_a", "q_0123456789abcdef", LATER) == 1
+    assert [s.story_id for s in kept.open()] == ["st_b"]
+    kept.forget_connection("hall")
+    assert kept.last_ran("hall") is None and [s.connection for s in kept.open()] == ["other"]

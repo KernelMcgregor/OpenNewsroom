@@ -41,7 +41,7 @@ from newsroom_core.probe.playback import describe
 from newsroom_core.probe.session import ProbeError, ProbeSession
 from newsroom_core.probe.settings import SettingsError as ChosenSettingsError
 from newsroom_core.queue import Queue, QueueError, open_queue
-from newsroom_core.recheck import recheck
+from newsroom_core.recheck import recheck_now
 from newsroom_core.run import GATE_ON, RunReport, run_once, write_by_hand, write_ready
 from newsroom_core.safeyaml import safe_load
 from newsroom_core.scheduler import BeatLocked, Scheduler, beat_lock
@@ -585,7 +585,10 @@ def run_connect(args: argparse.Namespace) -> int:
                 connections.set_recheck(args.name, args.on, now)
                 print(f"{args.name}: nightly re-check {'on' if args.on else 'off'}")
                 return 0
-            said = recheck(home, args.name, now)
+            said = recheck_now(home, args.name, now)
+            if said is None:
+                print("a re-check is running in a sweep now: try again shortly", file=sys.stderr)
+                return 1
             print("\n".join(said) if said else f"{args.name}: nothing changed under a published "
                   "story")  # fmt: skip
             return 0

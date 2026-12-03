@@ -41,8 +41,19 @@ def recheck_due(home: Home, now: datetime) -> list[str]:
             last = kept.last_ran(name)
             if last is not None and now - last < DAILY:
                 continue
-            said += recheck(home, name, now)
+            try:
+                said += recheck(home, name, now)
+            except Exception as exc:  # tried again tomorrow, not at every sweep
+                kept.ran(name, now)
+                said.append(f"{name}: the nightly re-check failed ({type(exc).__name__})")
         return said
+
+
+def recheck_now(home: Home, name: str, now: datetime) -> list[str] | None:
+    """`newsroom connect recheck NAME`: now, under the same newsroom-wide lock; None when a
+    sweep is running it."""
+    with _newsroom_lock(home) as held:
+        return recheck(home, name, now) if held else None
 
 
 def recheck(home: Home, name: str, now: datetime) -> list[str]:
@@ -75,6 +86,7 @@ def recheck(home: Home, name: str, now: datetime) -> list[str]:
                 unread += 1  # can't be read now: said in the run's report
                 continue
             if not got.changed:
+                kept.settle_unchanged(front.id, answer.id, now)  # back as published: settled
                 continue
             tables = {r.rpartition(".")[0] for r in answer.reads}
             # Only the owner's confirmed kind counts: a draft's guess never drops a correction

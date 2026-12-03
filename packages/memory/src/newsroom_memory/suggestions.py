@@ -15,7 +15,7 @@ from newsroom_memory.ledger import _dialect
 from newsroom_memory.tables import rechecks, suggestions
 
 Kind = Literal["correction", "follow_up"]
-How = Literal["done", "dismissed"]
+How = Literal["done", "dismissed", "unchanged"]  # unchanged: the rows went back
 
 
 @dataclass(frozen=True)
@@ -72,6 +72,25 @@ class Suggestions:
                 .returning(suggestions.c.id)
             ).all()
         return bool(done)
+
+    def settle_unchanged(self, story_id: str, query: str, now: datetime) -> int:
+        """The answer reads as the story was published again: what was suggested for it no
+        longer holds, so it's settled (how: unchanged). How many were."""
+        with self._engine.begin() as conn:
+            done = conn.execute(
+                update(suggestions)
+                .where(suggestions.c.story_id == story_id, suggestions.c.query == query,
+                       suggestions.c.settled.is_(None))
+                .values(settled=now.astimezone(UTC), how="unchanged")
+                .returning(suggestions.c.id)
+            ).all()  # fmt: skip
+        return len(done)
+
+    def forget_connection(self, connection: str) -> None:
+        """A connection removed: its suggestions and when it last ran go with it."""
+        with self._engine.begin() as conn:
+            conn.execute(suggestions.delete().where(suggestions.c.connection == connection))
+            conn.execute(rechecks.delete().where(rechecks.c.connection == connection))
 
     def last_ran(self, connection: str) -> datetime | None:
         with self._engine.connect() as conn:
