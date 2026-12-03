@@ -278,7 +278,7 @@ Every database-backed claim stores the query it ran, when it ran, and a hash of 
 
 - **What we published stays honest:** the story said what the data said at that time, and memory keeps it as of that date.
 - **Before publishing,** the gate re-runs the query; if the value changed since drafting, the story goes back for a revision.
-- **After publishing,** an optional nightly re-check re-runs recent claims' queries. A changed value on a records or changing-state table becomes a suggested correction or follow-up for a person. A changed model-output value is ignored.
+- **After publishing,** an optional nightly re-check (off by default, switched on per connection) re-runs recent claims' queries. A changed value on a records or changing-state table becomes a suggested correction or follow-up for a person. A changed model-output value is ignored.
 - The spec's existing rule holds: current data wins over memory, and the writer says when something has changed.
 
 ### When the schema changes
@@ -336,7 +336,7 @@ The UI design comes later; this spec only requires the data be stored with the c
 - API keys and the Claude Code connection (ADR 0037).
 - **Connections:** every database, with status (connected, schema changed, failing), which beats use it, Test, and a link to its page.
 - **A connection's page:** credentials, schema browser, column meanings with inferred and confirmed states, table kinds, beat access (schemas, tables, hidden columns), example queries, and the schema change history.
-- **Memory:** embedding model (optional), retention for uncited X posts, "import past coverage".
+- **Memory:** embedding model (optional, a LiteLLM provider only), retention for uncited X posts, "import past coverage".
 
 ### Beat settings (new page)
 
@@ -390,9 +390,9 @@ After the description: "Connect your data?" Pick an existing connection or add o
 3. **Schema introspection and fingerprint,** schema browser, beat access (schemas, tables, hidden columns).
 4. **Column meanings:** drafting, flagged ambiguity, editing, table kinds, the dictionary file. Dictionary eval.
 5. **Database in research and checking:** routing, schema linking, SQL writing, judge, the researcher's outline needs answered from the database as evidence the writer uses, query provenance on claims, gate re-check. ClaimDB-style eval. The CSV connector becomes one more connection kind.
-6. **Schema drift handling** in Needs you, and the optional nightly re-check of claims.
+6. **Schema drift handling** in Needs you, and the optional nightly re-check of claims (off by default).
 7. **Claim ledger validity:** valid-from and until, superseded and retracted, kinds; consistency judge respects them.
-8. **Keyword index and Recall service** over stories, notes, outlines, questions and cited evidence, with labels and beat filtering. Recall eval.
+8. **Keyword index and Recall service** over stories, notes, outlines, questions and cited evidence, with labels and beat filtering. Recall eval. Needs evidence trust stored per beat first (#22).
 9. **Optional embeddings** with sqlite-vec and pgvector.
 10. **Recall into the agents:** desk, writer, consistency judge, then the researcher's outline-gap step (RaPID) querying both memory and the database, then assign.
 11. **Change detection and open-question leads** on the desk.
