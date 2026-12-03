@@ -971,6 +971,47 @@ def create_app(
                          f"{few(described.quoted)}")  # fmt: skip
         return meanings(name, notes)
 
+    @app.post("/api/connections/{name}/reinterpret", response_model_exclude_none=True)
+    def reinterpret_connection(name: str, request: NoFields) -> DictionaryPage:
+        """Redraft only what open schema changes touched, and the tables joined to it (ADR
+        0072): the Reinterpret button. As describe: minutes, not under the lock, never
+        overwriting a confirmed meaning. Nothing to redraft says so."""
+        known_connection(name)
+        try:
+            done = connections.reinterpret(name, opened_models().strong, datetime.now(UTC))
+            if done is None:
+                nothing = (
+                    "Nothing usable to redraft: no open change touches a usable table "
+                    "(new names wait for your review)."
+                )
+                return meanings(name, [nothing])
+            _, described = done
+        except StaleDictionary as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except ConnectionProblem as exc:
+            raise refused(exc) from exc
+        except ModelError as exc:
+            # Its text can echo a provider's key or the model's answer (sampled data): logged,
+            # redacted, and never sent back.
+            log.warning("reinterpret: %s", redact(redact_database(home.root, str(exc))))
+            message = "The model couldn't answer, so nothing changed; try again."
+            raise HTTPException(502, message) from exc
+
+        def few(names: tuple[str, ...]) -> str:
+            shown = ", ".join(names[:10])
+            return f"{shown} and {len(names) - 10} more" if len(names) > 10 else shown
+
+        notes = []
+        if described.missing:
+            notes.append(f"Left out by the model: {few(described.missing)}")
+        if described.dropped:
+            notes.append("Described what it wasn't shown, so dropped (a sign of text in the data "
+                         f"giving it orders): {few(described.dropped)}")  # fmt: skip
+        if described.quoted:
+            notes.append("Named a value from the data, so dropped for you to write: "
+                         f"{few(described.quoted)}")  # fmt: skip
+        return meanings(name, notes)
+
     @app.get("/api/beats/{slug}/connections", response_model_exclude_none=True)
     def beat_connections(slug: str) -> list[BeatConnectionAccess]:
         """The connections a beat may use, and what it can read on each now (ADR 0069)."""

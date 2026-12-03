@@ -127,7 +127,10 @@ def run_once(
         elif x is None and pack.sources.x_fixture:
             x = FixtureXSource(pack.root / pack.sources.x_fixture)
         pipeline = _pipeline(pack, home, models, usage, now)
-        lines += check_structures(home, pack.beat.beat, now)  # drift found first (ADR 0072)
+        # Drift found first, and what it touched redrafted on the beat's budget (ADR 0072)
+        strong = BudgetedModel(models.strong, usage, pack.beat.beat,
+                               pack.beat.budget.llm_usd_per_day, now=lambda: now)  # fmt: skip
+        lines += check_structures(home, pack.beat.beat, now, model=strong)
         feeds = None if offline else HttpFeedFetcher()
         search_key = os.environ.get("TAVILY_API_KEY")
         search = None

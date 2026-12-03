@@ -342,3 +342,8 @@ def test_a_schema_change_is_said_kept_for_review_and_marked_reviewed(
                                       capsys)[1]  # fmt: skip
     assert "schema changed" not in run(["connect", "list", *home], capsys)[1]
     assert run(["connect", "check", "hall", *home], capsys)[0] == 0  # nothing new
+    code, out = run(["connect", "describe", "hall", "--changed", *home], capsys)
+    assert code == 1 and "turn on sampling first" in out
+    run(["connect", "sampling", "hall", "on", *home], capsys)
+    code, out = run(["connect", "describe", "hall", "--changed", *home], capsys)
+    assert code == 0 and "nothing usable to redraft" in out  # every change reviewed

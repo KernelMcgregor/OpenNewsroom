@@ -12,11 +12,13 @@ column whose meaning isn't confirmed, a table of a model's output, a structure t
 
 import hashlib
 import json
+import logging
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from newsroom_agents.budget import BudgetReached
 from newsroom_agents.claim_judge import ClaimJudge
 from newsroom_agents.db_check import DatabaseChecker, DbCheck, Found, routes
 from newsroom_agents.models import Model
@@ -37,6 +39,7 @@ from newsroom_connectors.sql.introspect import fingerprint
 from newsroom_connectors.sql.runners import QueryFailed, QueryResult
 from newsroom_core.connections import ConnectionProblem, Connections
 from newsroom_core.home import Home
+from newsroom_core.settings import redact
 from newsroom_memory.queries import QueryLog, QueryRun
 from newsroom_schema.story import QueryAnswer
 
@@ -44,6 +47,8 @@ if TYPE_CHECKING:
     from newsroom_core.pipeline import Pipeline
 
 Params = Sequence[str | int | float | bool | None]
+
+_log = logging.getLogger(__name__)
 
 
 def query_id(connection: str, sql: str, params: Params = ()) -> str:
@@ -291,10 +296,11 @@ class BeatDatabase:
         return best
 
 
-def check_structures(home: Home, beat: str, now: datetime) -> list[str]:
+def check_structures(home: Home, beat: str, now: datetime, model: Model | None = None) -> list[str]:
     """Before a sweep that may check claims (ADR 0072): the structure of every connection the
     beat uses, read again and kept, so a change is found and held for review before any claim
-    rests on it. What changed or failed is said; nothing here stops the sweep."""
+    rests on it; with a `model`, what a change touched is redrafted then (a reinterpretation
+    run). What changed or failed is said; nothing here stops the sweep."""
     connections, said = Connections(home), []
     try:
         names = [access.connection for access in connections.access(beat)]
@@ -316,7 +322,24 @@ def check_structures(home: Home, beat: str, now: datetime) -> list[str]:
             what = "; ".join(report.changes.described())  # said once: the baseline moved
             said.append(f"{name}: its structure changed ({what}): review it on the connection's "
                         "page or with newsroom connect check")  # fmt: skip
+            if model is not None:
+                said.append(_reinterpreted(connections, name, model, now))
     return said
+
+
+def _reinterpreted(connections: Connections, name: str, model: Model, now: datetime) -> str:
+    """A reinterpretation run, said in a line: never the sweep's end (try again with
+    newsroom connect describe NAME --changed)."""
+    try:
+        done = connections.reinterpret(name, model, now)
+    except (ConnectionProblem, BudgetReached) as exc:
+        return f"{name}: its meanings weren't redrafted ({str(exc).splitlines()[0][:200]})"
+    except Exception as exc:  # a model's error can echo sampled data: only its kind is said
+        _log.warning("%s: reinterpretation: %s", name, redact(str(exc)))
+        return f"{name}: its meanings weren't redrafted ({type(exc).__name__})"
+    if done is None:
+        return f"{name}: nothing usable to redraft: new names wait for your review"
+    return f"{name}: meanings redrafted for what changed: review them on its page"
 
 
 def wire_database(pipeline: "Pipeline", home: Home, beat: str, model: Model) -> None:

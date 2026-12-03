@@ -151,3 +151,72 @@ def test_review_tells_a_postgres_table_from_a_column() -> None:
               "columns": [total]}  # fmt: skip
     d = Dictionary.model_validate({"connection": "pg", "version": 0, "tables": [orders]})
     assert to_review(d) == ["public.orders", "public.orders.total"]
+
+
+def test_an_example_reading_what_was_removed_is_flagged_never_deleted() -> None:
+    """Schema drift (ADR 0072): an example on a gone table or column stops being used."""
+    from newsroom_connectors.dictionary import flag_examples
+    from newsroom_connectors.sql.introspect import SchemaChanges
+    from newsroom_schema.dictionary import Dictionary, Example
+
+    def ex(claim: str, tables: list[str], reads: list[str], flag: str | None = None) -> Example:
+        return Example(claim=claim, sql="SELECT 1", tables=tables, reads=reads, flag=flag)
+
+    kept = Dictionary(connection="hall", version=1, tables=[], examples=[
+        ex("result", ["votes"], ["votes.title", "votes.Result"]),
+        ex("member", ["members"], ["members.name"]),
+        ex("gone table", ["wards"], ["wards.name"]),
+        ex("already", ["votes"], ["votes.result"], flag="an earlier reason"),
+    ])  # fmt: skip
+    changes = SchemaChanges(removed_columns=["votes.result"], removed_tables=["wards"])
+    flagged = {e.claim: e.flag for e in flag_examples(kept, changes, fold=True).examples or []}
+    assert flagged["result"] == "it reads votes.Result, which was removed"  # any case on SQLite
+    assert flagged["member"] is None
+    assert flagged["gone table"] == "it reads wards, wards.name, which was removed"
+    assert flagged["already"] == "an earlier reason"
+    assert flag_examples(kept, SchemaChanges(added_columns=["votes.x"])).examples == kept.examples
+
+
+def test_a_redraft_of_a_meaning_a_schema_change_set_back_is_only_suggested() -> None:
+    """ADR 0072: the owner's words survive a reinterpretation run."""
+    from newsroom_connectors.dictionary import (
+        DROPPED_BACK,
+        accept,
+        after_change,
+        edit,
+        empty,
+        merge_draft,
+    )
+    from newsroom_connectors.sql.introspect import SchemaChanges
+
+    mine = edit(empty("hall"), "votes", "held_on", meaning="the day the council voted")
+    set_back = after_change(mine, SchemaChanges(retyped_columns=["votes.held_on"]))
+    draft = Dictionary(connection="hall", version=0, tables=[TableMeaning(
+        name="votes", state="inferred", columns=[ColumnMeaning(
+            name="held_on", meaning="the vote's day, as text", state="inferred")])])  # fmt: skip
+    merged = merge_draft(set_back, draft)
+    held = merged.tables[0].columns[0]
+    assert (held.meaning, held.flag) == ("the day the council voted", DROPPED_BACK)
+    assert held.suggested is not None and held.suggested.meaning == "the vote's day, as text"
+    taken = accept(merged, "votes", "held_on").tables[0].columns[0]
+    assert (taken.meaning, taken.state, taken.flag) == ("the vote's day, as text", "confirmed",
+                                                        None)  # fmt: skip
+
+
+def test_a_confirmed_meaning_with_a_flag_of_its_own_is_still_kept_when_set_back() -> None:
+    from newsroom_connectors.dictionary import DROPPED_BACK, after_change, merge_draft
+    from newsroom_connectors.sql.introspect import SchemaChanges
+
+    mine = Dictionary(connection="hall", version=1, tables=[TableMeaning(
+        name="votes", state="inferred", columns=[ColumnMeaning(
+            name="held_on", meaning="the day the council voted", state="confirmed",
+            flag="the owner's own note")])])  # fmt: skip
+    set_back = after_change(mine, SchemaChanges(retyped_columns=["votes.held_on"]))
+    held = set_back.tables[0].columns[0]
+    assert held.flag == f"{DROPPED_BACK}; the owner's own note"
+    draft = Dictionary(connection="hall", version=0, tables=[TableMeaning(
+        name="votes", state="inferred", columns=[ColumnMeaning(
+            name="held_on", meaning="a text date", state="inferred")])])  # fmt: skip
+    kept = merge_draft(set_back, draft).tables[0].columns[0]
+    assert kept.meaning == "the day the council voted"
+    assert kept.suggested is not None and kept.suggested.meaning == "a text date"

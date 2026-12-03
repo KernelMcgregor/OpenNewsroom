@@ -51,6 +51,8 @@ from newsroom_core.settings import (
     apply_settings,
     current,
     hint,
+    redact,
+    redact_database,
     save_settings,
 )
 from newsroom_core.storyfile import StoryFileError, render_story
@@ -355,6 +357,11 @@ def main(argv: list[str] | None = None) -> int:
         "and samples (inferred; your confirmed meanings are never overwritten, only suggested)",
     )
     described.add_argument("name")
+    described.add_argument(
+        "--changed",
+        action="store_true",
+        help="only what open schema changes touched, and the tables joined to it (ADR 0072)",
+    )
     meaning = connect_commands.add_parser(
         "meaning", help="say what a table or column means: confirmed, as yours"
     )
@@ -569,12 +576,29 @@ def run_connect(args: argparse.Namespace) -> int:
             if args.name not in connections.names():
                 print(f"no connection {args.name!r}", file=sys.stderr)
                 return 3
+            if args.changed and not connections.policy(args.name).sampling:
+                print(f"{args.name}: turn on sampling first: meanings are drafted from what it "
+                      "holds", file=sys.stderr)  # fmt: skip
+                return 1
+            if args.changed and not connections.reinterpret_scope(args.name):
+                print(f"{args.name}: nothing usable to redraft: no open change touches a usable "
+                      "table (new names wait for your review)")  # fmt: skip
+                return 0
             try:
                 strong = open_models().strong
-                dictionary, described = connections.draft_meanings(args.name, strong,
-                                                                   datetime.now(UTC))  # fmt: skip
-            except ModelError as exc:
-                print(f"{args.name}: {exc}", file=sys.stderr)
+                if args.changed:
+                    done = connections.reinterpret(args.name, strong, datetime.now(UTC))
+                    if done is None:  # what changed was hidden since: nothing left to redraft
+                        print(f"{args.name}: nothing usable to redraft")
+                        return 0
+                    dictionary, described = done
+                else:
+                    dictionary, described = connections.draft_meanings(
+                        args.name, strong, datetime.now(UTC)
+                    )
+            except ModelError as exc:  # its text can echo a key or sampled data
+                print(f"{args.name}: {redact(redact_database(home.root, str(exc)))}",
+                      file=sys.stderr)  # fmt: skip
                 return 1
             _print_dictionary(dictionary)
             if described.missing:

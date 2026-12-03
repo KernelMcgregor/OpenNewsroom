@@ -153,8 +153,9 @@ def dismiss(
 
 
 def merge_draft(dictionary: Dictionary, draft: Dictionary, fold: bool = False) -> Dictionary:
-    """A draft's meanings, inferred. An inferred one is replaced, flag and all; a confirmed one
-    is kept, and a different draft of it becomes its suggestion: never overwritten."""
+    """A draft's meanings, inferred. An inferred one is replaced, flag and all; a confirmed one,
+    or one a schema change set back from confirmed, is kept, and a different draft of it
+    becomes its suggestion: never overwritten."""
     changed = dictionary.model_copy(deep=True)
     for drafted in draft.tables:
         table = _entry(changed, drafted.name, None, fold)
@@ -172,7 +173,9 @@ def _merge(
     fields: tuple[str, ...],
 ) -> None:
     new = {f: getattr(drafted, f) for f in fields}
-    if entry.state == "confirmed":
+    # The owner's words, set back by a schema change, are theirs still: a redraft waits beside
+    # them as a suggestion (the before and after, ADR 0072), never in their place
+    if entry.state == "confirmed" or (entry.flag or "").startswith(DROPPED_BACK):
         # Only what the draft says counts: a field it left empty keeps the owner's value, so
         # accepting the suggestion never wipes it.
         proposed = {f: new[f] if new[f] is not None else getattr(entry, f) for f in fields}
@@ -209,10 +212,38 @@ def after_change(dictionary: Dictionary, changes: SchemaChanges, fold: bool = Fa
     return changed
 
 
+def flag_examples(dictionary: Dictionary, changes: SchemaChanges, fold: bool = False) -> Dictionary:
+    """A schema change: an example that reads a table or column now gone is flagged (ADR
+    0072), so it's never given to write-sql; it stays for the owner to fix or remove. An
+    example flagged already keeps its first reason."""
+    if not dictionary.examples:
+        return dictionary
+    changed = dictionary.model_copy(deep=True)
+
+    def key(name: str) -> str:
+        return name.lower() if fold else name
+
+    gone_tables = {key(t) for t in changes.removed_tables}
+    gone_columns = {key(c) for c in changes.removed_columns}
+    for example in changed.examples or []:
+        if example.flag:
+            continue
+        gone = [t for t in example.tables if key(t) in gone_tables]
+        gone += [r for r in example.reads if key(r) in gone_columns
+                 or key(r.rpartition(".")[0]) in gone_tables]  # fmt: skip
+        if gone:
+            example.flag = f"it reads {', '.join(sorted(set(gone)))}, which was removed"
+    return changed
+
+
+DROPPED_BACK = "the schema changed: check this still holds"
+
+
 def _drop_back(entry: TableMeaning | ColumnMeaning) -> None:
     if entry.state == "confirmed":
         entry.state = "inferred"
-        entry.flag = entry.flag or "the schema changed: check this still holds"
+        # First in the flag, whatever was there: it's what keeps the owner's words (ADR 0072)
+        entry.flag = f"{DROPPED_BACK}; {entry.flag}"[:300] if entry.flag else DROPPED_BACK
 
 
 def to_review(dictionary: Dictionary) -> list[str]:
