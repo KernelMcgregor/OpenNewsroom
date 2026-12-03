@@ -66,7 +66,7 @@
       "additionalProperties": false,
       "required": ["summary", "story", "body", "sources", "events", "research", "data"],
       "properties": {
-        "data": {"type": "array", "items": {"$ref": "#/$defs/DataStep"}, "description": "Showing the work (ADR 0071): each claim checked against the beat's databases and each outline need asked of them, in order, with what ran and the newest rows logged for its answer"},
+        "data": {"type": "array", "items": {"$ref": "#/$defs/DataStep"}, "description": "Showing the work (ADR 0071): each claim checked against the beat's databases, each outline need asked of them, and the verifier's own reading of each answer a claim cites, in order, with what ran, the rows logged for its answer and what each verdict rests on"},
         "research": {"anyOf": [{"$ref": "#/$defs/Research"}, {"type": "null"}], "description": "What the story's research found and the outline it was written from (ADRs 0041, 0042); null for a story written before they were kept"},
         "summary": {"$ref": "#/$defs/StorySummary"},
         "story": {"type": "object", "description": "The story file's frontmatter, as story.schema.json defines it"},
@@ -78,16 +78,19 @@
     "DataStep": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["kind", "text", "label", "at", "sql", "tries", "why", "answer"],
+      "required": ["kind", "text", "label", "at", "sql", "tries", "why", "answer", "span", "rests_on", "read_rows"],
       "properties": {
-        "kind": {"enum": ["checked", "researched"]},
+        "kind": {"enum": ["checked", "researched", "verified"], "description": "verified: the verifier's claim judge reading an answer the claim cites, as the story was last verified"},
         "text": {"type": "string", "description": "The claim checked, or the need asked: model output, show as plain text only"},
         "label": {"enum": ["supported", "contradicted", "not_enough_info", "not_checked", "found", "open", "unasked"]},
         "at": {"type": "string"},
         "sql": {"type": ["string", "null"], "description": "What ran, or was last tried"},
         "tries": {"type": "array", "items": {"type": "string"}, "description": "Each failed try's error"},
         "why": {"type": "string", "description": "Why a claim wasn't checked"},
-        "answer": {"anyOf": [{"$ref": "#/$defs/DataAnswer"}, {"type": "null"}]}
+        "answer": {"anyOf": [{"$ref": "#/$defs/DataAnswer"}, {"type": "null"}]},
+        "span": {"type": "string", "description": "The claim judge's reasoning: the exact span its verdict quotes from the answer; empty when it rests on nothing. The owner's data: show as plain text"},
+        "rests_on": {"type": "array", "items": {"type": "integer", "minimum": 1}, "description": "The answer's rows (counted from 1) the span covers, given only when the rows shown are the ones the verdict read"},
+        "read_rows": {"type": "boolean", "description": "The answer's rows shown are the ones this step read (a step recorded before the rows it read were kept shows the story's)"}
       }
     },
     "DataAnswer": {

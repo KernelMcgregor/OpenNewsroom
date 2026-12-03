@@ -1,11 +1,13 @@
 """Showing the work (docs/memory.md, Showing the work; ADR 0071): what a story asked of the
 beat's databases, read from its events and the query log, for the desk and `queue show`.
 
-Each step is one claim checked or one outline need asked: what it was, what came of it (the
-label), the SQL that ran and every try that failed, and, when an answer held rows, the newest
-rows logged for it, each value labelled by the column it comes from, with which rows the answer
-covers. Plain reads of what was kept: showing the work never queries the owner's database. The
-rows are the owner's own data, for the owner's desk; a story file never holds them.
+Each step is one claim checked, one outline need asked, or the verifier's own reading of an
+answer a claim cites: what it was, what came of it (the label), the SQL that ran and every try
+that failed, and, when an answer held rows, the newest rows logged for it, each value labelled
+by the column it comes from, with which rows the answer covers. A verdict shows the span the
+claim judge quoted and the rows it covers, marked only on the rows it read. Plain reads of what
+was kept: showing the work never queries the owner's database. The rows are the owner's own
+data, for the owner's desk; a story file never holds them.
 """
 
 from collections.abc import Iterable, Mapping
@@ -22,10 +24,11 @@ from newsroom_memory.queries import QueryLog
 
 MAX_SHOWN = 20  # rows shown per answer; the rest are counted
 
-Kind = Literal["checked", "researched"]
+Kind = Literal["checked", "researched", "verified"]
 Label = Literal["supported", "contradicted", "not_enough_info", "not_checked", "found", "open",
                 "unasked"]  # fmt: skip
 _CHECKED: frozenset[str] = frozenset({"supported", "contradicted", "not_enough_info"})
+_JUDGED: dict[str, Label] = {"supports": "supported", "contradicts": "contradicted"}
 
 
 @dataclass(frozen=True)
@@ -47,6 +50,7 @@ class Shown:
     # when a logged run holds them; otherwise the newest logged
     as_checked: bool = False
     changed_since: bool = False  # a later run logged different rows
+    rows_hash: str = ""  # of the rows shown
 
 
 @dataclass(frozen=True)
@@ -59,23 +63,38 @@ class Step:
     tries: tuple[str, ...] = ()  # each failed try's error
     why: str = ""  # why a claim wasn't checked
     answer: Shown | None = None
+    span: str = ""  # what the claim judge's verdict quotes from the answer
+    rests_on: tuple[int, ...] = ()  # the answer's rows that span covers, counted from 1
+    read_rows: bool = False  # the rows shown are the ones this step read
 
 
 def data_work(
     home: Home, history: Iterable[Event], checked: Mapping[str, str] | None = None
 ) -> list[Step]:
     """A story's database steps, in the order they happened. `checked`: each answer the story
-    keeps, with the rows hash it was last checked against, so those rows are the ones shown."""
+    keeps, with the rows hash it was last checked against, so those rows are the ones shown;
+    a step that kept the rows hash it read shows those rows instead."""
     hashes = checked or {}
-    log, connections, shown = QueryLog(home.engine), Connections(home), {}
+    log, connections = QueryLog(home.engine), Connections(home)
+    shown: dict[tuple[str, str | None], Shown | None] = {}
     steps = []
 
-    def answer(ref: Any) -> Shown | None:
+    def answer(ref: Any, read: Any = None) -> Shown | None:
+        """The answer's rows: those `read` (a rows hash) when given, else the story's."""
         if not isinstance(ref, str):
             return None
-        if ref not in shown:
-            shown[ref] = _shown(log, connections, ref, hashes.get(ref))
-        return shown[ref]
+        pin = read if isinstance(read, str) and read else hashes.get(ref)
+        if (ref, pin) not in shown:
+            shown[ref, pin] = _shown(log, connections, ref, pin)
+        return shown[ref, pin]
+
+    def judged(note: Mapping[str, Any], ref: Any) -> dict[str, Any]:
+        """The span a verdict rests on, and its rows when the rows shown are those it read."""
+        got = answer(ref, note.get("rows_hash"))
+        read = note.get("rows_hash")
+        same = got is not None and isinstance(read, str) and bool(read) and got.rows_hash == read
+        return {"answer": got, "span": str(note.get("span") or ""), "read_rows": same,
+                "rests_on": _rows(note.get("rests_on")) if same else ()}  # fmt: skip
 
     for event in history:  # an odd row is left out, never the page (as the research panel)
         note = event.note if isinstance(event.note, dict) else {}
@@ -84,10 +103,17 @@ def data_work(
             if label in _CHECKED:
                 steps.append(Step("checked", str(note.get("claim", "")), label, event.at,
                                   _sql(note.get("sql")), _texts(note.get("tries")),
-                                  answer=answer(note.get("answer"))))  # fmt: skip
+                                  **judged(note, note.get("answer"))))  # fmt: skip
         elif event.status == "not_checked_against_data":
             steps.append(Step("checked", str(note.get("claim", "")), "not_checked", event.at,
                               why=str(note.get("reason", ""))))  # fmt: skip
+        elif event.status == "judged_against_data":
+            for read in _list(note.get("claims")):
+                if (isinstance(read, dict) and read.get("label") in _JUDGED
+                        and isinstance(read.get("answer"), str)):  # fmt: skip
+                    steps.append(Step("verified", str(read.get("claim", "")),
+                                      _JUDGED[read["label"]], event.at,
+                                      **judged(read, read["answer"])))  # fmt: skip
         elif event.status == "research_gaps":
             for found in _list(note.get("found")):
                 if isinstance(found, dict):
@@ -121,11 +147,16 @@ def _shown(log: QueryLog, connections: Connections, ref: str, checked: str | Non
     more = max(0, len(rows) - MAX_SHOWN)
     return Shown(ref, last.connection, last.sql, first.ran, last.ran, len(runs), columns,
                  rows[:MAX_SHOWN], more, last.truncated, scope, as_checked=bool(pinned),
-                 changed_since=newest.rows_hash != last.rows_hash)  # fmt: skip
+                 changed_since=newest.rows_hash != last.rows_hash,
+                 rows_hash=last.rows_hash)  # fmt: skip
 
 
 def _list(value: Any) -> list[Any]:
     return value if isinstance(value, list) else []
+
+
+def _rows(value: Any) -> tuple[int, ...]:
+    return tuple(v for v in value if type(v) is int and v > 0) if isinstance(value, list) else ()
 
 
 def _sql(value: Any) -> str | None:

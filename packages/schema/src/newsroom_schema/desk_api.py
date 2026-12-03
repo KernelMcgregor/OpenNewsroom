@@ -81,6 +81,10 @@ class Event(BaseModel):
     note: dict[str, Any]
 
 
+class RestsOnItem(RootModel[int]):
+    root: Annotated[int, Field(ge=1)]
+
+
 class DataAnswer(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
@@ -1171,7 +1175,10 @@ class DataStep(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    kind: Literal["checked", "researched"]
+    kind: Literal["checked", "researched", "verified"]
+    """
+    verified: the verifier's claim judge reading an answer the claim cites, as the story was last verified
+    """
     text: str
     """
     The claim checked, or the need asked: model output, show as plain text only
@@ -1193,6 +1200,18 @@ class DataStep(BaseModel):
     Why a claim wasn't checked
     """
     answer: DataAnswer | None
+    span: str
+    """
+    The claim judge's reasoning: the exact span its verdict quotes from the answer; empty when it rests on nothing. The owner's data: show as plain text
+    """
+    rests_on: list[RestsOnItem]
+    """
+    The answer's rows (counted from 1) the span covers, given only when the rows shown are the ones the verdict read
+    """
+    read_rows: bool
+    """
+    The answer's rows shown are the ones this step read (a step recorded before the rows it read were kept shows the story's)
+    """
 
 
 class NotedSource(BaseModel):
@@ -1314,7 +1333,7 @@ class StoryDetail(BaseModel):
     )
     data: list[DataStep]
     """
-    Showing the work (ADR 0071): each claim checked against the beat's databases and each outline need asked of them, in order, with what ran and the newest rows logged for its answer
+    Showing the work (ADR 0071): each claim checked against the beat's databases, each outline need asked of them, and the verifier's own reading of each answer a claim cites, in order, with what ran, the rows logged for its answer and what each verdict rests on
     """
     research: Research | None
     """

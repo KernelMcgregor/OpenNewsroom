@@ -581,6 +581,7 @@ class Pipeline:
             saved = True
             self._keep_research(story_id, now, notes, outline, corroborated, corroboration_tried,
                                 plan)  # fmt: skip
+            self._judged_against_data(story_id, now, verification)
             log(story_id, "queued", now, outcome=verification.outcome, blocked=blocked,
                 problems=list(verification.problems),
                 human_reasons=list(verification.human_reasons))  # fmt: skip
@@ -962,9 +963,14 @@ class Pipeline:
                 checked[claim.text] = result
                 if result is not None:
                     ref = result.answer.id if result.answer else None
+                    # The judge's span and the rows it covers: the owner's data, kept in the
+                    # newsroom's own events for the desk, never in the story
+                    hashed = result.answer.rows_hash if result.answer else None
                     self.events.record(story_id, "checked_against_data", now,
                                        claim=claim.text, label=result.label, sql=result.sql,
-                                       tries=list(result.tries), answer=ref)  # fmt: skip
+                                       tries=list(result.tries), answer=ref, span=result.span,
+                                       rests_on=list(result.rests_on),
+                                       rows_hash=hashed)  # fmt: skip
             result = checked[claim.text]
             if (
                 result is not None
@@ -982,6 +988,18 @@ class Pipeline:
         return replace(draft, claims=tuple(claims)), replace(
             brief, answers=tuple(answers.values()), read=tuple(read.values())
         )
+
+    def _judged_against_data(
+        self, story_id: str, now: datetime, verification: Verification
+    ) -> None:
+        """What the verifier's claim judge read in each database answer the story's claims
+        cite, as last verified: the span each verdict quotes and the rows it covers (ADR
+        0071). Kept in the newsroom's own events for the desk, never in the story."""
+        judged = [{"claim": c.text, "answer": a.ref, "label": a.label, "span": a.span,
+                   "rests_on": list(a.rows), "rows_hash": a.rows_hash}
+                  for c in verification.claims for a in c.answer_spans]  # fmt: skip
+        if judged:
+            self.events.record(story_id, "judged_against_data", now, claims=judged)
 
     def _answers(self, brief: Brief, now: datetime) -> dict[str, Answer]:
         """The brief's database answers read again now; with no way to read them, every one is

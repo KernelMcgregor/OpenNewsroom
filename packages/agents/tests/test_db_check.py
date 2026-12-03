@@ -145,3 +145,52 @@ def test_a_question_the_database_cant_answer_answers_nothing() -> None:
     check, _ = checker([sql("SELECT title FROM votes")])
     empty = check.find("Which votes failed?", TABLES, "sqlite", lambda q: Ran(Ref(), ("t",), ()))
     assert empty.answer is None and empty.why == "the answer was empty"
+
+
+def test_a_verdict_keeps_the_span_it_rests_on_and_its_rows() -> None:
+    """Showing the work (ADR 0071): the judge's span, and which rows it quotes."""
+
+    span = "title: Transit budget; result: passed; held_on: 2026-11-18"
+
+    def quote_second(task: ModelTask) -> dict[str, Any]:
+        [block] = [d for d in task.data if d.id != "claim" and not d.id.endswith(".about")]
+        return {"labels": [{"id": block.id, "label": "supports", "span": span}]}
+
+    model = ScriptedModel({"db.write_sql": [sql("SELECT title, result FROM votes")],
+                           "judge.claim": quote_second})  # fmt: skip
+    check = DatabaseChecker(model, load_prompt("write-sql"),
+                            ClaimJudge(model, load_prompt("judge-claims")))  # fmt: skip
+    rows = (("Library", "failed", "2026-11-04"), ("Transit budget", "passed", "2026-11-18"))
+    ran = Ran(Ref(), ("title", "result", "held_on"), rows)
+    got = check.check(CLAIM, TABLES, "sqlite", lambda q: ran)
+    assert got.label == "supported" and got.rests_on == (2,)
+    assert got.span == span
+    contra, _ = checker([sql("SELECT title, result FROM votes")], judge_label="contradicts")
+    one = contra.check(
+        CLAIM,
+        TABLES,
+        "sqlite",
+        lambda q: Ran(Ref(), ("title", "result"), (("Transit budget", "failed"),)),
+    )
+    assert one.label == "contradicted" and one.rests_on == (1,) and "failed" in one.span
+
+
+def test_a_span_the_judge_cant_show_keeps_nothing() -> None:
+    """A span the answer doesn't hold, or a silent judge: no reasoning and no rows kept, so
+    the desk never marks a row the verdict didn't rest on."""
+
+    def made_up(task: ModelTask) -> dict[str, Any]:
+        [block] = [d for d in task.data if d.id != "claim" and not d.id.endswith(".about")]
+        return {"labels": [{"id": block.id, "label": "supports",
+                            "span": "result: passed unanimously"}]}  # fmt: skip
+
+    model = ScriptedModel({"db.write_sql": [sql("SELECT title, result FROM votes")],
+                           "judge.claim": made_up})  # fmt: skip
+    check = DatabaseChecker(model, load_prompt("write-sql"),
+                            ClaimJudge(model, load_prompt("judge-claims")))  # fmt: skip
+    rows = (("Transit budget", "passed"),)
+    got = check.check(CLAIM, TABLES, "sqlite", lambda q: Ran(Ref(), ("title", "result"), rows))
+    assert (got.label, got.span, got.rests_on) == ("not_enough_info", "", ())
+    silent, _ = checker([sql("SELECT title FROM votes")], judge_label="silent")
+    got = silent.check(CLAIM, TABLES, "sqlite", lambda q: Ran(Ref(), ("title",), (("T",),)))
+    assert (got.span, got.rests_on) == ("", ())

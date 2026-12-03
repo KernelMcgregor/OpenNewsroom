@@ -114,3 +114,43 @@ def test_an_answer_with_no_logged_run_shows_the_step_alone(home: Home) -> None:
                                  label="supported", sql="S", tries=[], answer=gone)  # fmt: skip
     [step] = data_work(home, EventLog(home.engine).history("st_z"))
     assert step.answer is None and step.sql == "S"
+
+
+def test_a_step_shows_what_its_verdict_rests_on_and_the_gates_own_reading(home: Home) -> None:
+    """The judge's span, and its rows marked only when the rows shown are the ones it read."""
+    from newsroom_memory.queries import QueryLog, QueryRun
+
+    ref, log = "q_2222222222222222", QueryLog(home.engine)
+    for n, (hash_, rows) in enumerate([("h1", (("Transit", "passed"),)),
+                                       ("h2", (("Transit", "failed"),))]):  # fmt: skip
+        log.add(QueryRun(ref, "city-hall", "hall", "SELECT v.title, v.result FROM votes v", (),
+                         NOW.replace(hour=12 + n), hash_, "f", ("title", "result"), rows, False,
+                         ()))  # fmt: skip
+    events = EventLog(home.engine)
+    events.record("st_s", "checked_against_data", NOW, claim="It passed", label="supported",
+                  sql="S", tries=[], answer=ref, span="result: passed", rests_on=[1],
+                  rows_hash="h1")  # fmt: skip
+    events.record("st_s", "judged_against_data", NOW, claims=[
+        {"claim": "It passed", "answer": ref, "label": "contradicts", "span": "result: failed",
+         "rests_on": [1], "rows_hash": "h2"},
+        {"claim": "Odd", "answer": 7}, "not a claim"])  # fmt: skip
+    checked, verified = data_work(home, events.history("st_s"), {ref: "h1"})
+    assert (checked.span, checked.rests_on, checked.read_rows) == ("result: passed", (1,), True)
+    assert checked.answer is not None and checked.answer.rows == (("Transit", "passed"),)
+    # The gate read the newer rows; the step shows the rows it read, and marks them
+    assert (verified.kind, verified.text, verified.label) == ("verified", "It passed",
+                                                              "contradicted")  # fmt: skip
+    assert verified.span == "result: failed" and verified.rests_on == (1,)
+    assert verified.answer is not None and verified.answer.rows == (("Transit", "failed"),)
+    # Intended: a check shows the rows it read, even once the story was checked against newer
+    # ones, so its span and marks always match what it judged
+    [own] = data_work(home, events.history("st_s")[:1], {ref: "h2"})
+    assert own.answer is not None and own.answer.rows == (("Transit", "passed"),)
+    assert own.read_rows and own.rests_on == (1,)
+    # Rows no logged run holds: the newest are shown, never marked; the span stays
+    events.record("st_t", "checked_against_data", NOW, claim="It passed", label="supported",
+                  sql="S", tries=[], answer=ref, span="result: passed", rests_on=[1],
+                  rows_hash="h9")  # fmt: skip
+    [stale] = data_work(home, events.history("st_t"), {ref: "h9"})
+    assert stale.span == "result: passed" and stale.rests_on == () and not stale.read_rows
+    assert stale.answer is not None and stale.answer.rows == (("Transit", "failed"),)

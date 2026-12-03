@@ -146,7 +146,7 @@ note: {
 }
 export interface StoryDetail {
 /**
- * Showing the work (ADR 0071): each claim checked against the beat's databases and each outline need asked of them, in order, with what ran and the newest rows logged for its answer
+ * Showing the work (ADR 0071): each claim checked against the beat's databases, each outline need asked of them, and the verifier's own reading of each answer a claim cites, in order, with what ran, the rows logged for its answer and what each verdict rests on
  */
 data: DataStep[]
 /**
@@ -168,7 +168,10 @@ sources: Source[]
 events: Event[]
 }
 export interface DataStep {
-kind: ("checked" | "researched")
+/**
+ * verified: the verifier's claim judge reading an answer the claim cites, as the story was last verified
+ */
+kind: ("checked" | "researched" | "verified")
 /**
  * The claim checked, or the need asked: model output, show as plain text only
  */
@@ -188,6 +191,18 @@ tries: string[]
  */
 why: string
 answer: (DataAnswer | null)
+/**
+ * The claim judge's reasoning: the exact span its verdict quotes from the answer; empty when it rests on nothing. The owner's data: show as plain text
+ */
+span: string
+/**
+ * The answer's rows (counted from 1) the span covers, given only when the rows shown are the ones the verdict read
+ */
+rests_on: number[]
+/**
+ * The answer's rows shown are the ones this step read (a step recorded before the rows it read were kept shows the story's)
+ */
+read_rows: boolean
 }
 export interface DataAnswer {
 /**

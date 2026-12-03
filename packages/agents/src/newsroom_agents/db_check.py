@@ -20,10 +20,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
-from newsroom_agents.claim_judge import ClaimJudge, Passage
+from newsroom_agents.claim_judge import ClaimJudge, Passage, span_rows
 from newsroom_agents.models import Model, ModelError, ModelTask, ModelUnavailable, Untrusted
 from newsroom_agents.prompts import Prompt
-from newsroom_agents.verifier import Answer, answer_passage
+from newsroom_agents.verifier import Answer, answer_passage, answer_rows
+from newsroom_connectors.facts import Record
 from newsroom_connectors.sql.checker import UnsafeQuery
 from newsroom_connectors.sql.runners import QueryFailed
 
@@ -70,6 +71,11 @@ class DbCheck:
     tries: tuple[str, ...] = ()  # each failed query's error
     written: tuple[str, ...] = ()  # every query the model wrote, run or refused
     shown: str = ""  # the answer as the judge read it (brackets in its header flattened)
+    # The judge's reasoning: the exact span its verdict quotes from the answer, and the rows
+    # (counted from 1) that span covers. Empty for not enough info. The owner's data: kept in
+    # the newsroom's own records for the desk, never in a story file (ADR 0071).
+    span: str = ""
+    rests_on: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -101,10 +107,8 @@ _TASKS = {
 }
 
 
-def _passage(asked: Asked) -> Passage:
-    return answer_passage(
-        Answer(asked.answer.id, asked.columns, asked.rows, scope=asked.scope).record()
-    )
+def _record(asked: Asked) -> Record:
+    return Answer(asked.answer.id, asked.columns, asked.rows, scope=asked.scope).record()
 
 
 def _shown(passage: Passage) -> str:
@@ -141,9 +145,12 @@ class DatabaseChecker:
         if ran.asked is None or not ran.asked.rows:
             return DbCheck("not_enough_info", ran.sql, ran.asked.answer if ran.asked else None,
                            ran.why, ran.tries, ran.written)  # fmt: skip
-        passage = _passage(ran.asked)
-        return DbCheck(self._judged(claim, passage), ran.sql, ran.asked.answer, tries=ran.tries,
-                       written=ran.written, shown=_shown(passage))  # fmt: skip
+        record = _record(ran.asked)
+        passage = answer_passage(record)
+        label, span = self._judged(claim, passage)
+        return DbCheck(label, ran.sql, ran.asked.answer, tries=ran.tries, written=ran.written,
+                       shown=_shown(passage), span=span,
+                       rests_on=span_rows(answer_rows(record), span))  # fmt: skip
 
     def find(self, question: str, tables: str, dialect: str, ask: Callable[[str], Asked]) -> Found:
         """What the database holds on a question a story's outline needs answered (docs/memory.md
@@ -154,7 +161,7 @@ class DatabaseChecker:
         if ran.asked is None or not ran.asked.rows:
             why = ran.why if ran.asked is None else "the answer was empty"
             return Found(question, ran.sql, why=why, tries=ran.tries, written=ran.written)
-        shown = _shown(_passage(ran.asked))
+        shown = _shown(answer_passage(_record(ran.asked)))
         return Found(question, ran.sql, ran.asked.answer, shown, tries=ran.tries,
                      written=ran.written)  # fmt: skip
 
@@ -203,20 +210,21 @@ class DatabaseChecker:
                 break
         return _Ran(None, sql, "no query it wrote could run", tuple(tries), tuple(written))
 
-    def _judged(self, claim: str, passage: Passage) -> Label:
+    def _judged(self, claim: str, passage: Passage) -> tuple[Label, str]:
+        """The label, and the span it rests on ("" for not enough info)."""
         ref = passage.id
         try:
             judgement = self._judge.judge(claim, [passage])
         except ModelUnavailable:
             raise
         except ModelError:
-            return "not_enough_info"  # a doubt is never read in the claim's favour
-        labels = {lab.label for lab in judgement.labels if lab.id == ref}
-        if "contradicts" in labels:
-            return "contradicted"
-        if "supports" in labels and not judgement.unproven:
-            return "supported"
-        return "not_enough_info"
+            return "not_enough_info", ""  # a doubt is never read in the claim's favour
+        spans = {lab.label: lab.span for lab in judgement.labels if lab.id == ref}
+        if "contradicts" in spans:
+            return "contradicted", spans["contradicts"]
+        if "supports" in spans and not judgement.unproven:
+            return "supported", spans["supports"]
+        return "not_enough_info", ""
 
 
 _SCHEMA: dict[str, Any] = {

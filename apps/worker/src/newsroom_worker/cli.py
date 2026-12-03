@@ -1072,15 +1072,18 @@ _LABELS = {"supported": "supported", "contradicted": "contradicted",
 
 
 def _render_data(steps: list[Step]) -> str:
-    """Showing the work (ADR 0071): each claim checked against the beat's databases and each
-    outline need asked of them, with what ran and the newest rows logged, for `queue show`.
+    """Showing the work (ADR 0071): each claim checked against the beat's databases, each
+    outline need asked of them and the verifier's own reading of each answer a claim cites,
+    with what ran, the rows logged and what each verdict rests on, for `queue show`.
     The claims and needs are model output, the rows the owner's data: printed as plain text."""
     lines = ["database:"]
     for step in steps:
-        what = "checked" if step.kind == "checked" else "asked"
+        what = {"checked": "checked", "verified": "verified"}.get(step.kind, "asked")
         lines.append(f"  {what}: {step.text}")
         lines.append(f"    {_LABELS.get(step.label, step.label)}"
                      + (f" ({step.why})" if step.why else ""))  # fmt: skip
+        if step.span:
+            lines.append(f'    rests on: "{" ".join(step.span.split())}"')
         lines += [f"    failed try: {t}" for t in step.tries]
         if step.sql and step.answer is None:
             lines.append(f"    sql: {' '.join(step.sql.split())}")
@@ -1091,12 +1094,19 @@ def _render_data(steps: list[Step]) -> str:
         if shown.scope:
             lines.append(f"    covers {shown.scope}")
         runs = f"{shown.runs} run{'s' if shown.runs != 1 else ''} logged"
-        which = "rows the story was checked against" if shown.as_checked else "newest rows"
+        which = (
+            "rows it read"
+            if step.read_rows
+            else "rows the story was checked against"
+            if shown.as_checked
+            else "newest rows"
+        )
         since = "; changed since" if shown.changed_since else ""
         lines.append(f"    {runs}; {which}, {shown.last_ran:%Y-%m-%d %H:%M}{since}")
-        for row in shown.rows:
-            lines.append("      " + "; ".join(f"{c}: {v}" for c, v in zip(shown.columns, row,
-                                                                       strict=False)))  # fmt: skip
+        for n, row in enumerate(shown.rows, 1):  # ">" marks a row the verdict rests on
+            mark = "    > " if n in step.rests_on else "      "
+            lines.append(mark + "; ".join(f"{c}: {v}" for c, v in zip(shown.columns, row,
+                                                                     strict=False)))  # fmt: skip
         if shown.more or shown.truncated:
             lines.append(f"      ... {shown.more} more" + (", cut at the row limit"
                                                           if shown.truncated else ""))  # fmt: skip
