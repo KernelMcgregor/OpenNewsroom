@@ -24,7 +24,7 @@ from newsroom_agents.prompts import Prompt
 
 Kind = Literal["fact", "attributed", "opinion"]
 MAX_CLAIMS = 60
-_ATTRIBUTE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
+_ATTRIBUTE = re.compile(r"[a-z][a-z0-9_]{0,39}")  # whole: fullmatch, never "date\n"
 
 
 @dataclass(frozen=True)
@@ -72,7 +72,7 @@ def _held(kind: Kind, item: dict[str, Any], claim: str, entities: set[str]) -> L
     value = item.get("value")
     if entity not in entities:
         entity = None
-    if not isinstance(attribute, str) or not _ATTRIBUTE.match(attribute):
+    if not isinstance(attribute, str) or not _ATTRIBUTE.fullmatch(attribute):
         attribute = None
     said = _said(value, claim) if isinstance(value, str) else None
     return Label(kind, entity, attribute, said)  # never a value the claim doesn't state

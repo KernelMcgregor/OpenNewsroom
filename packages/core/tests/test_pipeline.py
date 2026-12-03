@@ -1705,9 +1705,11 @@ def test_a_verified_storys_claims_are_labelled_as_facts(setup) -> None:  # type:
     """Each claim keeps its kind, entity, attribute and value (ADR 0074), held by code: an
     entity the story doesn't name and a value its claim doesn't say are dropped."""
 
+    offered: set[str] = set()
+
     def answer(task: ModelTask) -> dict[str, Any]:
         entities = {e["id"] for e in json.loads(task.data[1].text)}
-        assert entities  # the story's own, to pick from
+        offered.update(entities)
         return {"labels": [
             {"n": 1, "kind": "fact", "entity": sorted(entities)[0], "attribute": "date",
              "value": "March 12"},
@@ -1724,6 +1726,9 @@ def test_a_verified_storys_claims_are_labelled_as_facts(setup) -> None:  # type:
     assert first.entity in candidate.entities and first.attribute == "date"
     assert second is not None and second.entity is None and second.value is None
     assert third is not None and third.kind == "attributed"
+    # Everyone the story names is offered, not only who it's about (review: a title of someone
+    # named in passing is a fact about them)
+    assert offered == set(candidate.entities) | set(candidate.named) and candidate.named
 
 
 def test_an_unusable_labelling_leaves_the_story_queued_unlabelled(setup) -> None:  # type: ignore[no-untyped-def]

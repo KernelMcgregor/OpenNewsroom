@@ -43,10 +43,11 @@ def test_what_the_claim_or_story_cant_show_is_dropped() -> None:
     lab, _ = labeller([
         label(1, "fact", "event/transit-budget-vote", "result", "8-1"),
         label(2, "attributed", "person/someone-else", "View Of Delay!", "a victory"),
-        label(3, "fact", "event/transit-budget-vote", "date", "2027-03-12")])  # fmt: skip
+        label(3, "fact", "event/transit-budget-vote", "date\n", "2027-03-12")])  # fmt: skip
     got = lab.label(CLAIMS, ENTITIES)
     assert got[0].value is None and got[1].entity is None and got[1].attribute is None
     assert got[2].value is None  # the claim says "March 12", not an ISO date
+    assert got[2].attribute is None  # never "date\n": the story's schema would refuse it
 
 
 def test_a_value_is_whole_words_kept_as_the_claim_says_it() -> None:

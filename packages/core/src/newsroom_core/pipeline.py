@@ -865,7 +865,10 @@ class Pipeline:
         if self.labeller is None or not verification.claims:
             return []
         names = {e.id: e.name for e in self.pack.entities}
-        entities = [(e, names.get(e, e)) for e in candidate.entities]
+        # Everyone the story names, not just who it's about: a title of someone named in
+        # passing is a fact about them (as the brief's rows are, ADR 0028)
+        named = dict.fromkeys((*candidate.entities, *candidate.named))
+        entities = [(e, names.get(e, e)) for e in named]
         try:
             labels = self.labeller.label([c.text for c in verification.claims], entities)
         except ModelUnavailable:
