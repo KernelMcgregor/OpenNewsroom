@@ -112,7 +112,7 @@ Milestone 1 finished on 2026-12-03 (issue #177).
 
 ## Memory, milestone 2
 
-Approved by the owner (2026-12-03): `docs/memory.md` build steps 6 to 12 (epic #178), plus per-beat trust (#22, which the Recall service needs) and the two milestone-1 leftovers (#207, #209). The knowledge base for the owner's documents (#157) and CSV as a connection kind (#117) wait for a later milestone. One new ADR per step from 0072, including one for per-beat trust; the leftovers amend ADRs 0070 and 0071. Each step's issue is an epic whose sub-issues are its PRs, in the order their "blocked by" links set.
+Approved by the owner (2026-12-03): `docs/memory.md` build steps 6 to 12 (epic #178), plus per-beat trust (#22, which the Recall service needs) and the two milestone-1 leftovers (#207, #209). The knowledge base for the owner's documents (#157) moved to milestone 5 (decided 2026-12-04: Markdown, text and HTML first; a claim resting only on an owner document goes to a person). CSV as a connection kind (#117) is not planned: the CSV fact source stays as the lightweight option. One new ADR per step from 0072, including one for per-beat trust; the leftovers amend ADRs 0070 and 0071. Each step's issue is an epic whose sub-issues are its PRs, in the order their "blocked by" links set.
 
 Owner's decisions: embeddings come only through LiteLLM, with no bundled model and no new dependency (a local model goes through LiteLLM too). The nightly re-check of published claims is off by default, switched on per connection.
 
