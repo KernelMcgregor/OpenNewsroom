@@ -182,6 +182,9 @@ def test_a_search_hit_never_lowers_a_beats_rating_of_an_article(engine: Engine) 
     assert hall.get(ev).item.trust == "high"  # type: ignore[union-attr]
     assert hall.rated(ev) and not EvidenceStore(engine, beat="other").rated(ev)
     EvidenceStore(engine, beat="other").rate(ev, "medium")
-    hall.rate(ev, "low")  # never over the beat's own
-    assert hall.get(ev).item.trust == "high"  # type: ignore[union-attr]
     assert EvidenceStore(engine, beat="other").get(ev).item.trust == "medium"  # type: ignore[union-attr]
+    assert hall.get(ev).item.trust == "high"  # type: ignore[union-attr]  # another beat's rating
+    # A search hit never gives a beat a rating of a stored article it hadn't rated
+    lead = EvidenceStore(engine, beat="leads")
+    lead.add(replace(article, kind="search_result", trust="low"), fetched_at=NOW)
+    assert not lead.rated(ev)

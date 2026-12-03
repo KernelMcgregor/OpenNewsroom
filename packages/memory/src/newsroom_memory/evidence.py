@@ -4,7 +4,8 @@ citations and no refetching all read from here.
 Evidence is untrusted input. It is cleaned and capped on the way in, and a URL is stored once:
 what we fetched first is the record, so a later edit can't rewrite what a story cited. A row a
 story created before anything was fetched (no text yet) is filled in by the first fetch that
-isn't a web search result (ADR 0015). Kind and trust never change once stored.
+isn't a web search result (ADR 0015). Its url and kind never change once stored; its trust is
+each beat's own (ADR 0073): read it through a store bound to the beat.
 """
 
 import hashlib
@@ -92,21 +93,21 @@ class EvidenceStore:
                 .values(id=ev, url=item.url, kind=item.kind, trust=item.trust, **fetched)
                 .on_conflict_do_update(index_elements=["id"], set_=fetched, where=replaceable)
             )
-            stored_url = conn.execute(select(evidence.c.url).where(evidence.c.id == ev)).scalar()
+            stored_url, stored_kind = conn.execute(
+                select(evidence.c.url, evidence.c.kind).where(evidence.c.id == ev)
+            ).one()
             if stored_url != item.url:  # raised inside the transaction, so nothing is written
                 raise ValueError(f"{ev} is already stored for {stored_url}, not {item.url}")
-            if self._beat is not None:
-                rated = dialect.insert(beat_evidence).values(
-                    beat=self._beat, evidence_id=ev, trust=item.trust
-                )
-                kind = conn.execute(select(evidence.c.kind).where(evidence.c.id == ev)).scalar()
-                if kind == item.kind:  # the item as stored: the beat's newest rating of it
-                    rated = rated.on_conflict_do_update(
+            # The beat's newest rating of the item as stored; a search hit for a stored article
+            # says nothing about it (ADR 0015): never a rating, so it never lowers one
+            if self._beat is not None and stored_kind == item.kind:
+                conn.execute(
+                    dialect.insert(beat_evidence)
+                    .values(beat=self._beat, evidence_id=ev, trust=item.trust)
+                    .on_conflict_do_update(
                         index_elements=["beat", "evidence_id"], set_={"trust": item.trust}
                     )
-                else:  # a search hit for a stored article never lowers the beat's rating
-                    rated = rated.on_conflict_do_nothing()
-                conn.execute(rated)
+                )
         return ev
 
     def rated(self, evidence_id: str) -> bool:
@@ -120,7 +121,7 @@ class EvidenceStore:
             return conn.execute(query).first() is not None
 
     def rate(self, evidence_id: str, trust: Trust) -> None:
-        """Keep a rating as this beat's, unless it has one: never over the beat's own."""
+        """Keep a rating as this beat's own, its newest."""
         if self._beat is None:
             return
         dialect = postgresql if self._engine.dialect.name == "postgresql" else sqlite
@@ -128,8 +129,9 @@ class EvidenceStore:
             conn.execute(
                 dialect.insert(beat_evidence)
                 .values(beat=self._beat, evidence_id=evidence_id, trust=trust)
-                .on_conflict_do_nothing()
-            )
+                .on_conflict_do_update(index_elements=["beat", "evidence_id"],
+                                       set_={"trust": trust})
+            )  # fmt: skip
 
     def get(self, evidence_id: str) -> StoredEvidence | None:
         """With a beat, the item's trust is the beat's rating; one it never rated reads as

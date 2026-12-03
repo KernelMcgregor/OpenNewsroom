@@ -2,8 +2,8 @@
 memory). Saving a story replaces its previous version and link rows in one transaction.
 
 Threads, entities and evidence are shared across stories. The first story to mention one
-creates its row; later stories must agree with it (same beat; same url, kind and trust) or
-the save is refused.
+creates its row; later stories must agree with it (same beat; same url and kind) or the save
+is refused. A source's trust is its beat's (ADR 0073), recorded by each story as written.
 
 The ledger records whatever story it is given. Which status changes are allowed (a published
 story never going back to draft, say) is the pipeline's state machine, not the ledger.

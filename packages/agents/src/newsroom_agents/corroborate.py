@@ -74,9 +74,17 @@ class Corroborator:
         self._search, self._articles, self._index, self._store = search, articles, index, store
         # The beat's outlets that can be a second source, by site.
         self._outlets: dict[str, _Outlet] = {}
+        # What the beat's feeds say each host is worth now (ADR 0073), every feed counted: a
+        # host whose feeds disagree (a medium and a low tenant on one shared host) says nothing.
+        self._host_trust: dict[str, set[Trust]] = {}
         for feed in sources.rss or []:
             if feed.trust != "low" and feed.full_text is not False:
                 self._outlets.setdefault(_site(feed.url), _Outlet(feed.url, feed.trust))
+            host = _host(feed.url)
+            self._host_trust.setdefault(host, set()).add(feed.trust)
+            label, _, rest = host.partition(".")
+            if label in _FEED_LABELS and "." in rest:  # feeds.bbc.co.uk serves bbc.co.uk
+                self._host_trust.setdefault(rest, set()).add(feed.trust)
 
     def find(
         self,
@@ -101,7 +109,7 @@ class Corroborator:
         cutoff = now - timedelta(days=DAYS)
         hosts = self._hosts(wanted)
         stored = self._store.recent_articles(cutoff - timedelta(days=DAYS))
-        recent = [self._rated(e, hosts) for e in stored  # as this beat rates the outlet
+        recent = [self._rated(e) for e in stored  # as this beat rates the outlet
                   if (e.item.published_at or e.fetched_at or now) >= cutoff
                   and _site(e.item.url) in wanted]  # fmt: skip
         # First what the beat's feeds already brought in: free, and already read in full.
@@ -147,7 +155,7 @@ class Corroborator:
                 # Stored already, its kind fixed (ADR 0015) and read as this beat rates it (ADR
                 # 0073): an outlet's article can corroborate; a search lead stays a lead.
                 stored = self._store.get(ev)
-                stored = self._rated(stored, hosts) if stored else None
+                stored = self._rated(stored) if stored else None
                 if stored and self._usable([stored], subjects, owned, wanted, exclude):
                     found.append(self._kept(stored))
                 continue
@@ -164,22 +172,23 @@ class Corroborator:
             found.append(self._store.add(item, fetched_at=now))
             owned.add(outlet)
 
-    def _rated(self, stored: StoredEvidence, hosts: dict[str, str]) -> StoredEvidence:
-        """As this beat reads it (ADR 0073): its own rating stands, whatever it is. An article
-        it never rated (read as low, a lead) on the exact feed host of an outlet it watches is
-        rated as that outlet, in memory only: never by a sibling host on shared hosting, never
-        a page with no text yet. It's kept as the beat's rating only if it corroborates."""
+    def _rated(self, stored: StoredEvidence) -> StoredEvidence:
+        """As this beat rates it now (ADR 0073): an article on a host the beat's feeds all rate
+        the same takes that rating, up or down, so a change to its sources applies; anywhere
+        else (no feed there, or feeds of different trust sharing it) the beat's stored rating
+        stands, a lead if it never rated it. In memory: kept only if it corroborates."""
         item = stored.item
-        if item.trust != "low" or item.kind != "article" or not item.text.strip():
+        if item.kind != "article" or not item.text.strip():
             return stored
-        outlet = hosts.get(_host(item.url))
-        if outlet is None or self._store.rated(stored.id):
+        trusts = self._host_trust.get(_host(item.url), set())
+        if len(trusts) != 1:
             return stored
-        return replace(stored, item=replace(item, trust=self._outlets[outlet].trust))
+        (now,) = trusts
+        return stored if item.trust == now else replace(stored, item=replace(item, trust=now))
 
     def _kept(self, used: StoredEvidence) -> str:
         """A stored article that corroborates: its rating, as this beat read it, kept as the
-        beat's own if it had none (ADR 0073), so the story is checked with it."""
+        beat's own (ADR 0073), so the story is checked with it."""
         self._store.rate(used.id, used.item.trust)
         return used.id
 

@@ -49,11 +49,18 @@ def upgrade() -> None:
         sa.text("SELECT beat, pitch FROM assignments WHERE status = 'pitched'")
     ).all()
     for beat, pitch in pitched:
-        data = pitch if isinstance(pitch, dict) else json.loads(pitch or "{}")
-        ids = set(data.get("evidence_ids") or [])
-        for angle in data.get("angles") or []:
-            ids |= set(angle.get("evidence_ids") or [])
-        for evidence_id in sorted(i for i in ids if isinstance(i, str)):
+        try:
+            data = pitch if isinstance(pitch, dict) else json.loads(pitch or "{}")
+        except (TypeError, ValueError):
+            continue  # an unreadable pitch is left as it is, never the upgrade's end
+        if not isinstance(data, dict):
+            continue
+        ids = set(_ids(data.get("evidence_ids")))
+        angles = data.get("angles")
+        for angle in angles if isinstance(angles, list) else []:
+            if isinstance(angle, dict):
+                ids |= set(_ids(angle.get("evidence_ids")))
+        for evidence_id in sorted(ids):
             bind.execute(
                 sa.text(
                     "INSERT INTO beat_evidence (beat, evidence_id, trust) "
@@ -64,6 +71,10 @@ def upgrade() -> None:
                 ),
                 {"beat": beat, "id": evidence_id},
             )
+
+
+def _ids(value: object) -> list[str]:
+    return [i for i in value if isinstance(i, str)] if isinstance(value, list) else []
 
 
 def downgrade() -> None:

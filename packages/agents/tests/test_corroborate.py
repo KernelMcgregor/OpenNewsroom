@@ -371,3 +371,32 @@ def test_a_placeholder_is_never_filled_by_corroboration(tmp_path: Path) -> None:
     with engine.connect() as conn:
         assert conn.execute(select(evidence.c.raw_text).where(
             evidence.c.id == evidence_id(url))).scalar() is None  # fmt: skip
+
+
+def test_corroboration_rates_by_what_the_beats_feeds_say_now(tmp_path: Path) -> None:
+    """ADR 0073: a host the beat's feeds all rate the same takes that rating, so lowering an
+    outlet in sources.yaml applies to articles stored before; a host feeds of different trust
+    share keeps the beat's stored rating; a rating the beat gave on its own host stands when
+    its feed still says so."""
+    engine = create_engine(f"sqlite:///{tmp_path / 'c.db'}")
+    migrate(engine)
+    store = EvidenceStore(engine, beat="transit")
+    herald = store.add(EvidenceItem("https://feeds.herald.example/ruiz", "article", "high", STORY,
+                                    "Herald", None, NOW), NOW)  # fmt: skip
+    lowered = Sources.model_validate({"rss": [
+        {"url": "https://www.ledger.example/rss", "trust": "medium"},
+        {"url": "https://feeds.herald.example/news.xml", "trust": "medium"}]})  # fmt: skip
+    found = Corroborator(FakeSearch([]), FakeArticles(), lowered, INDEX, store).find(
+        "Ana Ruiz is resigning", ("person/ana-ruiz",), _have(store), NOW)  # fmt: skip
+    assert found.evidence_ids == (herald,)
+    assert store.get(herald).item.trust == "medium"  # type: ignore[union-attr]  # lowered applies
+    # Feeds of different trust on one host: the stored rating stands, even the beat's own low
+    shared = Sources.model_validate({"rss": [
+        {"url": "https://substack.example/expert/feed", "trust": "medium"},
+        {"url": "https://substack.example/gossip/feed", "trust": "low"}]})  # fmt: skip
+    gossip = store.add(EvidenceItem("https://substack.example/gossip/ruiz", "article", "low",
+                                    STORY, "Gossip", None, NOW), NOW)  # fmt: skip
+    found = Corroborator(FakeSearch([]), FakeArticles(), shared, INDEX, store).find(
+        "Ana Ruiz is resigning", ("person/ana-ruiz",), _have(store), NOW)  # fmt: skip
+    assert gossip not in found.evidence_ids
+    assert store.get(gossip).item.trust == "low"  # type: ignore[union-attr]
