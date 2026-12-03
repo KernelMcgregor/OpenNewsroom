@@ -150,13 +150,21 @@ def test_thread_beat_conflict_is_refused(ledger: StoryLedger, make_story: MakeSt
         ledger.save(other, body)
 
 
-def test_evidence_trust_conflict_is_refused(ledger: StoryLedger, make_story: MakeStory) -> None:
+def test_a_later_story_may_record_a_changed_rating_of_a_source(
+    ledger: StoryLedger, make_story: MakeStory
+) -> None:
+    """Trust is the beat's, and a beat's sources.yaml can change (ADR 0073): a story records
+    the trust it was written with, never refused for an older rating. The url and kind of a
+    stored row still never change."""
     story, body = make_story()
     ledger.save(story, body)
     sources = [s.model_copy(update={"trust": "low"}) for s in story.sources]
     other, _ = make_story(id=OTHER_ID)
-    with pytest.raises(LedgerError, match="trust"):
-        ledger.save(other.model_copy(update={"sources": sources}), body)
+    ledger.save(other.model_copy(update={"sources": sources}), body)
+    moved = [s.model_copy(update={"kind": "article"}) for s in story.sources]
+    third, _ = make_story(id="st_01HZY0K9QX8T2Q4A5B6C7D8E9G")
+    with pytest.raises(LedgerError, match="kind"):
+        ledger.save(third.model_copy(update={"sources": moved}), body)
 
 
 def test_save_is_a_single_upsert(

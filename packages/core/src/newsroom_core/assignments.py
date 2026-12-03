@@ -84,7 +84,7 @@ def research(
         except Exception as exc:
             problems.append(f"web: {exc}")
     items = posts + hits
-    store = EvidenceStore(home.engine)
+    store = EvidenceStore(home.engine, beat=pack.beat.beat)  # this beat's trust (issue #22)
     ids = list(dict.fromkeys(store.add(item, fetched_at=now) for item in items))
     evidence = [e for e in map(store.get, ids) if e is not None]
     pitcher = Pitcher(_budgeted(pack, home, models, now).strong, load_prompt("pitch"))
@@ -114,7 +114,7 @@ def write(
                               f"(it has {len(pitch.angles)})")  # fmt: skip
     chosen = pitch.angles[angle - 1]
     now = now.astimezone(UTC).replace(microsecond=0)
-    store = EvidenceStore(home.engine)
+    store = EvidenceStore(home.engine, beat=pack.beat.beat)
     evidence = [e for e in map(store.get, chosen.evidence_ids) if e is not None]
     texts = [assignment.topic, chosen.angle, *(e.item.text for e in evidence)]
     mentioned = {m.entity_id for t in texts for m in pack.index.find_mentions(t)}

@@ -122,3 +122,48 @@ def test_a_url_first_found_by_search_stays_a_lead(store: EvidenceStore) -> None:
     stored = store.get(evidence_id(url))
     assert stored is not None and (stored.item.kind, stored.item.text) == ("search_result",
                                                                            "Snippet.")  # fmt: skip
+
+
+def test_each_beat_keeps_its_own_trust_in_the_same_url(engine: Engine) -> None:
+    """Issue #22: two beats rate the same handle differently; each reads its own rating, and
+    a change to a beat's rating applies to its next read (ADR 0073)."""
+    from dataclasses import replace
+
+    migrate(engine)
+    hall = EvidenceStore(engine, beat="city-hall")
+    transit = EvidenceStore(engine, beat="transit")
+    ev = hall.add(POST, fetched_at=NOW)  # high trust on city-hall
+    transit.add(replace(POST, trust="low"), fetched_at=NOW)  # the same post, low on transit
+    stored_hall, stored_transit = hall.get(ev), transit.get(ev)
+    assert stored_hall is not None and stored_transit is not None
+    assert (stored_hall.item.trust, stored_transit.item.trust) == ("high", "low")
+    # The text is shared: one fetch, kept once
+    assert stored_hall.item.text == stored_transit.item.text
+    # sources.yaml changed: the beat's next sweep rates it again, and that's what it reads
+    transit.add(replace(POST, trust="medium"), fetched_at=NOW)
+    again = transit.get(ev)
+    assert again is not None and again.item.trust == "medium"
+    # A beat that never rated it reads the first rating stored, as before
+    other = EvidenceStore(engine, beat="sports").get(ev)
+    assert other is not None and other.item.trust == "high"
+    assert EvidenceStore(engine).for_beat("transit").get(ev).item.trust == "medium"  # type: ignore[union-attr]
+
+
+def test_a_story_on_another_beat_may_cite_a_url_another_beat_rated_differently(
+    engine: Engine, make_story: MakeStory
+) -> None:
+    """The ledger used to refuse it (first writer's trust); a story keeps the trust its beat
+    gave the source, and the beat's rating is what's recorded for it."""
+    migrate(engine)
+    EvidenceStore(engine, beat="transit").add(POST, fetched_at=NOW)  # high on transit
+    story, body = make_story()
+    low = [
+        s.model_copy(update={"trust": "low", "id": evidence_id(POST.url)})
+        if str(s.url) == POST.url
+        else s
+        for s in story.sources
+    ]
+    story = story.model_copy(update={"sources": low})
+    StoryLedger(engine).save(story, body)  # never refused for the other beat's rating
+    on_story_beat = EvidenceStore(engine, beat=story.beat).get(evidence_id(POST.url))
+    assert on_story_beat is not None and on_story_beat.item.trust == "low"

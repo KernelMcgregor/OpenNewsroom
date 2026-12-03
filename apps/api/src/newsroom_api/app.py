@@ -419,8 +419,9 @@ def create_app(
         if row is None:
             raise HTTPException(404, f"no story {story_id}")
         sources = []
+        beat_store = store.for_beat(row.frontmatter.beat)  # the beat's own trust (issue #22)
         for source in row.frontmatter.sources:
-            stored = store.get(source.id)
+            stored = beat_store.get(source.id)
             item = stored.item if stored else None
             sources.append(Source(
                 id=source.id, url=source.url, kind=source.kind, trust=source.trust,

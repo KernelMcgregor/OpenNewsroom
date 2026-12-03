@@ -141,7 +141,7 @@ def run_once(
                                       now=lambda: now)  # fmt: skip
             except SearchError as exc:  # a bad optional key costs the search, not the sweep
                 lines_errors.append(f"search: {exc}")
-        store = EvidenceStore(home.engine)
+        store = EvidenceStore(home.engine, beat=pack.beat.beat)  # this beat's trust (#22)
         inbox = Inbox(home.engine)
         expired = inbox.expire(pack.beat.beat, now - LOOKBACK, now)
         if expired:

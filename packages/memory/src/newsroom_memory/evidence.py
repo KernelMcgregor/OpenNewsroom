@@ -11,13 +11,13 @@ import hashlib
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Any, Literal
 
-from sqlalchemy import Engine, false, select
+from sqlalchemy import Engine, and_, false, func, select
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.sql.elements import ColumnElement
 
-from newsroom_memory.tables import evidence
+from newsroom_memory.tables import beat_evidence, evidence
 
 MAX_TEXT_CHARS = 100_000
 MAX_SOURCE_CHARS = 200
@@ -54,11 +54,21 @@ class StoredEvidence:
 
 
 class EvidenceStore:
-    def __init__(self, engine: Engine) -> None:
+    """Every fetched post and page, once per URL. Bound to a beat (`beat=`, or `for_beat`), it
+    keeps and reads that beat's own trust in each item (issue #22, ADR 0073): two beats can
+    rate the same source differently, and each reads its own rating."""
+
+    def __init__(self, engine: Engine, beat: str | None = None) -> None:
         self._engine = engine
+        self._beat = beat
+
+    def for_beat(self, beat: str) -> "EvidenceStore":
+        return EvidenceStore(self._engine, beat)
 
     def add(self, item: EvidenceItem, fetched_at: datetime) -> str:
-        """Store an item and return its id. A URL already fetched keeps its first version."""
+        """Store an item and return its id. A URL already fetched keeps its first version.
+        Bound to a beat, the item's trust is that beat's rating, its newest: a change to the
+        beat's sources applies to its next read."""
         ev = evidence_id(item.url)
         dialect = postgresql if self._engine.dialect.name == "postgresql" else sqlite
         # Only an empty placeholder is filled, and never by a search result (a lead, ADR 0015):
@@ -83,23 +93,45 @@ class EvidenceStore:
             stored_url = conn.execute(select(evidence.c.url).where(evidence.c.id == ev)).scalar()
             if stored_url != item.url:  # raised inside the transaction, so nothing is written
                 raise ValueError(f"{ev} is already stored for {stored_url}, not {item.url}")
+            if self._beat is not None:
+                rated = {"beat": self._beat, "evidence_id": ev, "trust": item.trust}
+                conn.execute(
+                    dialect.insert(beat_evidence)
+                    .values(**rated)
+                    .on_conflict_do_update(index_elements=["beat", "evidence_id"],
+                                           set_={"trust": item.trust})
+                )  # fmt: skip
         return ev
 
     def get(self, evidence_id: str) -> StoredEvidence | None:
+        """With a beat, the item's trust is the beat's rating; one it never rated reads the
+        first rating stored."""
+        query = select(evidence, self._rating()).where(evidence.c.id == evidence_id)
+        if self._beat is not None:
+            query = query.select_from(self._joined())
         with self._engine.connect() as conn:
-            row = conn.execute(select(evidence).where(evidence.c.id == evidence_id)).first()
+            row = conn.execute(query).first()
         if row is None:
             return None
         item = EvidenceItem(
             url=row.url,
             kind=row.kind,
-            trust=row.trust,
+            trust=row.rated,
             text=row.raw_text or "",
             source=row.source,
             title=row.title,
             published_at=_utc(row.published_at),
         )
         return StoredEvidence(row.id, item, _utc(row.fetched_at))
+
+    def _rating(self) -> Any:
+        if self._beat is None:
+            return evidence.c.trust.label("rated")
+        return func.coalesce(beat_evidence.c.trust, evidence.c.trust).label("rated")
+
+    def _joined(self) -> Any:
+        on = and_(beat_evidence.c.evidence_id == evidence.c.id, beat_evidence.c.beat == self._beat)
+        return evidence.outerjoin(beat_evidence, on)
 
     def recent_articles(self, since: datetime, limit: int = 500) -> list[StoredEvidence]:
         """Articles fetched since `since`, newest first (corroboration, ADR 0030)."""

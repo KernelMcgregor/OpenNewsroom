@@ -167,7 +167,7 @@ class Pipeline:
         return cls(
             pack,
             facts,
-            EvidenceStore(engine),
+            EvidenceStore(engine, beat=pack.beat.beat),  # this beat's trust (issue #22)
             StoryLedger(engine),
             EventLog(engine),
             Desk(small, load_prompt("desk"), pack.beat.beat, pack.news, pack.editorial_line),
@@ -1089,7 +1089,8 @@ def quote_warnings(
     stored = ledger.get(story_id)
     if stored is None:
         raise ValueError(f"no story {story_id}")
-    evidence = [e for s in stored.frontmatter.sources if (e := store.get(s.id))]
+    beat_store = store.for_beat(stored.frontmatter.beat)
+    evidence = [e for s in stored.frontmatter.sources if (e := beat_store.get(s.id))]
     # A search snippet is never where a quote came from (ADR 0015).
     texts = [e.item.text for e in evidence if e.item.kind != "search_result"]
     return quote_problems(copy, texts)

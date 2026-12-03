@@ -320,7 +320,8 @@ class Queue:
         the evidence the story cites."""
         facts = open_fact_source(pack.root, pack.beat, pack.entities)
         front = story.frontmatter
-        evidence = {s.id: e for s in front.sources if (e := self._store.get(s.id)) is not None}
+        beat_store = self._store.for_beat(front.beat)  # the beat's own trust (issue #22)
+        evidence = {s.id: e for s in front.sources if (e := beat_store.get(s.id)) is not None}
         claims = tuple(DraftClaim(c.text, tuple(c.via)) for c in front.claims)
         draft = Draft(front.headline, front.dek or "", story.body.strip(), claims)
         return Verifier(facts).verify(draft, evidence, answers=self._read_again(front, now))

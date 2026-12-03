@@ -81,6 +81,17 @@ evidence = Table(
     Column("published_at", DateTime(timezone=True)),
 )
 
+# The trust each beat gives an item (issue #22, ADR 0073): two beats can rate the same handle or
+# outlet differently, and a beat's newest rating (its sources.yaml now) is what it reads. The
+# item's text is shared; `evidence.trust` is the first rating, for a beat that never rated it.
+beat_evidence = Table(
+    "beat_evidence",
+    metadata,
+    Column("beat", String, primary_key=True),
+    Column("evidence_id", String, ForeignKey("evidence.id"), primary_key=True),
+    Column("trust", String, nullable=False),
+)
+
 story_sources = Table(
     "story_sources",
     metadata,

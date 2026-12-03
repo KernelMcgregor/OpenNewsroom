@@ -19,6 +19,7 @@ from sqlalchemy import Connection, Engine, Table, delete, insert, select, update
 from sqlalchemy.dialects import postgresql, sqlite
 
 from newsroom_memory.tables import (
+    beat_evidence,
     claims,
     entities,
     evidence,
@@ -70,7 +71,13 @@ class StoryLedger:
                 _ensure(conn, entities, {"id": entity_id, "kind": entity_id.split("/", 1)[0]}, [])
             for s in story.sources:
                 row = {"id": s.id, "url": s.url, "kind": s.kind, "trust": s.trust}
-                _ensure(conn, evidence, row, ["url", "kind", "trust"])
+                # Trust is the beat's, and can change with its sources (issue #22, ADR 0073):
+                # a story records the trust it was written with; the stored row's url and kind
+                # never change. A beat that never rated it takes the story's rating.
+                _ensure(conn, evidence, row, ["url", "kind"])
+                rated = {"beat": story.beat, "evidence_id": s.id, "trust": s.trust}
+                first = _dialect(conn).insert(beat_evidence).values(**rated)
+                conn.execute(first.on_conflict_do_nothing(index_elements=["beat", "evidence_id"]))
             values: dict[str, Any] = {
                 "beat": story.beat,
                 "type": story.type,
