@@ -507,3 +507,42 @@ def test_a_structure_read_that_fails_unexpectedly_makes_answers_gone_never_a_cra
     assert gone.gone == "its structure couldn't be read again (RuntimeError)"
     [said] = check_structures(home, "city-hall", LATER)
     assert "couldn't be checked (RuntimeError)" in said
+
+
+def test_a_sweep_redrafts_what_a_change_touched_when_it_has_a_model(
+    home: Home, hall: Connections, tmp_path: Path
+) -> None:
+    from newsroom_agents.models import ModelTask, ScriptedModel
+    from newsroom_core.queries import check_structures
+
+    def reply(task: ModelTask) -> dict[str, Any]:
+        return {"tables": [{"name": "members", "description": "council members",
+                            "kind": "records", "flag": None, "columns": [
+            {"name": "ward", "meaning": "the ward, now as text", "unit": None,
+             "null_means": None, "flag": None}]}]}  # fmt: skip
+
+    with sqlite3.connect(tmp_path / "hall.db") as db:
+        db.executescript(
+            "CREATE TABLE m2 (id INTEGER PRIMARY KEY, name TEXT NOT NULL, title TEXT, ward TEXT,"
+            " email TEXT); INSERT INTO m2 SELECT * FROM members; PRAGMA foreign_keys=OFF;"
+            " DROP TABLE members; ALTER TABLE m2 RENAME TO members;"
+        )
+    model = ScriptedModel({"connect.describe": reply})
+    changed, redrafted = check_structures(home, "city-hall", LATER, model=model)
+    assert "retyped column members.ward" in changed
+    assert redrafted == "hall: meanings redrafted for what changed: review them on its page"
+    ward = next(c for t in hall.dictionary("hall").tables if t.name == "members"
+                for c in t.columns if c.name == "ward")  # fmt: skip
+    assert ward.meaning == "the ward, now as text" and ward.state == "inferred"
+
+    def broken(task: ModelTask) -> dict[str, Any]:
+        raise RuntimeError("Alvarez lives at 12 Elm St")  # a model's error, echoing data
+
+    with sqlite3.connect(tmp_path / "hall.db") as db:
+        db.execute("ALTER TABLE members ADD COLUMN phone TEXT")
+    with sqlite3.connect(tmp_path / "hall.db") as db:
+        db.execute("ALTER TABLE members DROP COLUMN title")
+    _, failed = check_structures(
+        home, "city-hall", LATER, ScriptedModel({"connect.describe": broken})
+    )
+    assert failed.startswith("hall: its meanings weren't redrafted") and "Elm" not in failed

@@ -18,6 +18,7 @@ from newsroom_core.settings import KNOWN, read_settings
 from newsroom_memory.connections import ConnectionRecords
 from newsroom_schema.connection import Connection
 
+LATER = datetime(2026, 12, 4, 12, 0, tzinfo=UTC)
 NOW = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
 
 
@@ -913,3 +914,47 @@ def test_what_the_owner_hides_while_the_model_drafts_gets_no_meaning(hall: Conne
     d, _ = hall.draft_meanings("hall", ScriptedModel({"connect.describe": reply}), NOW)
     members = next(t for t in d.tables if t.name == "members")
     assert [c.name for c in members.columns] == ["id", "name"]
+
+
+def test_a_reinterpretation_redrafts_only_what_a_change_touched_and_its_neighbours(
+    hall: Connections, tmp_path: Path
+) -> None:
+    """ADR 0072: after a change, what it touched and the tables joined to it are drafted again;
+    a confirmed meaning only gets a suggestion; a table far from the change isn't shown."""
+    import sqlite3
+
+    from newsroom_agents.models import ModelTask, ScriptedModel
+
+    def reply(task: ModelTask) -> dict[str, Any]:
+        return {"tables": [{"name": "votes", "description": "council votes", "kind": "records",
+                            "flag": None, "columns": [
+            {"name": "held_on", "meaning": "the day of the vote, as text", "unit": None,
+             "null_means": None, "flag": None}]}]}  # fmt: skip
+
+    hall.set_sampling("hall", True, NOW)
+    hall.describe("hall", "votes.held_on", NOW, meaning="the day the council voted")
+    hall.describe("hall", "members.name", NOW, meaning="full name")
+    assert hall.reinterpret_scope("hall") == {}  # nothing changed: nothing to redo
+    with sqlite3.connect(tmp_path / "hall.db") as db:  # votes.held_on retyped
+        db.executescript(
+            "CREATE TABLE v2 (id INTEGER PRIMARY KEY, title TEXT NOT NULL, held_on TEXT,"
+            " result TEXT); INSERT INTO v2 SELECT * FROM votes; PRAGMA foreign_keys=OFF;"
+            " DROP TABLE votes; ALTER TABLE v2 RENAME TO votes;"
+        )
+    hall.read_schema("hall", LATER)
+    scope = hall.reinterpret_scope("hall")
+    # votes, and member_votes, which a foreign key joins to it; never members, two hops away
+    assert set(scope) == {"votes", "member_votes"}
+    model = ScriptedModel({"connect.describe": reply})
+    result = hall.reinterpret("hall", model, LATER)
+    assert result is not None
+    shown = " ".join(block.text for task in model.tasks for block in task.data)
+    assert "member_votes" in shown and '"members"' not in shown
+    votes = next(t for t in result[0].tables if t.name == "votes")
+    held = next(c for c in votes.columns if c.name == "held_on")
+    # Dropped back to inferred by the change; the redraft is the new inferred meaning
+    assert held.state == "inferred" and held.meaning == "the day of the vote, as text"
+    members = next(t for t in result[0].tables if t.name == "members")
+    assert next(c for c in members.columns if c.name == "name").state == "confirmed"
+    hall.review_changes("hall", LATER, hall.changes("hall")[0].id)
+    assert hall.reinterpret("hall", model, LATER) is None  # reviewed: nothing open to redo

@@ -3,7 +3,7 @@
 Date: 2026-12-03
 
 ## Status
-Accepted. Step 6 of `docs/memory.md`'s build order, the first of milestone 2. Built: changes kept and checked (issue #218). Next: the reinterpretation run (#219), changes in Needs you (#220), the nightly re-check (#221, #222).
+Accepted. Step 6 of `docs/memory.md`'s build order, the first of milestone 2. Built: changes kept and checked (issue #218); the reinterpretation run and flagged examples (#219). Next: changes in Needs you (#220), the nightly re-check (#221, #222).
 
 ## Context
 ADR 0069 reads a connection's structure and fingerprints it; a check that finds a change drops what it touched back (meanings to inferred, new names held for review) and moves the baseline, reporting each change once. Nothing kept that report, nothing said a connection had changed until someone ran `newsroom connect check`, and on SQLite the gate never noticed: only Postgres compares a live fingerprint per query. `docs/memory.md` Part 3 (When the schema changes) asks for a check at every connect, daily and before every sweep that will check claims, the connection showing "schema changed, review N columns", and claims touching changed columns kept from passing on database evidence alone until reviewed.
@@ -19,6 +19,12 @@ ADR 0069 reads a connection's structure and fingerprints it; a check that finds 
 - **At the gate:** `BeatQueries.recheck` reads each answer's connection's structure again, and keeps it, before reading any answer: a change since is found first, on SQLite too. It's read once per connection for each check (a sweep's revisions share one). A connection whose structure can't be read, for whatever reason, makes its answers gone (a person decides).
 - **Until reviewed, nothing a change touched backs a claim alone:** a re-read answer that reads a touched table or column gets the doubt "its structure changed under …, and no one has reviewed the change yet", so the claim goes to a person (ADR 0071). A rename reads as one column removed and one added (ADR 0069), so an answer on the old name can't run: it's gone, and the story is blocked for a person.
 - ADR 0071's broader rule stays: an answer that ran on a structure that has changed since needs a person, touched or not. Narrowing it to what a change touched loosens a gate rule, so it's its own decision (#250).
+
+## Decision: the reinterpretation run (amended 2026-12-03, issue #219)
+- **What it redrafts** (`Connections.reinterpret_scope`): every table an open change touched (changed, or with a column added, removed, retyped or changed), and its neighbours, the tables a foreign key joins to it, either way, one hop. Of those, only what the owner's policy leaves usable now: a new table or column waits for review (ADR 0069), so it's drafted once the owner includes it (`newsroom connect describe`), never here.
+- **How:** `draft_meanings` narrowed to that scope, with the same `describe-schema` prompt and rules (ADR 0070): only that scope is shown to the model, a draft is merged as inferred, a confirmed meaning is never overwritten, and a different draft waits beside it as a suggestion (the before and after). Meanings the change set back to inferred are drafted again, which is how a neighbour a change might clarify is rechecked.
+- **When:** automatically, when a sweep finds a change, on the beat's budgeted strong model (`check_structures` with a model). A failure is said in the sweep's report (a model's error by its kind only: its text can echo sampled data) and never stops it. On demand: `newsroom connect describe NAME --changed`, and `POST /api/connections/{name}/reinterpret` (the Reinterpret button, with #220). With no open change touching a usable table, nothing runs and that's said.
+- **Examples** (ADR 0071): a check that removes a table or column flags every example that reads it ("it reads votes.result, which was removed"), so it's never given to write-sql; it stays for the owner to fix or remove.
 
 ## Decision: where it shows
 - `newsroom connect check NAME | --all [--reviewed]`: what changed, and "N changes to review since …"; exit 2 when anything changed, 1 when a connection couldn't be read (that outranks a change), and every connection is checked whatever one of them does. `newsroom connect list` says "schema changed: N changes to review".

@@ -395,3 +395,32 @@ def test_a_structure_change_is_listed_counted_and_marked_reviewed(
     assert page["connection"]["to_review"] == 0 and page["history"][0]["reviewed"]
     assert post(client, "/api/connections/hall/reviewed", {}).status_code == 422
     assert post(client, "/api/connections/nope/reviewed", {"through": 1}).status_code == 404
+
+
+def test_reinterpret_redrafts_what_a_change_touched_or_says_there_is_nothing(
+    home: Home, hall: str
+) -> None:
+    """The Reinterpret button's route (ADR 0072)."""
+    from typing import Any
+
+    from newsroom_agents.models import Models, ModelTask, ScriptedModel
+
+    def reply(task: ModelTask) -> dict[str, Any]:
+        return {"tables": [{"name": "votes", "description": "council votes", "kind": "records",
+                            "flag": None, "columns": [
+            {"name": "title", "meaning": "what was voted on", "unit": None, "null_means": None,
+             "flag": None}]}]}  # fmt: skip
+
+    scripted = ScriptedModel({"connect.describe": reply})
+    client = TestClient(create_app(home, BEATS, hosts=TEST_HOSTS,
+                                   models=Models(small=scripted, strong=scripted)))  # fmt: skip
+    post(client, "/api/connections/hall/sampling", {"on": True})
+    page = post(client, "/api/connections/hall/reinterpret", {}).json()
+    assert page["notes"][0].startswith("Nothing usable to redraft") and not scripted.tasks
+    with sqlite3.connect(hall) as db:
+        db.execute("ALTER TABLE votes DROP COLUMN result")
+    post(client, "/api/connections/hall/check", {})
+    page = post(client, "/api/connections/hall/reinterpret", {}).json()
+    votes = next(t for t in page["dictionary"]["tables"] if t["name"] == "votes")
+    assert votes["columns"][0]["meaning"] == "what was voted on"
+    assert post(client, "/api/connections/nope/reinterpret", {}).status_code == 404

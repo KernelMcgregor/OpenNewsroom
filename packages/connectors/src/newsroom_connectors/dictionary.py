@@ -209,6 +209,30 @@ def after_change(dictionary: Dictionary, changes: SchemaChanges, fold: bool = Fa
     return changed
 
 
+def flag_examples(dictionary: Dictionary, changes: SchemaChanges, fold: bool = False) -> Dictionary:
+    """A schema change: an example that reads a table or column now gone is flagged (ADR
+    0072), so it's never given to write-sql; it stays for the owner to fix or remove. An
+    example flagged already keeps its first reason."""
+    if not dictionary.examples:
+        return dictionary
+    changed = dictionary.model_copy(deep=True)
+
+    def key(name: str) -> str:
+        return name.lower() if fold else name
+
+    gone_tables = {key(t) for t in changes.removed_tables}
+    gone_columns = {key(c) for c in changes.removed_columns}
+    for example in changed.examples or []:
+        if example.flag:
+            continue
+        gone = [t for t in example.tables if key(t) in gone_tables]
+        gone += [r for r in example.reads if key(r) in gone_columns
+                 or key(r.rpartition(".")[0]) in gone_tables]  # fmt: skip
+        if gone:
+            example.flag = f"it reads {', '.join(sorted(set(gone)))}, which was removed"
+    return changed
+
+
 def _drop_back(entry: TableMeaning | ColumnMeaning) -> None:
     if entry.state == "confirmed":
         entry.state = "inferred"

@@ -32,6 +32,7 @@ from newsroom_connectors.dictionary import (
     dismiss,
     edit,
     empty,
+    flag_examples,
     merge_draft,
     said,
 )
@@ -406,8 +407,12 @@ class Connections:
                     # the read isn't kept either, and the next check finds the change again.
                     # Never a confirmed meaning left on a column that changed under it.
                     fold = self.get(name).kind == "sqlite"
-                    self.change_dictionary(name, lambda d: after_change(d, changes, fold), now,
-                                           retry=True)  # fmt: skip
+                    self.change_dictionary(
+                        name,
+                        lambda d: flag_examples(after_change(d, changes, fold), changes, fold),
+                        now,
+                        retry=True,
+                    )
                 if changes and before is not None:
                     # Kept until the owner reviews it (ADR 0072), before the read moves the
                     # baseline: if this fails, the next check finds the change again; if the
@@ -686,13 +691,61 @@ class Connections:
     def dictionary_file(self, name: str) -> Path:
         return self._home.root / "connections" / name / "dictionary.yaml"
 
-    def draft_meanings(
+    def reinterpret_scope(self, name: str) -> dict[str, list[str]]:
+        """What a reinterpretation run redrafts (ADR 0072): every table an open change touched
+        (changed, or with a column added, removed, retyped or changed), and the tables a
+        foreign key joins to one, both ways; of those, only what the owner's policy leaves
+        usable now. A new table or column waits for review (ADR 0069), so it isn't here."""
+        settings, schema = self.get(name), self.schema(name)
+        if schema is None:
+            return {}
+        fold = settings.kind == "sqlite"
+
+        def key(text: str) -> str:
+            return text.lower() if fold else text
+
+        touched: set[str] = set()
+        for change in self._changes.history(name, open_only=True):
+            touched |= {key(t) for t in change.changes.get("changed_tables", [])}
+            for kind in ("added_columns", "removed_columns", "retyped_columns",
+                         "changed_columns"):  # fmt: skip
+                touched |= {key(c.rpartition(".")[0]) for c in change.changes.get(kind, [])}
+        scope = set(touched)
+        for table in schema.tables:
+            here = key(table_name(table))
+            for fk in table.foreign_keys:
+                there = key(f"{fk.schema_}.{fk.table}" if fk.schema_ else fk.table)
+                if here in touched:
+                    scope.add(there)
+                if there in touched:
+                    scope.add(here)
+        can = usable(schema, self.policy(name), settings.kind)
+        return {t: list(cols) for t, cols in can.items() if key(t) in scope and cols}
+
+    def reinterpret(
         self, name: str, model: Model, now: datetime
+    ) -> tuple[Dictionary, Described] | None:
+        """Redraft the meanings an open change may have made wrong, and their neighbours'
+        (ADR 0072): `draft_meanings` over `reinterpret_scope` only. A confirmed meaning is
+        never overwritten, only given a suggestion beside it. None when nothing usable is in
+        scope (nothing to redraft)."""
+        scope = self.reinterpret_scope(name)
+        if not scope:
+            return None
+        return self.draft_meanings(name, model, now, only=scope)
+
+    def draft_meanings(
+        self,
+        name: str,
+        model: Model,
+        now: datetime,
+        only: dict[str, list[str]] | None = None,
     ) -> tuple[Dictionary, Described]:
         """Have the model draft what each usable table and column means (`newsroom connect
         describe`), from the structure and the samples, sampling first if it has none. Only what
         the owner's policy leaves usable is shown to it; its draft is merged as inferred, and a
-        confirmed meaning is never overwritten, only suggested beside (ADR 0070)."""
+        confirmed meaning is never overwritten, only suggested beside (ADR 0070). With `only`,
+        just those tables and columns (a reinterpretation run, ADR 0072)."""
         settings = self.get(name)
         schema = self.schema(name)
         policy = self.policy(name)
@@ -701,7 +754,7 @@ class Connections:
         if not policy.sampling:
             raise ConnectionProblem([f"{name}: turn on sampling first: meanings are drafted "
                                      "from what it holds"])  # fmt: skip
-        can = usable(schema, policy, settings.kind)
+        can = _narrowed(usable(schema, policy, settings.kind), only)
         if not any(can.values()):
             raise ConnectionProblem([f"{name}: nothing is usable: include a table, or switch a "
                                      "column on"])  # fmt: skip
@@ -728,7 +781,7 @@ class Connections:
             # gets a meaning.
             now_schema, now_policy = self.schema(name), self.policy(name)
             now_can = usable(now_schema, now_policy, settings.kind) if now_schema else {}
-            return merge_draft(d, _within(described.draft, now_can, fold), fold)
+            return merge_draft(d, _within(described.draft, _narrowed(now_can, only), fold), fold)
 
         merged = self.change_dictionary(name, merge, now, retry=True)
         return merged, described
@@ -1024,6 +1077,14 @@ def _waiting(n: int) -> str:
     if n == 1:
         return "1 new name waits for review before it is used"
     return f"{n} new names wait for review before they are used"
+
+
+def _narrowed(can: dict[str, list[str]], only: dict[str, list[str]] | None) -> dict[str, list[str]]:
+    """What's usable, kept to `only` when given (both keyed as the checker reads them)."""
+    if only is None:
+        return can
+    return {t: [c for c in cols if c in set(only.get(t, ()))] for t, cols in can.items()
+            if only.get(t)}  # fmt: skip
 
 
 def _within(draft: Dictionary, can: dict[str, list[str]], fold: bool) -> Dictionary:
