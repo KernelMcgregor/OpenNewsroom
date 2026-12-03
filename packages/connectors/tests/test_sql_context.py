@@ -60,3 +60,46 @@ def test_sampled_values_of_a_hidden_column_are_never_shown(schema: DatabaseSchem
     got = schema_context("Dev Okafor email ward", schema, usable(schema, policy, "sqlite"),
                          "sqlite", None, samples)  # fmt: skip
     assert "Dev Okafor" in got.text and "private.example" not in got.text
+
+
+def test_a_claim_gets_the_few_examples_it_shares_words_with_that_the_beat_can_see(
+    schema: DatabaseSchema,
+) -> None:
+    """Vanna's third kind of context (ADR 0071): at most three of the owner's examples, by the
+    words they share with the claim, and only those reading nothing the beat wasn't given."""
+    from newsroom_connectors.sql.context import examples_for
+    from newsroom_schema.dictionary import Example
+
+    def ex(claim: str, tables: list[str], reads: list[str], flag: str | None = None) -> Example:
+        return Example(claim=claim, sql=f"SELECT 1 -- {claim}", tables=tables, reads=reads,
+                       flag=flag)  # fmt: skip
+
+    votes = ["votes.title", "votes.result"]
+    examples = [
+        ex("The library hours vote passed", ["votes"], votes),
+        ex("The parks vote passed", ["votes"], votes),
+        ex("The transit vote failed", ["votes"], votes),
+        ex("The budget vote passed unanimously", ["votes"], votes),
+        ex(
+            "Alvarez voted yes on the transit budget",
+            ["members", "member_votes"],
+            ["members.name", "member_votes.choice"],
+        ),
+        ex("Brooks voted yes on the transit budget", ["members"], ["members.email"]),
+        ex("Okafor voted yes on the transit budget", ["votes"], votes, flag="a column is gone"),
+    ]
+    can = usable(schema, UsagePolicy(sampling=True, off_columns=frozenset({"members.email"})),
+                 "sqlite")  # fmt: skip
+    got = json.loads(examples_for("Patel voted yes on the transit budget", examples, can,
+                                  "sqlite"))  # fmt: skip
+    claims = [e["claim"] for e in got]
+    assert len(claims) <= 3 and claims[0] == "Alvarez voted yes on the transit budget"
+    assert "Brooks voted yes on the transit budget" not in claims  # reads a hidden column
+    assert "Okafor voted yes on the transit budget" not in claims  # flagged
+    assert set(got[0]) == {"claim", "sql"}
+    # A beat given only votes never sees an example over members
+    only_votes = {k: v for k, v in can.items() if k == "votes"}
+    narrowed = json.loads(examples_for("Patel voted yes on the transit budget", examples,
+                                       only_votes, "sqlite"))  # fmt: skip
+    assert all("members" not in e["sql"] for e in narrowed)
+    assert json.loads(examples_for("The quarterback threw", examples, can, "sqlite")) == []

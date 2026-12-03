@@ -351,3 +351,55 @@ def test_a_question_is_routed_like_a_claim_and_answered_from_the_beats_database(
     assert QueryLog(home.engine).runs(got.answer.id)  # what ran is logged
     assert BeatDatabase(home, "city-hall", _scripted(None)).find(
         "What did the quarterback throw for?", NOW) is None  # fmt: skip
+
+
+def test_an_example_claim_is_kept_only_once_the_checker_passes_its_sql(
+    home: Home, hall: Connections
+) -> None:
+    """The owner's example claims with their SQL (ADR 0071): kept with the dictionary, each a
+    plain answer over what the connection leaves usable."""
+    import yaml
+
+    sql = "SELECT v.title, v.result FROM votes v WHERE v.title = 'Library hours'"
+    kept = hall.add_example("hall", "  The library hours vote passed. ", sql, NOW)
+    [example] = kept.examples or []
+    assert example.claim == "The library hours vote passed." and example.sql == sql
+    assert example.tables == ["votes"]
+    assert set(example.reads) == {"votes.title", "votes.result"}
+    exported = yaml.safe_load(hall.dictionary_file("hall").read_text())
+    assert exported["examples"][0]["claim"] == "The library hours vote passed."
+    refused = {
+        "writes": "DELETE FROM votes",
+        "made up": "SELECT 'passed' AS result FROM votes v",
+        "two statements": "SELECT v.title FROM votes v; SELECT 1",
+    }
+    for why, bad in refused.items():
+        with pytest.raises(ConnectionProblem):
+            hall.add_example("hall", f"An example that {why}", bad, NOW)
+    hall.switch_column("hall", "members.email", False, NOW)
+    with pytest.raises(ConnectionProblem):  # a column the owner switched off
+        hall.add_example("hall", "Alvarez's email", "SELECT m.email FROM members m", NOW)
+    with pytest.raises(ConnectionProblem, match="already"):
+        hall.add_example("hall", "the library hours vote PASSED.", sql, NOW)
+    with pytest.raises(ConnectionProblem, match="no example 2"):
+        hall.remove_example("hall", 2, NOW)
+    assert hall.remove_example("hall", 1, NOW).examples == []
+
+
+def test_an_imported_example_is_checked_again(
+    home: Home, hall: Connections, tmp_path: Path
+) -> None:
+    import yaml
+
+    good = {"claim": "Library hours passed", "sql": "SELECT v.result FROM votes v",
+            "tables": ["made-up"], "reads": []}  # fmt: skip
+    bad = {"claim": "Drop it", "sql": "DROP TABLE votes", "tables": [], "reads": []}
+    path = tmp_path / "d.yaml"
+    path.write_text(yaml.safe_dump({"connection": "hall", "version": 0, "tables": [],
+                                    "examples": [good, bad]}))  # fmt: skip
+    with pytest.raises(ConnectionProblem, match="example 2"):
+        hall.import_dictionary("hall", path, NOW)
+    path.write_text(yaml.safe_dump({"connection": "hall", "version": 0, "tables": [],
+                                    "examples": [good]}))  # fmt: skip
+    [example] = hall.import_dictionary("hall", path, NOW).examples or []
+    assert example.tables == ["votes"]  # what the checker found, never what the file said

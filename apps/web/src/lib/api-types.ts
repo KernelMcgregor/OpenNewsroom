@@ -89,7 +89,9 @@ SuggestedMeaning?: SuggestedMeaning
 ColumnMeaning?: ColumnMeaning
 TableMeaning?: TableMeaning
 Dictionary?: Dictionary
+ExampleClaim?: ExampleClaim
 DictionaryPage?: DictionaryPage
+ExampleChange?: ExampleChange
 MeaningChange?: MeaningChange
 }
 export interface Verdicts {
@@ -1081,6 +1083,31 @@ connection: string
  */
 version: number
 tables: TableMeaning[]
+/**
+ * The owner's example claims with the SQL that checks each (ADR 0071, Vanna's third kind of context): each checked by the SQL checker before it's kept, and given to write-sql for a claim that shares its words
+ * 
+ * @maxItems 200
+ */
+examples?: ExampleClaim[]
+}
+/**
+ * An example claim and the one plain SELECT that checks it, approved by the owner
+ */
+export interface ExampleClaim {
+claim: string
+sql: string
+/**
+ * The tables it reads, as the checker named them: a beat is given it only when it can see all of them
+ */
+tables: string[]
+/**
+ * Every column it reads, table.column
+ */
+reads: string[]
+/**
+ * Why it no longer holds (a column it reads was removed, say): a flagged example is never given to write-sql
+ */
+flag?: (string | null)
 }
 /**
  * GET /api/connections/{name}/dictionary, and the answer to every change of a meaning: the dictionary, and what waits for the owner's review, flagged first.
@@ -1095,6 +1122,16 @@ review: string[]
  * After a draft: what the model left out, described without being shown, or quoted from the data
  */
 notes?: string[]
+}
+/**
+ * POST /api/connections/{name}/examples: add an example claim with the SQL that checks it (kept only once the SQL checker passes it), or remove one by its number as listed (counted from 1), from the version read (ADR 0071).
+ */
+export interface ExampleChange {
+action: ("add" | "remove")
+version: number
+claim?: (string | null)
+sql?: (string | null)
+number?: (number | null)
 }
 /**
  * POST /api/connections/{name}/meaning: one change to one table's or column's meaning, made from the version read. edit: the owner's words, confirmed (a drafted entry's every drafted field restated); confirm: agree with what's there; accept or dismiss: a suggested change to a confirmed meaning.

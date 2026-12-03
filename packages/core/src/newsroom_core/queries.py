@@ -32,8 +32,8 @@ from newsroom_connectors.sql.checker import (
     check_query,
     made_up,
 )
-from newsroom_connectors.sql.context import schema_context
-from newsroom_connectors.sql.introspect import fingerprint, table_name
+from newsroom_connectors.sql.context import examples_for, schema_context
+from newsroom_connectors.sql.introspect import fingerprint
 from newsroom_connectors.sql.runners import QueryFailed, QueryResult
 from newsroom_core.connections import ConnectionProblem, Connections
 from newsroom_core.home import Home
@@ -192,18 +192,7 @@ class BeatQueries:
 
 def connection_keys(connections: Connections, connection: str) -> list[Key]:
     """The connection's declared foreign keys, the only joins an answer may make."""
-    schema = connections.schema(connection)
-    if schema is None:
-        return []
-    fold = connections.get(connection).kind == "sqlite"
-
-    def named(name: str) -> str:
-        return name.lower() if fold else name
-
-    return [(named(table_name(t)), tuple(fk.columns),
-             named(f"{fk.schema_}.{fk.table}" if fk.schema_ else fk.table),
-             tuple(fk.references))
-            for t in schema.tables for fk in t.foreign_keys]  # fmt: skip
+    return connections.keys(connection)
 
 
 def _text_rows(rows: Iterable[Sequence[Any]]) -> tuple[tuple[str, ...], ...]:
@@ -232,9 +221,10 @@ class BeatDatabase:
         best = self._best(claim)
         if best is None:
             return None
-        connection, context, kind = best
+        connection, context, kind, examples = best
         return self._checker.check(claim, context.text, kind,
-                                   lambda sql: self._queries.ask(connection, sql, now))  # fmt: skip
+                                   lambda sql: self._queries.ask(connection, sql, now),
+                                   examples)  # fmt: skip
 
     def find(self, question: str, now: datetime) -> Found | None:
         """What the beat's best connection holds on a question a story needs answered (docs/
@@ -242,13 +232,15 @@ class BeatDatabase:
         best = self._best(question)
         if best is None:
             return None
-        connection, context, kind = best
+        connection, context, kind, examples = best
         return self._checker.find(question, context.text, kind,
-                                  lambda sql: self._queries.ask(connection, sql, now))  # fmt: skip
+                                  lambda sql: self._queries.ask(connection, sql, now),
+                                  examples)  # fmt: skip
 
-    def _best(self, text: str) -> tuple[str, Any, str] | None:
-        """The connection whose usable tables `text` is most about, with its schema context,
-        when they share enough words: one for a number, a date or a name, two otherwise."""
+    def _best(self, text: str) -> tuple[str, Any, str, str] | None:
+        """The connection whose usable tables `text` is most about, with its schema context and
+        the owner's examples most like it, when they share enough words: one for a number, a
+        date or a name, two otherwise."""
         best = None
         for access in self._connections.access(self._beat):
             schema = self._connections.schema(access.connection)
@@ -256,11 +248,12 @@ class BeatDatabase:
                 continue
             kind = self._connections.get(access.connection).kind
             kept = self._connections.samples(access.connection)
-            context = schema_context(text, schema, access.usable, kind,
-                                     self._connections.dictionary(access.connection),
+            dictionary = self._connections.dictionary(access.connection)
+            context = schema_context(text, schema, access.usable, kind, dictionary,
                                      kept[1] if kept else None)  # fmt: skip
             if context.score and (best is None or context.score > best[1].score):
-                best = (access.connection, context, kind)
+                examples = examples_for(text, dictionary.examples or [], access.usable, kind)
+                best = (access.connection, context, kind, examples)
         if best is None or best[1].score < (1 if routes(text) else 2):
             return None
         return best

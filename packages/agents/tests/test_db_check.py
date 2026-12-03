@@ -194,3 +194,14 @@ def test_a_span_the_judge_cant_show_keeps_nothing() -> None:
     silent, _ = checker([sql("SELECT title FROM votes")], judge_label="silent")
     got = silent.check(CLAIM, TABLES, "sqlite", lambda q: Ran(Ref(), ("title",), (("T",),)))
     assert (got.span, got.rests_on) == ("", ())
+
+
+def test_the_owners_examples_go_to_the_model_as_data_only_when_there_are_any() -> None:
+    check, model = checker([sql("SELECT title FROM votes"), sql("SELECT title FROM votes")])
+    shown = '[{"claim": "The parks vote passed", "sql": "SELECT v.result FROM votes v"}]'
+    check.check(CLAIM, TABLES, "sqlite", lambda q: Ran(Ref(), ("title",), (("T",),)), shown)
+    check.check(CLAIM, TABLES, "sqlite", lambda q: Ran(Ref(), ("title",), (("T",),)))
+    first, second = [t for t in model.tasks if t.name == "db.write_sql"]
+    given = {d.id: d.text for d in first.data}
+    assert given["examples"] == shown and set(given) == {"claim", "tables", "examples"}
+    assert {d.id for d in second.data} == {"claim", "tables"}

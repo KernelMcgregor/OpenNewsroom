@@ -9,9 +9,23 @@
   "properties": {
     "connection": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,39}$"},
     "version": {"type": "integer", "minimum": 0, "description": "Bumped on every save; a save from an older one is refused"},
-    "tables": {"type": "array", "items": {"$ref": "#/$defs/TableMeaning"}}
+    "tables": {"type": "array", "items": {"$ref": "#/$defs/TableMeaning"}},
+    "examples": {"type": "array", "maxItems": 200, "items": {"$ref": "#/$defs/Example"}, "description": "The owner's example claims with the SQL that checks each (ADR 0071, Vanna's third kind of context): each checked by the SQL checker before it's kept, and given to write-sql for a claim that shares its words"}
   },
   "$defs": {
+    "Example": {
+      "description": "An example claim and the one plain SELECT that checks it, approved by the owner",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["claim", "sql", "tables", "reads"],
+      "properties": {
+        "claim": {"type": "string", "minLength": 1, "maxLength": 500},
+        "sql": {"type": "string", "minLength": 1, "maxLength": 4000},
+        "tables": {"type": "array", "items": {"type": "string"}, "description": "The tables it reads, as the checker named them: a beat is given it only when it can see all of them"},
+        "reads": {"type": "array", "items": {"type": "string"}, "description": "Every column it reads, table.column"},
+        "flag": {"type": ["string", "null"], "maxLength": 300, "description": "Why it no longer holds (a column it reads was removed, say): a flagged example is never given to write-sql"}
+      }
+    },
     "State": {
       "description": "inferred: drafted, or dropped back after a schema change (shown dotted); confirmed: the owner's. Only confirmed meanings back a published verdict.",
       "enum": ["inferred", "confirmed"]

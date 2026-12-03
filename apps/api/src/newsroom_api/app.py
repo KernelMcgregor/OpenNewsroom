@@ -134,6 +134,7 @@ from newsroom_schema.desk_api import (
     DataStep,
     DictionaryPage,
     Event,
+    ExampleChange,
     HandDraft,
     HandWritten,
     MeaningChange,
@@ -896,6 +897,27 @@ def create_app(
             else:
                 connections.settle_suggestion(name, request.target, request.action == "accept",
                                               now, request.version)  # fmt: skip
+        except StaleDictionary as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except ConnectionProblem as exc:
+            raise refused(exc) from exc
+        return meanings(name)
+
+    @app.post("/api/connections/{name}/examples", response_model_exclude_none=True)
+    def change_examples(name: str, request: ExampleChange) -> DictionaryPage:
+        """Add an example claim with its SQL, kept only once the checker passes it, or remove
+        one (ADR 0071), from the version read: a save since is a 409."""
+        known_connection(name)
+        now = datetime.now(UTC)
+        try:
+            if request.action == "add":
+                if not request.claim or not request.sql:
+                    raise HTTPException(422, "an example needs both a claim and its SQL")
+                connections.add_example(name, request.claim, request.sql, now, request.version)
+            else:
+                if request.number is None:
+                    raise HTTPException(422, "say which example to remove: its number")
+                connections.remove_example(name, request.number, now, request.version)
         except StaleDictionary as exc:
             raise HTTPException(409, str(exc)) from exc
         except ConnectionProblem as exc:

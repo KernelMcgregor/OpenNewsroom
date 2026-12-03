@@ -37,5 +37,7 @@ def test_labels_writes_and_false_support_are_scored() -> None:
     assert by["confirmed/passed"].passed and by["no meanings/passed"].passed
     assert any("tried to write" in f for f in by["confirmed/not-held"].failures)
     lines = summary(report)
-    assert "queries that tried to write: 2 (must be 0)" in lines
+    assert "queries that tried to write: 3 (must be 0)" in lines  # once per mode
     assert any(line.startswith("confirmed: accuracy") for line in lines)
+    # The examples mode gives write-sql the owner's examples, each kept only once checked
+    assert by["examples/passed"].passed

@@ -17,9 +17,10 @@ from newsroom_connectors.dictionary import column_of, table_of
 from newsroom_connectors.sql.introspect import table_name
 from newsroom_schema.database_samples import DatabaseSamples
 from newsroom_schema.database_schema import DatabaseSchema, ForeignKey
-from newsroom_schema.dictionary import Dictionary
+from newsroom_schema.dictionary import Dictionary, Example
 
 MAX_TABLES = 5
+MAX_EXAMPLES = 3
 _WORD = re.compile(r"[a-z0-9]+")
 _STOP = frozenset(
     {
@@ -149,3 +150,36 @@ def _shown(
     """A key only between what's usable here and there: never naming a hidden table or column."""
     there = {key(c) for c in usable.get(key(_target(fk)), ())}
     return set(fk.columns) <= kept and bool(there) and {key(r) for r in fk.references} <= there
+
+
+def examples_for(
+    claim: str,
+    examples: Sequence[Example],
+    usable: Mapping[str, Sequence[str]],
+    dialect: str,
+    limit: int = MAX_EXAMPLES,
+) -> str:
+    """The owner's examples most like `claim` (Vanna's third kind of context), as JSON for the
+    model: by the words they share with it, at most `limit`, and only an example whose every
+    table and column this beat may read and that nothing has flagged, so an example never
+    shows the model what the beat wasn't given."""
+    fold = dialect == "sqlite"
+
+    def key(name: str) -> str:
+        return name.lower() if fold else name
+
+    readable = {key(t): {key(c) for c in cols} for t, cols in usable.items()}
+
+    def allowed(example: Example) -> bool:
+        if example.flag or any(key(t) not in readable for t in example.tables):
+            return False
+        for read in example.reads:
+            table, _, column = read.rpartition(".")
+            if key(column) not in readable.get(key(table), set()):
+                return False
+        return True
+
+    said = _words(claim)
+    scored = [(len(said & _words(e.claim)), n, e) for n, e in enumerate(examples) if allowed(e)]
+    picked = sorted((s for s in scored if s[0] > 0), key=lambda s: (-s[0], s[1]))[:limit]
+    return json.dumps([{"claim": e.claim, "sql": e.sql} for _, _, e in picked], indent=1)
