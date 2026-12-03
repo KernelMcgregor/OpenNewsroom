@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { type ReactNode, Suspense, useEffect, useId, useState } from "react";
 import { toast } from "sonner";
 import { Diagram } from "@/components/connection/diagram";
+import { ExamplesSection } from "@/components/connection/examples";
 import {
   type Change,
   ColumnMeaningLine,
@@ -29,6 +30,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   attachConnection,
+  changeExamples,
   changeMeaning,
   checkConnection,
   chooseConnectionColumn,
@@ -50,6 +52,7 @@ import type {
   ConnectionTable,
   Dictionary,
   DictionaryPage,
+  ExampleChange,
 } from "@/lib/api-types";
 import { asApiError, useLoad } from "@/lib/load";
 
@@ -118,6 +121,28 @@ function ConnectionPage() {
       setBusy(null);
     }
   };
+
+  /** Add or remove an example, from the version on screen: a save since is said and the
+   * dictionary read again; one the checker refuses says why. */
+  async function changeExample(change: Omit<ExampleChange, "version">): Promise<boolean> {
+    if (!dictionary) return false;
+    setBusy("example");
+    try {
+      setMeanings(await changeExamples(name, { ...change, version: dictionary.version }));
+      return true;
+    } catch (failure) {
+      const error = asApiError(failure);
+      if (error.status === 409) {
+        toast.error(
+          "Someone changed this connection's dictionary since you opened it. It's read again.",
+        );
+        setReloadMeanings((n) => n + 1);
+      } else toast.error(error.message);
+      return false;
+    } finally {
+      setBusy(null);
+    }
+  }
 
   async function draftMeanings() {
     setBusy("describe");
@@ -210,6 +235,14 @@ function ConnectionPage() {
               onDraft={() => void draftMeanings()}
               onOpen={choose}
             />
+            {dictionary ? (
+              <ExamplesSection
+                examples={dictionary.examples ?? []}
+                busy={busy}
+                onAdd={(claim, sql) => changeExample({ action: "add", claim, sql })}
+                onRemove={(number) => changeExample({ action: "remove", number })}
+              />
+            ) : null}
             <DiagramSection detail={shown} chosen={chosen} onChoose={choose} />
             <Tables
               detail={shown}

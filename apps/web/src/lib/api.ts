@@ -16,6 +16,7 @@ import type {
   DatabaseConnectionAdd,
   DatabaseConnectionAdded,
   DictionaryPage,
+  ExampleChange,
   HandDraft,
   HandWritten,
   MeaningChange,
@@ -330,6 +331,26 @@ export function changeMeaning(name: string, change: MeaningChange): Promise<Dict
     method: "POST",
     body: JSON.stringify(change),
   });
+}
+
+/** Add an example claim with its SQL, or remove one (ADR 0071), from the version read. */
+export function changeExamples(name: string, change: ExampleChange): Promise<DictionaryPage> {
+  return call(`/api/connections/${encodeURIComponent(name)}/examples`, {
+    method: "POST",
+    body: JSON.stringify(change),
+  });
+}
+
+/** Keep a claim and the query that checked it as an example on its connection, from the
+ * dictionary as it is now. Two calls: a save between them is refused (409), never written
+ * over; the server also refuses a claim kept already, with why. */
+export async function saveExample(
+  name: string,
+  claim: string,
+  sql: string,
+): Promise<DictionaryPage> {
+  const { dictionary } = await getDictionary(name);
+  return changeExamples(name, { action: "add", version: dictionary.version, claim, sql });
 }
 
 /** Have the model draft meanings for what's usable; it can take a minute or two. */

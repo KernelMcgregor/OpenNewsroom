@@ -232,6 +232,72 @@ test("a claim's box shows what its verdict rests on, and the meanings it relied 
   await shoot(page, "story-claim-box");
 });
 
+test("a claim and the query that settled it can be saved as an example", async ({ page }) => {
+  await mockApi(page);
+  const sent: Record<string, unknown>[] = [];
+  await page.route(`${API}/connections/hall/**`, async (route) => {
+    if (route.request().method() === "GET")
+      return route.fulfill({
+        json: { dictionary: { connection: "hall", version: 3, tables: [] }, review: [] },
+      });
+    sent.push(route.request().postDataJSON() as Record<string, unknown>);
+    return route.fulfill({
+      json: { dictionary: { connection: "hall", version: 4, tables: [] }, review: [] },
+    });
+  });
+  await page.goto(`/story?id=${CLEAN.id}#checks`);
+  const claim = page
+    .getByRole("list", { name: "Claims" })
+    .getByRole("listitem")
+    .filter({ hasText: "Committee 7-2" });
+  await claim.getByRole("button", { name: "How the database checked it" }).click();
+  await claim.getByRole("button", { name: "Save as an example" }).first().click();
+  await expect(claim.getByText("Saved as an example on hall")).toBeVisible();
+  expect(sent).toEqual([
+    {
+      action: "add",
+      version: 3,
+      claim: "The plan cleared the Budget and Finance Committee 7-2",
+      sql: "SELECT v.title, v.ayes, v.noes FROM votes AS v WHERE v.committee = 'Budget and Finance' LIMIT 201",
+    },
+  ]);
+  await expect(claim.getByRole("status")).toHaveText("Saved as an example on hall");
+  // Not enough info settled nothing: there's nothing to save
+  const unsettled = page
+    .getByRole("region", { name: /Database/ })
+    .getByRole("listitem")
+    .filter({
+      hasText: "Riders' groups had asked",
+    });
+  await expect(unsettled.getByRole("button", { name: "Save as an example" })).toHaveCount(0);
+});
+
+test("an example the server refuses says why and can be tried again", async ({ page }) => {
+  await mockApi(page);
+  await page.route(`${API}/connections/hall/**`, async (route) => {
+    if (route.request().method() === "GET")
+      return route.fulfill({
+        json: { dictionary: { connection: "hall", version: 3, tables: [] }, review: [] },
+      });
+    return route.fulfill({
+      status: 422,
+      json: {
+        detail: '"The plan cleared the Budget and Finance Committee 7-2" is an example already',
+      },
+    });
+  });
+  await page.goto(`/story?id=${CLEAN.id}#checks`);
+  const claim = page
+    .getByRole("list", { name: "Claims" })
+    .getByRole("listitem")
+    .filter({ hasText: "Committee 7-2" });
+  await claim.getByRole("button", { name: "How the database checked it" }).click();
+  const save = claim.getByRole("button", { name: "Save as an example" }).first();
+  await save.click();
+  await expect(page.getByText(/is an example already/)).toBeVisible();
+  await expect(save).toBeEnabled();
+});
+
 test("an outline need's box shows what the database gave", async ({ page }) => {
   await mockApi(page);
   await page.goto(`/story?id=${CLEAN.id}`);
