@@ -327,6 +327,8 @@ def test_a_schema_change_is_said_kept_for_review_and_marked_reviewed(
     run(["connect", "add", "hall", "--sqlite", str(db), *home], capsys)
     assert run(["connect", "check", "hall", *home], capsys)[0] == 0  # the first read
     assert run(["connect", "check", *home], capsys)[0] == 2  # one, or --all
+    assert run(["connect", "check", "nope", *home], capsys)[0] == 3
+    assert run(["connect", "check", "nope", "--reviewed", *home], capsys)[0] == 3
     with sqlite3.connect(db) as conn:
         conn.execute("ALTER TABLE votes DROP COLUMN result")
     code, out = run(["connect", "check", "--all", *home], capsys)

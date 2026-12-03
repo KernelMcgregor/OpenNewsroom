@@ -18,7 +18,7 @@ from newsroom_agents.web_search import SearchError, TavilySearch, WebSearch
 from newsroom_agents.x_api import XApiError, XApiSource
 from newsroom_connectors import FactSourceError
 from newsroom_connectors.dictionary import to_review
-from newsroom_connectors.sql.introspect import SchemaChanges, table_name
+from newsroom_connectors.sql.introspect import table_name
 from newsroom_core.assignments import AssignmentError, TopicSearch, research, write
 from newsroom_core.beat_settings import BeatSettings, change, overlay, view
 from newsroom_core.beatpack import BeatPack, BeatPackError, find_pack, load_beat
@@ -802,12 +802,8 @@ def _print_schema(schema: DatabaseSchema) -> None:
 
 
 def _to_review(changes: list[StructureChange]) -> str:
-    count = sum(len(_described(c)) for c in changes)
+    count = sum(len(Connections.described(c)) for c in changes)
     return f"{count} change{'s' if count != 1 else ''} to review"
-
-
-def _described(change: StructureChange) -> list[str]:
-    return SchemaChanges(**{k: list(v) for k, v in change.changes.items()}).described()
 
 
 def _check(connections: Connections, args: argparse.Namespace) -> int:
@@ -816,10 +812,12 @@ def _check(connections: Connections, args: argparse.Namespace) -> int:
     if bool(args.all) == bool(args.name):
         print("name one connection, or --all", file=sys.stderr)
         return 2
-    names = connections.names() if args.all else [args.name]
-    if args.name and args.name not in names:
+    if args.name and args.name not in connections.names():
         print(f"no connection {args.name!r}", file=sys.stderr)
         return 3
+    names = connections.names() if args.all else [args.name]
+    if not names:
+        print("no connections yet: newsroom connect add NAME --sqlite FILE | --postgres")
     now, worst = datetime.now(UTC), 0
     for name in names:
         if args.reviewed:

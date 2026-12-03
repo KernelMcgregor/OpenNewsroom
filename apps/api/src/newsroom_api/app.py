@@ -52,7 +52,7 @@ from newsroom_agents.probe import REASONS, AskedQuestion, Prober
 from newsroom_agents.voices import list_voices
 from newsroom_connectors import FactSourceError
 from newsroom_connectors.dictionary import to_review
-from newsroom_connectors.sql.introspect import SchemaChanges, table_name
+from newsroom_connectors.sql.introspect import table_name
 from newsroom_core.beat_details import BeatDetails as ShownDetails
 from newsroom_core.beat_details import Details, change_details, details
 from newsroom_core.beat_settings import BeatSettings as ShownSettings
@@ -91,7 +91,6 @@ from newsroom_core.settings import (
 )
 from newsroom_core.storyfile import StoryFileError
 from newsroom_core.work import Step, data_work
-from newsroom_memory.connections import StructureChange as StoredChange
 from newsroom_memory.events import EventLog
 from newsroom_memory.evidence import EvidenceStore
 from newsroom_memory.ledger import StoredStory, StoryLedger
@@ -1052,12 +1051,10 @@ def _connection(connections: Connections, name: str) -> DatabaseConnection:
         where=where(settings),
         secret_saved=connections.secret_saved(name),
         beats=[access.beat for access in connections.beats(name)],
-        to_review=sum(len(_described(c)) for c in connections.changes(name, open_only=True)),
+        to_review=sum(
+            len(Connections.described(c)) for c in connections.changes(name, open_only=True)
+        ),
     )
-
-
-def _described(change: StoredChange) -> list[str]:
-    return SchemaChanges(**{k: list(v) for k, v in change.changes.items()}).described()
 
 
 def _detail(connections: Connections, name: str) -> ConnectionDetail:
@@ -1115,7 +1112,7 @@ def _detail(connections: Connections, name: str) -> ConnectionDetail:
         samples=samples,
         beats=[_access(connections, access) for access in connections.beats(name)],
         history=[
-            StructureChange(found=c.found, changes=_described(c), reviewed=c.reviewed)
+            StructureChange(found=c.found, changes=Connections.described(c), reviewed=c.reviewed)
             for c in connections.changes(name)
         ],
     )

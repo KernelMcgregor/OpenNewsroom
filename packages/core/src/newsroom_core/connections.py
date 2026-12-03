@@ -412,13 +412,19 @@ class Connections:
                 self._reads.add(SchemaRead(name, now, printed, snapshot))
                 if changes and before is not None:
                     # Kept until the owner reviews it (ADR 0072): the connection says it
-                    # changed, and a claim on what it touched goes to a person until then
+                    # changed, and a claim on what it touched goes to a person until then.
+                    # Two processes checking at once may each keep it; reviewing clears both.
                     self._changes.add(name, now, before.fingerprint, printed, asdict(changes))
                     self._drop_changed_samples(name, changes)
                 self._prune_samples(name)  # a column gone, or waiting for review, has none
         return SchemaReport(schema, printed, changes)
 
     # Schema drift (ADR 0072): each change found, open until the owner reviews it.
+
+    @staticmethod
+    def described(change: StructureChange) -> list[str]:
+        """A kept change in plain words: "retyped column members.ward"."""
+        return SchemaChanges(**{k: list(v) for k, v in change.changes.items()}).described()
 
     def changes(self, name: str, open_only: bool = False) -> list[StructureChange]:
         """The changes found in the connection's structure, newest first."""

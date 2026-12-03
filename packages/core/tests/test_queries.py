@@ -482,3 +482,22 @@ def test_a_sweep_checks_the_beats_connections_first_and_says_what_changed(
     [failed] = check_structures(home, "city-hall", LATER)
     assert "couldn't be read" in failed
     assert check_structures(home, "nobody", LATER) == []
+
+
+def test_a_structure_read_that_fails_unexpectedly_makes_answers_gone_never_a_crash(
+    home: Home, hall: Connections, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Whatever the structure read raises, at the gate a person decides; a sweep goes on."""
+    from newsroom_core.queries import check_structures
+
+    queries = BeatQueries(home, "city-hall")
+    answer = queries.ask("hall", WARD, NOW, (3,)).answer
+
+    def broken(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("the dictionary moved under it")
+
+    monkeypatch.setattr(Connections, "read_schema", broken)
+    (gone,) = queries.recheck([answer], LATER).values()
+    assert gone.gone == "its structure couldn't be read again (RuntimeError)"
+    [said] = check_structures(home, "city-hall", LATER)
+    assert "couldn't be checked (RuntimeError)" in said

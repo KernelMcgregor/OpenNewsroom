@@ -87,8 +87,9 @@ class BeatQueries:
 
     def recheck(self, answers: Iterable[QueryAnswer], now: datetime) -> dict[str, Answer]:
         """Each answer read again now, for the verifier (ADR 0071), after its connection's
-        structure is read again (ADR 0072): a change since is found before any answer rests
-        on it, on SQLite too, where nothing else would notice."""
+        structure is read again and kept (ADR 0072), as `connect check` does: a change since
+        is found, kept for review and set back what it touched before any answer rests on it,
+        on SQLite too, where nothing else would notice."""
         given = list(answers)
         unreadable: dict[str, str] = {}
         for connection in dict.fromkeys(a.connection for a in given):
@@ -96,6 +97,9 @@ class BeatQueries:
                 self._connections.read_schema(connection, now, keep=True)
             except ConnectionProblem as exc:
                 unreadable[connection] = f"its structure can't be read now: {exc.problems[0]}"
+            except Exception as exc:  # whatever it was, a person looks: nothing passes unread
+                unreadable[connection] = (f"its structure couldn't be read again "
+                                          f"({type(exc).__name__})")  # fmt: skip
         return {a.id: (Answer(a.id, (), (), gone=unreadable[a.connection])
                        if a.connection in unreadable else self._recheck(a, now))
                 for a in given}  # fmt: skip
@@ -290,8 +294,12 @@ def check_structures(home: Home, beat: str, now: datetime) -> list[str]:
             said.append(f"{name}: its structure couldn't be read ({exc.problems[0]}); claims "
                         "resting on it go to a person")  # fmt: skip
             continue
+        except Exception as exc:  # never the sweep's end: said, and the gate checks again
+            said.append(f"{name}: its structure couldn't be checked ({type(exc).__name__}); "
+                        "claims resting on it go to a person")  # fmt: skip
+            continue
         if report.changes:
-            what = "; ".join(report.changes.described())
+            what = "; ".join(report.changes.described())  # said once: the baseline moved
             said.append(f"{name}: its structure changed ({what}): review it on the connection's "
                         "page or with newsroom connect check")  # fmt: skip
     return said
