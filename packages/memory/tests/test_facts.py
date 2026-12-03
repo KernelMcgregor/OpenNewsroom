@@ -185,3 +185,13 @@ def test_a_storys_claim_is_kept_once(ledger: FactLedger) -> None:
         ledger.record(fact("March 19", "2027-03-19", DAY1, position=7), NOW)
     with pytest.raises(ValueError, match="stored, closed or retracted"):
         ledger.record(Fact(**{**fact("x", "x", DAY1).__dict__, "retracted": True}), NOW)
+
+
+def test_an_entity_and_key_in_another_spelling_are_the_same(ledger: FactLedger) -> None:
+    old = ledger.record(fact("March 5", "2027-03-05", DAY1, key="Fight Date"), NOW)
+    new = ledger.record(fact("March 12", "2027-03-12", DAY2, entity="Event/A-vs-B",
+                             key="fight_date"), NOW)  # fmt: skip
+    assert [f.id for f in ledger.current(entity=BOUT)] == [new.id]
+    assert ledger.get(old.id or 0).superseded_by == new.id  # type: ignore[union-attr]
+    assert [f.id for f in ledger.current(entity="EVENT/a-vs-b")] == [new.id]
+    assert len(ledger.history("Event/A-vs-B", "Fight Date")) == 2

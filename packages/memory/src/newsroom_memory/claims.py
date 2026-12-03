@@ -3,11 +3,13 @@ newsroom has said about the world, each claim with when it was true and when we 
 
 Taken from Graphiti's bi-temporal model, with a narrower rule, in code:
 - every fact keeps four times: `valid_at` and `invalid_at` (true in the world), `created_at` and
-  `expired_at` (recorded and retired by us);
+  `expired_at` (recorded and retired by us; `expired_at` is when it was first closed, kept);
 - a new fact supersedes only a current fact with the same entity and the same attribute key,
   only when both are kind `fact` and their values differ. The older one is closed: its
   `invalid_at` is the newer one's `valid_at`, its `expired_at` is now. Nothing is deleted;
 - a fact older than the current one (it arrived late) is stored already closed by it;
+- entities and attribute keys are kept in one spelling (lower case, words joined by _), so
+  "Fight Date" and "fight_date" are one key;
 - after any change to a key, the whole key is settled by one rule (`_settle`), so duplicates,
   late reports, chains and retractions all come out the same;
 - attributed statements ("A said B") and opinions never supersede anything and are never
@@ -17,7 +19,7 @@ Taken from Graphiti's bi-temporal model, with a narrower rule, in code:
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -57,6 +59,7 @@ class FactLedger:
         already if it arrived late. A story's claim is kept once: the same again returns it,
         anything else for that claim is refused (retract it to correct it)."""
         _aware(new.valid_at, now)
+        new = replace(new, entity=_key(new.entity), attribute_key=_key(new.attribute_key))
         if (new.id is not None or new.retracted or new.invalid_at or new.expired_at
                 or new.superseded_by is not None or new.created_at):  # fmt: skip
             raise ValueError("a new fact can't say it's stored, closed or retracted already")
@@ -124,9 +127,9 @@ class FactLedger:
         Newest first."""
         query = select(facts).where(facts.c.expired_at.is_(None), facts.c.retracted.is_(False))
         if entity is not None:
-            query = query.where(facts.c.entity == entity)
+            query = query.where(facts.c.entity == _key(entity))
         if entities is not None:
-            query = query.where(facts.c.entity.in_(list(entities)))
+            query = query.where(facts.c.entity.in_([_key(e) for e in entities]))
         with self._engine.connect() as conn:
             rows = conn.execute(query.order_by(facts.c.valid_at.desc(), facts.c.id.desc()))
             return [_fact(r) for r in rows]
@@ -135,7 +138,9 @@ class FactLedger:
         """Every fact on one attribute, current or not, oldest first: what was said, and when."""
         query = (
             select(facts)
-            .where(and_(facts.c.entity == entity, facts.c.attribute_key == attribute_key))
+            .where(
+                and_(facts.c.entity == _key(entity), facts.c.attribute_key == _key(attribute_key))
+            )
             .order_by(facts.c.valid_at, facts.c.id)
         )
         with self._engine.connect() as conn:
@@ -189,6 +194,14 @@ def _supersedes(fact: Fact) -> bool:
     a claim nothing could be read from never closes, or is closed by, a known value."""
     return (fact.kind == "fact" and bool(fact.entity) and bool(fact.attribute_key)
             and bool(_norm(fact.value)))  # fmt: skip
+
+
+def _key(name: str | None) -> str | None:
+    """An entity or attribute as one spelling: lower case, words joined by _ ("Fight Date",
+    "fight-date" and "fight_date" are one key; an entity id's / and - stay)."""
+    if name is None or not name.strip():
+        return None
+    return "_".join(name.strip().casefold().replace("_", " ").split())
 
 
 def _norm(value: str | None) -> str:
