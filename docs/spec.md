@@ -499,7 +499,7 @@ Status as of 2026-12-03:
 | Sections as desks with their own quotas | v0.2 | Not started as its own feature; each beat already has its own daily cap |
 | Live auto-updating developing stories | v1.0 | Not started |
 | Corrections workflow across packages | v1.0 | Not started |
-| Newsroom memory and your own data (`docs/memory.md`) | v0.2 | Milestone 1 built, started early (ADRs 0067 to 0071): database connections, column meanings, and database facts in research and checking, shown with their queries. Milestone 2 (schema drift, dated claims, recall, embeddings, memory in every agent, import) is next |
+| Newsroom memory and your own data (`docs/memory.md`) | v0.2 | Milestone 1 built, started early (ADRs 0067 to 0071): database connections, column meanings, and database facts in research and checking, shown with their queries. Milestone 2 (schema drift, dated claims, recall, embeddings, memory in every agent, import) is in progress (epic #178) |
 
 ## Risks and open questions
 

@@ -1,6 +1,6 @@
 # Newsroom Memory, Knowledge Base and Data Connections: Spec
 
-Agreed 2026-12-01. Status: nothing built yet. Companion to `docs/spec.md` (Newsroom memory, Your knowledge base, Verification) and `docs/beat-settings.md`.
+Agreed 2026-12-01. Status: milestone 1 (build steps 1 to 5) is built, except CSV as a connection kind (#117, later); milestone 2 (steps 6 to 12) is in progress (`docs/build-plan.md`, epic #178). Companion to `docs/spec.md` (Newsroom memory, Your knowledge base, Verification) and `docs/beat-settings.md`.
 
 ## Summary
 
@@ -32,6 +32,8 @@ The running example is an MMA beat: in 2025 the researcher found a single-source
 - Fine-tuning any model.
 
 ## What exists today
+
+As of 2026-12-01, before milestone 1. Since then, database connections, schema descriptions and the beat settings page have been built (ADRs 0067 to 0071).
 
 - **Entity recall:** the pipeline's coverage lookup pulls our stories by entity, newest first, ten at most, with no time window yet.
 - **Dedupe:** a candidate whose items are all cited by an existing story is skipped. Threads are assigned in code (ADR 0013).
@@ -189,7 +191,7 @@ One `Recall` service in `packages/memory`. No model call at search time.
 
 A reranking model can be added later if the evals show it pays off.
 
-**Embeddings are optional.** Keyword and entity search always work, including offline and on the Claude Code backend. Meaning search turns on when an embedding model is set (any LiteLLM provider, or a local model). Each vector records the model and size that made it, so changing models re-embeds rather than mixing.
+**Embeddings are optional.** Keyword and entity search always work, including offline and on the Claude Code backend. Meaning search turns on when an embedding model is set, through LiteLLM only (a local model goes through LiteLLM too); no model is bundled (owner's decision, 2026-12-03). Each vector records the model and size that made it, so changing models re-embeds rather than mixing.
 
 **One memory, filtered by beat.** All beats share the archive, so a story on one beat can find research from another. Each result keeps its beat of origin and its trust level from that beat. Recall from another beat can inform research but can't count as corroboration unless the receiving beat trusts that source too.
 
@@ -415,9 +417,9 @@ One ADR per step, each with its `docs/spec.md` update and evals. A step ships as
 
 ## Open questions
 
-- [ ] Default embedding route: optional through LiteLLM only, or bundle a small local model?
+- [x] Default embedding route: optional through LiteLLM only, or bundle a small local model? Decided 2026-12-03: LiteLLM only, no bundled model and no new dependency.
 - [x] Should sample values ever be sent to a hosted model, or only to the owner's chosen backend with a per-column opt-out? Decided 2026-12-01: only to the owner's own model backend, with sampling off until turned on and any column or table switched off (ADR 0069).
-- [ ] Nightly re-check of published claims: on by default or off?
+- [x] Nightly re-check of published claims: on by default or off? Decided 2026-12-03: off by default, switched on per connection.
 - [ ] MySQL next, or wait for demand?
 - [x] Where does the dictionary file live for a connection shared by beats from different packs? Decided 2026-12-02: with the connection, in the home (`<home>/connections/<name>/dictionary.yaml`), not in a beat pack: a connection belongs to the newsroom (ADR 0070).
 - [ ] PDF support for documents in the first knowledge-base slice (meeting minutes) or later?
