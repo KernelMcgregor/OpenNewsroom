@@ -179,6 +179,7 @@ test("the Database section shows what the story asked and the rows it got", asyn
   await expect(found).toContainText("Found");
   await expect(found).toContainText("Failed try: no such column");
   await expect(found).toContainText("covers only rows where member_votes.vote_id = 5521");
+  await expect(found).toContainText("rows the story was checked against");
   await expect(found.getByRole("columnheader", { name: "members.name" })).toBeVisible();
   await expect(found.getByRole("cell", { name: "Lena Brooks" })).toBeVisible();
   const checked = work.getByRole("listitem").filter({ hasText: "Riders' groups had asked" });

@@ -222,6 +222,14 @@ truncated: boolean
  * Which rows the answer covers; empty for all
  */
 scope: string
+/**
+ * These are the rows the story was last checked against; false: the newest logged
+ */
+as_checked: boolean
+/**
+ * A later run logged different rows
+ */
+changed_since: boolean
 }
 export interface Research {
 notes: (ResearchNotes | null)

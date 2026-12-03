@@ -406,7 +406,7 @@ def create_app(
             sources=sources,
             events=trace,
             research=_research(research, store, story_id),
-            data=[_data_step(step) for step in data_work(home, events.history(story_id))],
+            data=_data(home, row, events.history(story_id)),
         )
 
     @app.post("/api/stories/{story_id}/approve")
@@ -1297,6 +1297,17 @@ def _read_research(research: ResearchStore, store: EvidenceStore, story_id: str)
     return Research.model_validate({"notes": notes, "outline": outline, "labels": labels})
 
 
+def _data(home: Home, row: StoredStory, history: list[Any]) -> list[DataStep]:
+    """The story's database steps (ADR 0071). Steps it can't read are left out (logged): they
+    never cost the story page, as research doesn't."""
+    checked = {q.id: q.rows_hash for q in row.frontmatter.queries or []}
+    try:
+        return [_data_step(step) for step in data_work(home, history, checked)]
+    except Exception as exc:  # a bad row, a SQL it can't label: the page still loads
+        log.warning("database steps for %s are unreadable: %s", row.frontmatter.id, exc)
+        return []
+
+
 def _data_step(step: Step) -> DataStep:
     """A database step for the desk (ADR 0071)."""
     shown = step.answer
@@ -1305,6 +1316,7 @@ def _data_step(step: Step) -> DataStep:
         first_ran=_stamp(shown.first_ran) or "", last_ran=_stamp(shown.last_ran) or "",
         runs=shown.runs, columns=list(shown.columns), rows=[list(r) for r in shown.rows],
         more=shown.more, truncated=shown.truncated, scope=shown.scope,
+        as_checked=shown.as_checked, changed_since=shown.changed_since,
     )  # fmt: skip
     return DataStep.model_validate({"kind": step.kind, "text": step.text, "label": step.label,
                                     "at": _stamp(step.at) or "", "sql": step.sql,

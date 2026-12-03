@@ -1091,7 +1091,9 @@ def _render_data(steps: list[Step]) -> str:
         if shown.scope:
             lines.append(f"    covers {shown.scope}")
         runs = f"{shown.runs} run{'s' if shown.runs != 1 else ''} logged"
-        lines.append(f"    {runs}, last {shown.last_ran:%Y-%m-%d %H:%M}")
+        which = "rows the story was checked against" if shown.as_checked else "newest rows"
+        since = "; changed since" if shown.changed_since else ""
+        lines.append(f"    {runs}; {which}, {shown.last_ran:%Y-%m-%d %H:%M}{since}")
         for row in shown.rows:
             lines.append("      " + "; ".join(f"{c}: {v}" for c, v in zip(shown.columns, row,
                                                                        strict=False)))  # fmt: skip
@@ -1157,7 +1159,12 @@ def run_queue(args: argparse.Namespace) -> int:
                     print(_render_research(research), end="")
                 except (KeyError, TypeError, AttributeError) as exc:  # an odd row: say so, go on
                     print(f"research: unreadable ({exc!r})")
-            steps = data_work(home, EventLog(home.engine).history(args.story_id))
+            checked = {q.id: q.rows_hash for q in shown.frontmatter.queries or []}
+            try:
+                steps = data_work(home, EventLog(home.engine).history(args.story_id), checked)
+            except Exception as exc:  # an odd row: say so, go on, as research does
+                print(f"database: unreadable ({exc!r})")
+                steps = []
             if steps:
                 print(_render_data(steps), end="")
             print("history:")

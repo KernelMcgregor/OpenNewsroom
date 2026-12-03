@@ -157,6 +157,8 @@ export const DETAILS: Record<string, StoryDetail> = {
           more: 0,
           truncated: false,
           scope: "only rows where member_votes.vote_id = 5521",
+          as_checked: true,
+          changed_since: false,
         },
       },
       {

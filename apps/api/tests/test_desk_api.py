@@ -125,6 +125,17 @@ def test_a_story_shows_its_database_work(client: TestClient, home: Home) -> None
     assert data[1]["answer"] is None
 
 
+def test_database_steps_it_cant_read_never_cost_the_story_page(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("a SQL it can't label")
+
+    monkeypatch.setattr("newsroom_api.app.data_work", broken)
+    shown = client.get(f"/api/stories/{_only(client)['id']}")
+    assert shown.status_code == 200 and shown.json()["data"] == []
+
+
 def test_approve_and_reject_go_through_the_queue(client: TestClient) -> None:
     story_id = _only(client)["id"]
     done = client.post(f"/api/stories/{story_id}/approve", json={})

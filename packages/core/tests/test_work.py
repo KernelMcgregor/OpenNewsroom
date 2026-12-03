@@ -67,6 +67,24 @@ def test_each_check_and_need_is_a_step_with_its_answers_rows_labelled_by_source(
     assert steps[3].answer == shown and steps[4].answer is None and steps[5].why == "over 8"
 
 
+def test_the_rows_shown_are_those_the_story_was_checked_against(home: Home) -> None:
+    from newsroom_memory.queries import QueryLog, QueryRun
+
+    ref, log = "q_1111111111111111", QueryLog(home.engine)
+    for n, (hash_, rows) in enumerate([("h1", (("6",),)), ("h2", (("7",),))]):
+        at = NOW.replace(hour=12 + n)
+        log.add(QueryRun(ref, "city-hall", "hall", "SELECT v.id FROM votes v", (), at, hash_,
+                         "f", ("id",), rows, False, ()))  # fmt: skip
+    EventLog(home.engine).record("st_p", "checked_against_data", NOW, claim="c",
+                                 label="supported", sql="S", tries=[], answer=ref)  # fmt: skip
+    [pinned] = data_work(home, EventLog(home.engine).history("st_p"), {ref: "h1"})
+    assert pinned.answer is not None and pinned.answer.rows == (("6",),)
+    assert pinned.answer.as_checked and pinned.answer.changed_since
+    [newest] = data_work(home, EventLog(home.engine).history("st_p"))
+    assert newest.answer is not None and newest.answer.rows == (("7",),)
+    assert not newest.answer.as_checked and not newest.answer.changed_since
+
+
 def test_an_odd_event_is_left_out_never_the_page(home: Home) -> None:
     events = EventLog(home.engine)
     events.record("st_o", "checked_against_data", NOW, claim="c", label="", sql=3)

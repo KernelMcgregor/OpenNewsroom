@@ -117,6 +117,14 @@ class DataAnswer(BaseModel):
     """
     Which rows the answer covers; empty for all
     """
+    as_checked: bool
+    """
+    These are the rows the story was last checked against; false: the newest logged
+    """
+    changed_since: bool
+    """
+    A later run logged different rows
+    """
 
 
 class NotedQuestion(BaseModel):

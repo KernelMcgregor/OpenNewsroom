@@ -93,7 +93,7 @@
     "DataAnswer": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "connection", "sql", "first_ran", "last_ran", "runs", "columns", "rows", "more", "truncated", "scope"],
+      "required": ["id", "connection", "sql", "first_ran", "last_ran", "runs", "columns", "rows", "more", "truncated", "scope", "as_checked", "changed_since"],
       "properties": {
         "id": {"type": "string", "description": "q_<16 hex>"},
         "connection": {"type": "string"},
@@ -105,7 +105,9 @@
         "rows": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}, "description": "The newest rows logged, at most 20: the owner's data, show as plain text"},
         "more": {"type": "integer", "description": "Rows not shown"},
         "truncated": {"type": "boolean", "description": "The runner cut the answer at its row limit"},
-        "scope": {"type": "string", "description": "Which rows the answer covers; empty for all"}
+        "scope": {"type": "string", "description": "Which rows the answer covers; empty for all"},
+        "as_checked": {"type": "boolean", "description": "These are the rows the story was last checked against; false: the newest logged"},
+        "changed_since": {"type": "boolean", "description": "A later run logged different rows"}
       }
     },
     "Research": {

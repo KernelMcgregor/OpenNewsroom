@@ -78,7 +78,10 @@ function Answer({ answer }: { answer: DataAnswer }) {
     <div className="flex flex-col gap-2">
       <Sql text={answer.sql} />
       <p className="text-footnote text-muted-foreground">
-        {answer.connection} · {runs} · last {when(answer.last_ran)}
+        {answer.connection} · {runs} ·{" "}
+        {answer.as_checked ? "rows the story was checked against" : "newest rows logged"},{" "}
+        {when(answer.last_ran)}
+        {answer.changed_since ? " · changed since" : ""}
         {answer.scope ? ` · covers ${answer.scope}` : ""}
       </p>
       {answer.rows.length > 0 ? (

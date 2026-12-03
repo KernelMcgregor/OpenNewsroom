@@ -8,7 +8,7 @@ covers. Plain reads of what was kept: showing the work never queries the owner's
 rows are the owner's own data, for the owner's desk; a story file never holds them.
 """
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
@@ -43,6 +43,10 @@ class Shown:
     more: int  # rows not shown
     truncated: bool  # the runner cut it at its row limit
     scope: str  # which rows it covers ("" for all)
+    # The rows shown are the ones the story was last checked against (its stored rows hash),
+    # when a logged run holds them; otherwise the newest logged
+    as_checked: bool = False
+    changed_since: bool = False  # a later run logged different rows
 
 
 @dataclass(frozen=True)
@@ -57,8 +61,12 @@ class Step:
     answer: Shown | None = None
 
 
-def data_work(home: Home, history: Iterable[Event]) -> list[Step]:
-    """A story's database steps, in the order they happened."""
+def data_work(
+    home: Home, history: Iterable[Event], checked: Mapping[str, str] | None = None
+) -> list[Step]:
+    """A story's database steps, in the order they happened. `checked`: each answer the story
+    keeps, with the rows hash it was last checked against, so those rows are the ones shown."""
+    hashes = checked or {}
     log, connections, shown = QueryLog(home.engine), Connections(home), {}
     steps = []
 
@@ -66,7 +74,7 @@ def data_work(home: Home, history: Iterable[Event]) -> list[Step]:
         if not isinstance(ref, str):
             return None
         if ref not in shown:
-            shown[ref] = _shown(log, connections, ref)
+            shown[ref] = _shown(log, connections, ref, hashes.get(ref))
         return shown[ref]
 
     for event in history:  # an odd row is left out, never the page (as the research panel)
@@ -94,11 +102,13 @@ def data_work(home: Home, history: Iterable[Event]) -> list[Step]:
     return steps
 
 
-def _shown(log: QueryLog, connections: Connections, ref: str) -> Shown | None:
+def _shown(log: QueryLog, connections: Connections, ref: str, checked: str | None) -> Shown | None:
     runs = log.runs(ref)
     if not runs:
         return None
-    first, last = runs[0], runs[-1]
+    first, newest = runs[0], runs[-1]
+    pinned = [r for r in runs if checked and r.rows_hash == checked]
+    last = pinned[-1] if pinned else newest
     rows = tuple(tuple("" if v is None else str(v) for v in row) for row in last.rows)
     columns, scope = last.columns, ""
     try:  # labelled as the judge read it; a connection removed since keeps its own names
@@ -110,7 +120,8 @@ def _shown(log: QueryLog, connections: Connections, ref: str) -> Shown | None:
         pass
     more = max(0, len(rows) - MAX_SHOWN)
     return Shown(ref, last.connection, last.sql, first.ran, last.ran, len(runs), columns,
-                 rows[:MAX_SHOWN], more, last.truncated, scope)  # fmt: skip
+                 rows[:MAX_SHOWN], more, last.truncated, scope, as_checked=bool(pinned),
+                 changed_since=newest.rows_hash != last.rows_hash)  # fmt: skip
 
 
 def _list(value: Any) -> list[Any]:
