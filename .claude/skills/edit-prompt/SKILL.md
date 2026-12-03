@@ -5,6 +5,8 @@ description: Use when changing any prompt or writing template in prompts/ or a b
 
 # Edit a prompt
 
+Track the work on its GitHub issue with the `work-an-issue` skill: label it when you start, comment your plan and your report, and file an issue for anything you find outside the task.
+
 Prompts are code. They change only with evidence.
 
 1. Run the evals for the affected agent first and save the baseline scores.

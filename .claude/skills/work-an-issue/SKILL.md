@@ -1,0 +1,100 @@
+---
+name: work-an-issue
+description: Use whenever you pick up, work on, stop, or open a PR for a GitHub issue, and whenever you find a bug, follow-up or blocker outside your task. Moves the card on the project board and keeps the issue's comments as the owner's record.
+---
+
+# Work an issue
+
+The owner watches the **Open Newsroom** board to see what agents are doing, and reads the issue's comments to see how it went. You can't touch the board directly; `.github/workflows/project-board.yml` moves cards when you do the steps below. Do every step, in order.
+
+Write the full path, `repos/KernelMcgregor/OpenNewsroom`, in every command: shell variables don't carry from one command to the next.
+
+## 1. Before you plan
+
+```bash
+gh api -X GET search/issues -f q='repo:KernelMcgregor/OpenNewsroom is:issue is:open <keywords>' --jq '.items[] | "#\(.number) \(.title)"'
+gh api repos/KernelMcgregor/OpenNewsroom/issues/<N> --jq '.title, .body, (.labels|map(.name)), .milestone.title'
+gh api repos/KernelMcgregor/OpenNewsroom/issues/<N>/comments --jq '.[].body'          # what earlier agents reported
+gh api repos/KernelMcgregor/OpenNewsroom/issues/<N>/parent --jq '"#\(.number) \(.title)"'
+gh api repos/KernelMcgregor/OpenNewsroom/issues/<N>/sub_issues --jq '.[] | "#\(.number) \(.state) \(.title)"'
+gh api repos/KernelMcgregor/OpenNewsroom/issues/<N>/dependencies/blocked_by --jq '.[] | "#\(.number) \(.state) \(.title)"'
+```
+
+Stop and tell the owner if the issue is an `epic` (work its sub-issues instead), is blocked by an open issue, or has `needs owner`.
+
+## 2. Start: card to In Progress
+
+```bash
+gh api repos/KernelMcgregor/OpenNewsroom/issues/<N>/labels -f 'labels[]=status: agent working'
+gh api repos/KernelMcgregor/OpenNewsroom/issues/<N>/comments -f body="$(cat <<'MD'
+**Starting.** Branch `<branch>`.
+
+**Plan:** <the approach in two or three sentences>
+- Files: <the main files>
+- Tests: <what proves it works>
+- Unsure: <anything the spec or issue leaves open, or "nothing">
+MD
+)"
+```
+
+## 3. While you work
+
+Comment when something changes the plan, not for routine progress:
+
+```bash
+gh api repos/KernelMcgregor/OpenNewsroom/issues/<N>/comments -f body="**Decision:** <what you decided, the options, and why>. <Spec or ADR it touches>."
+```
+
+## 4. Found something outside the task: one finding, one issue
+
+```bash
+NEW=$(gh api -X POST repos/KernelMcgregor/OpenNewsroom/issues --input - --jq .number <<'JSON'
+{"title": "<the problem or thing to build>",
+ "labels": ["area: <area>", "<bug|enhancement|documentation>"],
+ "milestone": <milestone number>,
+ "body": "Found while working on #<N> (PR #<P> if open).\n\n<context: spec, ADR, file and line>\n\n**Fix:** <what to do>\n\n**Done when:** <tests, evals, ADR, screenshots>"}
+JSON
+)
+gh api -X POST repos/KernelMcgregor/OpenNewsroom/issues/<epic>/sub_issues -F sub_issue_id=$(gh api repos/KernelMcgregor/OpenNewsroom/issues/$NEW --jq .id)   # if it belongs under an epic
+gh api repos/KernelMcgregor/OpenNewsroom/issues/<N>/comments -f body="Filed #$NEW: <one line>."
+```
+
+Milestone numbers: `gh api repos/KernelMcgregor/OpenNewsroom/milestones --jq '.[] | "\(.number) \(.title)"'`. Pick the milestone where the work belongs, not your current one, unless it blocks you.
+
+**If it blocks your issue:** link it and stop (step 6).
+
+```bash
+gh api -X POST repos/KernelMcgregor/OpenNewsroom/issues/<N>/dependencies/blocked_by -F issue_id=$(gh api repos/KernelMcgregor/OpenNewsroom/issues/$NEW --jq .id)
+```
+
+A decision only the owner can make gets `needs owner` on the new issue, with the question in its body.
+
+## 5. Open the PR: card to In Review
+
+The PR body has one closing keyword per finished issue: `Closes #<N>, closes #<M>`, plus `Part of #<epic>` (or `Closes #<epic>` if this finishes its last sub-issue). Don't open it as a draft unless you mean to; a draft moves nothing. The workflow takes `status: agent working` off.
+
+Then report on each issue it closes:
+
+```bash
+gh api repos/KernelMcgregor/OpenNewsroom/issues/<N>/comments -f body="$(cat <<'MD'
+**Implemented in PR #<P>.**
+
+**What was built:** <short list>
+**Departures:** <from the spec or issue, and why; or "none">
+**Problems hit:** <what went wrong and how it was solved; or "none">
+**Checks:** lint, types and tests <pass>; evals <name: score> (results in `evals/results/`)
+**Issues:** filed #<X> (<why>); related #<Y>
+MD
+)"
+```
+
+## 6. Stop or blocked: card back to Todo
+
+```bash
+gh api repos/KernelMcgregor/OpenNewsroom/issues/<N>/comments -f body="**Stopped.** Done: <what>. Left: <what>. Blocked by: #<X> / <reason>. Branch \`<branch>\` <pushed or not>."
+gh api -X DELETE "repos/KernelMcgregor/OpenNewsroom/issues/<N>/labels/status:%20agent%20working"
+```
+
+## After merge
+
+Nothing to do: the card moves to Done and the issue closes. If an epic's sub-issues are all closed and your PR didn't say `Closes #<epic>`, close it with a one-line comment.

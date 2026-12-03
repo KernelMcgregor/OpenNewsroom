@@ -5,6 +5,8 @@ description: Use when creating or changing a beat pack under beats/ (a topic con
 
 # Add or change a beat pack
 
+Track the work on its GitHub issue with the `work-an-issue` skill: label it when you start, comment your plan and your report, and file an issue for anything you find outside the task.
+
 0. Most beats are made in the desk with "Add a beat" (the beat probe) and live in the database (ADR 0034). Write a pack folder by hand to share a beat or to ship an example; `newsroom beat export <slug> <folder>` writes one from an existing beat.
 1. Copy `beats/examples/city-hall/` as the starting point. Never edit the example to fit a new topic. Set `name` (how the desk shows it) and `description` in `beat.yaml`.
 2. Fill in `beat.yaml`: schedule, `max_stories_per_day`, `approval` (default `queue`), budgets, publishers, and `single_source_briefs` (default off) if one medium-trust outlet should be enough for a short story (it always waits for a person).

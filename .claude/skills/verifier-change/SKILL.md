@@ -5,6 +5,8 @@ description: Use for any change touching verification, claim extraction, quote m
 
 # Change the verifier
 
+Track the work on its GitHub issue with the `work-an-issue` skill: label it when you start, comment your plan and your report, and file an issue for anything you find outside the task.
+
 The verifier is the product's core promise. Treat every change here as high risk.
 
 1. Write the failing test first, including at least one adversarial case (a fabricated quote, a stale title, a contradicted claim, a prompt-injection string inside evidence).
