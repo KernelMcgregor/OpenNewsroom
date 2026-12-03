@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import { DataBox } from "./claim-box";
 import { DataWork } from "./data-work";
 import { asked, type OutlineEdit, ResearchPanel } from "./research-panel";
+import { Suggested } from "./suggestions";
 import { VERDICT_STYLE, VerdictDot } from "./verdict";
 
 function outletOf(source: Source | undefined, id: string): string {
@@ -185,6 +186,7 @@ export function StoryReader({
             {when(summary.created)}
           </p>
         </header>
+        {detail.suggestions?.length ? <Suggested suggestions={detail.suggestions} /> : null}
         {/* A story waiting to be written has no copy yet: its research is the page. */}
         {waiting ? null : (
           <div className="mt-6 flex max-w-article flex-col gap-5 font-serif text-article">

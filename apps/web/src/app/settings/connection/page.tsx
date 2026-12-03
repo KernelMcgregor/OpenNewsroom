@@ -46,6 +46,7 @@ import {
   reviewChanges,
   sampleConnection,
   setConnectionSampling,
+  switchRecheck,
 } from "@/lib/api";
 import type {
   Beat,
@@ -375,6 +376,25 @@ function Sampling({ detail, busy, act, name }: Part) {
           onCheckedChange={(on) =>
             void act("sampling", () => setConnectionSampling(name, on === true))
           }
+          className="mt-0.5"
+        />
+      </div>
+      <div className="hairline flex items-start justify-between gap-6 py-4">
+        <div>
+          <p className="text-body font-medium" id={`${id}-recheck`}>
+            Re-check nightly
+          </p>
+          <p className="mt-1 text-footnote text-muted-foreground">
+            Each night, read again the answers stories published in the last month rest on, and
+            suggest a correction or follow-up in Needs you where one changed. Off unless you turn it
+            on.
+          </p>
+        </div>
+        <Checkbox
+          aria-labelledby={`${id}-recheck`}
+          checked={detail.connection.settings.recheck === true}
+          disabled={busy !== null}
+          onCheckedChange={(on) => void act("recheck", () => switchRecheck(name, on === true))}
           className="mt-0.5"
         />
       </div>

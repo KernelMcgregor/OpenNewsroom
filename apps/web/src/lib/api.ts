@@ -101,6 +101,19 @@ export function reviewChanges(name: string, through: number): Promise<Connection
   });
 }
 
+/** The nightly re-check of published stories' answers, on or off (ADR 0072). */
+export function switchRecheck(name: string, on: boolean): Promise<ConnectionDetail> {
+  return call(`/api/connections/${encodeURIComponent(name)}/recheck`, {
+    method: "POST",
+    body: JSON.stringify({ on }),
+  });
+}
+
+/** A person acted on what the re-check suggested, or dismissed it. */
+export function settleSuggestion(id: number, how: "done" | "dismissed"): Promise<unknown> {
+  return call(`/api/suggestions/${id}/settle`, { method: "POST", body: JSON.stringify({ how }) });
+}
+
 /** Redraft only what open schema changes touched; it can take a minute or two. */
 export function reinterpretConnection(name: string): Promise<DictionaryPage> {
   return call(`/api/connections/${encodeURIComponent(name)}/reinterpret`, {

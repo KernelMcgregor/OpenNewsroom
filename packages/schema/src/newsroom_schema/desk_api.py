@@ -820,7 +820,7 @@ class Need(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    kind: Literal["schema_changed"]
+    kind: Literal["schema_changed", "suggestion"]
     title: str
     detail: str
     href: str
@@ -832,6 +832,51 @@ class Need(BaseModel):
     Since when it has waited
     """
     connection: str | None = None
+    suggestion: int | None = None
+    """
+    A suggestion's id, to settle it
+    """
+
+
+class Suggestion(BaseModel):
+    """
+    What the nightly re-check suggests for a published story (ADR 0072): an answer it rests on changed since. Names the answer and its tables, never the owner's values.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    id: int
+    kind: Literal["correction", "follow_up"]
+    connection: str
+    query: str
+    """
+    q_<16 hex>
+    """
+    found: AwareDatetime
+    detail: str
+
+
+class SuggestionSettled(BaseModel):
+    """
+    POST /api/suggestions/{id}/settle: done (the person wrote the correction or follow-up) or dismissed
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    how: Literal["done", "dismissed"]
+
+
+class RecheckSwitch(BaseModel):
+    """
+    POST /api/connections/{name}/recheck: the nightly re-check on or off (ADR 0072)
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    on: bool
 
 
 class DatabaseCheck(BaseModel):
@@ -1464,6 +1509,10 @@ class StoryDetail(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
+    suggestions: list[Suggestion] | None = None
+    """
+    What the nightly re-check suggests for it, waiting for a person (ADR 0072)
+    """
     data: list[DataStep]
     """
     Showing the work (ADR 0071): each claim checked against the beat's databases, each outline need asked of them, and the verifier's own reading of each answer a claim cites, in order, with what ran, the rows logged for its answer and what each verdict rests on

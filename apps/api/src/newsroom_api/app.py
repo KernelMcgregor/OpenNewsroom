@@ -97,6 +97,7 @@ from newsroom_memory.evidence import EvidenceStore
 from newsroom_memory.ledger import StoredStory, StoryLedger
 from newsroom_memory.probes import ProbeStore
 from newsroom_memory.research import ResearchStore
+from newsroom_memory.suggestions import Suggestions
 from newsroom_schema.beat_profile import Settings as BeatSettings
 from newsroom_schema.connection import Connection
 from newsroom_schema.desk_api import (
@@ -148,6 +149,7 @@ from newsroom_schema.desk_api import (
     ProbeSetting,
     ProbeSlot,
     QuoteCheck,
+    RecheckSwitch,
     Rejection,
     Research,
     SettingField,
@@ -159,6 +161,8 @@ from newsroom_schema.desk_api import (
     StoryDetail,
     StorySummary,
     StructureChange,
+    Suggestion,
+    SuggestionSettled,
     Verdicts,
     Voice,
     WriteRequest,
@@ -377,7 +381,24 @@ def create_app(
         """What needs the owner that isn't a story (ADR 0072), oldest first; with a beat, only
         what concerns it."""
         return [Need(kind=n.kind, title=n.title, detail=n.detail, href=n.href, at=n.at,
-                     connection=n.connection) for n in needs(home, beat)]  # fmt: skip
+                     connection=n.connection, suggestion=n.suggestion)
+                for n in needs(home, beat)]  # fmt: skip
+
+    @app.post("/api/suggestions/{id}/settle")
+    def settle_suggestion(id: int, request: SuggestionSettled) -> dict[str, bool]:
+        """A person acted on what the nightly re-check suggested, or dismissed it (ADR 0072).
+        A suggestion settled already, or unknown, is a 404."""
+        if not Suggestions(home.engine).settle(id, request.how, datetime.now(UTC)):
+            raise HTTPException(404, f"no suggestion {id} waits")
+        return {"settled": True}
+
+    @app.post("/api/connections/{name}/recheck", response_model_exclude_none=True)
+    def switch_recheck(name: str, request: RecheckSwitch) -> ConnectionDetail:
+        """The nightly re-check of published stories' answers, on or off (ADR 0072)."""
+        known_connection(name)
+        with one_at_a_time:
+            connections.set_recheck(name, request.on, datetime.now(UTC))
+        return page(name)
 
     @app.get("/api/stories")
     def stories(
@@ -420,6 +441,17 @@ def create_app(
             events=trace,
             research=_research(research, store, story_id),
             data=_data(home, row, events.history(story_id)),
+            suggestions=[
+                Suggestion(
+                    id=w.id,
+                    kind=w.kind,
+                    connection=w.connection,
+                    query=w.query,
+                    found=w.found,
+                    detail=w.detail,
+                )
+                for w in Suggestions(home.engine).open(story_id)
+            ],
         )
 
     @app.post("/api/stories/{story_id}/approve")

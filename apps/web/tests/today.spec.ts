@@ -142,3 +142,30 @@ test("a failure listing other needs never hides the stories", async ({ page }) =
   await expect(needs.getByRole("link").first()).toBeVisible();
   await expect(needs.getByText("Schema changed")).toHaveCount(0);
 });
+
+test("Needs you shows what the nightly re-check suggests for a published story", async ({
+  page,
+}) => {
+  await mockApi(page);
+  await page.route(`${API}/desk/needs**`, (route) =>
+    route.fulfill({
+      json: [
+        {
+          kind: "suggestion",
+          title: `Correction suggested: ${CLEAN.headline}`,
+          detail: "q_7a1c0e3b9d2f4e62 reads votes: its rows changed since the story was published",
+          href: `/story?id=${CLEAN.id}#suggested`,
+          at: "2026-11-28T02:00:00Z",
+          connection: "hall",
+          suggestion: 7,
+        },
+      ],
+    }),
+  );
+  await page.goto("/");
+  const needs = page.getByRole("region", { name: /Needs you/ });
+  await expect(needs).toContainText("Published story");
+  await expect(
+    needs.getByRole("link", { name: `Correction suggested: ${CLEAN.headline}` }),
+  ).toHaveAttribute("href", `/story?id=${CLEAN.id}#suggested`);
+});

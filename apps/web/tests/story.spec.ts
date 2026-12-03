@@ -338,3 +338,40 @@ test("the Database section reads on a phone", async ({ page }) => {
   await expect(page.getByRole("region", { name: /Database/ })).toBeVisible();
   await shoot(page, "story-database-phone");
 });
+
+test("a suggestion from the nightly re-check is shown, and marked done", async ({ page }) => {
+  await mockApi(page);
+  const detail = DETAILS[CLEAN.id];
+  const settled: unknown[] = [];
+  await page.route(`${API}/suggestions/**`, async (route) => {
+    settled.push(route.request().postDataJSON());
+    await route.fulfill({ json: { settled: true } });
+  });
+  await page.route(`${API}/stories/${CLEAN.id}`, (route) =>
+    route.fulfill({
+      json: {
+        ...detail,
+        suggestions: [
+          {
+            id: 7,
+            kind: "correction",
+            connection: "hall",
+            query: "q_7a1c0e3b9d2f4e62",
+            found: "2026-11-28T02:00:00Z",
+            detail:
+              "q_7a1c0e3b9d2f4e62 reads votes: its rows changed since the story was published, so a claim resting on it may no longer hold",
+          },
+        ],
+      },
+    }),
+  );
+  await page.goto(`/story?id=${CLEAN.id}#suggested`);
+  const box = page.getByRole("region", { name: "Suggested by the nightly re-check" });
+  await expect(box).toContainText("Correction suggested");
+  await expect(box).toContainText("its rows changed since the story was published");
+  await shoot(page, "story-suggested");
+  await box.getByRole("button", { name: "Mark done" }).click();
+  await expect(page.getByText("Marked done.")).toBeVisible();
+  expect(settled).toEqual([{ how: "done" }]);
+  await expect(box).toHaveCount(0);
+});

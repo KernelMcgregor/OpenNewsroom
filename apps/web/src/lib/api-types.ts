@@ -69,6 +69,9 @@ DatabaseConnection?: DatabaseConnection
 StructureChange?: StructureChange
 ChangesReviewed?: ChangesReviewed
 Need?: Need
+Suggestion?: Suggestion
+SuggestionSettled?: SuggestionSettled
+RecheckSwitch?: RecheckSwitch
 DatabaseCheck?: DatabaseCheck
 DatabaseConnectionAdd?: DatabaseConnectionAdd
 DatabaseConnectionAdded?: DatabaseConnectionAdded
@@ -152,6 +155,10 @@ note: {
 }
 export interface StoryDetail {
 /**
+ * What the nightly re-check suggests for it, waiting for a person (ADR 0072)
+ */
+suggestions?: Suggestion[]
+/**
  * Showing the work (ADR 0071): each claim checked against the beat's databases, each outline need asked of them, and the verifier's own reading of each answer a claim cites, in order, with what ran, the rows logged for its answer and what each verdict rests on
  */
 data: DataStep[]
@@ -172,6 +179,20 @@ story: {
 body: string
 sources: Source[]
 events: Event[]
+}
+/**
+ * What the nightly re-check suggests for a published story (ADR 0072): an answer it rests on changed since. Names the answer and its tables, never the owner's values.
+ */
+export interface Suggestion {
+id: number
+kind: ("correction" | "follow_up")
+connection: string
+/**
+ * q_<16 hex>
+ */
+query: string
+found: string
+detail: string
 }
 export interface DataStep {
 /**
@@ -891,7 +912,7 @@ through: number
  * GET /api/desk/needs: something waiting for the owner that isn't a story, shown in Needs you (ADR 0072): a connection whose structure changed, unreviewed.
  */
 export interface Need {
-kind: "schema_changed"
+kind: ("schema_changed" | "suggestion")
 title: string
 detail: string
 /**
@@ -903,6 +924,22 @@ href: string
  */
 at: string
 connection?: (string | null)
+/**
+ * A suggestion's id, to settle it
+ */
+suggestion?: (number | null)
+}
+/**
+ * POST /api/suggestions/{id}/settle: done (the person wrote the correction or follow-up) or dismissed
+ */
+export interface SuggestionSettled {
+how: ("done" | "dismissed")
+}
+/**
+ * POST /api/connections/{name}/recheck: the nightly re-check on or off (ADR 0072)
+ */
+export interface RecheckSwitch {
+on: boolean
 }
 /**
  * POST /api/connections/{name}/test, and after an add: whether the connection is safe to use, why not, and what it can see. Never the secret.
