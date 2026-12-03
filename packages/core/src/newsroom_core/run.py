@@ -198,7 +198,10 @@ def run_once(
             if queue is not None and result.story_id and _may_publish_alone(pack, result, report):
                 _publish_alone(queue, pack, result.story_id, now, report)
     # Once a day, the newsroom's published answers read again where the owner asked (ADR 0072)
-    report.lines += recheck_due(home, now)
+    try:
+        report.lines += recheck_due(home, now)
+    except Exception as exc:  # never the sweep's record: said, and tried again tomorrow
+        report.errors.append(f"nightly re-check: {type(exc).__name__}")
     _record(log, pack, lane, now, report, clean)
     return report
 

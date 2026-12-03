@@ -116,3 +116,37 @@ def test_an_old_story_and_one_whose_answer_cant_be_read_are_said_never_suggested
     [said] = recheck(home, "hall", NIGHT)
     assert said == "hall: 1 published answer(s) couldn't be read again"
     assert Suggestions(home.engine).open() == []
+
+
+def test_a_drafted_kind_never_drops_a_correction(home: Home, tmp_path: Path) -> None:
+    """Only the owner's confirmed kind counts: a model's guess of model output doesn't."""
+    from newsroom_connectors.dictionary import merge_draft
+    from newsroom_schema.dictionary import Dictionary, TableMeaning
+
+    _published(home, WARD)
+    draft = Dictionary(connection="hall", version=0, tables=[TableMeaning(
+        name="members", state="inferred", kind="model_output", columns=[])])  # fmt: skip
+    Connections(home).change_dictionary("hall", lambda d: merge_draft(d, draft, True), NOW)
+    with sqlite3.connect(tmp_path / "hall.db") as db:
+        db.execute("UPDATE members SET ward = 4 WHERE name = 'Maria Alvarez'")
+    recheck(home, "hall", NIGHT)
+    assert [s.kind for s in Suggestions(home.engine).open()] == ["correction"]
+
+
+def test_a_story_drafted_long_ago_and_published_lately_is_read_again(
+    home: Home, tmp_path: Path
+) -> None:
+    from newsroom_schema.story import ChannelState
+
+    _published(home, WARD)
+    ledger = StoryLedger(home.engine)
+    row = ledger.recent(["published"])[0]
+    went_out = {"site_markdown": ChannelState(status="published", published_at=NOW)}
+    front = row.frontmatter.model_copy(
+        update={"created": NOW - timedelta(days=60), "channels": went_out}
+    )
+    ledger.save(front, row.body)
+    with sqlite3.connect(tmp_path / "hall.db") as db:
+        db.execute("UPDATE members SET ward = 4 WHERE name = 'Maria Alvarez'")
+    recheck(home, "hall", NIGHT)
+    assert len(Suggestions(home.engine).open()) == 1

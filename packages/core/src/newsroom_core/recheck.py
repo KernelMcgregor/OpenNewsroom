@@ -20,8 +20,10 @@ from newsroom_core.home import Home
 from newsroom_core.queries import BeatQueries
 from newsroom_memory.ledger import StoryLedger
 from newsroom_memory.suggestions import Kind, Suggestions
+from newsroom_schema.story import Story
 
 RECENT = timedelta(days=30)  # how far back a published story is read again
+MAX_STORIES = 2000  # published stories read per run, newest first
 DAILY = timedelta(hours=20)  # "once a day", with room for a sweep that runs a little early
 
 
@@ -52,26 +54,32 @@ def recheck(home: Home, name: str, now: datetime) -> list[str]:
         settings = connections.get(name)
         dictionary = connections.dictionary(name)
     except ConnectionProblem as exc:
+        kept.ran(name, now)  # said once a day, not at every sweep
         return [f"{name}: the nightly re-check couldn't run ({exc.problems[0]})"]
     fold = settings.kind == "sqlite"
     said, suggested, unread = [], 0, 0
-    for row in StoryLedger(home.engine).recent(["published"], limit=500):
+    by_beat: dict[str, BeatQueries] = {}  # one per beat: its structure read once this run
+    published = StoryLedger(home.engine).recent(["published"], limit=MAX_STORIES)
+    for row in published:
         front = row.frontmatter
-        if front.created < now - RECENT:
-            break  # newest first: the rest are older still
+        if _published_at(front) < now - RECENT:
+            continue  # published over a month ago (a story drafted long before still counts)
         answers = [q for q in front.queries or [] if q.connection == name]
         if not answers:
             continue
-        read = BeatQueries(home, front.beat).recheck(answers, now)
+        queries = by_beat.setdefault(front.beat, BeatQueries(home, front.beat))
+        read = queries.recheck(answers, now)
         for answer in answers:
             got = read[answer.id]
             if got.gone:
-                unread += 1  # can't be read now: said in total, a person sees it at its gate
+                unread += 1  # can't be read now: said in the run's report
                 continue
             if not got.changed:
                 continue
             tables = {r.rpartition(".")[0] for r in answer.reads}
-            kinds = {(m.kind if (m := table_of(dictionary, t, fold)) else None) for t in tables}
+            # Only the owner's confirmed kind counts: a draft's guess never drops a correction
+            kinds = {(m.kind if (m := table_of(dictionary, t, fold)) and m.state == "confirmed"
+                      else None) for t in tables}  # fmt: skip
             if kinds and kinds <= {"model_output"}:
                 continue  # a model's output was never a fact: a newer run changes nothing
             kind: Kind = "follow_up" if "state" in kinds else "correction"
@@ -81,12 +89,21 @@ def recheck(home: Home, name: str, now: datetime) -> list[str]:
             if kept.add(front.id, kind, name, answer.id, got.rows_hash, now, detail):
                 suggested += 1
     kept.ran(name, now)
+    if len(published) == MAX_STORIES:
+        said.append(f"{name}: only the newest {MAX_STORIES} published stories were read again")
     if suggested:
         said.append(f"{name}: the nightly re-check suggests {suggested} correction or "
                     "follow-up(s): see Needs you")  # fmt: skip
     if unread:
         said.append(f"{name}: {unread} published answer(s) couldn't be read again")
     return said
+
+
+def _published_at(front: Story) -> datetime:
+    """When it went out: its first channel's publish time, or, with none kept, when it was
+    made."""
+    times = [c.published_at for c in (front.channels or {}).values() if c.published_at]
+    return min(times) if times else front.created
 
 
 @contextmanager
