@@ -1,6 +1,6 @@
 # Open Newsroom: Project Overview & Spec
 
-*Last updated Dec 1, 2026*
+*Last updated Dec 3, 2026*
 
 ## Overview
 
@@ -486,19 +486,20 @@ The v0.1 gate in the image, two weeks live, is retired (ADR 0039): v0.1 is done 
 
 **Where the editorial features land**
 
-Status as of 2026-12-01:
+Status as of 2026-12-03:
 
 | Feature | Phase | Status |
 | --- | --- | --- |
 | Daily story target, cron sweeps, approval queue | v0.1 MVP | Built; the target is each beat's daily cap (`max_stories_per_day`) |
 | "Research this topic" assignments with a pitch step | v0.1 MVP | Built for the CLI (ADR 0023); not yet on the desk |
-| Web UI: morning story list, queue, assignments | v0.2 | Mostly built, started early: the desk API (ADR 0031), `newsroom desk` (ADR 0032), Today with Needs you, the queue and the story page, Add a beat (the probe's web flow), Write (ADRs 0046, 0047), Published and Settings (ADR 0037). Still to do: assignments and the agent activity trace on the desk |
+| Web UI: morning story list, queue, assignments | v0.2 | Mostly built, started early: the desk API (ADR 0031), `newsroom desk` (ADR 0032), Today with Needs you, the queue and the story page, Add a beat (the probe's web flow), Write (ADRs 0046, 0047), Published and Settings (ADR 0037), each beat's settings page (ADR 0067), and database connections with their pages (ADRs 0068 to 0070). Still to do: assignments and the agent activity trace on the desk |
 | Packages (leads and sub-leads) | v0.2 | Not started |
 | Editorial line per section (angle and voice) | v0.2 | Built per beat: the desk reads the line (ADR 0040), and voices set the writing (ADRs 0050 to 0059) |
 | Beat settings (`docs/beat-settings.md`): research notes, outline, auto-write, humanize, voices, research depth, cadence, breaking approval, settings on "Add a beat" | v0.2 | Built, started early (ADRs 0040 to 0066), except two leftovers: an API to change a probe's settings so the playback can edit them, and the confirm question for an ambiguous editorial line. "Update the original" waits for live stories (v1.0) |
 | Sections as desks with their own quotas | v0.2 | Not started as its own feature; each beat already has its own daily cap |
 | Live auto-updating developing stories | v1.0 | Not started |
 | Corrections workflow across packages | v1.0 | Not started |
+| Newsroom memory and your own data (`docs/memory.md`) | v0.2 | Milestone 1 built, started early (ADRs 0067 to 0071): database connections, column meanings, and database facts in research and checking, shown with their queries. Milestone 2 (schema drift, dated claims, recall, embeddings, memory in every agent, import) is next |
 
 ## Risks and open questions
 
