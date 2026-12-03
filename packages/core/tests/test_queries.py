@@ -413,3 +413,6 @@ def test_an_imported_example_is_checked_again(
     hall.switch_column("hall", "votes.result", False, NOW)
     [flagged] = hall.import_dictionary("hall", path, NOW).examples or []
     assert flagged.flag and "usable" in flagged.flag
+    # A meanings-only file keeps the examples saved
+    path.write_text(yaml.safe_dump({"connection": "hall", "version": 0, "tables": []}))
+    assert len(hall.import_dictionary("hall", path, NOW).examples or []) == 1

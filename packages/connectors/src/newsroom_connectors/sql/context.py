@@ -174,6 +174,8 @@ def examples_for(
         if example.flag or any(key(t) not in readable for t in example.tables):
             return False
         for read in example.reads:
+            # As the checker names them: a column name holding a dot can't be told apart (the
+            # checker's own keys share the limit)
             table, _, column = read.rpartition(".")
             if key(column) not in readable.get(key(table), set()):
                 return False

@@ -788,11 +788,16 @@ class Connections:
             examples.append(checked)
         if problems:
             raise ConnectionProblem(problems)
+        # A file that says nothing of examples (meanings only, or written before them) keeps
+        # the ones saved: only a file that lists examples replaces them
         return self.change_dictionary(
             name,
-            lambda d: loaded.model_copy(update={"version": d.version, "examples": examples}),
+            lambda d: loaded.model_copy(update={
+                "version": d.version,
+                "examples": d.examples if loaded.examples is None else examples,
+            }),
             now,
-        )
+        )  # fmt: skip
 
     def _target(self, name: str, target: str) -> tuple[str, str | None, bool]:
         """`table` or `table.column` (`schema.table.column` on Postgres), as the catalog names
