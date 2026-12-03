@@ -26,6 +26,7 @@ Event?: Event
 StoryDetail?: StoryDetail
 DataStep?: DataStep
 DataAnswer?: DataAnswer
+DataMeaning?: DataMeaning
 Research?: Research
 ResearchNotes?: ResearchNotes
 NotedQuestion?: NotedQuestion
@@ -245,6 +246,24 @@ as_checked: boolean
  * A later run logged different rows
  */
 changed_since: boolean
+/**
+ * Each column the answer read, with its meaning as the connection's dictionary holds it now
+ */
+meanings: DataMeaning[]
+}
+export interface DataMeaning {
+/**
+ * table.column
+ */
+column: string
+/**
+ * The meaning in plain words; empty when there's none. Plain text
+ */
+meaning: string
+/**
+ * confirmed: the owner's; inferred: drafted, shown dotted; none: no meaning yet
+ */
+state: ("confirmed" | "inferred" | "none")
 }
 export interface Research {
 notes: (ResearchNotes | null)

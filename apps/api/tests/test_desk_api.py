@@ -106,7 +106,7 @@ def test_a_story_shows_its_database_work(client: TestClient, home: Home) -> None
     ref = "q_5e1a0c3b9d2f4e61"
     QueryLog(home.engine).add(QueryRun(ref, "city-hall", "gone", "SELECT v.title FROM votes v",
                                        (), at, "h", "f", ("title",), (("Transit budget",),),
-                                       False, ()))  # fmt: skip
+                                       False, ("votes.title",)))  # fmt: skip
     events = EventLog(home.engine)
     events.record(story_id, "research_gaps", at, asked=["Which votes?"],
                   found=[{"need": "Which votes?", "answer": ref, "sql": "SELECT v.title FROM "
@@ -130,6 +130,8 @@ def test_a_story_shows_its_database_work(client: TestClient, home: Home) -> None
         "title"
     ]
     assert data[1]["answer"] is None
+    # A connection removed since: what it read has no meaning to show
+    assert found["answer"]["meanings"] == []
 
 
 def test_database_steps_it_cant_read_never_cost_the_story_page(

@@ -97,3 +97,11 @@ test("a write that didn't finish says why, and the story still waits", async ({ 
   );
   await expect(page.getByRole("button", { name: "Write article" })).toBeEnabled();
 });
+
+test("a waiting story's outline shows what the database gave each need", async ({ page }) => {
+  await mockApi(page);
+  await page.goto(`/story?id=${WAITING.id}`);
+  const research = page.getByRole("region", { name: /Research/ });
+  await research.getByRole("button", { name: "What the database gave" }).click();
+  await expect(research.getByRole("cell", { name: "Lena Brooks" })).toBeVisible();
+});

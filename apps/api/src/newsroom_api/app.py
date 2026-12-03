@@ -130,6 +130,7 @@ from newsroom_schema.desk_api import (
     DatabaseConnectionAdded,
     DatabaseConnectionRemoved,
     DatabaseConnectionSettings,
+    DataMeaning,
     DataStep,
     DictionaryPage,
     Event,
@@ -1317,6 +1318,8 @@ def _data_step(step: Step) -> DataStep:
         runs=shown.runs, columns=list(shown.columns), rows=[list(r) for r in shown.rows],
         more=shown.more, truncated=shown.truncated, scope=shown.scope,
         as_checked=shown.as_checked, changed_since=shown.changed_since,
+        meanings=[DataMeaning(column=m.column, meaning=m.meaning, state=m.state)
+                  for m in shown.meanings],
     )  # fmt: skip
     return DataStep.model_validate({"kind": step.kind, "text": step.text, "label": step.label,
                                     "at": _stamp(step.at) or "", "sql": step.sql,

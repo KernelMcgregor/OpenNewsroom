@@ -154,3 +154,37 @@ def test_a_step_shows_what_its_verdict_rests_on_and_the_gates_own_reading(home: 
     [stale] = data_work(home, events.history("st_t"), {ref: "h9"})
     assert stale.span == "result: passed" and stale.rests_on == () and not stale.read_rows
     assert stale.answer is not None and stale.answer.rows == (("Transit", "failed"),)
+
+
+def test_an_answer_shows_the_meanings_of_what_it_read_confirmed_or_not(home: Home) -> None:
+    """The column meanings a verdict relied on (docs/memory.md, Showing the work): each column
+    the answer read, with its meaning as the dictionary holds it now, confirmed or inferred."""
+    from newsroom_connectors.dictionary import merge_draft
+    from newsroom_memory.queries import QueryLog, QueryRun
+    from newsroom_schema.dictionary import ColumnMeaning, Dictionary, TableMeaning
+
+    draft = Dictionary(connection="hall", version=0, tables=[TableMeaning(
+        name="votes", state="inferred", columns=[
+            ColumnMeaning(name="result", meaning="how the vote came out", state="inferred"),
+            ColumnMeaning(name="title", meaning="what was voted on",
+                          state="inferred")])])  # fmt: skip
+    connections = Connections(home)
+    connections.change_dictionary("hall", lambda d: merge_draft(d, draft, fold=True), NOW)
+    from newsroom_connectors.dictionary import confirm
+
+    connections.change_dictionary("hall", lambda d: confirm(d, "votes", "result", fold=True),
+                                  NOW)  # fmt: skip
+    ref = "q_3333333333333333"
+    QueryLog(home.engine).add(QueryRun(
+        ref, "city-hall", "hall", "SELECT v.title, v.result, v.held_on FROM votes v", (), NOW,
+        "h1", "f", ("title", "result", "held_on"), (("Transit", "passed", "2026-11-18"),),
+        False, ("votes.title", "votes.result", "votes.held_on", "votes.result", "title",
+                "votes.")))  # fmt: skip
+    EventLog(home.engine).record("st_m", "checked_against_data", NOW, claim="It passed",
+                                 label="supported", sql="S", tries=[], answer=ref)  # fmt: skip
+    [step] = data_work(home, EventLog(home.engine).history("st_m"))
+    assert step.answer is not None
+    assert [(m.column, m.meaning, m.state) for m in step.answer.meanings] == [
+        ("votes.title", "what was voted on", "inferred"),
+        ("votes.result", "how the vote came out", "confirmed"),
+        ("votes.held_on", "", "none")]  # fmt: skip

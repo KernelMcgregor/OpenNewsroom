@@ -1110,6 +1110,10 @@ def _render_data(steps: list[Step]) -> str:
         if shown.more or shown.truncated:
             lines.append(f"      ... {shown.more} more" + (", cut at the row limit"
                                                           if shown.truncated else ""))  # fmt: skip
+        if shown.meanings:
+            lines.append("    column meanings, as they stand now:")
+            lines += [f"      {m.column}: {m.meaning} ({m.state})" if m.meaning
+                      else f"      {m.column}: no meaning yet" for m in shown.meanings]  # fmt: skip
     return "\n".join(_printable(line) for line in lines) + "\n"
 
 

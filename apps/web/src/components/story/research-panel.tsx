@@ -6,6 +6,8 @@ import { SectionHead } from "@/components/editorial";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import type { DataStep, Outline, Research } from "@/lib/api-types";
+import { stepsForNeed } from "@/lib/data-steps";
+import { DataBox } from "./claim-box";
 
 /** Editing the outline before Write article (ADR 0045): the person's words for the lede and
  * each point, and points left out. The sources a point rests on stay as they are. */
@@ -36,10 +38,13 @@ export function ResearchPanel({
   research,
   edit,
   asked: outcomes = {},
+  data = [],
 }: {
   research: Research;
   edit?: OutlineEdit;
   asked?: Record<string, string>;
+  /** The story's database steps, for each need's box (ADR 0071). */
+  data?: DataStep[];
 }) {
   const { notes, labels } = research;
   const outline = edit?.outline ?? research.outline;
@@ -82,11 +87,11 @@ export function ResearchPanel({
       ) : null}
 
       {outline && edit ? (
-        <OutlineEditor edit={{ ...edit, outline }} name={name} asked={outcomes} />
+        <OutlineEditor edit={{ ...edit, outline }} name={name} asked={outcomes} data={data} />
       ) : outline ? (
         <div className="hairline py-4">
           <h3 className="text-footnote font-semibold">Outline</h3>
-          <OutlineView outline={outline} name={name} asked={outcomes} />
+          <OutlineView outline={outline} name={name} asked={outcomes} data={data} />
         </div>
       ) : null}
 
@@ -166,10 +171,12 @@ export function OutlineView({
   outline,
   name,
   asked: outcomes = {},
+  data = [],
 }: {
   outline: Outline;
   name: (id: string) => string;
   asked?: Record<string, string>;
+  data?: DataStep[];
 }) {
   return (
     <>
@@ -186,9 +193,12 @@ export function OutlineView({
               {point.via.map(name).join(", ")}
             </span>
             {(point.needs ?? []).map((need) => (
-              <span key={need} className="block text-caption font-normal text-muted-foreground">
-                Needs: {need} · {outcomes[need] ?? "Not asked"}
-              </span>
+              <div key={need} className="flex flex-col gap-1">
+                <span className="block text-caption font-normal text-muted-foreground">
+                  Needs: {need} · {outcomes[need] ?? "Not asked"}
+                </span>
+                <DataBox steps={stepsForNeed(data, need)} label="What the database gave" />
+              </div>
             ))}
           </li>
         ))}
@@ -201,10 +211,12 @@ function OutlineEditor({
   edit,
   name,
   asked: outcomes,
+  data,
 }: {
   edit: OutlineEdit;
   name: (id: string) => string;
   asked: Record<string, string>;
+  data: DataStep[];
 }) {
   const [open, setOpen] = useState(false);
   const { outline, onChange, disabled } = edit;
@@ -285,7 +297,7 @@ function OutlineEditor({
           </p>
         </div>
       ) : (
-        <OutlineView outline={outline} name={name} asked={outcomes} />
+        <OutlineView outline={outline} name={name} asked={outcomes} data={data} />
       )}
     </div>
   );

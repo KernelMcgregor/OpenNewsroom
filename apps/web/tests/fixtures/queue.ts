@@ -48,7 +48,7 @@ export const DETAILS: Record<string, StoryDetail> = {
         {
           text: "The plan cleared the Budget and Finance Committee 7-2",
           verdict: "pass",
-          via: ["ev_council", "ev_ledger"],
+          via: ["ev_council", "ev_ledger", "q_7a1c0e3b9d2f4e62"],
         },
         { text: "Riders' groups asked for the delay", verdict: "needs_review", via: ["ev_ledger"] },
       ],
@@ -130,6 +130,7 @@ export const DETAILS: Record<string, StoryDetail> = {
         ev_ledger: "City Ledger",
         "data:votes/5521": "votes 5521",
         q_5e1a0c3b9d2f4e61: "database answer",
+        q_7a1c0e3b9d2f4e62: "database answer",
       },
     },
     data: [
@@ -159,11 +160,22 @@ export const DETAILS: Record<string, StoryDetail> = {
           scope: "only rows where member_votes.vote_id = 5521",
           as_checked: true,
           changed_since: false,
+          meanings: [
+            {
+              column: "members.name",
+              meaning: "the council member's full name",
+              state: "confirmed",
+            },
+            { column: "member_votes.choice", meaning: "how the member voted", state: "inferred" },
+            { column: "member_votes.vote_id", meaning: "", state: "none" },
+          ],
         },
         span: "",
         rests_on: [],
         read_rows: false,
       },
+      ...committeeVote("checked", "2026-11-27T18:01:00Z"),
+      ...committeeVote("verified", "2026-11-27T18:03:00Z"),
       {
         kind: "checked",
         text: "Riders' groups had asked for the delay",
@@ -298,7 +310,8 @@ DETAILS[WAITING.id] = {
   sources: CLEAN_DETAIL.sources,
   events: [{ at: "2026-11-27T19:30:00Z", status: "ready_to_write", note: {} }],
   research: CLEAN_DETAIL.research,
-  data: [],
+  // The outline's need, answered from the database before anything was written
+  data: CLEAN_DETAIL.data.filter((step) => step.kind === "researched"),
 };
 
 /** A person's own story (ADR 0046), queued for their approval: not fact-checked. */
@@ -326,3 +339,45 @@ DETAILS[YOURS.id] = {
   research: CLEAN_DETAIL.research,
   data: [],
 };
+
+/** A committee vote checked against the beat's database, then read again by the verifier
+ * (ADR 0071): what the verdict rests on, and the meanings of what it read. */
+function committeeVote(kind: "checked" | "verified", at: string) {
+  return [
+    {
+      kind,
+      text: "The plan cleared the Budget and Finance Committee 7-2",
+      label: "supported" as const,
+      at,
+      sql: "SELECT v.title, v.ayes, v.noes FROM votes v WHERE v.committee = 'Budget and Finance'",
+      tries: [],
+      why: "",
+      answer: {
+        id: "q_7a1c0e3b9d2f4e62",
+        connection: "hall",
+        sql: "SELECT v.title, v.ayes, v.noes FROM votes AS v WHERE v.committee = 'Budget and Finance' LIMIT 201",
+        first_ran: "2026-11-27T18:01:00Z",
+        last_ran: at,
+        runs: 1,
+        columns: ["votes.title", "votes.ayes", "votes.noes"],
+        rows: [
+          ["Library hours", "5", "4"],
+          ["Transit budget", "7", "2"],
+        ],
+        more: 0,
+        truncated: false,
+        scope: "only rows where votes.committee = 'Budget and Finance'",
+        as_checked: true,
+        changed_since: false,
+        meanings: [
+          { column: "votes.title", meaning: "what was voted on", state: "confirmed" as const },
+          { column: "votes.ayes", meaning: "members voting yes", state: "confirmed" as const },
+          { column: "votes.noes", meaning: "members voting no", state: "inferred" as const },
+        ],
+      },
+      span: "title: Transit budget; ayes: 7; noes: 2",
+      rests_on: [2],
+      read_rows: true,
+    },
+  ];
+}

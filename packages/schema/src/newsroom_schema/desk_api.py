@@ -85,49 +85,21 @@ class RestsOnItem(RootModel[int]):
     root: Annotated[int, Field(ge=1)]
 
 
-class DataAnswer(BaseModel):
+class DataMeaning(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    id: str
+    column: str
     """
-    q_<16 hex>
+    table.column
     """
-    connection: str
-    sql: str
-    first_ran: str
-    last_ran: str
-    runs: int
+    meaning: str
     """
-    Logged runs: one more each time its rows changed
+    The meaning in plain words; empty when there's none. Plain text
     """
-    columns: list[str]
+    state: Literal["confirmed", "inferred", "none"]
     """
-    Each labelled by the table and column it comes from
-    """
-    rows: list[list[str]]
-    """
-    The newest rows logged, at most 20: the owner's data, show as plain text
-    """
-    more: int
-    """
-    Rows not shown
-    """
-    truncated: bool
-    """
-    The runner cut the answer at its row limit
-    """
-    scope: str
-    """
-    Which rows the answer covers; empty for all
-    """
-    as_checked: bool
-    """
-    These are the rows the story was last checked against; false: the newest logged
-    """
-    changed_since: bool
-    """
-    A later run logged different rows
+    confirmed: the owner's; inferred: drafted, shown dotted; none: no meaning yet
     """
 
 
@@ -1171,46 +1143,53 @@ class MeaningChange(BaseModel):
     kind: Literal["records", "log", "state", "model_output"] | None = None
 
 
-class DataStep(BaseModel):
+class DataAnswer(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    kind: Literal["checked", "researched", "verified"]
+    id: str
     """
-    verified: the verifier's claim judge reading an answer the claim cites, as the story was last verified
+    q_<16 hex>
     """
-    text: str
+    connection: str
+    sql: str
+    first_ran: str
+    last_ran: str
+    runs: int
     """
-    The claim checked, or the need asked: model output, show as plain text only
+    Logged runs: one more each time its rows changed
     """
-    label: Literal[
-        "supported", "contradicted", "not_enough_info", "not_checked", "found", "open", "unasked"
-    ]
-    at: str
-    sql: str | None
+    columns: list[str]
     """
-    What ran, or was last tried
+    Each labelled by the table and column it comes from
     """
-    tries: list[str]
+    rows: list[list[str]]
     """
-    Each failed try's error
+    The newest rows logged, at most 20: the owner's data, show as plain text
     """
-    why: str
+    more: int
     """
-    Why a claim wasn't checked
+    Rows not shown
     """
-    answer: DataAnswer | None
-    span: str
+    truncated: bool
     """
-    The claim judge's reasoning: the exact span its verdict quotes from the answer; empty when it rests on nothing. The owner's data: show as plain text
+    The runner cut the answer at its row limit
     """
-    rests_on: list[RestsOnItem]
+    scope: str
     """
-    The answer's rows (counted from 1) the span covers, given only when the rows shown are the ones the verdict read
+    Which rows the answer covers; empty for all
     """
-    read_rows: bool
+    as_checked: bool
     """
-    The answer's rows shown are the ones this step read (a step recorded before the rows it read were kept shows the story's)
+    These are the rows the story was last checked against; false: the newest logged
+    """
+    changed_since: bool
+    """
+    A later run logged different rows
+    """
+    meanings: list[DataMeaning]
+    """
+    Each column the answer read, with its meaning as the connection's dictionary holds it now
     """
 
 
@@ -1285,6 +1264,49 @@ class Probe(BaseModel):
     problems: list[str]
     """
     Why the last step fell short: a confirm that didn't save the beat, or no example stories to show
+    """
+
+
+class DataStep(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["checked", "researched", "verified"]
+    """
+    verified: the verifier's claim judge reading an answer the claim cites, as the story was last verified
+    """
+    text: str
+    """
+    The claim checked, or the need asked: model output, show as plain text only
+    """
+    label: Literal[
+        "supported", "contradicted", "not_enough_info", "not_checked", "found", "open", "unasked"
+    ]
+    at: str
+    sql: str | None
+    """
+    What ran, or was last tried
+    """
+    tries: list[str]
+    """
+    Each failed try's error
+    """
+    why: str
+    """
+    Why a claim wasn't checked
+    """
+    answer: DataAnswer | None
+    span: str
+    """
+    The claim judge's reasoning: the exact span its verdict quotes from the answer; empty when it rests on nothing. The owner's data: show as plain text
+    """
+    rests_on: list[RestsOnItem]
+    """
+    The answer's rows (counted from 1) the span covers, given only when the rows shown are the ones the verdict read
+    """
+    read_rows: bool
+    """
+    The answer's rows shown are the ones this step read (a step recorded before the rows it read were kept shows the story's)
     """
 
 

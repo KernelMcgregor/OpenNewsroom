@@ -151,7 +151,7 @@ export function MeaningsSection({
 }
 
 /** A meaning as text: dotted while drafted, marked when confirmed. */
-function Said({ text, inferred }: { text: string; inferred: boolean }) {
+export function Said({ text, inferred }: { text: string; inferred: boolean }) {
   return (
     <span
       className={classes(inferred && "underline decoration-dotted underline-offset-4")}

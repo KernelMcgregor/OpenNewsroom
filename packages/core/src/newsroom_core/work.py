@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
 
+from newsroom_connectors.dictionary import column_of
 from newsroom_connectors.sql.checker import Dialect, answer_labels, answer_scope
 from newsroom_core.connections import ConnectionProblem, Connections
 from newsroom_core.home import Home
@@ -29,6 +30,15 @@ Label = Literal["supported", "contradicted", "not_enough_info", "not_checked", "
                 "unasked"]  # fmt: skip
 _CHECKED: frozenset[str] = frozenset({"supported", "contradicted", "not_enough_info"})
 _JUDGED: dict[str, Label] = {"supports": "supported", "contradicts": "contradicted"}
+
+
+@dataclass(frozen=True)
+class Meaning:
+    """A column an answer read, and what it means as the dictionary holds it now."""
+
+    column: str  # table.column
+    meaning: str  # "" when there's none
+    state: Literal["confirmed", "inferred", "none"]
 
 
 @dataclass(frozen=True)
@@ -51,6 +61,7 @@ class Shown:
     as_checked: bool = False
     changed_since: bool = False  # a later run logged different rows
     rows_hash: str = ""  # of the rows shown
+    meanings: tuple[Meaning, ...] = ()  # of each column it read, in order
 
 
 @dataclass(frozen=True)
@@ -148,7 +159,31 @@ def _shown(log: QueryLog, connections: Connections, ref: str, checked: str | Non
     return Shown(ref, last.connection, last.sql, first.ran, last.ran, len(runs), columns,
                  rows[:MAX_SHOWN], more, last.truncated, scope, as_checked=bool(pinned),
                  changed_since=newest.rows_hash != last.rows_hash,
-                 rows_hash=last.rows_hash)  # fmt: skip
+                 rows_hash=last.rows_hash,
+                 meanings=_meanings(connections, last.connection, last.reads))  # fmt: skip
+
+
+def _meanings(
+    connections: Connections, connection: str, reads: Iterable[str]
+) -> tuple[Meaning, ...]:
+    """Each column read, with its meaning as the dictionary holds it now; a connection removed
+    since has none to show (nothing to ask the owner to fill in)."""
+    try:
+        dictionary = connections.dictionary(connection)
+        fold = connections.get(connection).kind == "sqlite"
+    except ConnectionProblem:
+        return ()
+    found = []
+    for read in dict.fromkeys(reads):
+        table, _, column = read.rpartition(".")
+        if not table or not column:
+            continue  # not a column of a table: nothing a meaning could be about
+        entry = column_of(dictionary, table, column, fold)
+        if entry is None or not entry.meaning:
+            found.append(Meaning(read, "", "none"))
+        else:
+            found.append(Meaning(read, entry.meaning, entry.state))
+    return tuple(found)
 
 
 def _list(value: Any) -> list[Any]:

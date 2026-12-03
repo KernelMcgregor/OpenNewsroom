@@ -325,7 +325,7 @@ Every place that shows a story's sources (the Research panel, the outline, the c
 
 - **Database:** every query run for it, in order, including retries and one per database when several were used; each query's result rows (capped, with the row count); which rows the verdict rests on.
 - **Memory and documents:** the recall search that found each passage, the passage itself with its labels (as of, source, trust, one source or several).
-- **The reasoning:** the judge's short explanation of why the result supports, contradicts or doesn't settle the claim, and which column meanings it relied on, marked confirmed or inferred. The claim judge gives no free text: its reasoning is the exact span it quotes from the answer, kept with the rows that span covers (ADR 0071); the column meanings come with the box per claim (#215).
+- **The reasoning:** the judge's short explanation of why the result supports, contradicts or doesn't settle the claim, and which column meanings it relied on, marked confirmed or inferred. The claim judge gives no free text: its reasoning is the exact span it quotes from the answer, kept with the rows that span covers (ADR 0071); the column meanings shown are the dictionary as it holds them now (ADR 0071).
 
 The UI design comes later; this spec only requires the data be stored with the claim so any screen can show it.
 
