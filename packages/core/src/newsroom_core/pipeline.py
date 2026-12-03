@@ -760,8 +760,11 @@ class Pipeline:
             found = [QueryAnswer.model_validate(a) for a in stored or ()]
         except ValueError as exc:
             raise ValueError("its stored research answers are unreadable") from exc
-        if not found or self.answers is None:
+        if not found:
             return brief
+        if self.answers is None:  # say why, rather than refuse the outline's citations blind
+            raise ValueError("its research found database answers, and this newsroom can't "
+                             "read its databases now")  # fmt: skip
         now_read = self.answers(found, now)
         # One gone, or empty now, answers nothing, as when research first asked it
         held = {ref for ref, again in now_read.items() if again.rows and not again.gone}
@@ -788,7 +791,7 @@ class Pipeline:
         self.events.record(story_id, "research_gaps", now, asked=list(gaps.asked),
                            found=[{"need": f.question, "answer": f.answer.id, "sql": f.sql,
                                    "tries": list(f.tries)} for f in gaps.found],
-                           open=list(gaps.open))  # fmt: skip
+                           open=list(gaps.open), unasked=list(gaps.unasked))  # fmt: skip
         if not gaps.found:
             return brief, outline
         answers = {a.id: a for a in brief.answers} | {f.answer.id: f.answer for f in gaps.found}

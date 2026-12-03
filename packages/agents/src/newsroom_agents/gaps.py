@@ -23,7 +23,8 @@ MAX_ASKED = 4  # needs asked per story: each one is a model call and a query
 class Gaps:
     asked: tuple[str, ...]  # the needs asked, in the outline's order
     found: tuple[Found, ...]  # what answered one (a query that held rows)
-    open: tuple[str, ...]  # needs nothing answered, and any over the cap
+    open: tuple[str, ...]  # needs asked that nothing answered
+    unasked: tuple[str, ...] = ()  # needs over the cap: never asked, so never called open
 
 
 def needs_of(outline: Outline) -> list[str]:
@@ -38,7 +39,7 @@ def needs_of(outline: Outline) -> list[str]:
 def fill(outline: Outline, find: Callable[[str], Found | None]) -> Gaps:
     """Ask each need, at most MAX_ASKED; `find` returns None when no usable table is about it."""
     needs = needs_of(outline)
-    asked, open_ = needs[:MAX_ASKED], list(needs[MAX_ASKED:])
+    asked, open_ = needs[:MAX_ASKED], []
     found: dict[str, Found] = {}  # by answer: two needs the same query answers are one answer
     for need in asked:
         got = find(need)
@@ -46,4 +47,4 @@ def fill(outline: Outline, find: Callable[[str], Found | None]) -> Gaps:
             found.setdefault(got.answer.id, got)
         else:
             open_.append(need)
-    return Gaps(tuple(asked), tuple(found.values()), tuple(open_))
+    return Gaps(tuple(asked), tuple(found.values()), tuple(open_), tuple(needs[MAX_ASKED:]))

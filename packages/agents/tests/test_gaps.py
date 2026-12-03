@@ -42,4 +42,4 @@ def test_two_needs_one_query_answers_are_one_answer_and_the_asking_is_capped() -
     needs = tuple(f"Need {i}?" for i in range(MAX_ASKED + 2))
     gaps = fill(outline(needs[:2], needs[2:4], needs[4:]), lambda need: found(need))
     assert len(gaps.asked) == MAX_ASKED and len(gaps.found) == 1  # all answered by q_1
-    assert gaps.open == needs[MAX_ASKED:]  # over the cap: open, never asked
+    assert gaps.open == () and gaps.unasked == needs[MAX_ASKED:]  # never asked: not "open"
