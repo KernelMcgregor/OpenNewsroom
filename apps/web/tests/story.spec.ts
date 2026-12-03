@@ -173,7 +173,7 @@ test("the Database section shows what the story asked and the rows it got", asyn
   await mockApi(page);
   await page.goto(`/story?id=${CLEAN.id}#database`);
   const work = page.getByRole("region", { name: /Database/ });
-  await expect(work).toContainText("2 steps");
+  await expect(work).toContainText("4 steps");
   const found = work.getByRole("listitem").filter({ hasText: "How did each committee member" });
   await expect(found).toContainText("Outline asked");
   await expect(found).toContainText("Found");
@@ -193,6 +193,68 @@ test("the Database section shows what the story asked and the rows it got", asyn
   await expect(research).toContainText("database answer");
   await work.scrollIntoViewIfNeeded();
   await shoot(page, "story-database");
+});
+
+test("a claim's box shows what its verdict rests on, and the meanings it relied on", async ({
+  page,
+}) => {
+  await mockApi(page);
+  await page.goto(`/story?id=${CLEAN.id}#checks`);
+  const checks = page.getByRole("list", { name: "Claims" });
+  const claim = checks.getByRole("listitem").filter({ hasText: "Committee 7-2" });
+  // Claims the database had no part in have no box
+  const plain = checks.getByRole("listitem").filter({ hasText: "moves to March 12" });
+  await expect(plain.getByRole("button", { name: /database/ })).toHaveCount(0);
+  const open = claim.getByRole("button", { name: "How the database checked it" });
+  await expect(open).toHaveAttribute("aria-expanded", "false");
+  await expect(claim).toContainText("City Ledger, database answer");
+  await expect(claim).not.toContainText("q_7a1c0e3b9d2f4e62");
+  await open.focus();
+  await page.keyboard.press("Enter");
+  await expect(open).toHaveAttribute("aria-expanded", "true");
+  // The check, then the verifier's own reading of the same answer, together
+  await expect(claim).toContainText("Database check");
+  await expect(claim).toContainText("Verifier read");
+  await expect(claim.getByText("Rests on:").first()).toBeVisible();
+  await expect(claim).toContainText("title: Transit budget; ayes: 7; noes: 2");
+  // The row it rests on is marked, and said for a screen reader
+  await expect(claim.getByText("The verdict rests on this row")).toHaveCount(2);
+  const marked = claim.getByRole("row").filter({ hasText: "The verdict rests on this row" });
+  await expect(marked.first()).toContainText("Transit budget");
+  await expect(
+    claim.getByRole("row").filter({ hasText: "Library hours" }).first(),
+  ).not.toContainText("rests on");
+  // The meanings, confirmed or inferred
+  await expect(claim).toContainText("members voting no");
+  await expect(claim.getByText("Inferred").first()).toBeVisible();
+  await claim.scrollIntoViewIfNeeded();
+  await shoot(page, "story-claim-box");
+});
+
+test("an outline need's box shows what the database gave", async ({ page }) => {
+  await mockApi(page);
+  await page.goto(`/story?id=${CLEAN.id}`);
+  const research = page.getByRole("region", { name: /Research/ });
+  await research.getByRole("button", { name: "What the database gave" }).click();
+  await expect(research).toContainText("Outline asked");
+  await expect(research.getByRole("cell", { name: "Lena Brooks" })).toBeVisible();
+  await expect(research).toContainText("No meaning yet");
+  await research.getByRole("button", { name: "What the database gave" }).scrollIntoViewIfNeeded();
+  await shoot(page, "story-need-box");
+});
+
+test("a claim's box reads on a phone", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockApi(page);
+  await page.goto(`/story?id=${CLEAN.id}#checks`);
+  const claim = page
+    .getByRole("list", { name: "Claims" })
+    .getByRole("listitem")
+    .filter({ hasText: "Committee 7-2" });
+  await claim.getByRole("button", { name: "How the database checked it" }).click();
+  await expect(claim).toContainText("Verifier read");
+  await claim.scrollIntoViewIfNeeded();
+  await shoot(page, "story-claim-box-phone");
 });
 
 test("a story that asked no database has no Database section", async ({ page }) => {

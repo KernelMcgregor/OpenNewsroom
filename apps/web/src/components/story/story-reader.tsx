@@ -9,14 +9,18 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { Source, StoryDetail } from "@/lib/api-types";
 import { annotate, type Claim, claimsOf } from "@/lib/claims";
+import { stepsForClaim } from "@/lib/data-steps";
 import { isWaiting, statusOf, typeName, when } from "@/lib/desk";
 import { safeHref } from "@/lib/links";
 import { cn } from "@/lib/utils";
+import { DataBox } from "./claim-box";
 import { DataWork } from "./data-work";
 import { asked, type OutlineEdit, ResearchPanel } from "./research-panel";
 import { VERDICT_STYLE, VerdictDot } from "./verdict";
 
 function outletOf(source: Source | undefined, id: string): string {
+  // A q_ id is a database answer (ADR 0071): named, never shown as a bare hash
+  if (!source && id.startsWith("q_")) return "database answer";
   return source?.outlet ?? source?.title ?? id;
 }
 
@@ -216,7 +220,12 @@ export function StoryReader({
         {/* Hidden, not empty, for a story written before research was kept (§10: data first). */}
         {waiting ? <LastTry detail={detail} /> : null}
         {detail.research ? (
-          <ResearchPanel research={detail.research} edit={outlineEdit} asked={asked(detail.data)} />
+          <ResearchPanel
+            research={detail.research}
+            edit={outlineEdit}
+            asked={asked(detail.data)}
+            data={detail.data}
+          />
         ) : null}
         {/* Hidden, not empty, for a story that asked no database (§10: data first). */}
         {detail.data.length > 0 ? <DataWork steps={detail.data} /> : null}
@@ -285,6 +294,12 @@ export function StoryReader({
                       : "not checked"}
                   </span>
                 </span>
+                <div className="pl-4">
+                  <DataBox
+                    steps={stepsForClaim(detail.data, claim.text)}
+                    label="How the database checked it"
+                  />
+                </div>
               </li>
             ))}
           </ul>

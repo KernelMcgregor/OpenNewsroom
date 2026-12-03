@@ -130,6 +130,8 @@ def test_a_story_shows_its_database_work(client: TestClient, home: Home) -> None
         "title"
     ]
     assert data[1]["answer"] is None
+    # A connection removed since: what it read has no meaning to show
+    assert found["answer"]["meanings"] == []
 
 
 def test_database_steps_it_cant_read_never_cost_the_story_page(

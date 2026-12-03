@@ -96,7 +96,7 @@
     "DataAnswer": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "connection", "sql", "first_ran", "last_ran", "runs", "columns", "rows", "more", "truncated", "scope", "as_checked", "changed_since"],
+      "required": ["id", "connection", "sql", "first_ran", "last_ran", "runs", "columns", "rows", "more", "truncated", "scope", "as_checked", "changed_since", "meanings"],
       "properties": {
         "id": {"type": "string", "description": "q_<16 hex>"},
         "connection": {"type": "string"},
@@ -110,7 +110,18 @@
         "truncated": {"type": "boolean", "description": "The runner cut the answer at its row limit"},
         "scope": {"type": "string", "description": "Which rows the answer covers; empty for all"},
         "as_checked": {"type": "boolean", "description": "These are the rows the story was last checked against; false: the newest logged"},
-        "changed_since": {"type": "boolean", "description": "A later run logged different rows"}
+        "changed_since": {"type": "boolean", "description": "A later run logged different rows"},
+        "meanings": {"type": "array", "items": {"$ref": "#/$defs/DataMeaning"}, "description": "Each column the answer read, with its meaning as the connection's dictionary holds it now"}
+      }
+    },
+    "DataMeaning": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["column", "meaning", "state"],
+      "properties": {
+        "column": {"type": "string", "description": "table.column"},
+        "meaning": {"type": "string", "description": "The meaning in plain words; empty when there's none. Plain text"},
+        "state": {"enum": ["confirmed", "inferred", "none"], "description": "confirmed: the owner's; inferred: drafted, shown dotted; none: no meaning yet"}
       }
     },
     "Research": {
