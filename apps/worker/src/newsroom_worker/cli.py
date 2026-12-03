@@ -18,7 +18,7 @@ from newsroom_agents.web_search import SearchError, TavilySearch, WebSearch
 from newsroom_agents.x_api import XApiError, XApiSource
 from newsroom_connectors import FactSourceError
 from newsroom_connectors.dictionary import to_review
-from newsroom_connectors.sql.introspect import table_name
+from newsroom_connectors.sql.introspect import SchemaChanges, table_name
 from newsroom_core.assignments import AssignmentError, TopicSearch, research, write
 from newsroom_core.beat_settings import BeatSettings, change, overlay, view
 from newsroom_core.beatpack import BeatPack, BeatPackError, find_pack, load_beat
@@ -56,6 +56,7 @@ from newsroom_core.settings import (
 from newsroom_core.storyfile import StoryFileError, render_story
 from newsroom_core.work import Step, data_work
 from newsroom_memory.assignments import Assignment, AssignmentStore
+from newsroom_memory.connections import StructureChange
 from newsroom_memory.events import EventLog
 from newsroom_memory.ledger import StoryLedger
 from newsroom_memory.probes import ProbeStore
@@ -286,9 +287,17 @@ def main(argv: list[str] | None = None) -> int:
     checked_schema = connect_commands.add_parser(
         "check",
         help="read its structure again and say what changed since the last check (exit 2 "
-        "if anything did; each change is reported once, then it's the new baseline)",
+        "if anything did; each change is reported once, then it's the new baseline, and kept "
+        "for your review: until then claims on what it touched go to a person, ADR 0072)",
     )
-    checked_schema.add_argument("name")
+    checked_schema.add_argument("name", nargs="?")
+    checked_schema.add_argument("--all", action="store_true", help="check every connection")
+    checked_schema.add_argument(
+        "--reviewed",
+        action="store_true",
+        help="you've reviewed its open changes: claims on them can pass again (their "
+        "meanings may still need confirming)",
+    )
     usage = connect_commands.add_parser(
         "usage", help="what the owner's choices leave usable, and the joins they break"
     )
@@ -512,7 +521,9 @@ def run_connect(args: argparse.Namespace) -> int:
                 print("no connections yet: newsroom connect add NAME --sqlite FILE | --postgres")
             for name in names:
                 c = connections.get(name)
-                print(f"{name}  {c.kind}  {where(c)}")
+                open_changes = connections.changes(name, open_only=True)
+                drift = f"  schema changed: {_to_review(open_changes)}" if open_changes else ""
+                print(f"{name}  {c.kind}  {where(c)}{drift}")
             return 0
         if args.connect_command == "remove":
             if not connections.remove(args.name):
@@ -544,7 +555,9 @@ def run_connect(args: argparse.Namespace) -> int:
                 chosen = ", ".join(picked) if picked else "all usable tables"
                 print(f"beat {access.beat}: {chosen}")
             return 0
-        if args.connect_command in ("schema", "check"):
+        if args.connect_command == "check":
+            return _check(connections, args)
+        if args.connect_command == "schema":
             if args.name not in connections.names():
                 print(f"no connection {args.name!r}", file=sys.stderr)
                 return 3
@@ -786,6 +799,45 @@ def _print_schema(schema: DatabaseSchema) -> None:
             there = f"{key.schema_}.{key.table}" if key.schema_ else key.table
             for here, other in zip(key.columns, key.references, strict=False):
                 print(f"  {table_name(table)}.{here} -> {there}.{other}")
+
+
+def _to_review(changes: list[StructureChange]) -> str:
+    count = sum(len(_described(c)) for c in changes)
+    return f"{count} change{'s' if count != 1 else ''} to review"
+
+
+def _described(change: StructureChange) -> list[str]:
+    return SchemaChanges(**{k: list(v) for k, v in change.changes.items()}).described()
+
+
+def _check(connections: Connections, args: argparse.Namespace) -> int:
+    """`connect check` (ADR 0072): read each structure again and say what changed; with
+    --reviewed, mark what's open as looked at."""
+    if bool(args.all) == bool(args.name):
+        print("name one connection, or --all", file=sys.stderr)
+        return 2
+    names = connections.names() if args.all else [args.name]
+    if args.name and args.name not in names:
+        print(f"no connection {args.name!r}", file=sys.stderr)
+        return 3
+    now, worst = datetime.now(UTC), 0
+    for name in names:
+        if args.reviewed:
+            done = connections.review_changes(name, now)
+            print(f"{name}: {done} change{'s' if done != 1 else ''} marked reviewed")
+            continue
+        try:
+            report = connections.read_schema(name, now, keep=True)
+        except ConnectionProblem as exc:
+            print(f"{name}: {'; '.join(exc.problems)}", file=sys.stderr)
+            worst = max(worst, 1)
+            continue
+        worst = max(worst, _print_changes(name, report))
+        open_changes = connections.changes(name, open_only=True)
+        if open_changes:
+            print(f"  {_to_review(open_changes)} since {open_changes[-1].found:%Y-%m-%d %H:%M}: "
+                  f"look them over, then newsroom connect check {name} --reviewed")  # fmt: skip
+    return worst
 
 
 def _print_changes(name: str, report: SchemaReport) -> int:

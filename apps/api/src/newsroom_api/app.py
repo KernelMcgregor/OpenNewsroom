@@ -52,7 +52,7 @@ from newsroom_agents.probe import REASONS, AskedQuestion, Prober
 from newsroom_agents.voices import list_voices
 from newsroom_connectors import FactSourceError
 from newsroom_connectors.dictionary import to_review
-from newsroom_connectors.sql.introspect import table_name
+from newsroom_connectors.sql.introspect import SchemaChanges, table_name
 from newsroom_core.beat_details import BeatDetails as ShownDetails
 from newsroom_core.beat_details import Details, change_details, details
 from newsroom_core.beat_settings import BeatSettings as ShownSettings
@@ -91,6 +91,7 @@ from newsroom_core.settings import (
 )
 from newsroom_core.storyfile import StoryFileError
 from newsroom_core.work import Step, data_work
+from newsroom_memory.connections import StructureChange as StoredChange
 from newsroom_memory.events import EventLog
 from newsroom_memory.evidence import EvidenceStore
 from newsroom_memory.ledger import StoredStory, StoryLedger
@@ -155,6 +156,7 @@ from newsroom_schema.desk_api import (
     StepSettings,
     StoryDetail,
     StorySummary,
+    StructureChange,
     Verdicts,
     Voice,
     WriteRequest,
@@ -786,6 +788,15 @@ def create_app(
         known_connection(name)
         return page(name)
 
+    @app.post("/api/connections/{name}/reviewed", response_model_exclude_none=True)
+    def review_connection_changes(name: str, request: NoFields) -> ConnectionDetail:
+        """The owner has reviewed every open change in its structure (ADR 0072): claims on
+        what they touched can pass again, once their meanings are confirmed."""
+        known_connection(name)
+        with one_at_a_time:
+            connections.review_changes(name, datetime.now(UTC))
+        return page(name)
+
     @app.post("/api/connections/{name}/check", response_model_exclude_none=True)
     def check_connection_structure(name: str, request: NoFields) -> ConnectionDetail:
         """Read its structure again, keep it if it changed, and say what changed. New names
@@ -1041,7 +1052,12 @@ def _connection(connections: Connections, name: str) -> DatabaseConnection:
         where=where(settings),
         secret_saved=connections.secret_saved(name),
         beats=[access.beat for access in connections.beats(name)],
+        to_review=sum(len(_described(c)) for c in connections.changes(name, open_only=True)),
     )
+
+
+def _described(change: StoredChange) -> list[str]:
+    return SchemaChanges(**{k: list(v) for k, v in change.changes.items()}).described()
 
 
 def _detail(connections: Connections, name: str) -> ConnectionDetail:
@@ -1098,6 +1114,10 @@ def _detail(connections: Connections, name: str) -> ConnectionDetail:
         notes=usage.notes,
         samples=samples,
         beats=[_access(connections, access) for access in connections.beats(name)],
+        history=[
+            StructureChange(found=c.found, changes=_described(c), reviewed=c.reviewed)
+            for c in connections.changes(name)
+        ],
     )
 
 

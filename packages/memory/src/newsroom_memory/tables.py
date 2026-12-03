@@ -239,6 +239,21 @@ connection_schemas = Table(
     Column("snapshot", JSON, nullable=False),  # database_schema.schema.json
 )
 
+# Each change found in a connection's structure (ADR 0072): what changed, by name, when it was
+# found, and when the owner reviewed it. Until then the connection says it changed, and a claim
+# reading anything it touched goes to a person.
+schema_changes = Table(
+    "schema_changes",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("connection", String, nullable=False, index=True),
+    Column("found", DateTime(timezone=True), nullable=False),
+    Column("before", String, nullable=False),  # the fingerprints either side
+    Column("after", String, nullable=False),
+    Column("changes", JSON, nullable=False),  # each kind of change: a list of names
+    Column("reviewed", DateTime(timezone=True), nullable=True),
+)
+
 # The owner's usage policy for each connection (ADR 0069): kept by name, apart from any read
 # of the schema, so the choices outlive its changes.
 connection_policies = Table(

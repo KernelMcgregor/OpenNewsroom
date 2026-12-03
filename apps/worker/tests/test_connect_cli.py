@@ -313,3 +313,27 @@ def test_example_claims_are_added_listed_and_removed_from_the_cli(
     code, out = run(["connect", "examples", "hall", "--remove", "1", *home], capsys)
     assert code == 0 and "no examples yet" in out
     assert "examples:" in (tmp_path / "home/connections/hall/dictionary.yaml").read_text()
+
+
+def test_a_schema_change_is_said_kept_for_review_and_marked_reviewed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Schema drift (ADR 0072) from the CLI: check one or --all, then --reviewed."""
+    sql = Path(__file__).parents[3] / "beats" / "examples" / "city-hall" / "data" / "city-hall.sql"
+    db = tmp_path / "hall.db"
+    with sqlite3.connect(db) as conn:
+        conn.executescript(sql.read_text())
+    home = ["--home", str(tmp_path / "home")]
+    run(["connect", "add", "hall", "--sqlite", str(db), *home], capsys)
+    assert run(["connect", "check", "hall", *home], capsys)[0] == 0  # the first read
+    assert run(["connect", "check", *home], capsys)[0] == 2  # one, or --all
+    with sqlite3.connect(db) as conn:
+        conn.execute("ALTER TABLE votes DROP COLUMN result")
+    code, out = run(["connect", "check", "--all", *home], capsys)
+    assert code == 2 and "removed column votes.result" in out
+    assert "1 change to review since" in out and "connect check hall --reviewed" in out
+    assert "schema changed: 1 change to review" in run(["connect", "list", *home], capsys)[1]
+    code, out = run(["connect", "check", "hall", "--reviewed", *home], capsys)
+    assert code == 0 and "1 change marked reviewed" in out
+    assert "schema changed" not in run(["connect", "list", *home], capsys)[1]
+    assert run(["connect", "check", "hall", *home], capsys)[0] == 0  # nothing new

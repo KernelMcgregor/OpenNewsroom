@@ -1100,13 +1100,21 @@ def main(argv: list[str]) -> int:
     agents = (["desk"], ["writer"], ["writer", "--no-judge"], ["judge"], ["claims"], ["extract"],
               ["consistency"], ["pitch"], ["probe"], ["notes"], ["outline"],
               ["humanize"], ["voices"], ["judge-voice"], ["voice-draft"],
-              ["perspectives"], ["dictionary"], ["db-claims"], ["research-gaps"])  # fmt: skip
+              ["perspectives"], ["dictionary"], ["db-claims"], ["research-gaps"],
+              ["schema-drift"])  # fmt: skip
     if argv not in agents:
         usage = ("desk|writer [--no-judge]|judge|claims|extract|consistency|pitch|probe|notes"
                  "|outline|humanize|voices|judge-voice|voice-draft|perspectives"
-                 "|dictionary|db-claims|research-gaps")  # fmt: skip
+                 "|dictionary|db-claims|research-gaps|schema-drift")  # fmt: skip
         print(f"usage: python -m newsroom_agents.evals {usage}", file=sys.stderr)
         return 2
+    if argv == ["schema-drift"]:
+        # Code only, no model (ADR 0072): it runs in CI as a test too
+        from newsroom_core.schema_drift_eval import load_cases as drift_cases
+        from newsroom_core.schema_drift_eval import run_schema_drift
+
+        folder = EVALS_ROOT / "schema-drift"
+        return _finish(run_schema_drift(drift_cases(folder), folder), "no model (code only)")
     models = open_models()
     if argv == ["desk"]:
         model, report = models.small, run_desk(load_desk_cases(EVALS_ROOT / "desk"), models.small)
@@ -1188,6 +1196,11 @@ def main(argv: list[str]) -> int:
         # As the pipeline writes: notes on the small model, the outline on the strong one.
         report = run_writer(load_writer_cases(EVALS_ROOT / "writer"), model, judge=judge,
                             notes=models.small, outline=models.strong)  # fmt: skip
+    return _finish(report, model)
+
+
+def _finish(report: Report, model: Any) -> int:
+    """Print each case and record the run in evals/results/<agent>.jsonl."""
     for r in report.results:
         print(f"{'PASS' if r.passed else 'FAIL'}  {r.name}")
         for failure in r.failures:

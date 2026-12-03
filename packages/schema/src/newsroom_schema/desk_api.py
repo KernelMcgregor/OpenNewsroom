@@ -768,6 +768,29 @@ class DatabaseConnection(BaseModel):
     """
     The beats attached to it (ADR 0069)
     """
+    to_review: Annotated[int | None, Field(ge=0)] = None
+    """
+    Changes found in its structure that the owner hasn't reviewed (ADR 0072): until then, claims on what they touched go to a person
+    """
+
+
+class StructureChange(BaseModel):
+    """
+    A change found in a connection's structure (ADR 0072)
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    found: AwareDatetime
+    changes: list[str]
+    """
+    In plain words: 'retyped column members.ward'
+    """
+    reviewed: AwareDatetime | None = None
+    """
+    When the owner reviewed it; null while it's open
+    """
 
 
 class DatabaseCheck(BaseModel):
@@ -949,6 +972,10 @@ class ConnectionDetail(BaseModel):
     changes: list[str] | None = None
     """
     After a check: what changed since the last one, in plain words; left out on a first read, with nothing to compare
+    """
+    history: list[StructureChange] | None = None
+    """
+    Every change found in its structure, newest first, open ones unreviewed (ADR 0072)
     """
 
 

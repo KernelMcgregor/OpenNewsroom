@@ -111,3 +111,23 @@ def test_a_dictionary_save_from_an_older_read_is_refused(engine: Engine) -> None
     assert kept is not None and kept[0] == 2 and kept[1]["tables"] == [{"name": "t"}]
     store.forget("mma")
     assert store.get("mma") is None
+
+
+def test_a_structure_change_is_kept_open_until_reviewed(engine: Engine) -> None:
+    """Schema drift (ADR 0072): each change found, newest first, open until reviewed."""
+    from newsroom_memory.connections import StructureChanges
+
+    migrate(engine)
+    changes = StructureChanges(engine)
+    changes.add("hall", NOW, "f1", "f2", {"removed_columns": ["votes.result"]})
+    changes.add("hall", LATER, "f2", "f3", {"retyped_columns": ["votes.held_on"]})
+    changes.add("other", NOW, "a", "b", {"added_tables": ["x"]})
+    newest, oldest = changes.history("hall", open_only=True)
+    assert newest.changes == {"retyped_columns": ["votes.held_on"]} and newest.found == LATER
+    assert (oldest.before, oldest.after, oldest.reviewed) == ("f1", "f2", None)
+    assert changes.review("hall", LATER) == 2 and changes.review("hall", LATER) == 0
+    assert changes.history("hall", open_only=True) == []
+    assert [c.reviewed for c in changes.history("hall")] == [LATER, LATER]
+    assert len(changes.history("other", open_only=True)) == 1  # another connection's stay open
+    changes.forget("hall")
+    assert changes.history("hall") == []

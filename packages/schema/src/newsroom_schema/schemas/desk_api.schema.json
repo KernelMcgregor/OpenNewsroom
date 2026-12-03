@@ -600,7 +600,19 @@
         "settings": {"$ref": "#/$defs/DatabaseConnectionSettings"},
         "where": {"type": "string", "description": "Plain words: the file, or user@host:port/database, or 'a connection URL'"},
         "secret_saved": {"type": "boolean", "description": "Postgres: a password or URL is there to use, saved or from the environment (never its value; stricter than showing its last four characters)"},
-        "beats": {"type": "array", "items": {"type": "string"}, "description": "The beats attached to it (ADR 0069)"}
+        "beats": {"type": "array", "items": {"type": "string"}, "description": "The beats attached to it (ADR 0069)"},
+        "to_review": {"type": "integer", "minimum": 0, "description": "Changes found in its structure that the owner hasn't reviewed (ADR 0072): until then, claims on what they touched go to a person"}
+      }
+    },
+    "StructureChange": {
+      "description": "A change found in a connection's structure (ADR 0072)",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["found", "changes"],
+      "properties": {
+        "found": {"type": "string", "format": "date-time"},
+        "changes": {"type": "array", "items": {"type": "string"}, "description": "In plain words: 'retyped column members.ward'"},
+        "reviewed": {"type": ["string", "null"], "format": "date-time", "description": "When the owner reviewed it; null while it's open"}
       }
     },
     "DatabaseCheck": {
@@ -733,7 +745,8 @@
         "notes": {"type": "array", "items": {"type": "string"}},
         "samples": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/ConnectionSamples"}]},
         "beats": {"type": "array", "items": {"$ref": "#/$defs/BeatConnectionAccess"}},
-        "changes": {"type": "array", "items": {"type": "string"}, "description": "After a check: what changed since the last one, in plain words; left out on a first read, with nothing to compare"}
+        "changes": {"type": "array", "items": {"type": "string"}, "description": "After a check: what changed since the last one, in plain words; left out on a first read, with nothing to compare"},
+        "history": {"type": "array", "items": {"$ref": "#/$defs/StructureChange"}, "description": "Every change found in its structure, newest first, open ones unreviewed (ADR 0072)"}
       }
     },
     "ConnectionSampling": {

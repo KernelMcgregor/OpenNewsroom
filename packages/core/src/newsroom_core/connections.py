@@ -13,7 +13,7 @@ import os
 import tempfile
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -75,6 +75,8 @@ from newsroom_memory.connections import (
     SampleRow,
     SchemaRead,
     SchemaReads,
+    StructureChange,
+    StructureChanges,
 )
 from newsroom_schema.connection import Connection
 from newsroom_schema.database_samples import DatabaseSamples
@@ -151,6 +153,7 @@ class Connections:
         self._home = home
         self._records = ConnectionRecords(home.engine)
         self._reads = SchemaReads(home.engine)
+        self._changes = StructureChanges(home.engine)
         self._policies = ConnectionPolicies(home.engine)
         self._samples = ConnectionSamples(home.engine)
         self._access = BeatConnections(home.engine)
@@ -212,6 +215,7 @@ class Connections:
             if not CONNECTION_NAME.match(name) or not self._records.remove(name):
                 return False
             self._reads.forget(name)  # a name added again is a new database, with no history
+            self._changes.forget(name)
             self._policies.forget(name)
             self._samples.forget(name)
             self._access.forget_connection(name)  # a name added again is used by no beat
@@ -406,10 +410,38 @@ class Connections:
                                            retry=True)  # fmt: skip
                 snapshot = schema.model_dump(mode="json", by_alias=True)
                 self._reads.add(SchemaRead(name, now, printed, snapshot))
-                if changes:
+                if changes and before is not None:
+                    # Kept until the owner reviews it (ADR 0072): the connection says it
+                    # changed, and a claim on what it touched goes to a person until then
+                    self._changes.add(name, now, before.fingerprint, printed, asdict(changes))
                     self._drop_changed_samples(name, changes)
                 self._prune_samples(name)  # a column gone, or waiting for review, has none
         return SchemaReport(schema, printed, changes)
+
+    # Schema drift (ADR 0072): each change found, open until the owner reviews it.
+
+    def changes(self, name: str, open_only: bool = False) -> list[StructureChange]:
+        """The changes found in the connection's structure, newest first."""
+        self.get(name)
+        return self._changes.history(name, open_only)
+
+    def review_changes(self, name: str, now: datetime) -> int:
+        """The owner has looked at every open change: how many there were."""
+        self.get(name)
+        return self._changes.review(name, now)
+
+    def touched(self, name: str) -> frozenset[str]:
+        """What open changes touched, as the catalog names it (lower case on SQLite): every
+        removed or changed table, and every removed, retyped or changed column. An added
+        table or column touches nothing already asked: it waits for review before it's used
+        (ADR 0069)."""
+        fold = self.get(name).kind == "sqlite"
+        found: set[str] = set()
+        for change in self._changes.history(name, open_only=True):
+            for kind in ("removed_tables", "changed_tables", "removed_columns",
+                         "retyped_columns", "changed_columns"):  # fmt: skip
+                found |= {n.lower() if fold else n for n in change.changes.get(kind, [])}
+        return frozenset(found)
 
     def keys(self, name: str) -> list[Key]:
         """The connection's declared foreign keys, the only joins an answer may make."""
