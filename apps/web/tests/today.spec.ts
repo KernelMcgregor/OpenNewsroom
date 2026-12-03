@@ -97,3 +97,48 @@ test("Today works at phone width", async ({ page }) => {
   expect(overflow).toBe(false);
   await shoot(page, "today-phone");
 });
+
+test("Needs you shows a changed database after the stories, and opens its page", async ({
+  page,
+}) => {
+  await mockApi(page);
+  await page.route(`${API}/desk/needs**`, (route) =>
+    route.fulfill({
+      json: [
+        {
+          kind: "schema_changed",
+          title: "Schema changed: hall",
+          detail: "Review 2 changes",
+          href: "/settings/connection?name=hall",
+          at: "2026-11-27T09:00:00Z",
+          connection: "hall",
+        },
+      ],
+    }),
+  );
+  await page.goto("/");
+  const needs = page.getByRole("region", { name: /Needs you/ });
+  const row = needs.getByText("Schema changed: hall");
+  await expect(row).toBeVisible();
+  await expect(needs.getByText("Review 2 changes")).toBeVisible();
+  await expect(needs.getByRole("link", { name: "Review" }).last()).toHaveAttribute(
+    "href",
+    "/settings/connection?name=hall",
+  );
+  // After every story: the last link in the section is the need's
+  const links = needs.getByRole("link");
+  await expect(links.nth((await links.count()) - 2)).toHaveText("Schema changed: hall");
+  await row.scrollIntoViewIfNeeded();
+  await shoot(page, "today-needs-database");
+});
+
+test("a failure listing other needs never hides the stories", async ({ page }) => {
+  await mockApi(page);
+  await page.route(`${API}/desk/needs**`, (route) =>
+    route.fulfill({ status: 500, json: { detail: "boom" } }),
+  );
+  await page.goto("/");
+  const needs = page.getByRole("region", { name: /Needs you/ });
+  await expect(needs.getByRole("link").first()).toBeVisible();
+  await expect(needs.getByText("Schema changed")).toHaveCount(0);
+});

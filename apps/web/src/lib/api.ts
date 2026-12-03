@@ -20,6 +20,7 @@ import type {
   HandDraft,
   HandWritten,
   MeaningChange,
+  Need,
   Outline,
   QuoteCheck,
   Settings,
@@ -85,6 +86,27 @@ export function listStories(
   if (options.beat) query.set("beat", options.beat);
   if (options.limit) query.set("limit", String(options.limit));
   return call(`/api/stories?${query}`);
+}
+
+/** What needs the owner that isn't a story (ADR 0072), oldest first. */
+export function listNeeds(beat?: string): Promise<Need[]> {
+  return call(`/api/desk/needs${beat ? `?beat=${encodeURIComponent(beat)}` : ""}`);
+}
+
+/** The owner has reviewed the open changes shown, up to `through` (the newest id). */
+export function reviewChanges(name: string, through: number): Promise<ConnectionDetail> {
+  return call(`/api/connections/${encodeURIComponent(name)}/reviewed`, {
+    method: "POST",
+    body: JSON.stringify({ through }),
+  });
+}
+
+/** Redraft only what open schema changes touched; it can take a minute or two. */
+export function reinterpretConnection(name: string): Promise<DictionaryPage> {
+  return call(`/api/connections/${encodeURIComponent(name)}/reinterpret`, {
+    method: "POST",
+    body: "{}",
+  });
 }
 
 export function getStory(id: string): Promise<StoryDetail> {

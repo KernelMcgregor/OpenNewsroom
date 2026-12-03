@@ -424,3 +424,21 @@ def test_reinterpret_redrafts_what_a_change_touched_or_says_there_is_nothing(
     votes = next(t for t in page["dictionary"]["tables"] if t["name"] == "votes")
     assert votes["columns"][0]["meaning"] == "what was voted on"
     assert post(client, "/api/connections/nope/reinterpret", {}).status_code == 404
+
+
+def test_needs_you_lists_a_changed_connection_until_reviewed(
+    client: TestClient, hall: str, tmp_path: Path
+) -> None:
+    """GET /api/desk/needs (ADR 0072)."""
+    import sqlite3
+
+    assert client.get("/api/desk/needs").json() == []
+    with sqlite3.connect(tmp_path / "hall.db") as db:
+        db.execute("ALTER TABLE votes DROP COLUMN result")
+    page = post(client, "/api/connections/hall/check", {}).json()
+    [need] = client.get("/api/desk/needs").json()
+    assert need["title"] == "Schema changed: hall" and need["detail"] == "Review 1 change"
+    assert need["href"] == "/settings/connection?name=hall" and need["kind"] == "schema_changed"
+    assert client.get("/api/desk/needs", params={"beat": "city-hall"}).json() == []  # not attached
+    post(client, "/api/connections/hall/reviewed", {"through": page["history"][0]["id"]})
+    assert client.get("/api/desk/needs").json() == []

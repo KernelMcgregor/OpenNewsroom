@@ -70,6 +70,7 @@ from newsroom_core.connections import (
 )
 from newsroom_core.connections import DatabaseCheck as ShownCheck
 from newsroom_core.home import Home
+from newsroom_core.needs import needs
 from newsroom_core.pipeline import quote_warnings
 from newsroom_core.probe.examples import DryRun, Example, Sweep
 from newsroom_core.probe.playback import describe, setting_lines
@@ -139,6 +140,7 @@ from newsroom_schema.desk_api import (
     HandDraft,
     HandWritten,
     MeaningChange,
+    Need,
     Probe,
     ProbeAnswered,
     ProbeExample,
@@ -369,6 +371,13 @@ def create_app(
             except BeatPackError as exc:
                 raise HTTPException(422, "; ".join(exc.problems)) from exc
         return _details_page(slug, shown, news_changed)
+
+    @app.get("/api/desk/needs", response_model_exclude_none=True)
+    def desk_needs(beat: str | None = None) -> list[Need]:
+        """What needs the owner that isn't a story (ADR 0072), oldest first; with a beat, only
+        what concerns it."""
+        return [Need(kind=n.kind, title=n.title, detail=n.detail, href=n.href, at=n.at,
+                     connection=n.connection) for n in needs(home, beat)]  # fmt: skip
 
     @app.get("/api/stories")
     def stories(

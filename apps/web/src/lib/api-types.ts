@@ -68,6 +68,7 @@ DatabaseConnectionSettings?: DatabaseConnectionSettings
 DatabaseConnection?: DatabaseConnection
 StructureChange?: StructureChange
 ChangesReviewed?: ChangesReviewed
+Need?: Need
 DatabaseCheck?: DatabaseCheck
 DatabaseConnectionAdd?: DatabaseConnectionAdd
 DatabaseConnectionAdded?: DatabaseConnectionAdded
@@ -881,6 +882,23 @@ reviewed?: (string | null)
  */
 export interface ChangesReviewed {
 through: number
+}
+/**
+ * GET /api/desk/needs: something waiting for the owner that isn't a story, shown in Needs you (ADR 0072): a connection whose structure changed, unreviewed.
+ */
+export interface Need {
+kind: "schema_changed"
+title: string
+detail: string
+/**
+ * A path on the desk where it's settled
+ */
+href: string
+/**
+ * Since when it has waited
+ */
+at: string
+connection?: (string | null)
 }
 /**
  * POST /api/connections/{name}/test, and after an add: whether the connection is safe to use, why not, and what it can see. Never the secret.

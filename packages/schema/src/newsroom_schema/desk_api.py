@@ -808,6 +808,28 @@ class ChangesReviewed(BaseModel):
     through: Annotated[int, Field(ge=1)]
 
 
+class Need(BaseModel):
+    """
+    GET /api/desk/needs: something waiting for the owner that isn't a story, shown in Needs you (ADR 0072): a connection whose structure changed, unreviewed.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["schema_changed"]
+    title: str
+    detail: str
+    href: str
+    """
+    A path on the desk where it's settled
+    """
+    at: AwareDatetime
+    """
+    Since when it has waited
+    """
+    connection: str | None = None
+
+
 class DatabaseCheck(BaseModel):
     """
     POST /api/connections/{name}/test, and after an add: whether the connection is safe to use, why not, and what it can see. Never the secret.

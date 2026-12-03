@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { type ReactNode, Suspense, useEffect, useId, useState } from "react";
 import { toast } from "sonner";
+import { ChangesSection } from "@/components/connection/changes";
 import { Diagram } from "@/components/connection/diagram";
 import { ExamplesSection } from "@/components/connection/examples";
 import {
@@ -41,6 +42,8 @@ import {
   getDictionary,
   includeWholeConnection,
   listBeats,
+  reinterpretConnection,
+  reviewChanges,
   sampleConnection,
   setConnectionSampling,
 } from "@/lib/api";
@@ -144,6 +147,23 @@ function ConnectionPage() {
     }
   }
 
+  /** Redraft what open schema changes touched (ADR 0072): the meanings below are what the
+   * API says they now are; "nothing to redraft" and the model's notes are said. */
+  async function reinterpret() {
+    setBusy("reinterpret");
+    try {
+      const page = await reinterpretConnection(name);
+      setMeanings(page);
+      for (const note of page.notes ?? []) toast(note);
+    } catch (failure) {
+      const error = asApiError(failure);
+      toast.error(error.message);
+      if (error.status === 409) setReloadMeanings((n) => n + 1);
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function draftMeanings() {
     setBusy("describe");
     try {
@@ -226,6 +246,12 @@ function ConnectionPage() {
           <>
             <Structure detail={shown} busy={busy} act={act} name={name} />
             <Sampling detail={shown} busy={busy} act={act} name={name} />
+            <ChangesSection
+              detail={shown}
+              busy={busy}
+              onReview={(through) => void act("reviewed", () => reviewChanges(name, through))}
+              onReinterpret={() => void reinterpret()}
+            />
             <MeaningsSection
               page={dictionary ? meanings : null}
               load={loadedMeanings.state === "error" ? "failed" : loadedMeanings.state}
