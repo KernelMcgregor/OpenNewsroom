@@ -12,6 +12,7 @@ column whose meaning isn't confirmed, a table of a model's output, a structure t
 
 import hashlib
 import json
+import logging
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -38,6 +39,7 @@ from newsroom_connectors.sql.introspect import fingerprint
 from newsroom_connectors.sql.runners import QueryFailed, QueryResult
 from newsroom_core.connections import ConnectionProblem, Connections
 from newsroom_core.home import Home
+from newsroom_core.settings import redact
 from newsroom_memory.queries import QueryLog, QueryRun
 from newsroom_schema.story import QueryAnswer
 
@@ -45,6 +47,8 @@ if TYPE_CHECKING:
     from newsroom_core.pipeline import Pipeline
 
 Params = Sequence[str | int | float | bool | None]
+
+_log = logging.getLogger(__name__)
 
 
 def query_id(connection: str, sql: str, params: Params = ()) -> str:
@@ -331,6 +335,7 @@ def _reinterpreted(connections: Connections, name: str, model: Model, now: datet
     except (ConnectionProblem, BudgetReached) as exc:
         return f"{name}: its meanings weren't redrafted ({str(exc).splitlines()[0][:200]})"
     except Exception as exc:  # a model's error can echo sampled data: only its kind is said
+        _log.warning("%s: reinterpretation: %s", name, redact(str(exc)))
         return f"{name}: its meanings weren't redrafted ({type(exc).__name__})"
     if done is None:
         return f"{name}: nothing usable to redraft: new names wait for your review"

@@ -546,3 +546,35 @@ def test_a_sweep_redrafts_what_a_change_touched_when_it_has_a_model(
         home, "city-hall", LATER, ScriptedModel({"connect.describe": broken})
     )
     assert failed.startswith("hall: its meanings weren't redrafted") and "Elm" not in failed
+
+
+def test_an_example_reading_a_removed_column_is_flagged_by_a_check(
+    home: Home, hall: Connections, tmp_path: Path
+) -> None:
+    """ADR 0072: a check flags it, and it's never given to write-sql again."""
+    from newsroom_connectors.sql.context import examples_for
+
+    hall.add_example("hall", "The transit budget passed", "SELECT v.title, v.result FROM votes v",
+                     NOW)  # fmt: skip
+    hall.add_example("hall", "Brooks represents ward 1", "SELECT m.name, m.ward FROM members m",
+                     NOW)  # fmt: skip
+    with sqlite3.connect(tmp_path / "hall.db") as db:
+        db.execute("ALTER TABLE votes DROP COLUMN result")
+    hall.read_schema("hall", LATER)
+    flags = {e.claim: e.flag for e in hall.dictionary("hall").examples or []}
+    assert flags["The transit budget passed"] == "it reads votes.result, which was removed"
+    assert flags["Brooks represents ward 1"] is None
+    can = hall.access("city-hall")[0].usable
+    given = examples_for("Did the transit budget pass?", hall.dictionary("hall").examples or [],
+                         can, "sqlite")  # fmt: skip
+    assert "transit" not in given
+
+
+def test_a_table_that_joined_a_removed_one_is_redrafted(
+    home: Home, hall: Connections, tmp_path: Path
+) -> None:
+    with sqlite3.connect(tmp_path / "hall.db") as db:
+        db.executescript("PRAGMA foreign_keys=OFF; DROP TABLE votes;")
+    hall.read_schema("hall", LATER)
+    # member_votes still declares a key to votes: it's rechecked; votes itself is gone
+    assert set(hall.reinterpret_scope("hall")) == {"member_votes"}

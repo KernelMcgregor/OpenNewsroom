@@ -705,8 +705,10 @@ class Connections:
             return text.lower() if fold else text
 
         touched: set[str] = set()
+        gone: set[str] = set()  # a removed table isn't redrafted, but what joined it is
         for change in self._changes.history(name, open_only=True):
             touched |= {key(t) for t in change.changes.get("changed_tables", [])}
+            gone |= {key(t) for t in change.changes.get("removed_tables", [])}
             for kind in ("added_columns", "removed_columns", "retyped_columns",
                          "changed_columns"):  # fmt: skip
                 touched |= {key(c.rpartition(".")[0]) for c in change.changes.get(kind, [])}
@@ -717,7 +719,7 @@ class Connections:
                 there = key(f"{fk.schema_}.{fk.table}" if fk.schema_ else fk.table)
                 if here in touched:
                     scope.add(there)
-                if there in touched:
+                if there in touched or there in gone:
                     scope.add(here)
         can = usable(schema, self.policy(name), settings.kind)
         return {t: list(cols) for t, cols in can.items() if key(t) in scope and cols}

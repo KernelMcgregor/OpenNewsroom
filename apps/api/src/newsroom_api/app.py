@@ -993,7 +993,7 @@ def create_app(
         except ModelError as exc:
             # Its text can echo a provider's key or the model's answer (sampled data): logged,
             # redacted, and never sent back.
-            log.warning("describe: %s", redact(redact_database(home.root, str(exc))))
+            log.warning("reinterpret: %s", redact(redact_database(home.root, str(exc))))
             message = "The model couldn't answer, so nothing changed; try again."
             raise HTTPException(502, message) from exc
 

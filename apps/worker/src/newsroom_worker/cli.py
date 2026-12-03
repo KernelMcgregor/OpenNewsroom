@@ -51,6 +51,8 @@ from newsroom_core.settings import (
     apply_settings,
     current,
     hint,
+    redact,
+    redact_database,
     save_settings,
 )
 from newsroom_core.storyfile import StoryFileError, render_story
@@ -590,8 +592,9 @@ def run_connect(args: argparse.Namespace) -> int:
                     dictionary, described = connections.draft_meanings(
                         args.name, strong, datetime.now(UTC)
                     )
-            except ModelError as exc:
-                print(f"{args.name}: {exc}", file=sys.stderr)
+            except ModelError as exc:  # its text can echo a key or sampled data
+                print(f"{args.name}: {redact(redact_database(home.root, str(exc)))}",
+                      file=sys.stderr)  # fmt: skip
                 return 1
             _print_dictionary(dictionary)
             if described.missing:
