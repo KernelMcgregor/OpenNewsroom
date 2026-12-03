@@ -144,7 +144,9 @@ function Today() {
                 : null}
               {/* After the stories, once they're in: a queue that fails to load says so above */}
               {queued.state === "ready"
-                ? others.map((need) => <NeedRow key={`${need.kind}:${need.href}`} need={need} />)
+                ? others.map((need) => (
+                    <NeedRow key={`${need.kind}:${need.suggestion ?? need.href}`} need={need} />
+                  ))
                 : null}
             </section>
             <aside aria-labelledby="done-today" className="mt-7 lg:col-span-4">

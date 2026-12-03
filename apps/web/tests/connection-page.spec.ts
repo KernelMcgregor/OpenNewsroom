@@ -314,6 +314,16 @@ async function mockConnection(
       };
       return route.fulfill({ json: detail });
     }
+    if (action === "recheck") {
+      detail = {
+        ...detail,
+        connection: {
+          ...detail.connection,
+          settings: { ...detail.connection.settings, recheck: body.on as boolean },
+        },
+      };
+      return route.fulfill({ json: detail });
+    }
     if (action === "reinterpret") {
       dictionary = { ...dictionary, notes: ["Left out by the model: votes"] };
       return route.fulfill({ json: dictionary });
@@ -704,4 +714,14 @@ test("connection page: a connection with no changes says so", async ({ page }) =
       .getByRole("region", { name: /Schema changes/ })
       .getByText("No changes since its structure was first read."),
   ).toBeVisible();
+});
+
+test("connection page: the nightly re-check is off until switched on", async ({ page }) => {
+  const sent = await mockConnection(page);
+  await page.goto("/settings/connection?name=hall");
+  const nightly = page.getByRole("checkbox", { name: "Re-check nightly" });
+  await expect(nightly).not.toBeChecked();
+  await nightly.click();
+  await expect.poll(() => sent.at(-1)).toEqual({ action: "recheck", body: { on: true } });
+  await expect(nightly).toBeChecked();
 });

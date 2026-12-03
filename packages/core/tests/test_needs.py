@@ -60,3 +60,24 @@ def test_needs_are_oldest_first_across_connections(tmp_path: Path) -> None:
             db.execute("ALTER TABLE votes DROP COLUMN result")
         connections.read_schema(name, found)
     assert [n.connection for n in needs(home)] == ["early", "late"]
+
+
+def test_a_suggestion_needs_the_owner_on_its_storys_beat_until_settled(tmp_path: Path) -> None:
+    from newsroom_core.storyfile import load_story
+    from newsroom_memory.ledger import StoryLedger
+    from newsroom_memory.suggestions import Suggestions
+
+    home = open_home(tmp_path / "home")
+    example = load_story(Path(__file__).parents[3] / "packages/schema/examples/"
+                         "transit-budget-vote-delayed.md")  # fmt: skip
+    front = example.frontmatter.model_copy(update={"beat": "city-hall", "status": "published"})
+    StoryLedger(home.engine).save(front, example.body)
+    kept = Suggestions(home.engine)
+    kept.add(front.id, "correction", "hall", "q_0123456789abcdef", "h2", NOW, "votes changed")
+    kept.add("st_gone", "correction", "hall", "q_0123456789abcdef", "h2", NOW, "no story")
+    [need] = needs(home)
+    assert need.kind == "suggestion" and need.title == f"Correction suggested: {front.headline}"
+    assert need.href == f"/story?id={front.id}#suggested" and need.detail == "votes changed"
+    assert need.suggestion is not None and needs(home, beat="transit") == []
+    kept.settle(need.suggestion, "done", LATER)
+    assert needs(home) == []

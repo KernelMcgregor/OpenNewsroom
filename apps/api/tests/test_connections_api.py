@@ -442,3 +442,34 @@ def test_needs_you_lists_a_changed_connection_until_reviewed(
     assert client.get("/api/desk/needs", params={"beat": "city-hall"}).json() == []  # not attached
     post(client, "/api/connections/hall/reviewed", {"through": page["history"][0]["id"]})
     assert client.get("/api/desk/needs").json() == []
+
+
+def test_a_suggestion_shows_on_its_story_and_is_settled_and_the_recheck_switches(
+    client: TestClient, home: Home, hall: str
+) -> None:
+    """The nightly re-check in the desk (ADR 0072)."""
+    from datetime import UTC, datetime
+
+    from newsroom_core.storyfile import load_story
+    from newsroom_memory.ledger import StoryLedger
+    from newsroom_memory.suggestions import Suggestions
+
+    example = load_story(REPO / "packages/schema/examples/transit-budget-vote-delayed.md")
+    front = example.frontmatter.model_copy(update={"beat": "city-hall", "status": "published"})
+    StoryLedger(home.engine).save(front, example.body)
+    Suggestions(home.engine).add(front.id, "follow_up", "hall", "q_0123456789abcdef", "h2",
+                                 datetime.now(UTC), "members changed")  # fmt: skip
+    [shown] = client.get(f"/api/stories/{front.id}").json()["suggestions"]
+    assert (shown["kind"], shown["detail"]) == ("follow_up", "members changed")
+    [need] = client.get("/api/desk/needs").json()
+    assert need["kind"] == "suggestion" and need["suggestion"] == shown["id"]
+    assert post(client, f"/api/suggestions/{shown['id']}/settle", {"how": "done"}).json() == {
+        "settled": True}  # fmt: skip
+    assert (
+        post(client, f"/api/suggestions/{shown['id']}/settle", {"how": "done"}).status_code == 404
+    )
+    assert client.get(f"/api/stories/{front.id}").json()["suggestions"] == []
+    page = post(client, "/api/connections/hall/recheck", {"on": True}).json()
+    assert page["connection"]["settings"]["recheck"] is True
+    page = post(client, "/api/connections/hall/recheck", {"on": False}).json()
+    assert page["connection"]["settings"]["recheck"] is False
