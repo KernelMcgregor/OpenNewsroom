@@ -142,6 +142,11 @@ def test_a_step_shows_what_its_verdict_rests_on_and_the_gates_own_reading(home: 
                                                               "contradicted")  # fmt: skip
     assert verified.span == "result: failed" and verified.rests_on == (1,)
     assert verified.answer is not None and verified.answer.rows == (("Transit", "failed"),)
+    # Intended: a check shows the rows it read, even once the story was checked against newer
+    # ones, so its span and marks always match what it judged
+    [own] = data_work(home, events.history("st_s")[:1], {ref: "h2"})
+    assert own.answer is not None and own.answer.rows == (("Transit", "passed"),)
+    assert own.read_rows and own.rests_on == (1,)
     # Rows no logged run holds: the newest are shown, never marked; the span stays
     events.record("st_t", "checked_against_data", NOW, claim="It passed", label="supported",
                   sql="S", tries=[], answer=ref, span="result: passed", rests_on=[1],

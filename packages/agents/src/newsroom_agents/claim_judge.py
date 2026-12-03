@@ -244,7 +244,8 @@ def span_rows(rows: Sequence[str], span: str) -> tuple[int, ...]:
         normal = _normal(row)
         if not normal:
             continue
-        flat += " " if flat else ""
+        if flat:
+            flat += " "
         bounds.append((len(flat), len(flat) + len(normal), n))
         flat += normal
     covered: set[int] = set()
