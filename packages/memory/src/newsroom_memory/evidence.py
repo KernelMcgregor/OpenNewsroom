@@ -146,8 +146,8 @@ class EvidenceStore:
         return StoredEvidence(row.id, item, _utc(row.fetched_at))
 
     def _rating(self) -> Any:
-        if self._beat is None:
-            return evidence.c.trust.label("rated")
+        if self._beat is None:  # no beat, no rating: a lead (a missing binding fails safe)
+            return literal("low").label("rated")
         # Never another beat's rating: an item this beat never rated is a lead to it
         return func.coalesce(beat_evidence.c.trust, literal("low")).label("rated")
 

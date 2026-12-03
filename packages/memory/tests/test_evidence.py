@@ -27,7 +27,7 @@ POST = EvidenceItem(
 @pytest.fixture
 def store(engine: Engine) -> Iterator[EvidenceStore]:
     migrate(engine)
-    yield EvidenceStore(engine)
+    yield EvidenceStore(engine, beat="city-hall")
 
 
 def test_ids_are_stable_and_schema_shaped() -> None:
@@ -147,8 +147,8 @@ def test_each_beat_keeps_its_own_trust_in_the_same_url(engine: Engine) -> None:
     # A beat that never rated it reads it as a lead, never as another beat's rating
     other = EvidenceStore(engine, beat="sports").get(ev)
     assert other is not None and other.item.trust == "low"
-    # Unbound (a probe, with no beat yet): the first rating, as before
-    assert EvidenceStore(engine).get(ev).item.trust == "high"  # type: ignore[union-attr]
+    # Unbound (a probe, with no beat yet): no rating at all, a lead; a missing binding fails safe
+    assert EvidenceStore(engine).get(ev).item.trust == "low"  # type: ignore[union-attr]
     assert EvidenceStore(engine).for_beat("transit").get(ev).item.trust == "medium"  # type: ignore[union-attr]
 
 

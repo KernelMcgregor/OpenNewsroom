@@ -38,7 +38,7 @@ def upgrade() -> None:
     # An inbox's or a pitched assignment's item keeps the stored rating only when no other
     # beat holds it: a shared item's stored rating may be another beat's (issue #22), so it's
     # left unrated, a lead, until its beat fetches or rates it again.
-    bind = op.get_bind()
+    bind = op.get_bind()  # in memory: inboxes are a day's items, fine at a newsroom's size
     holders: dict[str, set[str]] = {}
     held: list[tuple[str, str]] = []  # (beat, evidence id) from inboxes and pitched assignments
     for beat, evidence_id in bind.execute(sa.text("SELECT beat, evidence_id FROM inbox")):

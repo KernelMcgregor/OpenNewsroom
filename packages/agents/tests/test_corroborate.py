@@ -54,7 +54,7 @@ class FakeArticles:
 def store(tmp_path: Path) -> EvidenceStore:
     engine = create_engine(f"sqlite:///{tmp_path / 'c.db'}")
     migrate(engine)
-    return EvidenceStore(engine)
+    return EvidenceStore(engine, beat="city-hall")
 
 
 def _have(store: EvidenceStore) -> list[StoredEvidence]:

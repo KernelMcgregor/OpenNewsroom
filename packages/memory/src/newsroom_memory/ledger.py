@@ -75,6 +75,8 @@ class StoryLedger:
                 # a story records the trust it was written with; the stored row's url and kind
                 # never change. Only a row this save creates (a source never fetched) takes the
                 # story's rating for its beat: a story never vouches for what was fetched.
+                # Two saves racing on a new source can both see it unknown: harmless, the rating
+                # insert is per (beat, item) and does nothing on conflict.
                 known = conn.execute(select(evidence.c.id).where(evidence.c.id == s.id)).first()
                 _ensure(conn, evidence, row, ["url", "kind"])
                 if known is None:
