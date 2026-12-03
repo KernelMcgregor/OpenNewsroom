@@ -110,7 +110,6 @@ claims = Table(
     Column("via", JSON, nullable=False),
 )
 
-# related_id has no foreign key: a story may point at one that isn't in this ledger.
 # What the newsroom has said about the world (docs/memory.md Part 1, Dated facts; ADR 0074):
 # each claim of a story that went out, with when it was true (valid_at, invalid_at) and when we
 # recorded and retired it (created_at, expired_at). A newer fact with the same entity and
@@ -132,11 +131,13 @@ facts = Table(
     Column("invalid_at", DateTime(timezone=True), nullable=True),
     Column("created_at", DateTime(timezone=True), nullable=False),
     Column("expired_at", DateTime(timezone=True), nullable=True),
-    Column("superseded_by", Integer, nullable=True),
+    Column("superseded_by", Integer, nullable=True, index=True),
     Column("retracted", Boolean, nullable=False, default=False),
     Column("evidence", JSON, nullable=False),  # what it rests on: ev_, data:, q_ ids
+    Index("ix_facts_entity_attribute", "entity", "attribute_key"),
 )
 
+# related_id has no foreign key: a story may point at one that isn't in this ledger.
 story_related = Table(
     "story_related",
     metadata,

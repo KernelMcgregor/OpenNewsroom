@@ -39,9 +39,13 @@ def upgrade() -> None:
     )
     op.create_index(op.f("ix_facts_story_id"), "facts", ["story_id"], unique=False)
     op.create_index(op.f("ix_facts_entity"), "facts", ["entity"], unique=False)
+    op.create_index("ix_facts_entity_attribute", "facts", ["entity", "attribute_key"])
+    op.create_index(op.f("ix_facts_superseded_by"), "facts", ["superseded_by"], unique=False)
 
 
 def downgrade() -> None:
+    op.drop_index(op.f("ix_facts_superseded_by"), table_name="facts")
+    op.drop_index("ix_facts_entity_attribute", table_name="facts")
     op.drop_index(op.f("ix_facts_entity"), table_name="facts")
     op.drop_index(op.f("ix_facts_story_id"), table_name="facts")
     op.drop_table("facts")

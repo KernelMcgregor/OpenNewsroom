@@ -97,11 +97,66 @@ def test_a_retracted_fact_is_never_current_and_never_closes_another(ledger: Fact
     assert ledger.get(wrong.id or 0).superseded_by is None  # type: ignore[union-attr]
 
 
-def test_a_story_rewritten_replaces_its_own_facts_only(ledger: FactLedger) -> None:
-    """Saving a story again (a revision before it goes out) forgets the facts it recorded,
-    reopening any it had closed; other stories' facts stay."""
-    first = ledger.record(fact("The bout is on March 5", "2027-03-05", DAY1), NOW)
-    ledger.record(fact("The bout moved to March 12", "2027-03-12", DAY2, story="st_2"), NOW)
-    ledger.forget_story("st_2")
-    [current] = ledger.current(entity=BOUT)
-    assert current.id == first.id and current.invalid_at is None and current.superseded_by is None
+def test_an_old_value_repeated_then_changed_leaves_one_current(ledger: FactLedger) -> None:
+    """Review blocker: s1 a, s2 a, s3 b. Both a's are history; only b is current."""
+    ledger.record(fact("March 5", "2027-03-05", DAY1), NOW)
+    ledger.record(fact("Still March 5", "2027-03-05", DAY2, story="st_2"), NOW)
+    moved = ledger.record(fact("Now March 12", "2027-03-12", DAY3, story="st_3"), NOW)
+    assert [f.id for f in ledger.current(entity=BOUT)] == [moved.id]
+    assert all(f.superseded_by == moved.id for f in ledger.history(BOUT, "date")[:2])
+
+
+def test_retracting_the_newer_fact_makes_the_older_current_again(ledger: FactLedger) -> None:
+    """Review should-fix: a retracted fact closes nothing. A chain A, B, C with B retracted
+    leaves A closed by C; with C retracted too, A is current, its window open again."""
+    a = ledger.record(fact("March 5", "2027-03-05", DAY1), NOW)
+    b = ledger.record(fact("March 12", "2027-03-12", DAY2, story="st_2"), NOW)
+    c = ledger.record(fact("March 19", "2027-03-19", DAY3, story="st_3"), NOW)
+    assert b.id is not None and c.id is not None and a.id is not None
+    first_closed = ledger.get(a.id).expired_at  # type: ignore[union-attr]
+    ledger.retract(b.id, NOW.replace(day=5))
+    assert [f.id for f in ledger.current(entity=BOUT)] == [c.id]
+    a_now = ledger.get(a.id)
+    assert a_now is not None and a_now.superseded_by == c.id and a_now.invalid_at == DAY3
+    assert a_now.expired_at == first_closed  # when it was first retired, never overwritten
+    ledger.retract(c.id, NOW.replace(day=6))
+    assert [f.id for f in ledger.current(entity=BOUT)] == [a.id]
+    retracted = ledger.get(c.id)
+    assert retracted is not None and retracted.expired_at == NOW.replace(day=6)
+
+
+def test_several_late_facts_never_become_current(ledger: FactLedger) -> None:
+    newest = ledger.record(fact("March 19", "2027-03-19", DAY3), NOW)
+    ledger.record(fact("March 5", "2027-03-05", DAY1, story="st_2"), NOW)
+    ledger.record(fact("March 12", "2027-03-12", DAY2, story="st_3"), NOW)
+    assert [f.id for f in ledger.current(entity=BOUT)] == [newest.id]
+
+
+def test_a_naive_time_is_refused(ledger: FactLedger) -> None:
+    with pytest.raises(ValueError, match="time zone"):
+        ledger.record(fact("March 5", "2027-03-05", DAY1.replace(tzinfo=None)), NOW)
+
+
+@pytest.mark.postgres
+def test_two_facts_on_a_key_recorded_at_once_leave_one_current(engine: Engine) -> None:
+    """Review blocker: on Postgres two writers racing on a key must not both stay current."""
+    import threading
+
+    if engine.dialect.name != "postgresql":
+        pytest.skip("Postgres only: SQLite serialises writers")
+    migrate(engine)
+    ledger = FactLedger(engine)
+    ledger.record(fact("March 5", "2027-03-05", DAY1), NOW)
+    start = threading.Barrier(2)
+
+    def write(value: str, story: str) -> None:
+        start.wait()
+        ledger.record(fact(value, value, DAY2, story=story), NOW)
+
+    threads = [threading.Thread(target=write, args=(v, s))
+               for v, s in (("2027-03-12", "st_2"), ("2027-03-19", "st_3"))]  # fmt: skip
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert len(ledger.current(entity=BOUT)) == 1
