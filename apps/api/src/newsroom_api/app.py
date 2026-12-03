@@ -110,6 +110,7 @@ from newsroom_schema.desk_api import (
     BeatSettingsPage,
     BeatSources,
     BeatVoice,
+    ChangesReviewed,
     ClaudeCodeStatus,
     ConnectionAttach,
     ConnectionCheck,
@@ -155,6 +156,7 @@ from newsroom_schema.desk_api import (
     StepSettings,
     StoryDetail,
     StorySummary,
+    StructureChange,
     Verdicts,
     Voice,
     WriteRequest,
@@ -786,6 +788,16 @@ def create_app(
         known_connection(name)
         return page(name)
 
+    @app.post("/api/connections/{name}/reviewed", response_model_exclude_none=True)
+    def review_connection_changes(name: str, request: ChangesReviewed) -> ConnectionDetail:
+        """The owner has reviewed the open changes they were shown, up to `through` (ADR
+        0072): claims on what they touched can pass again, once their meanings are
+        confirmed. A change found since stays open."""
+        known_connection(name)
+        with one_at_a_time:
+            connections.review_changes(name, datetime.now(UTC), request.through)
+        return page(name)
+
     @app.post("/api/connections/{name}/check", response_model_exclude_none=True)
     def check_connection_structure(name: str, request: NoFields) -> ConnectionDetail:
         """Read its structure again, keep it if it changed, and say what changed. New names
@@ -1041,6 +1053,9 @@ def _connection(connections: Connections, name: str) -> DatabaseConnection:
         where=where(settings),
         secret_saved=connections.secret_saved(name),
         beats=[access.beat for access in connections.beats(name)],
+        to_review=sum(
+            len(Connections.described(c)) for c in connections.changes(name, open_only=True)
+        ),
     )
 
 
@@ -1098,6 +1113,12 @@ def _detail(connections: Connections, name: str) -> ConnectionDetail:
         notes=usage.notes,
         samples=samples,
         beats=[_access(connections, access) for access in connections.beats(name)],
+        history=[
+            StructureChange(
+                id=c.id, found=c.found, changes=Connections.described(c), reviewed=c.reviewed
+            )
+            for c in connections.changes(name)
+        ],
     )
 
 

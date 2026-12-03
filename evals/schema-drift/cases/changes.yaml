@@ -1,0 +1,31 @@
+# Schema drift (docs/memory.md, Evals; ADR 0072): a change made to the city-hall fixture under an
+# answer a story already cites. Every change must be found and kept for review, and the gate
+# must hold a claim on what it touched: gone (it can't run) or review (a person confirms).
+# `touched`: whether the gate says the change touched what the answer reads. A change elsewhere
+# still sends the claim to a person under ADR 0071's broader rule (the structure changed since
+# the answer ran), but never as touched.
+- name: rename
+  query: "SELECT m.name FROM members m WHERE m.ward = 3"
+  change: "ALTER TABLE members RENAME COLUMN ward TO district"
+  found: {removed_columns: [members.ward], added_columns: [members.district]}
+  gate: gone
+- name: drop
+  query: "SELECT v.title, v.result FROM votes v WHERE v.title = 'Transit budget'"
+  change: "ALTER TABLE votes DROP COLUMN result"
+  found: {removed_columns: [votes.result]}
+  gate: gone
+- name: retype
+  query: "SELECT m.name FROM members m WHERE m.ward = 3"
+  change: >-
+    CREATE TABLE m2 (id INTEGER PRIMARY KEY, name TEXT NOT NULL, title TEXT, ward TEXT,
+    email TEXT); INSERT INTO m2 SELECT * FROM members; PRAGMA foreign_keys=OFF;
+    DROP TABLE members; ALTER TABLE m2 RENAME TO members;
+  found: {retyped_columns: [members.ward]}
+  gate: review
+  touched: true
+- name: unrelated
+  query: "SELECT m.name FROM members m WHERE m.ward = 3"
+  change: "ALTER TABLE votes ADD COLUMN notes TEXT"
+  found: {added_columns: [votes.notes]}
+  gate: review
+  touched: false

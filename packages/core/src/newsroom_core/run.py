@@ -44,7 +44,7 @@ from newsroom_agents.x_api import XApiSource
 from newsroom_core.beatpack import BeatPack
 from newsroom_core.home import Home
 from newsroom_core.pipeline import HandWritten, Pipeline, Result
-from newsroom_core.queries import wire_database
+from newsroom_core.queries import check_structures, wire_database
 from newsroom_core.queue import AUTO_APPROVER, Queue, QueueError
 from newsroom_memory.evidence import EvidenceStore
 from newsroom_memory.inbox import Inbox
@@ -127,6 +127,7 @@ def run_once(
         elif x is None and pack.sources.x_fixture:
             x = FixtureXSource(pack.root / pack.sources.x_fixture)
         pipeline = _pipeline(pack, home, models, usage, now)
+        lines += check_structures(home, pack.beat.beat, now)  # drift found first (ADR 0072)
         feeds = None if offline else HttpFeedFetcher()
         search_key = os.environ.get("TAVILY_API_KEY")
         search = None

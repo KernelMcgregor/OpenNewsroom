@@ -66,6 +66,8 @@ BeatDetailsPage?: BeatDetailsPage
 BeatDetailsChange?: BeatDetailsChange
 DatabaseConnectionSettings?: DatabaseConnectionSettings
 DatabaseConnection?: DatabaseConnection
+StructureChange?: StructureChange
+ChangesReviewed?: ChangesReviewed
 DatabaseCheck?: DatabaseCheck
 DatabaseConnectionAdd?: DatabaseConnectionAdd
 DatabaseConnectionAdded?: DatabaseConnectionAdded
@@ -851,6 +853,34 @@ secret_saved: boolean
  * The beats attached to it (ADR 0069)
  */
 beats: string[]
+/**
+ * Changes found in its structure that the owner hasn't reviewed (ADR 0072): until then, claims on what they touched go to a person
+ */
+to_review?: number
+}
+/**
+ * A change found in a connection's structure (ADR 0072)
+ */
+export interface StructureChange {
+/**
+ * Send the newest one shown when marking changes reviewed
+ */
+id: number
+found: string
+/**
+ * In plain words: 'retyped column members.ward'
+ */
+changes: string[]
+/**
+ * When the owner reviewed it; null while it's open
+ */
+reviewed?: (string | null)
+}
+/**
+ * POST /api/connections/{name}/reviewed: the owner has reviewed the open changes up to `through`, the newest id they were shown; one found since stays open (ADR 0072)
+ */
+export interface ChangesReviewed {
+through: number
 }
 /**
  * POST /api/connections/{name}/test, and after an add: whether the connection is safe to use, why not, and what it can see. Never the secret.
@@ -983,6 +1013,10 @@ beats: BeatConnectionAccess[]
  * After a check: what changed since the last one, in plain words; left out on a first read, with nothing to compare
  */
 changes?: string[]
+/**
+ * Every change found in its structure, newest first, open ones unreviewed (ADR 0072)
+ */
+history?: StructureChange[]
 }
 /**
  * POST /api/connections/{name}/sampling

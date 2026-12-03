@@ -16,6 +16,7 @@ from newsroom_memory.tables import (
     connection_samples,
     connection_schemas,
     connections,
+    schema_changes,
 )
 
 
@@ -85,6 +86,68 @@ class SchemaRead:
     snapshot: dict[str, Any]
 
 
+@dataclass(frozen=True)
+class StructureChange:
+    """A change found in a connection's structure (ADR 0072), and whether it was reviewed."""
+
+    id: int
+    connection: str
+    found: datetime
+    before: str
+    after: str
+    changes: dict[str, list[str]]  # added_tables, removed_columns, ...: names
+    reviewed: datetime | None
+
+
+class StructureChanges:
+    """Each change found, kept until the connection is forgotten; open until reviewed."""
+
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+
+    def add(self, connection: str, found: datetime, before: str, after: str,
+            changes: dict[str, list[str]]) -> None:  # fmt: skip
+        with self._engine.begin() as conn:
+            conn.execute(schema_changes.insert().values(
+                connection=connection, found=found.astimezone(UTC), before=before,
+                after=after, changes=changes, reviewed=None))  # fmt: skip
+
+    def history(self, connection: str, open_only: bool = False) -> list[StructureChange]:
+        """Newest first."""
+        query = select(schema_changes).where(schema_changes.c.connection == connection)
+        if open_only:
+            query = query.where(schema_changes.c.reviewed.is_(None))
+        query = query.order_by(schema_changes.c.found.desc(), schema_changes.c.id.desc())
+        with self._engine.connect() as conn:
+            rows = conn.execute(query).all()
+        return [StructureChange(r.id, r.connection, _utc(r.found), r.before, r.after,
+                                {k: list(v) for k, v in dict(r.changes).items()},
+                                _utc(r.reviewed) if r.reviewed else None)
+                for r in rows]  # fmt: skip
+
+    def review(self, connection: str, now: datetime, through: int) -> int:
+        """The open changes the owner saw, reviewed now: those up to `through` (an id), never
+        one found after they looked. How many there were."""
+        with self._engine.begin() as conn:
+            done = conn.execute(
+                update(schema_changes)
+                .where(schema_changes.c.connection == connection,
+                       schema_changes.c.reviewed.is_(None),
+                       schema_changes.c.id <= through)
+                .values(reviewed=now.astimezone(UTC))
+                .returning(schema_changes.c.id)  # a count both backends report
+            ).all()  # fmt: skip
+        return len(done)
+
+    def forget(self, connection: str) -> None:
+        with self._engine.begin() as conn:
+            conn.execute(schema_changes.delete().where(schema_changes.c.connection == connection))
+
+
+def _utc(at: datetime) -> datetime:
+    return at if at.tzinfo else at.replace(tzinfo=UTC)
+
+
 class SchemaReads:
     """Each read kept as history; the newest is the connection's current structure."""
 
@@ -112,7 +175,8 @@ class SchemaReads:
         query = (
             select(connection_schemas)
             .where(connection_schemas.c.connection == connection)
-            .order_by(connection_schemas.c.taken.desc(), connection_schemas.c.id.desc())
+            # The read kept last, whatever time its caller gave (a sweep passes its start)
+            .order_by(connection_schemas.c.id.desc())
             .limit(1)
         )
         with self._engine.connect() as conn:

@@ -62,7 +62,8 @@ def test_a_sqlite_connection_is_added_listed_tested_and_removed(
     listed = client.get("/api/connections").json()
     whole = str(mma.resolve())  # kept whole (on macOS, /var is /private/var)
     assert listed == [{"settings": {"name": "mma", "kind": "sqlite", "path": whole},
-                       "where": whole, "secret_saved": False, "beats": []}]  # fmt: skip
+                       "where": whole, "secret_saved": False, "beats": [],
+                       "to_review": 0}]  # fmt: skip
     assert post(client, "/api/connections/mma/test", {}).json()["ok"] is True
     removed = post(client, "/api/connections/mma/remove", {})
     assert removed.status_code == 200
@@ -372,3 +373,25 @@ def test_example_claims_are_added_and_removed_from_their_version(
     gone = {"action": "remove", "version": version + 1, "number": 1}
     assert post(client, "/api/connections/hall/examples", gone).json()["dictionary"][
         "examples"] == []  # fmt: skip
+
+
+def test_a_structure_change_is_listed_counted_and_marked_reviewed(
+    client: TestClient, hall: str, tmp_path: Path
+) -> None:
+    """Schema drift (ADR 0072) in the desk API."""
+    import sqlite3
+
+    post(client, "/api/connections/hall/check", {})
+    with sqlite3.connect(tmp_path / "hall.db") as db:
+        db.execute("ALTER TABLE votes DROP COLUMN result")
+    page = post(client, "/api/connections/hall/check", {}).json()
+    assert page["changes"] == ["removed column votes.result"]
+    [change] = page["history"]
+    assert change["changes"] == ["removed column votes.result"] and change.get("reviewed") is None
+    assert page["connection"]["to_review"] == 1
+    listed = client.get("/api/connections").json()
+    assert next(c for c in listed if c["settings"]["name"] == "hall")["to_review"] == 1
+    page = post(client, "/api/connections/hall/reviewed", {"through": change["id"]}).json()
+    assert page["connection"]["to_review"] == 0 and page["history"][0]["reviewed"]
+    assert post(client, "/api/connections/hall/reviewed", {}).status_code == 422
+    assert post(client, "/api/connections/nope/reviewed", {"through": 1}).status_code == 404

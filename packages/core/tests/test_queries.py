@@ -3,7 +3,7 @@ logged, and read again before checking: changed rows, an answer the owner's choi
 allow, and an answer resting on what isn't confirmed are each said."""
 
 import sqlite3
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -416,3 +416,94 @@ def test_an_imported_example_is_checked_again(
     # A meanings-only file keeps the examples saved
     path.write_text(yaml.safe_dump({"connection": "hall", "version": 0, "tables": []}))
     assert len(hall.import_dictionary("hall", path, NOW).examples or []) == 1
+
+
+def _confirm_members(hall: Connections) -> None:
+    hall.describe("hall", "members", NOW, kind="records", description="council members")
+    hall.describe("hall", "members.name", NOW, meaning="full name")
+    hall.describe("hall", "members.ward", NOW, meaning="council ward")
+
+
+def test_a_change_in_the_structure_is_found_at_the_gate_even_on_sqlite(
+    home: Home, hall: Connections, tmp_path: Path
+) -> None:
+    """Schema drift (ADR 0072): the gate reads the structure again before an answer, so a
+    change is found, kept open, and holds every claim on what it touched until reviewed."""
+    queries = BeatQueries(home, "city-hall")
+    _confirm_members(hall)
+    answer = queries.ask("hall", WARD, NOW, (3,)).answer
+    (clean,) = queries.recheck([answer], NOW).values()
+    assert clean.review == () and hall.changes("hall") == []
+    with sqlite3.connect(tmp_path / "hall.db") as db:  # retyped: ward becomes text
+        db.executescript(
+            "CREATE TABLE m2 (id INTEGER PRIMARY KEY, name TEXT NOT NULL, title TEXT, ward TEXT,"
+            " email TEXT); INSERT INTO m2 SELECT * FROM members; PRAGMA foreign_keys=OFF;"
+            " DROP TABLE members; ALTER TABLE m2 RENAME TO members;"
+        )
+    (held,) = queries.recheck([answer], LATER).values()
+    assert not held.gone
+    assert any("structure changed under members.ward" in r for r in held.review)
+    [change] = hall.changes("hall", open_only=True)
+    assert change.changes["retyped_columns"] == ["members.ward"] and change.found == LATER
+    assert "members.ward" in hall.touched("hall")
+    # Reviewed: that doubt goes; what else the change set back (the meaning) still holds it
+    assert hall.review_changes("hall", LATER, change.id) == [change]
+    (after,) = queries.recheck([answer], LATER + timedelta(minutes=1)).values()
+    assert not any("structure changed under" in r for r in after.review)
+    assert "it reads members.ward, whose meaning isn't confirmed" in after.review
+
+
+def test_a_removed_column_makes_its_answer_gone_and_is_kept_as_a_change(
+    home: Home, hall: Connections, tmp_path: Path
+) -> None:
+    queries = BeatQueries(home, "city-hall")
+    answer = queries.ask("hall", WARD, NOW, (3,)).answer
+    with sqlite3.connect(tmp_path / "hall.db") as db:
+        db.execute("ALTER TABLE members RENAME COLUMN ward TO district")
+    (gone,) = queries.recheck([answer], LATER).values()
+    assert gone.gone  # a rename reads as removed and added: the old name's answer can't run
+    [change] = hall.changes("hall", open_only=True)
+    assert change.changes["removed_columns"] == ["members.ward"]
+    assert change.changes["added_columns"] == ["members.district"]
+
+
+def test_a_sweep_checks_the_beats_connections_first_and_says_what_changed(
+    home: Home, hall: Connections, tmp_path: Path
+) -> None:
+    from newsroom_core.queries import check_structures
+
+    assert check_structures(home, "city-hall", NOW) == []
+    with sqlite3.connect(tmp_path / "hall.db") as db:
+        db.execute("ALTER TABLE votes DROP COLUMN result")
+    [said] = check_structures(home, "city-hall", LATER)
+    assert said.startswith("hall: its structure changed (removed column votes.result)")
+    assert check_structures(home, "city-hall", LATER) == []  # each change said once
+    (tmp_path / "hall.db").unlink()
+    [failed] = check_structures(home, "city-hall", LATER)
+    assert "couldn't be read" in failed
+    assert check_structures(home, "nobody", LATER) == []
+
+
+def test_a_structure_read_that_fails_unexpectedly_makes_answers_gone_never_a_crash(
+    home: Home, hall: Connections, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Whatever the structure read raises, at the gate a person decides; a sweep goes on."""
+    from newsroom_core.queries import check_structures
+
+    queries = BeatQueries(home, "city-hall")
+    answer = queries.ask("hall", WARD, NOW, (3,)).answer
+
+    def broken(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("the dictionary moved under it")
+
+    monkeypatch.setattr(Connections, "touched", broken)
+    (gone,) = queries.recheck([answer], LATER).values()
+    assert gone.gone == "its structure couldn't be read again (RuntimeError)"
+    # A revision's re-read in the same check is tried again, never let through as read
+    (again,) = queries.recheck([answer], LATER).values()
+    assert again.gone
+    monkeypatch.setattr(Connections, "read_schema", broken)
+    (gone,) = queries.recheck([answer], LATER).values()
+    assert gone.gone == "its structure couldn't be read again (RuntimeError)"
+    [said] = check_structures(home, "city-hall", LATER)
+    assert "couldn't be checked (RuntimeError)" in said
