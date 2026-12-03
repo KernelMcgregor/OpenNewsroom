@@ -195,9 +195,8 @@ BAD_LINKS = b"""<?xml version="1.0"?><rss version="2.0"><channel><title>Parks Da
 def test_feed_links_must_be_http_and_times_are_sane(engine: Engine) -> None:
     feeds = FakeFeeds({"https://example.com/parks.rss": BAD_LINKS})
     [candidate] = scout(engine, feeds=feeds).sweep(SINCE, NOW).candidates
-    urls = [
-        EvidenceStore(engine, beat="city-hall").get(ev).item.url for ev in candidate.evidence_ids
-    ]  # type: ignore[union-attr]
+    hall = EvidenceStore(engine, beat="city-hall")
+    urls = [hall.get(ev).item.url for ev in candidate.evidence_ids]  # type: ignore[union-attr]
     assert urls == ["https://example.com/undated", "https://example.com/future"]
     assert candidate.first_seen == candidate.last_seen == NOW  # undated and future: seen now
 
