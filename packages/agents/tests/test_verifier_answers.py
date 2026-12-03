@@ -196,6 +196,12 @@ def test_the_gates_read_of_an_answer_keeps_its_span_and_rows_never_in_a_problem(
     [kept] = against.claims[0].answer_spans
     assert kept.label == "contradicts" and kept.rows == (2,)
     assert not any("Lena Brooks" in p for p in against.claims[0].problems)
+    # A value holding a line break never shifts which row is marked
+    noted = Answer(Q, ("member", "note", "yes_votes"), (("Dev Okafor", "away\nill", "2"),
+                                                        ("Dev Patel", "", "14")))  # fmt: skip
+    [kept] = verify(noted, judge=judged("supports", "member: Dev Patel; note: (empty); "
+                                        "yes_votes: 14")).claims[0].answer_spans  # fmt: skip
+    assert kept.rows == (2,)
     # Silent, or a span the answer doesn't hold: nothing kept
     assert verify(two, judge=judged("silent", "")).claims[0].answer_spans == ()
     assert verify(two, judge=judged("supports", "yes_votes: 140")).claims[0].answer_spans == ()

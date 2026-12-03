@@ -298,6 +298,7 @@ def test_show_prints_what_the_story_asked_of_its_databases(
     # What each verdict rests on: the judge's span, and the row it covers marked
     assert 'rests on: "result: passed"' in out and "    > result: passed" in out
     assert "verified: The budget passed\n    supported" in out
+    assert "rows it read" in out
 
 
 def test_show_survives_an_odd_research_row_and_strips_control_characters(

@@ -65,6 +65,7 @@ class Step:
     answer: Shown | None = None
     span: str = ""  # what the claim judge's verdict quotes from the answer
     rests_on: tuple[int, ...] = ()  # the answer's rows that span covers, counted from 1
+    read_rows: bool = False  # the rows shown are the ones this step read
 
 
 def data_work(
@@ -92,7 +93,7 @@ def data_work(
         got = answer(ref, note.get("rows_hash"))
         read = note.get("rows_hash")
         same = got is not None and isinstance(read, str) and bool(read) and got.rows_hash == read
-        return {"answer": got, "span": str(note.get("span") or ""),
+        return {"answer": got, "span": str(note.get("span") or ""), "read_rows": same,
                 "rests_on": _rows(note.get("rests_on")) if same else ()}  # fmt: skip
 
     for event in history:  # an odd row is left out, never the page (as the research panel)

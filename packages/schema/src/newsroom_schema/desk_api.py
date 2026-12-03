@@ -1208,6 +1208,10 @@ class DataStep(BaseModel):
     """
     The answer's rows (counted from 1) the span covers, given only when the rows shown are the ones the verdict read
     """
+    read_rows: bool
+    """
+    The answer's rows shown are the ones this step read (a step recorded before the rows it read were kept shows the story's)
+    """
 
 
 class NotedSource(BaseModel):

@@ -104,13 +104,19 @@ def answer_text(row: Record) -> str:
     """A database answer for a judge to read: each of its rows on one line ("title: Transit
     budget; result: passed"), so a span can hold a row's facts together. An empty value is
     said, never dropped: "nothing matched" isn't "not asked"."""
+    return "\n".join(answer_rows(row))
+
+
+def answer_rows(row: Record) -> list[str]:
+    """Each of a database answer's rows as the judge reads it, in order (a value may itself
+    hold a line break)."""
     lines: dict[str, list[str]] = {}
     for field, value in row.fields.items():
         value = value or "(empty)"
         number, dot, column = field.partition(".")
         key, name = (number, column) if dot and number.isdigit() else ("1", field)
         lines.setdefault(key, []).append(f"{name}: {value}")
-    return "\n".join("; ".join(parts) for parts in lines.values())
+    return ["; ".join(parts) for parts in lines.values()]
 
 
 def answer_header(row: Record) -> str:
@@ -348,7 +354,7 @@ def _judged(
         problem = "the claim judge's answer was unusable: a person must confirm it"
         verdict: Verdict = "needs_review"
         return ClaimCheck(check.text, check.via, verdict, (*check.problems, problem)), True
-    spans = _answer_spans(judgement, passages, rows)
+    spans = _answer_spans(judgement, rows)
     if problems:  # proven failures fail the claim, whatever else the judge said
         return ClaimCheck(check.text, check.via, "fail", (*check.problems, *problems),
                           answer_spans=spans), False  # fmt: skip
@@ -367,19 +373,17 @@ def _judged(
 
 
 def _answer_spans(
-    judgement: Judgement, passages: list[Passage], rows: Mapping[str, Record | None]
+    judgement: Judgement, rows: Mapping[str, Record | None]
 ) -> tuple[AnswerSpan, ...]:
     """The judge's span on each database answer it supported or contradicted from, with the
     rows that span covers. The judge keeps only a span its passage holds."""
-    text = {p.id: p.text for p in passages}
     kept = []
     for lab in judgement.labels:
-        if not lab.id.startswith("q_") or lab.label not in ("supports", "contradicts"):
-            continue
         row = rows.get(lab.id)
-        rows_hash = row.rows_hash if isinstance(row, AnswerRecord) else ""
-        kept.append(AnswerSpan(lab.id, lab.label, lab.span, span_rows(text[lab.id], lab.span),
-                               rows_hash))  # fmt: skip
+        if not isinstance(row, AnswerRecord) or lab.label not in ("supports", "contradicts"):
+            continue
+        kept.append(AnswerSpan(lab.id, lab.label, lab.span, span_rows(answer_rows(row), lab.span),
+                               row.rows_hash))  # fmt: skip
     return tuple(kept)
 
 

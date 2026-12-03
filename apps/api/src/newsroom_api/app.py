@@ -1322,7 +1322,8 @@ def _data_step(step: Step) -> DataStep:
                                     "at": _stamp(step.at) or "", "sql": step.sql,
                                     "tries": list(step.tries), "why": step.why,
                                     "answer": answer, "span": step.span,
-                                    "rests_on": list(step.rests_on)})  # fmt: skip
+                                    "rests_on": list(step.rests_on),
+                                    "read_rows": step.read_rows})  # fmt: skip
 
 
 def _summary(row: StoredStory, writing: bool = False) -> StorySummary:

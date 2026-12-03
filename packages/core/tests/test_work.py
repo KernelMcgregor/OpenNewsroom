@@ -135,7 +135,7 @@ def test_a_step_shows_what_its_verdict_rests_on_and_the_gates_own_reading(home: 
          "rests_on": [1], "rows_hash": "h2"},
         {"claim": "Odd", "answer": 7}, "not a claim"])  # fmt: skip
     checked, verified = data_work(home, events.history("st_s"), {ref: "h1"})
-    assert (checked.span, checked.rests_on) == ("result: passed", (1,))
+    assert (checked.span, checked.rests_on, checked.read_rows) == ("result: passed", (1,), True)
     assert checked.answer is not None and checked.answer.rows == (("Transit", "passed"),)
     # The gate read the newer rows; the step shows the rows it read, and marks them
     assert (verified.kind, verified.text, verified.label) == ("verified", "It passed",
@@ -147,5 +147,5 @@ def test_a_step_shows_what_its_verdict_rests_on_and_the_gates_own_reading(home: 
                   sql="S", tries=[], answer=ref, span="result: passed", rests_on=[1],
                   rows_hash="h9")  # fmt: skip
     [stale] = data_work(home, events.history("st_t"), {ref: "h9"})
-    assert stale.span == "result: passed" and stale.rests_on == ()
+    assert stale.span == "result: passed" and stale.rests_on == () and not stale.read_rows
     assert stale.answer is not None and stale.answer.rows == (("Transit", "failed"),)

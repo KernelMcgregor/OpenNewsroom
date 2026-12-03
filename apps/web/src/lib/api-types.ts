@@ -199,6 +199,10 @@ span: string
  * The answer's rows (counted from 1) the span covers, given only when the rows shown are the ones the verdict read
  */
 rests_on: number[]
+/**
+ * The answer's rows shown are the ones this step read (a step recorded before the rows it read were kept shows the story's)
+ */
+read_rows: boolean
 }
 export interface DataAnswer {
 /**

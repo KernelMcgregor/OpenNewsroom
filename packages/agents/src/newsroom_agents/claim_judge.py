@@ -22,6 +22,7 @@ A doubt is never read in the story's favour.
 """
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
@@ -230,27 +231,28 @@ def _normal(text: str) -> str:
     return " ".join(_quotes(text).split()).casefold()
 
 
-def span_rows(text: str, span: str) -> tuple[int, ...]:
-    """The lines of `text` (counted from 1) a span covers, matched as the judge matches it: a
-    database answer holds one row per line, so these are the rows a verdict rests on (ADR
-    0071). A span found in several places covers each; one it doesn't hold covers nothing."""
+def span_rows(rows: Sequence[str], span: str) -> tuple[int, ...]:
+    """Which of a database answer's rows (counted from 1) a span covers, matched as the judge
+    matches it against the rows joined line by line (ADR 0071). Each row is given apart, so a
+    value holding a line break never shifts the count. A span found in several places covers
+    each; one the rows don't hold covers nothing."""
     want = _normal(span)
     if not want:
         return ()
-    flat, lines = "", []
-    for n, line in enumerate(text.split("\n"), 1):
-        normal = _normal(line)
+    flat, bounds = "", []
+    for n, row in enumerate(rows, 1):
+        normal = _normal(row)
         if not normal:
             continue
         flat += " " if flat else ""
-        lines.append((len(flat), len(flat) + len(normal), n))
+        bounds.append((len(flat), len(flat) + len(normal), n))
         flat += normal
-    rows: set[int] = set()
+    covered: set[int] = set()
     at = flat.find(want)
     while at != -1:
-        rows |= {n for start, end, n in lines if start < at + len(want) and at < end}
+        covered |= {n for start, end, n in bounds if start < at + len(want) and at < end}
         at = flat.find(want, at + 1)
-    return tuple(sorted(rows))
+    return tuple(sorted(covered))
 
 
 def _about(span: str, claim_words: set[str]) -> bool:

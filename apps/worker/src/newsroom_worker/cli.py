@@ -1094,8 +1094,13 @@ def _render_data(steps: list[Step]) -> str:
         if shown.scope:
             lines.append(f"    covers {shown.scope}")
         runs = f"{shown.runs} run{'s' if shown.runs != 1 else ''} logged"
-        read = "rows the story was checked against" if step.kind == "researched" else "rows it read"
-        which = read if shown.as_checked else "newest rows"
+        which = (
+            "rows it read"
+            if step.read_rows
+            else "rows the story was checked against"
+            if shown.as_checked
+            else "newest rows"
+        )
         since = "; changed since" if shown.changed_since else ""
         lines.append(f"    {runs}; {which}, {shown.last_ran:%Y-%m-%d %H:%M}{since}")
         for n, row in enumerate(shown.rows, 1):  # ">" marks a row the verdict rests on

@@ -162,6 +162,7 @@ export const DETAILS: Record<string, StoryDetail> = {
         },
         span: "",
         rests_on: [],
+        read_rows: false,
       },
       {
         kind: "checked",
@@ -174,6 +175,7 @@ export const DETAILS: Record<string, StoryDetail> = {
         answer: null,
         span: "",
         rests_on: [],
+        read_rows: false,
       },
     ],
   },
