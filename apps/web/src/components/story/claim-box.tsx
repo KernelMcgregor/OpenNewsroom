@@ -111,11 +111,11 @@ export function StepWork({ step, title }: { step: DataStep; title?: string }) {
           <AnswerHead answer={step.answer} read={step.read_rows} />
           <AnswerRows answer={step.answer} step={step} />
           <Meanings meanings={step.answer.meanings} />
-          {step.kind !== "researched" && outcome.tone ? (
+          {step.kind !== "researched" && step.label === "supported" ? (
             <SaveExample
               connection={step.answer.connection}
               claim={step.text}
-              sql={step.sql ?? step.answer.sql}
+              sql={step.answer.sql}
             />
           ) : null}
         </>
@@ -127,7 +127,8 @@ export function StepWork({ step, title }: { step: DataStep; title?: string }) {
 }
 
 /** Keep this claim and the query that settled it as an example on its connection (ADR 0071),
- * for the model to follow on claims like it. The checker holds it to the same rules first. */
+ * for the model to follow on claims like it: only a supported one, so a false claim is never
+ * kept as an example. The checker holds it to the same rules first. */
 function SaveExample({
   connection,
   claim,
@@ -140,7 +141,9 @@ function SaveExample({
   const [state, setState] = useState<"idle" | "saving" | "saved">("idle");
   if (state === "saved")
     return (
-      <p className="text-caption text-muted-foreground">Saved as an example on {connection}</p>
+      <p role="status" className="text-caption text-muted-foreground">
+        Saved as an example on {connection}
+      </p>
     );
   return (
     <Button
@@ -149,6 +152,10 @@ function SaveExample({
       className="w-fit"
       disabled={state === "saving"}
       onClick={async () => {
+        if (claim.length > 500) {
+          toast.error("This claim is too long to keep as an example (500 characters at most).");
+          return;
+        }
         setState("saving");
         try {
           await saveExample(connection, claim, sql);

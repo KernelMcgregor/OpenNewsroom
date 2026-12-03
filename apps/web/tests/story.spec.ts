@@ -258,9 +258,10 @@ test("a claim and the query that settled it can be saved as an example", async (
       action: "add",
       version: 3,
       claim: "The plan cleared the Budget and Finance Committee 7-2",
-      sql: "SELECT v.title, v.ayes, v.noes FROM votes v WHERE v.committee = 'Budget and Finance'",
+      sql: "SELECT v.title, v.ayes, v.noes FROM votes AS v WHERE v.committee = 'Budget and Finance' LIMIT 201",
     },
   ]);
+  await expect(claim.getByRole("status")).toHaveText("Saved as an example on hall");
   // Not enough info settled nothing: there's nothing to save
   const unsettled = page
     .getByRole("region", { name: /Database/ })

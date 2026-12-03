@@ -2,6 +2,7 @@
 
 import { useId, useState } from "react";
 import { Dot, Quiet, SectionHead } from "@/components/editorial";
+import { Sql } from "@/components/story/claim-box";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -27,7 +28,7 @@ export function ExamplesSection({
   const id = useId();
   const [claim, setClaim] = useState("");
   const [sql, setSql] = useState("");
-  const working = busy === "example";
+  const working = busy !== null; // anything else saving uses the same version
   return (
     <section aria-labelledby={`${id}-h`} className="mt-10 max-w-article">
       <SectionHead id={`${id}-h`} label="Example claims" count={examples.length} />
@@ -42,9 +43,7 @@ export function ExamplesSection({
             <li key={example.claim} className="hairline flex items-start gap-3 py-4">
               <div className="flex min-w-0 flex-1 flex-col gap-2">
                 <p className="text-body">{example.claim}</p>
-                <pre className="overflow-x-auto whitespace-pre-wrap rounded-md bg-muted px-3 py-2 font-mono text-caption font-normal">
-                  {example.sql}
-                </pre>
+                <Sql text={example.sql} />
                 {example.flag ? (
                   <p className="flex items-baseline gap-2 text-footnote text-status-review-text">
                     <Dot tone="review" />
@@ -103,7 +102,7 @@ export function ExamplesSection({
             variant="prominent"
             disabled={working || !claim.trim() || !sql.trim()}
           >
-            Add example
+            {busy === "example" ? "Saving…" : "Add example"}
           </Button>
         </div>
       </form>
