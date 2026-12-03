@@ -33,7 +33,7 @@ If a request conflicts with the spec, stop and ask. If a decision changes the sp
 3. **Small changes.** One concern per PR, reviewable in about five minutes.
 4. **Verify before claiming.** Run lint, types and tests, and show the output. For UI, take screenshots.
 5. **No new dependencies** without saying why in the PR description.
-6. **Branch and PR.** `git pull origin main` first, work on a short-lived branch, open a PR into `main`. Never push to `main` directly.
+6. **Branch and PR.** `git pull origin main` first, work on a short-lived branch, open a PR into `main`. Never push to `main` directly. Every branch you push gets a PR, and is cleaned up when that PR closes (see "Report on the issue as you go").
 7. **Review before opening the PR.** Run the `spec-reviewer` agent on the diff (and `/code-review` for bug-hunting). Resolve blockers first; CI and the Claude review on the PR come after.
 
 ## Issues and the project board
@@ -94,6 +94,7 @@ Follow the `work-an-issue` skill: it has the commands and comment templates. The
 - **If an issue turns out to be more than one small PR,** split it into sub-issues (`gh api -X POST repos/KernelMcgregor/OpenNewsroom/issues/<parent>/sub_issues -F sub_issue_id=<child id>`, where the id is the issue's numeric `id`, not its number: `gh api repos/KernelMcgregor/OpenNewsroom/issues/<N> --jq .id`). Label the parent `epic`.
 - **When you open the PR:** the PR body says `Closes #N` for each issue it finishes, and `Part of #N` for the epic or any issue it only advances. When it finishes an epic's last open sub-issue, it says `Closes #<epic>` instead, because GitHub doesn't close parents by itself. Then comment the implementation report on each issue: the PR, what was built, how it departs from the spec or the issue and why, problems hit and how they were solved, the test, lint and eval results, and every issue filed or touched (`#N`).
 - **If you stop or are blocked:** comment what's done, what's left and what blocks it, then remove `status: agent working` so the card goes back to Todo.
+- **After the PR merges or closes, clean up.** `.github/workflows/branch-cleanup.yml` deletes the remote branch when its PR closes (you can't delete remote branches from Claude Code, so don't try). Delete your local branch and worktree (`git worktree remove <path>`, `git branch -D <branch>`). Never leave work on a branch without a PR: open one, or close it if the work is abandoned, so its branch is cleaned up too. Don't push new commits to a branch whose PR is closed; start a new branch from `main`.
 
 ### Record everything you find
 
