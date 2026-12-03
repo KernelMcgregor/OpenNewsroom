@@ -408,13 +408,15 @@ class Connections:
                     fold = self.get(name).kind == "sqlite"
                     self.change_dictionary(name, lambda d: after_change(d, changes, fold), now,
                                            retry=True)  # fmt: skip
+                if changes and before is not None:
+                    # Kept until the owner reviews it (ADR 0072), before the read moves the
+                    # baseline: if this fails, the next check finds the change again; if the
+                    # read fails after it, it's kept twice, never lost. Two processes checking
+                    # at once may each keep it; reviewing clears both.
+                    self._changes.add(name, now, before.fingerprint, printed, asdict(changes))
                 snapshot = schema.model_dump(mode="json", by_alias=True)
                 self._reads.add(SchemaRead(name, now, printed, snapshot))
-                if changes and before is not None:
-                    # Kept until the owner reviews it (ADR 0072): the connection says it
-                    # changed, and a claim on what it touched goes to a person until then.
-                    # Two processes checking at once may each keep it; reviewing clears both.
-                    self._changes.add(name, now, before.fingerprint, printed, asdict(changes))
+                if changes:
                     self._drop_changed_samples(name, changes)
                 self._prune_samples(name)  # a column gone, or waiting for review, has none
         return SchemaReport(schema, printed, changes)
@@ -431,10 +433,13 @@ class Connections:
         self.get(name)
         return self._changes.history(name, open_only)
 
-    def review_changes(self, name: str, now: datetime) -> int:
-        """The owner has looked at every open change: how many there were."""
+    def review_changes(self, name: str, now: datetime, through: int) -> list[StructureChange]:
+        """The owner has looked at the open changes up to `through` (the newest id they were
+        shown): those, now reviewed. One found since stays open."""
         self.get(name)
-        return self._changes.review(name, now)
+        seen = [c for c in self._changes.history(name, open_only=True) if c.id <= through]
+        self._changes.review(name, now, through)
+        return seen
 
     def touched(self, name: str) -> frozenset[str]:
         """What open changes touched, as the catalog names it (lower case on SQLite): every

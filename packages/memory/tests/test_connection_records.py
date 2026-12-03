@@ -125,7 +125,12 @@ def test_a_structure_change_is_kept_open_until_reviewed(engine: Engine) -> None:
     newest, oldest = changes.history("hall", open_only=True)
     assert newest.changes == {"retyped_columns": ["votes.held_on"]} and newest.found == LATER
     assert (oldest.before, oldest.after, oldest.reviewed) == ("f1", "f2", None)
-    assert changes.review("hall", LATER) == 2 and changes.review("hall", LATER) == 0
+    # Only what the owner saw: a change found after it stays open
+    assert changes.review("hall", LATER, through=oldest.id) == 1
+    [still] = changes.history("hall", open_only=True)
+    assert still.id == newest.id
+    assert changes.review("hall", LATER, through=newest.id) == 1
+    assert changes.review("hall", LATER, through=newest.id) == 0
     assert changes.history("hall", open_only=True) == []
     assert [c.reviewed for c in changes.history("hall")] == [LATER, LATER]
     assert len(changes.history("other", open_only=True)) == 1  # another connection's stay open

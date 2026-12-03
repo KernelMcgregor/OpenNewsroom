@@ -562,12 +562,9 @@ def run_connect(args: argparse.Namespace) -> int:
                 print(f"no connection {args.name!r}", file=sys.stderr)
                 return 3
             # Looking isn't checking: only `check` moves the baseline a later check compares to.
-            keep = args.connect_command == "check"
-            report = connections.read_schema(args.name, datetime.now(UTC), keep=keep)
-            if args.connect_command == "schema":
-                _print_schema(report.schema)
-                return 0
-            return _print_changes(args.name, report)
+            report = connections.read_schema(args.name, datetime.now(UTC), keep=False)
+            _print_schema(report.schema)
+            return 0
         if args.connect_command == "describe":
             if args.name not in connections.names():
                 print(f"no connection {args.name!r}", file=sys.stderr)
@@ -818,24 +815,37 @@ def _check(connections: Connections, args: argparse.Namespace) -> int:
     names = connections.names() if args.all else [args.name]
     if not names:
         print("no connections yet: newsroom connect add NAME --sqlite FILE | --postgres")
-    now, worst = datetime.now(UTC), 0
+    now, worst, failed = datetime.now(UTC), 0, False
     for name in names:
         if args.reviewed:
-            done = connections.review_changes(name, now)
-            print(f"{name}: {done} change{'s' if done != 1 else ''} marked reviewed")
+            shown = connections.changes(name, open_only=True)
+            if not shown:
+                print(f"{name}: nothing to review")
+                continue
+            for change in reversed(shown):  # oldest first, as they happened
+                for line in Connections.described(change):
+                    print(f"  {change.found:%Y-%m-%d %H:%M}  {line}")
+            closed = connections.review_changes(name, now, shown[0].id)  # those shown, no more
+            count = sum(len(Connections.described(c)) for c in closed)
+            print(f"{name}: {count} change{'s' if count != 1 else ''} marked reviewed")
             continue
         try:
             report = connections.read_schema(name, now, keep=True)
         except ConnectionProblem as exc:
             print(f"{name}: {'; '.join(exc.problems)}", file=sys.stderr)
-            worst = max(worst, 1)
+            failed = True
+            continue
+        except Exception as exc:  # one connection's failure never leaves the rest unchecked
+            print(f"{name}: its structure couldn't be checked ({type(exc).__name__})",
+                  file=sys.stderr)  # fmt: skip
+            failed = True
             continue
         worst = max(worst, _print_changes(name, report))
         open_changes = connections.changes(name, open_only=True)
         if open_changes:
             print(f"  {_to_review(open_changes)} since {open_changes[-1].found:%Y-%m-%d %H:%M}: "
                   f"look them over, then newsroom connect check {name} --reviewed")  # fmt: skip
-    return worst
+    return 1 if failed else worst  # one it couldn't read outranks one that changed
 
 
 def _print_changes(name: str, report: SchemaReport) -> int:

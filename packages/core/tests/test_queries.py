@@ -3,7 +3,7 @@ logged, and read again before checking: changed rows, an answer the owner's choi
 allow, and an answer resting on what isn't confirmed are each said."""
 
 import sqlite3
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -447,8 +447,8 @@ def test_a_change_in_the_structure_is_found_at_the_gate_even_on_sqlite(
     assert change.changes["retyped_columns"] == ["members.ward"] and change.found == LATER
     assert "members.ward" in hall.touched("hall")
     # Reviewed: that doubt goes; what else the change set back (the meaning) still holds it
-    assert hall.review_changes("hall", LATER) == 1
-    (after,) = queries.recheck([answer], LATER).values()
+    assert hall.review_changes("hall", LATER, change.id) == [change]
+    (after,) = queries.recheck([answer], LATER + timedelta(minutes=1)).values()
     assert not any("structure changed under" in r for r in after.review)
     assert "it reads members.ward, whose meaning isn't confirmed" in after.review
 

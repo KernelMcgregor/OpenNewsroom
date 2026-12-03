@@ -782,6 +782,10 @@ class StructureChange(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
+    id: int
+    """
+    Send the newest one shown when marking changes reviewed
+    """
     found: AwareDatetime
     changes: list[str]
     """
@@ -791,6 +795,17 @@ class StructureChange(BaseModel):
     """
     When the owner reviewed it; null while it's open
     """
+
+
+class ChangesReviewed(BaseModel):
+    """
+    POST /api/connections/{name}/reviewed: the owner has reviewed the open changes up to `through`, the newest id they were shown; one found since stays open (ADR 0072)
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    through: Annotated[int, Field(ge=1)]
 
 
 class DatabaseCheck(BaseModel):

@@ -391,6 +391,7 @@ def test_a_structure_change_is_listed_counted_and_marked_reviewed(
     assert page["connection"]["to_review"] == 1
     listed = client.get("/api/connections").json()
     assert next(c for c in listed if c["settings"]["name"] == "hall")["to_review"] == 1
-    page = post(client, "/api/connections/hall/reviewed", {}).json()
+    page = post(client, "/api/connections/hall/reviewed", {"through": change["id"]}).json()
     assert page["connection"]["to_review"] == 0 and page["history"][0]["reviewed"]
-    assert post(client, "/api/connections/nope/reviewed", {}).status_code == 404
+    assert post(client, "/api/connections/hall/reviewed", {}).status_code == 422
+    assert post(client, "/api/connections/nope/reviewed", {"through": 1}).status_code == 404

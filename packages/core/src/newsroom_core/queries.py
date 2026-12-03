@@ -66,6 +66,10 @@ class BeatQueries:
         self._connections = Connections(home)
         self._log = QueryLog(home.engine)
         self._beat = beat
+        # The structure read at the gate, once per connection for each `now` (a sweep's
+        # revisions share one), and what open changes touched, as of that read
+        self._read: dict[str, datetime] = {}
+        self._touched: dict[str, frozenset[str]] = {}
 
     def ask(self, connection: str, sql: str, now: datetime, params: Params = ()) -> Asked:
         """Run one question for the beat. UnsafeQuery, QueryFailed or ConnectionProblem when it
@@ -93,8 +97,12 @@ class BeatQueries:
         given = list(answers)
         unreadable: dict[str, str] = {}
         for connection in dict.fromkeys(a.connection for a in given):
+            if self._read.get(connection) == now:
+                continue  # read for this check already: a revision's re-read isn't a new check
             try:
                 self._connections.read_schema(connection, now, keep=True)
+                self._read[connection] = now
+                self._touched[connection] = self._connections.touched(connection)
             except ConnectionProblem as exc:
                 unreadable[connection] = f"its structure can't be read now: {exc.problems[0]}"
             except Exception as exc:  # whatever it was, a person looks: nothing passes unread
@@ -184,7 +192,9 @@ class BeatQueries:
             if entry is None or entry.state != "confirmed" or not entry.meaning:
                 doubts.append(f"it reads {read}, whose meaning isn't confirmed")
         # Until the owner reviews a change, nothing it touched backs a claim alone (ADR 0072)
-        touched = self._connections.touched(connection)
+        if connection not in self._touched:
+            self._touched[connection] = self._connections.touched(connection)
+        touched = self._touched[connection]
         named = [*checked.tables, *checked.reads]
         hit = sorted({n for n in named if (n.lower() if fold else n) in touched})
         if hit:
@@ -286,8 +296,12 @@ def check_structures(home: Home, beat: str, now: datetime) -> list[str]:
     beat uses, read again and kept, so a change is found and held for review before any claim
     rests on it. What changed or failed is said; nothing here stops the sweep."""
     connections, said = Connections(home), []
-    for access in connections.access(beat):
-        name = access.connection
+    try:
+        names = [access.connection for access in connections.access(beat)]
+    except Exception as exc:  # never the sweep's end: said, and the gate checks again
+        return [f"the beat's connections couldn't be listed ({type(exc).__name__}); claims "
+                "resting on them go to a person"]  # fmt: skip
+    for name in names:
         try:
             report = connections.read_schema(name, now, keep=True)
         except ConnectionProblem as exc:

@@ -110,6 +110,7 @@ from newsroom_schema.desk_api import (
     BeatSettingsPage,
     BeatSources,
     BeatVoice,
+    ChangesReviewed,
     ClaudeCodeStatus,
     ConnectionAttach,
     ConnectionCheck,
@@ -788,12 +789,13 @@ def create_app(
         return page(name)
 
     @app.post("/api/connections/{name}/reviewed", response_model_exclude_none=True)
-    def review_connection_changes(name: str, request: NoFields) -> ConnectionDetail:
-        """The owner has reviewed every open change in its structure (ADR 0072): claims on
-        what they touched can pass again, once their meanings are confirmed."""
+    def review_connection_changes(name: str, request: ChangesReviewed) -> ConnectionDetail:
+        """The owner has reviewed the open changes they were shown, up to `through` (ADR
+        0072): claims on what they touched can pass again, once their meanings are
+        confirmed. A change found since stays open."""
         known_connection(name)
         with one_at_a_time:
-            connections.review_changes(name, datetime.now(UTC))
+            connections.review_changes(name, datetime.now(UTC), request.through)
         return page(name)
 
     @app.post("/api/connections/{name}/check", response_model_exclude_none=True)
@@ -1112,7 +1114,9 @@ def _detail(connections: Connections, name: str) -> ConnectionDetail:
         samples=samples,
         beats=[_access(connections, access) for access in connections.beats(name)],
         history=[
-            StructureChange(found=c.found, changes=Connections.described(c), reviewed=c.reviewed)
+            StructureChange(
+                id=c.id, found=c.found, changes=Connections.described(c), reviewed=c.reviewed
+            )
             for c in connections.changes(name)
         ],
     )

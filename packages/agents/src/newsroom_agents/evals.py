@@ -1255,7 +1255,7 @@ def _finish(report: Report, model: Any) -> int:
         "agent": report.agent,
         "prompt_version": report.prompt_version,
         "cases_version": report.cases_version,
-        "model": repr(model),
+        "model": model if isinstance(model, str) else repr(model),
         "passed": report.passed,
         "total": report.total,
         "scores": report.scores,

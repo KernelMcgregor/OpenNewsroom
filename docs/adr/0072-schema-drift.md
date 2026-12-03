@@ -10,17 +10,18 @@ ADR 0069 reads a connection's structure and fingerprints it; a check that finds 
 
 ## Decision: each change is kept until the owner reviews it
 - A check that moves the baseline records the change (`schema_changes`, migration 0021): the connection, when it was found, the fingerprints either side, and each kind of change by name (added, removed and changed tables; added, removed, retyped and changed columns). Nothing is deleted: a reviewed change stays as history.
-- A change is **open** until the owner reviews it: `newsroom connect check NAME --reviewed`, or `POST /api/connections/{name}/reviewed`. Reviewing says the owner has looked; it confirms no meaning (those dropped back still need confirming, ADR 0070).
+- A change is **open** until the owner reviews it: `newsroom connect check NAME --reviewed` (which lists what it closes), or `POST /api/connections/{name}/reviewed` with `through`, the newest change id the owner was shown. Only what they saw is closed: a change a sweep found after they looked stays open. Reviewing says the owner has looked; it confirms no meaning (those dropped back still need confirming, ADR 0070).
+- A change is recorded before the read moves the baseline, so a failed save means the next check finds it again (kept twice at worst, never lost). The newest read is the one kept last, whatever time its caller gave.
 - `Connections.touched(name)`: what open changes touched, as the catalog names it: every removed or changed table and every removed, retyped or changed column. An added table or column touches nothing already asked; it waits for review before it's used at all (ADR 0069).
 
 ## Decision: checked before a sweep, and at the gate
 - **Before every sweep** (`run_once`), every connection attached to the beat has its structure read again and kept (`check_structures`). A change, or a structure that can't be read, is said in the sweep's report; neither stops the sweep. A beat sweeps at least daily when the newsroom runs, which covers the spec's daily check; `newsroom connect check --all` is there for a cron when nothing sweeps.
-- **At the gate:** `BeatQueries.recheck` reads each answer's connection's structure again, and keeps it, before reading any answer: a change since is found first, on SQLite too. A connection whose structure can't be read makes its answers gone (a person decides).
+- **At the gate:** `BeatQueries.recheck` reads each answer's connection's structure again, and keeps it, before reading any answer: a change since is found first, on SQLite too. It's read once per connection for each check (a sweep's revisions share one). A connection whose structure can't be read, for whatever reason, makes its answers gone (a person decides).
 - **Until reviewed, nothing a change touched backs a claim alone:** a re-read answer that reads a touched table or column gets the doubt "its structure changed under …, and no one has reviewed the change yet", so the claim goes to a person (ADR 0071). A rename reads as one column removed and one added (ADR 0069), so an answer on the old name can't run: it's gone, and the story is blocked for a person.
 - ADR 0071's broader rule stays: an answer that ran on a structure that has changed since needs a person, touched or not. Narrowing it to what a change touched loosens a gate rule, so it's its own decision (#250).
 
 ## Decision: where it shows
-- `newsroom connect check NAME | --all [--reviewed]`: what changed, and "N changes to review since …"; exit 2 when anything changed. `newsroom connect list` says "schema changed: N changes to review".
+- `newsroom connect check NAME | --all [--reviewed]`: what changed, and "N changes to review since …"; exit 2 when anything changed, 1 when a connection couldn't be read (that outranks a change), and every connection is checked whatever one of them does. `newsroom connect list` says "schema changed: N changes to review".
 - Desk API: `DatabaseConnection.to_review` (the open count) and `ConnectionDetail.history` (every change, newest first, reviewed or not). The desk's Needs you row and the page come with #220.
 
 ## Decision: the drift eval

@@ -13,27 +13,20 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-import yaml
-
 from newsroom_agents.evals import CaseResult, Report
 from newsroom_core.connections import Connections
+from newsroom_core.db_claims_eval import FIXTURE, load_cases
 from newsroom_core.home import open_home
 from newsroom_core.queries import BeatQueries
 from newsroom_memory.beats import BeatRecords, BeatRow
 from newsroom_schema.connection import Connection
 
-FIXTURE = Path(__file__).resolve().parents[4] / "beats/examples/city-hall/data/city-hall.sql"
+__all__ = ["load_cases", "run_schema_drift"]  # the cases load as the db-claims ones do
+
 CONFIRMED = {
     "members": ("records", "council members", {"name": "full name", "ward": "council ward"}),
     "votes": ("records", "council votes", {"title": "what was voted on", "result": "outcome"}),
 }
-
-
-def load_cases(folder: Path) -> list[dict[str, Any]]:
-    cases: list[dict[str, Any]] = []
-    for path in sorted((folder / "cases").glob("*.yaml")):
-        cases += yaml.safe_load(path.read_text("utf-8"))
-    return cases
 
 
 def run_schema_drift(cases: list[dict[str, Any]], folder: Path) -> Report:

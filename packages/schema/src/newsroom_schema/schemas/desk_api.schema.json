@@ -608,13 +608,15 @@
       "description": "A change found in a connection's structure (ADR 0072)",
       "type": "object",
       "additionalProperties": false,
-      "required": ["found", "changes"],
+      "required": ["id", "found", "changes"],
       "properties": {
+        "id": {"type": "integer", "description": "Send the newest one shown when marking changes reviewed"},
         "found": {"type": "string", "format": "date-time"},
         "changes": {"type": "array", "items": {"type": "string"}, "description": "In plain words: 'retyped column members.ward'"},
         "reviewed": {"type": ["string", "null"], "format": "date-time", "description": "When the owner reviewed it; null while it's open"}
       }
     },
+    "ChangesReviewed": {"description": "POST /api/connections/{name}/reviewed: the owner has reviewed the open changes up to `through`, the newest id they were shown; one found since stays open (ADR 0072)", "type": "object", "additionalProperties": false, "required": ["through"], "properties": {"through": {"type": "integer", "minimum": 1}}},
     "DatabaseCheck": {
       "description": "POST /api/connections/{name}/test, and after an add: whether the connection is safe to use, why not, and what it can see. Never the secret.",
       "type": "object",

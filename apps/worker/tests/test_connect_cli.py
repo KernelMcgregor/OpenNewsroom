@@ -336,6 +336,9 @@ def test_a_schema_change_is_said_kept_for_review_and_marked_reviewed(
     assert "1 change to review since" in out and "connect check hall --reviewed" in out
     assert "schema changed: 1 change to review" in run(["connect", "list", *home], capsys)[1]
     code, out = run(["connect", "check", "hall", "--reviewed", *home], capsys)
-    assert code == 0 and "1 change marked reviewed" in out
+    assert code == 0 and "removed column votes.result" in out  # what it closes, said
+    assert "1 change marked reviewed" in out
+    assert "nothing to review" in run(["connect", "check", "hall", "--reviewed", *home],
+                                      capsys)[1]  # fmt: skip
     assert "schema changed" not in run(["connect", "list", *home], capsys)[1]
     assert run(["connect", "check", "hall", *home], capsys)[0] == 0  # nothing new

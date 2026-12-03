@@ -125,13 +125,15 @@ class StructureChanges:
                                 _utc(r.reviewed) if r.reviewed else None)
                 for r in rows]  # fmt: skip
 
-    def review(self, connection: str, now: datetime) -> int:
-        """Every open change on the connection, reviewed now; how many there were."""
+    def review(self, connection: str, now: datetime, through: int) -> int:
+        """The open changes the owner saw, reviewed now: those up to `through` (an id), never
+        one found after they looked. How many there were."""
         with self._engine.begin() as conn:
             done = conn.execute(
                 update(schema_changes)
                 .where(schema_changes.c.connection == connection,
-                       schema_changes.c.reviewed.is_(None))
+                       schema_changes.c.reviewed.is_(None),
+                       schema_changes.c.id <= through)
                 .values(reviewed=now.astimezone(UTC))
                 .returning(schema_changes.c.id)  # a count both backends report
             ).all()  # fmt: skip
@@ -173,7 +175,8 @@ class SchemaReads:
         query = (
             select(connection_schemas)
             .where(connection_schemas.c.connection == connection)
-            .order_by(connection_schemas.c.taken.desc(), connection_schemas.c.id.desc())
+            # The read kept last, whatever time its caller gave (a sweep passes its start)
+            .order_by(connection_schemas.c.id.desc())
             .limit(1)
         )
         with self._engine.connect() as conn:
