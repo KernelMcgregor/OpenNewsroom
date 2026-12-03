@@ -23,6 +23,9 @@ from newsroom_memory.queries import QueryLog
 MAX_SHOWN = 20  # rows shown per answer; the rest are counted
 
 Kind = Literal["checked", "researched"]
+Label = Literal["supported", "contradicted", "not_enough_info", "not_checked", "found", "open",
+                "unasked"]  # fmt: skip
+_CHECKED: frozenset[str] = frozenset({"supported", "contradicted", "not_enough_info"})
 
 
 @dataclass(frozen=True)
@@ -46,7 +49,7 @@ class Shown:
 class Step:
     kind: Kind
     text: str  # the claim checked, or the need asked
-    label: str  # supported, contradicted, not_enough_info, not_checked; found, open, unasked
+    label: Label
     at: datetime
     sql: str | None = None  # what ran (or was last tried)
     tries: tuple[str, ...] = ()  # each failed try's error
@@ -66,24 +69,28 @@ def data_work(home: Home, history: Iterable[Event]) -> list[Step]:
             shown[ref] = _shown(log, connections, ref)
         return shown[ref]
 
-    for event in history:
-        note = event.note
+    for event in history:  # an odd row is left out, never the page (as the research panel)
+        note = event.note if isinstance(event.note, dict) else {}
         if event.status == "checked_against_data":
-            steps.append(Step("checked", str(note.get("claim", "")), str(note.get("label", "")),
-                              event.at, note.get("sql"), _texts(note.get("tries")),
-                              answer=answer(note.get("answer"))))  # fmt: skip
+            label = note.get("label")
+            if label in _CHECKED:
+                steps.append(Step("checked", str(note.get("claim", "")), label, event.at,
+                                  _sql(note.get("sql")), _texts(note.get("tries")),
+                                  answer=answer(note.get("answer"))))  # fmt: skip
         elif event.status == "not_checked_against_data":
             steps.append(Step("checked", str(note.get("claim", "")), "not_checked", event.at,
                               why=str(note.get("reason", ""))))  # fmt: skip
         elif event.status == "research_gaps":
-            for found in note.get("found", []):
+            for found in _list(note.get("found")):
                 if isinstance(found, dict):
                     steps.append(Step("researched", str(found.get("need", "")), "found",
-                                      event.at, found.get("sql"), _texts(found.get("tries")),
+                                      event.at, _sql(found.get("sql")),
+                                      _texts(found.get("tries")),
                                       answer=answer(found.get("answer"))))  # fmt: skip
-            steps += [Step("researched", str(n), "open", event.at) for n in note.get("open", [])]
+            steps += [Step("researched", str(n), "open", event.at)
+                      for n in _list(note.get("open"))]  # fmt: skip
             steps += [Step("researched", str(n), "unasked", event.at)
-                      for n in note.get("unasked", [])]  # fmt: skip
+                      for n in _list(note.get("unasked"))]  # fmt: skip
     return steps
 
 
@@ -104,6 +111,14 @@ def _shown(log: QueryLog, connections: Connections, ref: str) -> Shown | None:
     more = max(0, len(rows) - MAX_SHOWN)
     return Shown(ref, last.connection, last.sql, first.ran, last.ran, len(runs), columns,
                  rows[:MAX_SHOWN], more, last.truncated, scope)  # fmt: skip
+
+
+def _list(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else []
+
+
+def _sql(value: Any) -> str | None:
+    return value if isinstance(value, str) else None
 
 
 def _texts(value: Any) -> tuple[str, ...]:

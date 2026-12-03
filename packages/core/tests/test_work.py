@@ -67,6 +67,15 @@ def test_each_check_and_need_is_a_step_with_its_answers_rows_labelled_by_source(
     assert steps[3].answer == shown and steps[4].answer is None and steps[5].why == "over 8"
 
 
+def test_an_odd_event_is_left_out_never_the_page(home: Home) -> None:
+    events = EventLog(home.engine)
+    events.record("st_o", "checked_against_data", NOW, claim="c", label="", sql=3)
+    events.record("st_o", "checked_against_data", NOW, claim="d", label="supported", sql=3)
+    events.record("st_o", "research_gaps", NOW, found="oops", open=None, unasked="abc")
+    [step] = data_work(home, events.history("st_o"))
+    assert step.text == "d" and step.sql is None
+
+
 def test_a_long_answer_shows_its_first_rows_and_counts_the_rest(home: Home) -> None:
     rows = ",".join(f"({i}, 'Vote {i}', '2026-01-01', 'passed')" for i in range(1, 31))
     hall = Connections(home).get("hall")

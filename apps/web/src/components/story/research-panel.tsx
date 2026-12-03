@@ -16,10 +16,6 @@ export interface OutlineEdit {
   onChange: (outline: Outline | null) => void;
 }
 
-/** What a story was written from (ADRs 0041, 0042): the research summary, the outline, and
- * what each source gave it. Working notes, not the article: sans, on the page's solid surface.
- * Everything here is model output about scraped text, so it's plain text only; quotes shown
- * as quotes were checked against their source, and ones that failed are never shown as quotes. */
 /** What came of each outline need asked of the beat's databases (ADR 0071), by its words. */
 export function asked(steps: DataStep[]): Record<string, string> {
   const words: Record<string, string> = {
@@ -32,6 +28,10 @@ export function asked(steps: DataStep[]): Record<string, string> {
   );
 }
 
+/** What a story was written from (ADRs 0041, 0042): the research summary, the outline, and
+ * what each source gave it. Working notes, not the article: sans, on the page's solid surface.
+ * Everything here is model output about scraped text, so it's plain text only; quotes shown
+ * as quotes were checked against their source, and ones that failed are never shown as quotes. */
 export function ResearchPanel({
   research,
   edit,

@@ -3,7 +3,7 @@
 Date: 2026-12-02
 
 ## Status
-Accepted. Step 5 of `docs/memory.md`'s build order, the last of milestone 1. Built so far: database answers as citable evidence, the gate that reads them again, and checking a story's claims against the database. The outline naming what it needs, and showing the work, come in later PRs that amend this ADR.
+Accepted. Step 5 of `docs/memory.md`'s build order, the last of milestone 1. Built: database answers as citable evidence, the gate that reads them again, checking a story's claims against the database, the reviser reading the answer it must fix, the outline naming what it needs, and showing the work. Two parts of `docs/memory.md`'s Showing the work are deferred (below).
 
 ## Context
 Steps 2 to 4 connected the owner's database read-only, under their usage policy, with column meanings they confirm. Now its answers have to reach stories: as facts a claim can cite, checked like every other fact before anything publishes. The hard rules apply unchanged: nothing publishes without passing the verifier or a person's approval, and facts about the present come from fact sources at publish time, never from memory, a model's or the newsroom's.
@@ -49,6 +49,7 @@ Steps 2 to 4 connected the owner's database read-only, under their usage policy,
 ## Decision: showing the work
 - **Every database step a story took is shown** (`newsroom_core.work.data_work`), read from its events and the query log: each claim checked (supported, contradicted, not enough info, or not checked over the cap, with why) and each outline need asked (found, open, or not asked over the cap), with the SQL that ran, every failed try's error and, for an answer, its newest logged rows: at most 20, the rest counted, each value labelled by the column it comes from, with which rows it covers and how many runs were logged.
 - **Plain reads of what was kept: showing the work never queries the owner's database.** A connection removed since still shows its rows, under the names they ran with.
+- **Deferred from `docs/memory.md`**: the judge's short reasoning and which rows a verdict rests on aren't stored yet (the claim judge returns a span, which the check doesn't keep), so they aren't shown; nor is a box per claim in the reader. The section shows every step in order instead; keeping the judge's span with each check, and showing it on the claim, is a follow-up (issue #194).
 - **Where:** the desk's story page has a Database section after Research (hidden for a story that asked no database), and the outline marks what each need came to and names a `q_` source "database answer" (`StoryDetail.data`, `DataStep`, `DataAnswer` in the desk API); `newsroom queue show` prints the same. The rows are the owner's own data on the owner's own desk; the story file and anything published never hold them.
 
 ## Consequences
