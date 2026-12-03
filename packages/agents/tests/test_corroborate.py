@@ -400,3 +400,20 @@ def test_corroboration_rates_by_what_the_beats_feeds_say_now(tmp_path: Path) -> 
         "Ana Ruiz is resigning", ("person/ana-ruiz",), _have(store), NOW)  # fmt: skip
     assert gossip not in found.evidence_ids
     assert store.get(gossip).item.trust == "low"  # type: ignore[union-attr]
+
+
+def test_a_feed_removed_since_never_lends_its_old_rating(tmp_path: Path) -> None:
+    """Re-review (ADR 0073): the owner replaced a high feed with a medium one on the same site;
+    an article stored under the old feed's host corroborates at medium, never high."""
+    engine = create_engine(f"sqlite:///{tmp_path / 'c.db'}")
+    migrate(engine)
+    store = EvidenceStore(engine, beat="transit")
+    old = store.add(EvidenceItem("https://news.herald.example/ruiz", "article", "high", STORY,
+                                 "Herald", None, NOW), NOW)  # fmt: skip
+    now = Sources.model_validate({"rss": [
+        {"url": "https://www.ledger.example/rss", "trust": "medium"},
+        {"url": "https://herald.example/sport.rss", "trust": "medium"}]})  # fmt: skip
+    found = Corroborator(FakeSearch([]), FakeArticles(), now, INDEX, store).find(
+        "Ana Ruiz is resigning", ("person/ana-ruiz",), _have(store), NOW)  # fmt: skip
+    assert found.evidence_ids == (old,)
+    assert store.get(old).item.trust == "medium"  # type: ignore[union-attr]

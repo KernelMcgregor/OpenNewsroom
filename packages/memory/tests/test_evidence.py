@@ -4,11 +4,12 @@ from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 
 import pytest
-from sqlalchemy import Engine
+from sqlalchemy import Engine, select
 
 from newsroom_memory.db import migrate
 from newsroom_memory.evidence import MAX_TEXT_CHARS, EvidenceItem, EvidenceStore, evidence_id
 from newsroom_memory.ledger import StoryLedger
+from newsroom_memory.tables import beat_evidence
 from newsroom_schema import Story
 
 MakeStory = Callable[..., tuple[Story, str]]
@@ -180,11 +181,12 @@ def test_a_search_hit_never_lowers_a_beats_rating_of_an_article(engine: Engine) 
     ev = hall.add(article, fetched_at=NOW)
     hall.add(replace(article, kind="search_result", trust="low"), fetched_at=NOW)
     assert hall.get(ev).item.trust == "high"  # type: ignore[union-attr]
-    assert hall.rated(ev) and not EvidenceStore(engine, beat="other").rated(ev)
     EvidenceStore(engine, beat="other").rate(ev, "medium")
     assert EvidenceStore(engine, beat="other").get(ev).item.trust == "medium"  # type: ignore[union-attr]
     assert hall.get(ev).item.trust == "high"  # type: ignore[union-attr]  # another beat's rating
     # A search hit never gives a beat a rating of a stored article it hadn't rated
     lead = EvidenceStore(engine, beat="leads")
     lead.add(replace(article, kind="search_result", trust="low"), fetched_at=NOW)
-    assert not lead.rated(ev)
+    with engine.connect() as conn:
+        rows = conn.execute(select(beat_evidence.c.beat).where(beat_evidence.c.evidence_id == ev))
+        assert {r.beat for r in rows} == {"city-hall", "other"}

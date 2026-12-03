@@ -77,7 +77,9 @@ class Corroborator:
         # What the beat's feeds say each host is worth now (ADR 0073), every feed counted: a
         # host whose feeds disagree (a medium and a low tenant on one shared host) says nothing.
         self._host_trust: dict[str, set[Trust]] = {}
+        self._site_trust: dict[str, set[Trust]] = {}  # every feed on a site: the most it's worth
         for feed in sources.rss or []:
+            self._site_trust.setdefault(_site(feed.url), set()).add(feed.trust)
             if feed.trust != "low" and feed.full_text is not False:
                 self._outlets.setdefault(_site(feed.url), _Outlet(feed.url, feed.trust))
             host = _host(feed.url)
@@ -175,15 +177,18 @@ class Corroborator:
     def _rated(self, stored: StoredEvidence) -> StoredEvidence:
         """As this beat rates it now (ADR 0073): an article on a host the beat's feeds all rate
         the same takes that rating, up or down, so a change to its sources applies; anywhere
-        else (no feed there, or feeds of different trust sharing it) the beat's stored rating
-        stands, a lead if it never rated it. In memory: kept only if it corroborates."""
+        else (no feed there, or feeds of different trust sharing it) the beat's stored rating,
+        a lead if it never rated it, never above the most its feeds on the site give now. In
+        memory: kept only if it corroborates."""
         item = stored.item
         if item.kind != "article" or not item.text.strip():
             return stored
         trusts = self._host_trust.get(_host(item.url), set())
-        if len(trusts) != 1:
-            return stored
-        (now,) = trusts
+        if len(trusts) == 1:
+            (now,) = trusts
+        else:  # never above what the beat's feeds on the site give now (a feed removed since)
+            most = max(self._site_trust.get(_site(item.url), {"low"}), key=_RANK.__getitem__)
+            now = min(item.trust, most, key=_RANK.__getitem__)
         return stored if item.trust == now else replace(stored, item=replace(item, trust=now))
 
     def _kept(self, used: StoredEvidence) -> str:
@@ -231,6 +236,9 @@ class Corroborator:
         """Does the text name who the story is about (two of its subjects, or its one)?"""
         named = {m.entity_id for m in self._index.find_mentions(text)}
         return len(named & set(subjects)) >= min(2, len(subjects))
+
+
+_RANK: dict[Trust, int] = {"low": 0, "medium": 1, "high": 2}
 
 
 def _host(url: str) -> str:

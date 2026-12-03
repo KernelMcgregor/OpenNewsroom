@@ -70,7 +70,8 @@ class EvidenceStore:
     def add(self, item: EvidenceItem, fetched_at: datetime) -> str:
         """Store an item and return its id. A URL already fetched keeps its first version.
         Bound to a beat, the item's trust is that beat's rating, its newest: a change to the
-        beat's sources applies to its next read."""
+        beat's sources applies when the item is next fetched (or, for an article, when it
+        corroborates)."""
         ev = evidence_id(item.url)
         dialect = postgresql if self._engine.dialect.name == "postgresql" else sqlite
         # Only an empty placeholder is filled, and never by a search result (a lead, ADR 0015):
@@ -109,16 +110,6 @@ class EvidenceStore:
                     )
                 )
         return ev
-
-    def rated(self, evidence_id: str) -> bool:
-        """Whether this beat has rated the item itself."""
-        if self._beat is None:
-            return False
-        query = select(beat_evidence.c.trust).where(
-            beat_evidence.c.beat == self._beat, beat_evidence.c.evidence_id == evidence_id
-        )
-        with self._engine.connect() as conn:
-            return conn.execute(query).first() is not None
 
     def rate(self, evidence_id: str, trust: Trust) -> None:
         """Keep a rating as this beat's own, its newest."""
