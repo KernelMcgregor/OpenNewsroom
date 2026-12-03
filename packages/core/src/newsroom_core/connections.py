@@ -767,12 +767,16 @@ class Connections:
                 seen_columns.add(key(column.name))
                 if column.state == "confirmed" and not said(column):
                     problems.append(f"{where} is confirmed but says nothing")
-        examples = []
+        examples: list[Example] = []
         for n, example in enumerate(loaded.examples or [], 1):
             try:  # each held to the checker again: a file can say anything
-                examples.append(self._checked_example(name, example.claim, example.sql))
+                checked = self._checked_example(name, example.claim, example.sql)
             except ConnectionProblem as exc:
                 problems += [f"example {n}: {p}" for p in exc.problems]
+                continue
+            if any(e.claim.casefold() == checked.claim.casefold() for e in examples):
+                problems.append(f'example {n}: "{checked.claim[:80]}" is in it twice')
+            examples.append(checked)
         if problems:
             raise ConnectionProblem(problems)
         return self.change_dictionary(

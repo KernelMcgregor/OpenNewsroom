@@ -308,6 +308,8 @@ def test_example_claims_are_added_listed_and_removed_from_the_cli(
                      "DELETE FROM votes", *home], capsys)  # fmt: skip
     assert code == 1 and "Wipe it" not in run(["connect", "examples", "hall", *home], capsys)[1]
     assert run(["connect", "examples", "hall", "--claim", "Only a claim", *home], capsys)[0] == 2
+    both = ["connect", "examples", "hall", "--remove", "1", "--claim", "x", "--sql", "y", *home]
+    assert run(both, capsys)[0] == 2
     code, out = run(["connect", "examples", "hall", "--remove", "1", *home], capsys)
     assert code == 0 and "no examples yet" in out
     assert "examples:" in (tmp_path / "home/connections/hall/dictionary.yaml").read_text()

@@ -604,6 +604,9 @@ def run_connect(args: argparse.Namespace) -> int:
                 print(f"no connection {args.name!r}", file=sys.stderr)
                 return 3
             now = datetime.now(UTC)
+            if args.remove is not None and (args.claim or args.sql):
+                print("either add an example or remove one, not both", file=sys.stderr)
+                return 2
             if args.remove is not None:
                 connections.remove_example(args.name, args.remove, now)
             elif args.claim or args.sql:

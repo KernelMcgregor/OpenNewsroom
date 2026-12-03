@@ -399,6 +399,11 @@ def test_an_imported_example_is_checked_again(
                                     "examples": [good, bad]}))  # fmt: skip
     with pytest.raises(ConnectionProblem, match="example 2"):
         hall.import_dictionary("hall", path, NOW)
+    twice = {**good, "claim": "LIBRARY hours passed"}
+    path.write_text(yaml.safe_dump({"connection": "hall", "version": 0, "tables": [],
+                                    "examples": [good, twice]}))  # fmt: skip
+    with pytest.raises(ConnectionProblem, match="twice"):
+        hall.import_dictionary("hall", path, NOW)
     path.write_text(yaml.safe_dump({"connection": "hall", "version": 0, "tables": [],
                                     "examples": [good]}))  # fmt: skip
     [example] = hall.import_dictionary("hall", path, NOW).examples or []
