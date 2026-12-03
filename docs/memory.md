@@ -1,6 +1,6 @@
 # Newsroom Memory, Knowledge Base and Data Connections: Spec
 
-Agreed 2026-12-01. Status: milestone 1 (build steps 1 to 5) is built, except CSV as a connection kind (#117, later); milestone 2 (steps 6 to 12) is in progress (`docs/build-plan.md`, epic #178). Companion to `docs/spec.md` (Newsroom memory, Your knowledge base, Verification) and `docs/beat-settings.md`.
+Agreed 2026-12-01. Status: milestone 1 (build steps 1 to 5) is built (CSV stays a beat-level fact source, not a connection kind: #117); milestone 2 (steps 6 to 12) is in progress (`docs/build-plan.md`, epic #178). Companion to `docs/spec.md` (Newsroom memory, Your knowledge base, Verification) and `docs/beat-settings.md`.
 
 ## Summary
 
@@ -389,7 +389,7 @@ After the description: "Connect your data?" Pick an existing connection or add o
 2. **Connections:** model, settings storage, Postgres and SQLite drivers, read-only enforcement and SQL checker, Test connection, newsroom Settings list.
 3. **Schema introspection and fingerprint,** schema browser, beat access (schemas, tables, hidden columns).
 4. **Column meanings:** drafting, flagged ambiguity, editing, table kinds, the dictionary file. Dictionary eval.
-5. **Database in research and checking:** routing, schema linking, SQL writing, judge, the researcher's outline needs answered from the database as evidence the writer uses, query provenance on claims, gate re-check. ClaimDB-style eval. The CSV connector becomes one more connection kind.
+5. **Database in research and checking:** routing, schema linking, SQL writing, judge, the researcher's outline needs answered from the database as evidence the writer uses, query provenance on claims, gate re-check. ClaimDB-style eval. (The CSV connector stays as it is: a beat-level fact source, the lightweight option; CSVs loaded into SQLite can be connected. Decided 2026-12-04, #117.)
 6. **Schema drift handling** in Needs you, and the optional nightly re-check of claims (off by default).
 7. **Claim ledger validity:** valid-from and until, superseded and retracted, kinds; consistency judge respects them.
 8. **Keyword index and Recall service** over stories, notes, outlines, questions and cited evidence, with labels and beat filtering. Recall eval. Needs evidence trust stored per beat first (#22).
