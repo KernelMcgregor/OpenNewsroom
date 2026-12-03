@@ -347,3 +347,24 @@ def test_a_schema_change_is_said_kept_for_review_and_marked_reviewed(
     run(["connect", "sampling", "hall", "on", *home], capsys)
     code, out = run(["connect", "describe", "hall", "--changed", *home], capsys)
     assert code == 0 and "nothing usable to redraft" in out  # every change reviewed
+
+
+def test_the_nightly_recheck_is_switched_and_run_from_the_cli(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """ADR 0072: off unless turned on; run now with no switch."""
+    sql = Path(__file__).parents[3] / "beats" / "examples" / "city-hall" / "data" / "city-hall.sql"
+    db = tmp_path / "hall.db"
+    with sqlite3.connect(db) as conn:
+        conn.executescript(sql.read_text())
+    home = ["--home", str(tmp_path / "home")]
+    run(["connect", "add", "hall", "--sqlite", str(db), *home], capsys)
+    assert "re-checked nightly" not in run(["connect", "list", *home], capsys)[1]
+    code, out = run(["connect", "recheck", "hall", "--on", *home], capsys)
+    assert code == 0 and "nightly re-check on" in out
+    assert "re-checked nightly" in run(["connect", "list", *home], capsys)[1]
+    code, out = run(["connect", "recheck", "hall", *home], capsys)
+    assert code == 0 and "nothing changed under a published story" in out
+    assert "nothing waits" in run(["connect", "recheck", "hall", "--list", *home], capsys)[1]
+    assert run(["connect", "recheck", "hall", "--off", *home], capsys)[1].strip().endswith("off")
+    assert run(["connect", "recheck", "nope", *home], capsys)[0] == 3

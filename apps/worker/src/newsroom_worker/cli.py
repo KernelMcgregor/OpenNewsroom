@@ -41,6 +41,7 @@ from newsroom_core.probe.playback import describe
 from newsroom_core.probe.session import ProbeError, ProbeSession
 from newsroom_core.probe.settings import SettingsError as ChosenSettingsError
 from newsroom_core.queue import Queue, QueueError, open_queue
+from newsroom_core.recheck import recheck_now
 from newsroom_core.run import GATE_ON, RunReport, run_once, write_by_hand, write_ready
 from newsroom_core.safeyaml import safe_load
 from newsroom_core.scheduler import BeatLocked, Scheduler, beat_lock
@@ -63,6 +64,7 @@ from newsroom_memory.events import EventLog
 from newsroom_memory.ledger import StoryLedger
 from newsroom_memory.probes import ProbeStore
 from newsroom_memory.research import Research, ResearchStore
+from newsroom_memory.suggestions import Suggestions
 from newsroom_memory.usage import UsageLedger
 from newsroom_schema import BeatProfile
 from newsroom_schema.beat_profile import Settings
@@ -392,11 +394,23 @@ def main(argv: list[str] | None = None) -> int:
     examples.add_argument("--claim", help="an example claim, as a story would say it")
     examples.add_argument("--sql", help="the one plain SELECT that checks it")
     examples.add_argument("--remove", type=int, metavar="N", help="forget example N, as listed")
+    rechecked = connect_commands.add_parser(
+        "recheck",
+        help="read again the database answers published stories of the last month rest on, and "
+        "suggest a correction or follow-up where one changed (ADR 0072); --on or --off sets the "
+        "nightly run (off unless you turn it on)",
+    )
+    rechecked.add_argument("name")
+    switched = rechecked.add_mutually_exclusive_group()
+    switched.add_argument("--on", action="store_true", help="re-check each night")
+    switched.add_argument("--off", action="store_true", help="stop the nightly re-check")
+    switched.add_argument("--list", action="store_true",
+                          help="what the re-check suggests that waits for a person")  # fmt: skip
     dropped = connect_commands.add_parser("remove", help="forget a connection and its password")
     dropped.add_argument("name")
     for sub in (added, tested, listed_connections, dropped, shown_schema, checked_schema, usage,
                 sampling, excluded, included, column, sampled, attached, detached, meanings,
-                meaning, confirmed, suggestion, described, examples):  # fmt: skip
+                meaning, confirmed, suggestion, described, examples, rechecked):  # fmt: skip
         _home_option(sub)
 
     args = parser.parse_args(argv)
@@ -530,7 +544,8 @@ def run_connect(args: argparse.Namespace) -> int:
                 c = connections.get(name)
                 open_changes = connections.changes(name, open_only=True)
                 drift = f"  schema changed: {_to_review(open_changes)}" if open_changes else ""
-                print(f"{name}  {c.kind}  {where(c)}{drift}")
+                nightly = "  re-checked nightly" if c.recheck else ""
+                print(f"{name}  {c.kind}  {where(c)}{nightly}{drift}")
             return 0
         if args.connect_command == "remove":
             if not connections.remove(args.name):
@@ -564,6 +579,30 @@ def run_connect(args: argparse.Namespace) -> int:
             return 0
         if args.connect_command == "check":
             return _check(connections, args)
+        if args.connect_command == "recheck":
+            if args.name not in connections.names():
+                print(f"no connection {args.name!r}", file=sys.stderr)
+                return 3
+            now = datetime.now(UTC)
+            if args.list:
+                waiting = [s for s in Suggestions(home.engine).open() if s.connection == args.name]
+                if not waiting:
+                    print(f"{args.name}: nothing waits")
+                for s in waiting:
+                    kind = s.kind.replace("_", "-")
+                    print(f"{s.id}. {kind} for {s.story_id} ({s.found:%Y-%m-%d}): {s.detail}")
+                return 0
+            if args.on or args.off:
+                connections.set_recheck(args.name, args.on, now)
+                print(f"{args.name}: nightly re-check {'on' if args.on else 'off'}")
+                return 0
+            said = recheck_now(home, args.name, now)
+            if said is None:
+                print("a re-check is running in a sweep now: try again shortly", file=sys.stderr)
+                return 1
+            print("\n".join(said) if said else f"{args.name}: nothing changed under a published "
+                  "story")  # fmt: skip
+            return 0
         if args.connect_command == "schema":
             if args.name not in connections.names():
                 print(f"no connection {args.name!r}", file=sys.stderr)

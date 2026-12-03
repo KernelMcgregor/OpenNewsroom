@@ -836,6 +836,10 @@ sslmode?: ("disable" | "allow" | "prefer" | "require" | "verify-ca" | "verify-fu
  * postgres: what settings.env holds for it: a password beside these fields, or the whole connection URL instead of them.
  */
 secret?: ("password" | "url")
+/**
+ * Each night, re-run the database answers recent published stories rest on, and suggest a correction or follow-up for a person where one changed (ADR 0072). Off unless set (owner's decision, 2026-12-03).
+ */
+recheck?: boolean
 }
 /**
  * GET /api/connections: one of the newsroom's database connections. Its secret is never sent, only whether one is saved.

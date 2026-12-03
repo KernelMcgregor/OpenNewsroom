@@ -79,6 +79,7 @@ from newsroom_memory.connections import (
     StructureChange,
     StructureChanges,
 )
+from newsroom_memory.suggestions import Suggestions
 from newsroom_schema.connection import Connection
 from newsroom_schema.database_samples import DatabaseSamples
 from newsroom_schema.database_schema import DatabaseSchema, Table
@@ -197,6 +198,9 @@ class Connections:
         except SettingsError as exc:
             raise ConnectionProblem([str(exc)]) from exc
         kept = settings.model_dump(mode="json", exclude_none=True, exclude={"name", "kind"})
+        before = self._records.get(settings.name)
+        if settings.recheck is None and before is not None and "recheck" in before.settings:
+            kept["recheck"] = before.settings["recheck"]  # an edit never turns it off unasked
         try:
             self._records.save(ConnectionRow(settings.name, settings.kind, kept), now)
         except Exception:  # no secret left behind without its connection
@@ -217,6 +221,7 @@ class Connections:
                 return False
             self._reads.forget(name)  # a name added again is a new database, with no history
             self._changes.forget(name)
+            Suggestions(self._home.engine).forget_connection(name)  # and its re-checks
             self._policies.forget(name)
             self._samples.forget(name)
             self._access.forget_connection(name)  # a name added again is used by no beat
@@ -548,6 +553,16 @@ class Connections:
         if policy.pending:
             notes.append(_waiting(len(policy.pending)))
         return Usage(policy, can, broken_joins(schema, policy), notes)
+
+    def set_recheck(self, name: str, on: bool, now: datetime) -> Connection:
+        """Turn the nightly re-check of published stories' answers on or off (ADR 0072). Off
+        unless the owner turns it on."""
+        row = self._records.get(name)
+        if row is None:
+            raise ConnectionProblem([f"no connection {name!r}"])
+        self._records.save(ConnectionRow(row.name, row.kind, {**row.settings, "recheck": on}),
+                           now)  # fmt: skip
+        return self.get(name)
 
     def set_sampling(self, name: str, on: bool, now: datetime) -> UsagePolicy:
         """Turn sampling on or off for the whole connection. Off, nothing is read. On only once
