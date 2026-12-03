@@ -104,9 +104,11 @@ Approved by the owner (2026-12-01): `docs/memory.md` build steps 1 to 5, a beat 
 
 1. Beat settings page. Ships in parts: the step-1 settings in the engine and `newsroom beat settings` (ADR 0067); the API; the page; the rest of the beat (sources, entities, scope, `news.md`, budgets) in the engine and API, then on the page. Done; "Tune this beat" (rerunning the probe on a beat) comes later (ADR 0067).
 2. Connections (ADR 0068): the SQL checker, read-only runners, the connection and its secrets with `newsroom connect`, the API, then the Connections section on Settings. Done. The CSV fact source stays as it is (issue #117).
-3. Schema and beat access (ADR 0069): structure-only introspection and the fingerprint; sampling and exclusion (sampling off until the owner turns it on; a column not sampled is never queried; excluded tables never seen; kept across schema changes); beat access; then the connection's page with an ERD.
-4. Column meanings (ADR 0070): the dictionary, drafting meanings for usable columns, then editing them.
-5. The database in research and checking (ADR 0071): query provenance (`q_` citations) and the gate's re-run; claims checked by SQL; the outline's needs answered from the database; showing the work.
+3. Schema and beat access (ADR 0069): structure-only introspection and the fingerprint; sampling and exclusion (sampling off until the owner turns it on; a column not sampled is never queried; excluded tables never seen; kept across schema changes); beat access; then the connection's page with an ERD. Done.
+4. Column meanings (ADR 0070): the dictionary, drafting meanings for usable columns, then editing them. Done; the owner's example claims with their SQL come later (#209).
+5. The database in research and checking (ADR 0071): query provenance (`q_` citations) and the gate's re-run; claims checked by SQL; the outline's needs answered from the database; showing the work. Done; the judge's reasoning per claim comes later (#207).
+
+Milestone 1 finished on 2026-12-03 (issue #177). Next: memory milestone 2, `docs/memory.md` build steps 6 to 12 (issue #178), planned the same way before any code: an owner-approved section here, then each step's issue split into PR-sized sub-issues.
 
 ## After the MVP
 
