@@ -1,7 +1,8 @@
 import type { DataStep } from "./api-types";
 
 /** A claim's database work (ADR 0071): its check and the verifier's reading of the same
- * claim, in the order they happened. */
+ * claim, in the order they happened. Matched by its words, as the pipeline asks the database
+ * once per claim text: two claims with the same words are the same claim. */
 export function stepsForClaim(steps: DataStep[], claim: string): DataStep[] {
   return steps.filter((s) => s.kind !== "researched" && s.text === claim);
 }

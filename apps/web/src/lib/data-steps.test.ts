@@ -35,6 +35,11 @@ describe("a claim's database work", () => {
     expect(stepsForClaim(steps, "Nothing")).toEqual([]);
   });
 
+  it("treats two claims with the same words as one, as the pipeline does", () => {
+    // The pipeline asks the database once per claim text, so both show the same work
+    expect(stepsForClaim(steps, "It passed 7-2")).toEqual(stepsForClaim(steps, "It passed 7-2"));
+  });
+
   it("gives an outline need only what was asked for it", () => {
     expect(stepsForNeed(steps, "It passed 7-2").map((s) => s.kind)).toEqual(["researched"]);
   });

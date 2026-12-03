@@ -176,6 +176,8 @@ def _meanings(
     found = []
     for read in dict.fromkeys(reads):
         table, _, column = read.rpartition(".")
+        if not table or not column:
+            continue  # not a column of a table: nothing a meaning could be about
         entry = column_of(dictionary, table, column, fold)
         if entry is None or not entry.meaning:
             found.append(Meaning(read, "", "none"))

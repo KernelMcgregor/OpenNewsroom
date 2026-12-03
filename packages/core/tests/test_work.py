@@ -178,7 +178,8 @@ def test_an_answer_shows_the_meanings_of_what_it_read_confirmed_or_not(home: Hom
     QueryLog(home.engine).add(QueryRun(
         ref, "city-hall", "hall", "SELECT v.title, v.result, v.held_on FROM votes v", (), NOW,
         "h1", "f", ("title", "result", "held_on"), (("Transit", "passed", "2026-11-18"),),
-        False, ("votes.title", "votes.result", "votes.held_on", "votes.result")))  # fmt: skip
+        False, ("votes.title", "votes.result", "votes.held_on", "votes.result", "title",
+                "votes.")))  # fmt: skip
     EventLog(home.engine).record("st_m", "checked_against_data", NOW, claim="It passed",
                                  label="supported", sql="S", tries=[], answer=ref)  # fmt: skip
     [step] = data_work(home, EventLog(home.engine).history("st_m"))
