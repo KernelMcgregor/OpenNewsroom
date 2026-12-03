@@ -2,8 +2,10 @@
 
 import { ChevronDown } from "lucide-react";
 import { useId, useState } from "react";
+import { toast } from "sonner";
 import { Said } from "@/components/connection/meanings";
 import { classes, Dot, TONE_TEXT } from "@/components/editorial";
+import { Button } from "@/components/ui/button";
 import {
   Table,
   TableBody,
@@ -12,9 +14,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { saveExample } from "@/lib/api";
 import type { DataAnswer, DataMeaning, DataStep } from "@/lib/api-types";
 import { marksOf } from "@/lib/data-steps";
 import { type Tone, when } from "@/lib/desk";
+import { asApiError } from "@/lib/load";
 
 /** How each step came out, in plain words, and the status it carries (only a verdict does). */
 export const OUTCOME: Record<DataStep["label"], { word: string; tone: Tone | null }> = {
@@ -107,11 +111,56 @@ export function StepWork({ step, title }: { step: DataStep; title?: string }) {
           <AnswerHead answer={step.answer} read={step.read_rows} />
           <AnswerRows answer={step.answer} step={step} />
           <Meanings meanings={step.answer.meanings} />
+          {step.kind !== "researched" && outcome.tone ? (
+            <SaveExample
+              connection={step.answer.connection}
+              claim={step.text}
+              sql={step.sql ?? step.answer.sql}
+            />
+          ) : null}
         </>
       ) : step.sql ? (
         <Sql text={step.sql} />
       ) : null}
     </>
+  );
+}
+
+/** Keep this claim and the query that settled it as an example on its connection (ADR 0071),
+ * for the model to follow on claims like it. The checker holds it to the same rules first. */
+function SaveExample({
+  connection,
+  claim,
+  sql,
+}: {
+  connection: string;
+  claim: string;
+  sql: string;
+}) {
+  const [state, setState] = useState<"idle" | "saving" | "saved">("idle");
+  if (state === "saved")
+    return (
+      <p className="text-caption text-muted-foreground">Saved as an example on {connection}</p>
+    );
+  return (
+    <Button
+      size="xs"
+      variant="ghost"
+      className="w-fit"
+      disabled={state === "saving"}
+      onClick={async () => {
+        setState("saving");
+        try {
+          await saveExample(connection, claim, sql);
+          setState("saved");
+        } catch (failure) {
+          toast.error(asApiError(failure).message);
+          setState("idle");
+        }
+      }}
+    >
+      Save as an example
+    </Button>
   );
 }
 

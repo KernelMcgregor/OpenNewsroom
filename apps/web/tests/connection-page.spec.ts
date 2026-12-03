@@ -244,6 +244,44 @@ async function mockConnection(
       };
       return route.fulfill({ json: dictionary });
     }
+    if (action === "examples") {
+      if (stale) {
+        stale = false;
+        dictionary = { ...dictionary, dictionary: { ...dictionary.dictionary, version: 7 } };
+        return route.fulfill({
+          status: 409,
+          json: { detail: "hall: its dictionary changed since it was read: read it again" },
+        });
+      }
+      if (String(body.sql ?? "").startsWith("DELETE")) {
+        return route.fulfill({
+          status: 422,
+          json: { detail: "only a single SELECT can run: this is a DELETE" },
+        });
+      }
+      const kept = dictionary.dictionary.examples ?? [];
+      const examples =
+        body.action === "add"
+          ? [
+              ...kept,
+              {
+                claim: body.claim as string,
+                sql: body.sql as string,
+                tables: ["votes"],
+                reads: ["votes.title"],
+              },
+            ]
+          : kept.filter((_, n) => n + 1 !== body.number);
+      dictionary = {
+        ...dictionary,
+        dictionary: {
+          ...dictionary.dictionary,
+          version: dictionary.dictionary.version + 1,
+          examples,
+        },
+      };
+      return route.fulfill({ json: dictionary });
+    }
     if (action === "describe" && options.staleDraft) {
       dictionary = { ...dictionary, dictionary: { ...dictionary.dictionary, version: 9 } };
       return route.fulfill({
@@ -539,4 +577,62 @@ test("connection page: a draft that met a newer save reads the meanings again", 
   await section.getByRole("button", { name: "members.ward" }).click();
   await page.getByRole("button", { name: "Confirm what members.name means" }).click();
   await expect.poll(() => sent.at(-1)?.body).toMatchObject({ version: 9, action: "confirm" });
+});
+
+test("connection page: example claims are added, refused with why, and removed", async ({
+  page,
+}) => {
+  const sent = await mockConnection(page);
+  await page.goto("/settings/connection?name=hall");
+  const section = page.getByRole("region", { name: /Example claims/ });
+  await expect(section.getByText("No examples yet.")).toBeVisible();
+  const add = section.getByRole("button", { name: "Add example" });
+  await expect(add).toBeDisabled(); // a claim and its query, both
+  await section.getByRole("textbox", { name: "Claim" }).fill("The parks vote passed.");
+  await section
+    .getByRole("textbox", { name: "The query that checks it" })
+    .fill("SELECT v.title, v.result FROM votes v WHERE v.title = 'Parks'");
+  await add.click();
+  await expect
+    .poll(() => sent.at(-1))
+    .toEqual({
+      action: "examples",
+      body: {
+        action: "add",
+        version: 4,
+        claim: "The parks vote passed.",
+        sql: "SELECT v.title, v.result FROM votes v WHERE v.title = 'Parks'",
+      },
+    });
+  await expect(section.getByText("The parks vote passed.")).toBeVisible();
+  await expect(section.getByRole("textbox", { name: "Claim" })).toHaveValue("");
+  // One the checker refuses says why, and keeps what was typed
+  await section.getByRole("textbox", { name: "Claim" }).fill("Wipe the votes");
+  await section
+    .getByRole("textbox", { name: "The query that checks it" })
+    .fill("DELETE FROM votes");
+  await add.click();
+  await expect(page.getByText("only a single SELECT can run")).toBeVisible();
+  await expect(section.getByRole("textbox", { name: "Claim" })).toHaveValue("Wipe the votes");
+  await section.scrollIntoViewIfNeeded();
+  await shoot(page, "connection-page-examples");
+  await section
+    .getByRole("button", { name: 'Remove the example "The parks vote passed."' })
+    .click();
+  await expect.poll(() => sent.at(-1)?.body).toEqual({ action: "remove", version: 5, number: 1 });
+  await expect(section.getByText("No examples yet.")).toBeVisible();
+});
+
+test("connection page: an example saved over a newer save is said and read again", async ({
+  page,
+}) => {
+  await mockConnection(page, { stale: true });
+  await page.goto("/settings/connection?name=hall");
+  const section = page.getByRole("region", { name: /Example claims/ });
+  await section.getByRole("textbox", { name: "Claim" }).fill("The parks vote passed.");
+  await section
+    .getByRole("textbox", { name: "The query that checks it" })
+    .fill("SELECT v.title FROM votes v");
+  await section.getByRole("button", { name: "Add example" }).click();
+  await expect(page.getByText(/changed this connection's dictionary/)).toBeVisible();
 });
