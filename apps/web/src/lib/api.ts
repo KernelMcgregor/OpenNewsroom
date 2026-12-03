@@ -342,7 +342,8 @@ export function changeExamples(name: string, change: ExampleChange): Promise<Dic
 }
 
 /** Keep a claim and the query that checked it as an example on its connection, from the
- * dictionary as it is now. */
+ * dictionary as it is now. Two calls: a save between them is refused (409), never written
+ * over; the server also refuses a claim kept already, with why. */
 export async function saveExample(
   name: string,
   claim: string,

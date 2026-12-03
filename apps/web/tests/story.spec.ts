@@ -272,6 +272,32 @@ test("a claim and the query that settled it can be saved as an example", async (
   await expect(unsettled.getByRole("button", { name: "Save as an example" })).toHaveCount(0);
 });
 
+test("an example the server refuses says why and can be tried again", async ({ page }) => {
+  await mockApi(page);
+  await page.route(`${API}/connections/hall/**`, async (route) => {
+    if (route.request().method() === "GET")
+      return route.fulfill({
+        json: { dictionary: { connection: "hall", version: 3, tables: [] }, review: [] },
+      });
+    return route.fulfill({
+      status: 422,
+      json: {
+        detail: '"The plan cleared the Budget and Finance Committee 7-2" is an example already',
+      },
+    });
+  });
+  await page.goto(`/story?id=${CLEAN.id}#checks`);
+  const claim = page
+    .getByRole("list", { name: "Claims" })
+    .getByRole("listitem")
+    .filter({ hasText: "Committee 7-2" });
+  await claim.getByRole("button", { name: "How the database checked it" }).click();
+  const save = claim.getByRole("button", { name: "Save as an example" }).first();
+  await save.click();
+  await expect(page.getByText(/is an example already/)).toBeVisible();
+  await expect(save).toBeEnabled();
+});
+
 test("an outline need's box shows what the database gave", async ({ page }) => {
   await mockApi(page);
   await page.goto(`/story?id=${CLEAN.id}`);

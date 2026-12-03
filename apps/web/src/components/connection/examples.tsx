@@ -40,6 +40,7 @@ export function ExamplesSection({
       ) : (
         <ol className="flex flex-col">
           {examples.map((example, n) => (
+            // The server keeps one example per claim (in any case), so a claim is its key
             <li key={example.claim} className="hairline flex items-start gap-3 py-4">
               <div className="flex min-w-0 flex-1 flex-col gap-2">
                 <p className="text-body">{example.claim}</p>
