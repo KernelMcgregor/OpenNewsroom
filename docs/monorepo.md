@@ -1,4 +1,4 @@
-# AI Newsroom: Monorepo and Build Skills
+# Open Newsroom: Monorepo and Build Skills
 
 One monorepo holds the Python agent engine and the TypeScript web app, with shared contracts between them. AI coding agents work inside it under written rules and proven skills, so the code stays reviewed, tested and consistent instead of vibe-coded.
 
