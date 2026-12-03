@@ -87,7 +87,7 @@ export function ResearchPanel({
       ) : null}
 
       {outline && edit ? (
-        <OutlineEditor edit={{ ...edit, outline }} name={name} asked={outcomes} />
+        <OutlineEditor edit={{ ...edit, outline }} name={name} asked={outcomes} data={data} />
       ) : outline ? (
         <div className="hairline py-4">
           <h3 className="text-footnote font-semibold">Outline</h3>
@@ -211,10 +211,12 @@ function OutlineEditor({
   edit,
   name,
   asked: outcomes,
+  data,
 }: {
   edit: OutlineEdit;
   name: (id: string) => string;
   asked: Record<string, string>;
+  data: DataStep[];
 }) {
   const [open, setOpen] = useState(false);
   const { outline, onChange, disabled } = edit;
@@ -295,7 +297,7 @@ function OutlineEditor({
           </p>
         </div>
       ) : (
-        <OutlineView outline={outline} name={name} asked={outcomes} />
+        <OutlineView outline={outline} name={name} asked={outcomes} data={data} />
       )}
     </div>
   );

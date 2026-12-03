@@ -310,7 +310,8 @@ DETAILS[WAITING.id] = {
   sources: CLEAN_DETAIL.sources,
   events: [{ at: "2026-11-27T19:30:00Z", status: "ready_to_write", note: {} }],
   research: CLEAN_DETAIL.research,
-  data: [],
+  // The outline's need, answered from the database before anything was written
+  data: CLEAN_DETAIL.data.filter((step) => step.kind === "researched"),
 };
 
 /** A person's own story (ADR 0046), queued for their approval: not fact-checked. */
