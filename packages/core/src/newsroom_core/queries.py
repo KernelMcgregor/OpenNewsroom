@@ -127,19 +127,7 @@ class BeatQueries:
                       scope=answer_scope(checked.sql, checked.dialect, keys))  # fmt: skip
 
     def _keys(self, connection: str) -> list[Key]:
-        """The connection's declared foreign keys, the only joins an answer may make."""
-        schema = self._connections.schema(connection)
-        if schema is None:
-            return []
-        fold = self._connections.get(connection).kind == "sqlite"
-
-        def named(name: str) -> str:
-            return name.lower() if fold else name
-
-        return [(named(table_name(t)), tuple(fk.columns),
-                 named(f"{fk.schema_}.{fk.table}" if fk.schema_ else fk.table),
-                 tuple(fk.references))
-                for t in schema.tables for fk in t.foreign_keys]  # fmt: skip
+        return connection_keys(self._connections, connection)
 
     def _checked(self, connection: str, sql: str) -> CheckedQuery:
         """The query as the checker writes it for the beat, without running it."""
@@ -200,6 +188,22 @@ class BeatQueries:
         self._log.add(QueryRun(qid, self._beat, connection, checked.sql, tuple(params), now,
                                result.rows_hash, structure, result.columns, rows,
                                result.truncated, checked.reads))  # fmt: skip
+
+
+def connection_keys(connections: Connections, connection: str) -> list[Key]:
+    """The connection's declared foreign keys, the only joins an answer may make."""
+    schema = connections.schema(connection)
+    if schema is None:
+        return []
+    fold = connections.get(connection).kind == "sqlite"
+
+    def named(name: str) -> str:
+        return name.lower() if fold else name
+
+    return [(named(table_name(t)), tuple(fk.columns),
+             named(f"{fk.schema_}.{fk.table}" if fk.schema_ else fk.table),
+             tuple(fk.references))
+            for t in schema.tables for fk in t.foreign_keys]  # fmt: skip
 
 
 def _text_rows(rows: Iterable[Sequence[Any]]) -> tuple[tuple[str, ...], ...]:

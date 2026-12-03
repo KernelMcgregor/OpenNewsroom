@@ -90,6 +90,7 @@ from newsroom_core.settings import (
     save_settings,
 )
 from newsroom_core.storyfile import StoryFileError
+from newsroom_core.work import Step, data_work
 from newsroom_memory.events import EventLog
 from newsroom_memory.evidence import EvidenceStore
 from newsroom_memory.ledger import StoredStory, StoryLedger
@@ -122,12 +123,14 @@ from newsroom_schema.desk_api import (
     ConnectionSampling,
     ConnectionTable,
     ConnectionTableChoice,
+    DataAnswer,
     DatabaseCheck,
     DatabaseConnection,
     DatabaseConnectionAdd,
     DatabaseConnectionAdded,
     DatabaseConnectionRemoved,
     DatabaseConnectionSettings,
+    DataStep,
     DictionaryPage,
     Event,
     HandDraft,
@@ -403,6 +406,7 @@ def create_app(
             sources=sources,
             events=trace,
             research=_research(research, store, story_id),
+            data=[_data_step(step) for step in data_work(home, events.history(story_id))],
         )
 
     @app.post("/api/stories/{story_id}/approve")
@@ -1281,6 +1285,9 @@ def _read_research(research: ResearchStore, store: EvidenceStore, story_id: str)
         if source_id.startswith("data:"):
             labels[source_id] = source_id.removeprefix("data:").replace("/", " ")
             continue
+        if source_id.startswith("q_"):  # its query and rows are in the story's data steps
+            labels[source_id] = "database answer"
+            continue
         stored = store.get(source_id)
         item = stored.item if stored else None
         labels[source_id] = (item.source or item.title or source_id) if item else source_id
@@ -1288,6 +1295,21 @@ def _read_research(research: ResearchStore, store: EvidenceStore, story_id: str)
         "lede": kept.outline.get("lede", ""), "points": kept.outline.get("points", [])
     }  # fmt: skip
     return Research.model_validate({"notes": notes, "outline": outline, "labels": labels})
+
+
+def _data_step(step: Step) -> DataStep:
+    """A database step for the desk (ADR 0071)."""
+    shown = step.answer
+    answer = None if shown is None else DataAnswer(
+        id=shown.id, connection=shown.connection, sql=shown.sql,
+        first_ran=_stamp(shown.first_ran) or "", last_ran=_stamp(shown.last_ran) or "",
+        runs=shown.runs, columns=list(shown.columns), rows=[list(r) for r in shown.rows],
+        more=shown.more, truncated=shown.truncated, scope=shown.scope,
+    )  # fmt: skip
+    return DataStep.model_validate({"kind": step.kind, "text": step.text, "label": step.label,
+                                    "at": _stamp(step.at) or "", "sql": step.sql,
+                                    "tries": list(step.tries), "why": step.why,
+                                    "answer": answer})  # fmt: skip
 
 
 def _summary(row: StoredStory, writing: bool = False) -> StorySummary:

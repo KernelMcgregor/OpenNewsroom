@@ -1,0 +1,110 @@
+"""Showing the work (docs/memory.md, Showing the work; ADR 0071): what a story asked of the
+beat's databases, read from its events and the query log, for the desk and `queue show`.
+
+Each step is one claim checked or one outline need asked: what it was, what came of it (the
+label), the SQL that ran and every try that failed, and, when an answer held rows, the newest
+rows logged for it, each value labelled by the column it comes from, with which rows the answer
+covers. Plain reads of what was kept: showing the work never queries the owner's database. The
+rows are the owner's own data, for the owner's desk; a story file never holds them.
+"""
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any, Literal
+
+from newsroom_connectors.sql.checker import Dialect, answer_labels, answer_scope
+from newsroom_core.connections import ConnectionProblem, Connections
+from newsroom_core.home import Home
+from newsroom_core.queries import connection_keys
+from newsroom_memory.events import Event
+from newsroom_memory.queries import QueryLog
+
+MAX_SHOWN = 20  # rows shown per answer; the rest are counted
+
+Kind = Literal["checked", "researched"]
+
+
+@dataclass(frozen=True)
+class Shown:
+    """An answer as last logged."""
+
+    id: str  # q_<16 hex>
+    connection: str
+    sql: str
+    first_ran: datetime
+    last_ran: datetime
+    runs: int  # logged runs: one more each time its rows changed
+    columns: tuple[str, ...]  # each labelled by where it comes from
+    rows: tuple[tuple[str, ...], ...]  # at most MAX_SHOWN
+    more: int  # rows not shown
+    truncated: bool  # the runner cut it at its row limit
+    scope: str  # which rows it covers ("" for all)
+
+
+@dataclass(frozen=True)
+class Step:
+    kind: Kind
+    text: str  # the claim checked, or the need asked
+    label: str  # supported, contradicted, not_enough_info, not_checked; found, open, unasked
+    at: datetime
+    sql: str | None = None  # what ran (or was last tried)
+    tries: tuple[str, ...] = ()  # each failed try's error
+    why: str = ""  # why a claim wasn't checked
+    answer: Shown | None = None
+
+
+def data_work(home: Home, history: Iterable[Event]) -> list[Step]:
+    """A story's database steps, in the order they happened."""
+    log, connections, shown = QueryLog(home.engine), Connections(home), {}
+    steps = []
+
+    def answer(ref: Any) -> Shown | None:
+        if not isinstance(ref, str):
+            return None
+        if ref not in shown:
+            shown[ref] = _shown(log, connections, ref)
+        return shown[ref]
+
+    for event in history:
+        note = event.note
+        if event.status == "checked_against_data":
+            steps.append(Step("checked", str(note.get("claim", "")), str(note.get("label", "")),
+                              event.at, note.get("sql"), _texts(note.get("tries")),
+                              answer=answer(note.get("answer"))))  # fmt: skip
+        elif event.status == "not_checked_against_data":
+            steps.append(Step("checked", str(note.get("claim", "")), "not_checked", event.at,
+                              why=str(note.get("reason", ""))))  # fmt: skip
+        elif event.status == "research_gaps":
+            for found in note.get("found", []):
+                if isinstance(found, dict):
+                    steps.append(Step("researched", str(found.get("need", "")), "found",
+                                      event.at, found.get("sql"), _texts(found.get("tries")),
+                                      answer=answer(found.get("answer"))))  # fmt: skip
+            steps += [Step("researched", str(n), "open", event.at) for n in note.get("open", [])]
+            steps += [Step("researched", str(n), "unasked", event.at)
+                      for n in note.get("unasked", [])]  # fmt: skip
+    return steps
+
+
+def _shown(log: QueryLog, connections: Connections, ref: str) -> Shown | None:
+    runs = log.runs(ref)
+    if not runs:
+        return None
+    first, last = runs[0], runs[-1]
+    rows = tuple(tuple("" if v is None else str(v) for v in row) for row in last.rows)
+    columns, scope = last.columns, ""
+    try:  # labelled as the judge read it; a connection removed since keeps its own names
+        dialect: Dialect = connections.get(last.connection).kind
+        keys = connection_keys(connections, last.connection)
+        columns = answer_labels(last.sql, dialect, keys) or columns
+        scope = answer_scope(last.sql, dialect, keys)
+    except (ConnectionProblem, ValueError, KeyError):
+        pass
+    more = max(0, len(rows) - MAX_SHOWN)
+    return Shown(ref, last.connection, last.sql, first.ran, last.ran, len(runs), columns,
+                 rows[:MAX_SHOWN], more, last.truncated, scope)  # fmt: skip
+
+
+def _texts(value: Any) -> tuple[str, ...]:
+    return tuple(str(v) for v in value) if isinstance(value, list) else ()

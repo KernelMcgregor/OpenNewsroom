@@ -24,6 +24,8 @@ StorySummary?: StorySummary
 Source?: Source
 Event?: Event
 StoryDetail?: StoryDetail
+DataStep?: DataStep
+DataAnswer?: DataAnswer
 Research?: Research
 ResearchNotes?: ResearchNotes
 NotedQuestion?: NotedQuestion
@@ -144,6 +146,10 @@ note: {
 }
 export interface StoryDetail {
 /**
+ * Showing the work (ADR 0071): each claim checked against the beat's databases and each outline need asked of them, in order, with what ran and the newest rows logged for its answer
+ */
+data: DataStep[]
+/**
  * What the story's research found and the outline it was written from (ADRs 0041, 0042); null for a story written before they were kept
  */
 research: (Research | null)
@@ -160,6 +166,62 @@ story: {
 body: string
 sources: Source[]
 events: Event[]
+}
+export interface DataStep {
+kind: ("checked" | "researched")
+/**
+ * The claim checked, or the need asked: model output, show as plain text only
+ */
+text: string
+label: ("supported" | "contradicted" | "not_enough_info" | "not_checked" | "found" | "open" | "unasked")
+at: string
+/**
+ * What ran, or was last tried
+ */
+sql: (string | null)
+/**
+ * Each failed try's error
+ */
+tries: string[]
+/**
+ * Why a claim wasn't checked
+ */
+why: string
+answer: (DataAnswer | null)
+}
+export interface DataAnswer {
+/**
+ * q_<16 hex>
+ */
+id: string
+connection: string
+sql: string
+first_ran: string
+last_ran: string
+/**
+ * Logged runs: one more each time its rows changed
+ */
+runs: number
+/**
+ * Each labelled by the table and column it comes from
+ */
+columns: string[]
+/**
+ * The newest rows logged, at most 20: the owner's data, show as plain text
+ */
+rows: string[][]
+/**
+ * Rows not shown
+ */
+more: number
+/**
+ * The runner cut the answer at its row limit
+ */
+truncated: boolean
+/**
+ * Which rows the answer covers; empty for all
+ */
+scope: string
 }
 export interface Research {
 notes: (ResearchNotes | null)

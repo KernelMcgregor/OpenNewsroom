@@ -95,6 +95,36 @@ def test_a_story_comes_with_its_research_and_a_name_for_every_source(tmp_path: P
     assert labels[C.COUNCIL] == "@CityCouncil" and labels["data:votes/5521"] == "votes 5521"
 
 
+def test_a_story_shows_its_database_work(client: TestClient, home: Home) -> None:
+    """Showing the work (ADR 0071): each check and need, what ran, and the rows logged."""
+    from datetime import UTC, datetime
+
+    from newsroom_memory.events import EventLog
+    from newsroom_memory.queries import QueryLog, QueryRun
+
+    story_id, at = _only(client)["id"], datetime(2026, 12, 3, tzinfo=UTC)
+    ref = "q_5e1a0c3b9d2f4e61"
+    QueryLog(home.engine).add(QueryRun(ref, "city-hall", "gone", "SELECT v.title FROM votes v",
+                                       (), at, "h", "f", ("title",), (("Transit budget",),),
+                                       False, ()))  # fmt: skip
+    events = EventLog(home.engine)
+    events.record(story_id, "research_gaps", at, asked=["Which votes?"],
+                  found=[{"need": "Which votes?", "answer": ref, "sql": "SELECT v.title FROM "
+                          "votes v", "tries": ["no such table: vote"]}], open=[])  # fmt: skip
+    events.record(story_id, "checked_against_data", at, claim="It passed",
+                  label="not_enough_info", sql=None, tries=[], answer=None)  # fmt: skip
+    data = client.get(f"/api/stories/{story_id}").json()["data"]
+    assert [(d["kind"], d["label"]) for d in data] == [("researched", "found"),
+                                                       ("checked", "not_enough_info")]  # fmt: skip
+    found = data[0]
+    assert found["tries"] == ["no such table: vote"]
+    # A connection removed since: its rows still show, under the names they ran with
+    assert found["answer"]["rows"] == [["Transit budget"]] and found["answer"]["columns"] == [
+        "title"
+    ]
+    assert data[1]["answer"] is None
+
+
 def test_approve_and_reject_go_through_the_queue(client: TestClient) -> None:
     story_id = _only(client)["id"]
     done = client.post(f"/api/stories/{story_id}/approve", json={})
