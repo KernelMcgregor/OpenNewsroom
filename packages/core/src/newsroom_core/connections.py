@@ -1088,8 +1088,8 @@ def _narrowed(can: dict[str, list[str]], only: dict[str, list[str]] | None) -> d
     """What's usable, kept to `only` when given (both keyed as the checker reads them)."""
     if only is None:
         return can
-    return {t: [c for c in cols if c in set(only.get(t, ()))] for t, cols in can.items()
-            if only.get(t)}  # fmt: skip
+    kept = {t: set(cols) for t, cols in only.items()}
+    return {t: [c for c in cols if c in kept[t]] for t, cols in can.items() if kept.get(t)}
 
 
 def _within(draft: Dictionary, can: dict[str, list[str]], fold: bool) -> Dictionary:

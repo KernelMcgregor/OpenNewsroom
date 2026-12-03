@@ -175,7 +175,7 @@ def _merge(
     new = {f: getattr(drafted, f) for f in fields}
     # The owner's words, set back by a schema change, are theirs still: a redraft waits beside
     # them as a suggestion (the before and after, ADR 0072), never in their place
-    if entry.state == "confirmed" or entry.flag == DROPPED_BACK:
+    if entry.state == "confirmed" or (entry.flag or "").startswith(DROPPED_BACK):
         # Only what the draft says counts: a field it left empty keeps the owner's value, so
         # accepting the suggestion never wipes it.
         proposed = {f: new[f] if new[f] is not None else getattr(entry, f) for f in fields}
@@ -242,7 +242,8 @@ DROPPED_BACK = "the schema changed: check this still holds"
 def _drop_back(entry: TableMeaning | ColumnMeaning) -> None:
     if entry.state == "confirmed":
         entry.state = "inferred"
-        entry.flag = entry.flag or DROPPED_BACK
+        # First in the flag, whatever was there: it's what keeps the owner's words (ADR 0072)
+        entry.flag = f"{DROPPED_BACK}; {entry.flag}"[:300] if entry.flag else DROPPED_BACK
 
 
 def to_review(dictionary: Dictionary) -> list[str]:

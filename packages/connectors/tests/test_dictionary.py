@@ -201,3 +201,22 @@ def test_a_redraft_of_a_meaning_a_schema_change_set_back_is_only_suggested() -> 
     taken = accept(merged, "votes", "held_on").tables[0].columns[0]
     assert (taken.meaning, taken.state, taken.flag) == ("the vote's day, as text", "confirmed",
                                                         None)  # fmt: skip
+
+
+def test_a_confirmed_meaning_with_a_flag_of_its_own_is_still_kept_when_set_back() -> None:
+    from newsroom_connectors.dictionary import DROPPED_BACK, after_change, merge_draft
+    from newsroom_connectors.sql.introspect import SchemaChanges
+
+    mine = Dictionary(connection="hall", version=1, tables=[TableMeaning(
+        name="votes", state="inferred", columns=[ColumnMeaning(
+            name="held_on", meaning="the day the council voted", state="confirmed",
+            flag="the owner's own note")])])  # fmt: skip
+    set_back = after_change(mine, SchemaChanges(retyped_columns=["votes.held_on"]))
+    held = set_back.tables[0].columns[0]
+    assert held.flag == f"{DROPPED_BACK}; the owner's own note"
+    draft = Dictionary(connection="hall", version=0, tables=[TableMeaning(
+        name="votes", state="inferred", columns=[ColumnMeaning(
+            name="held_on", meaning="a text date", state="inferred")])])  # fmt: skip
+    kept = merge_draft(set_back, draft).tables[0].columns[0]
+    assert kept.meaning == "the day the council voted"
+    assert kept.suggested is not None and kept.suggested.meaning == "a text date"
