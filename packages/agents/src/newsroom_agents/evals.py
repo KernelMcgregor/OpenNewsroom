@@ -1101,11 +1101,11 @@ def main(argv: list[str]) -> int:
               ["consistency"], ["pitch"], ["probe"], ["notes"], ["outline"],
               ["humanize"], ["voices"], ["judge-voice"], ["voice-draft"],
               ["perspectives"], ["dictionary"], ["db-claims"], ["research-gaps"],
-              ["schema-drift"])  # fmt: skip
+              ["schema-drift"], ["supersession"])  # fmt: skip
     if argv not in agents:
         usage = ("desk|writer [--no-judge]|judge|claims|extract|consistency|pitch|probe|notes"
                  "|outline|humanize|voices|judge-voice|voice-draft|perspectives"
-                 "|dictionary|db-claims|research-gaps|schema-drift")  # fmt: skip
+                 "|dictionary|db-claims|research-gaps|schema-drift|supersession")  # fmt: skip
         print(f"usage: python -m newsroom_agents.evals {usage}", file=sys.stderr)
         return 2
     if argv == ["schema-drift"]:
@@ -1115,6 +1115,12 @@ def main(argv: list[str]) -> int:
 
         folder = EVALS_ROOT / "schema-drift"
         return _finish(run_schema_drift(drift_cases(folder), folder), "no model (code only)")
+    if argv == ["supersession"]:  # code only, no model (ADR 0074): in CI as a test too
+        from newsroom_core.supersession_eval import load_cases as facts_cases
+        from newsroom_core.supersession_eval import run_supersession
+
+        folder = EVALS_ROOT / "supersession"
+        return _finish(run_supersession(facts_cases(folder), folder), "no model (code only)")
     models = open_models()
     if argv == ["desk"]:
         model, report = models.small, run_desk(load_desk_cases(EVALS_ROOT / "desk"), models.small)

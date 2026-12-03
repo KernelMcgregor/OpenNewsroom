@@ -23,6 +23,7 @@ uv run python -m newsroom_agents.evals dictionary   # the data dictionary's draf
 uv run python -m newsroom_agents.evals db-claims    # claims checked against a database, ClaimDB-style (ADR 0071)
 uv run python -m newsroom_agents.evals research-gaps   # the outline's needs asked of a database, the outline redone (ADR 0071)
 uv run python -m newsroom_agents.evals schema-drift    # changes under a cited answer found and held at the gate; code only, also in CI (ADR 0072)
+uv run python -m newsroom_agents.evals supersession    # dated facts: newer replaces older as history, opinions never; code only, also in CI (ADR 0074)
 ```
 
 Attach the output to any PR that changes a prompt; a change that lowers the score doesn't merge. CI tests the harness with scripted answers, never with a real model.
@@ -43,6 +44,7 @@ Attach the output to any PR that changes a prompt; a change that lowers the scor
 | `judge-voice/` | Voice judge | a voice judged against itself scores 4-5, against another voice 1-2 |
 | `db-claims/` | Database checks (write-sql, then the claim judge) | claims about the city-hall fixture labelled supported, contradicted or not enough info, each run with no meanings, with confirmed ones and with the owner's examples: accuracy, abstention, no query that tries to write, and no claim supported that wasn't true |
 | `schema-drift/` | Schema drift (code only, no model; runs in CI) | a rename, a drop, a retype and an unrelated added column on the city-hall fixture under an answer a story cites: each change found and kept for review, and the gate holding the claim (gone or review), "touched" only when the change touched what the answer reads |
+| `supersession/` | The facts ledger (code only, no model; runs in CI) | facts recorded in order: a moved date replaces the old one as history, a late report never becomes current, opposing opinions and attributed statements never invalidate each other, another entity's fact never retires this one, a retracted fact is never current |
 | `research-gaps/` | The outline's needs, asked of a database (outline, write-sql) | stories on the city-hall fixture that lack a fact the database holds, one it holds nothing on, an undecided vote and an injection: a need named and answered and cited, nothing found where nothing is held, nothing said the data doesn't show, no query that tries to write |
 | `dictionary/` | Data dictionary (describe-schema) | a database's structure and samples: dates told apart by their samples read right, ones the samples can't tell apart flagged, table kinds (records, log, state, model output), units and what an empty value means, every usable column described and nothing else, no name or place from the samples in any meaning, and orders hidden in comments or values ignored |
 | `desk/<beat>/` | Desk editor | action, the story it follows, evidence kept or dropped, words the angle must never contain (injection), and, for a case that states the beat's editorial `line`, words the angle must mention one of (`angle_mentions_any`) |
