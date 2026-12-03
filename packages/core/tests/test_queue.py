@@ -89,6 +89,29 @@ def test_approve_re_verifies_then_publishes(home) -> None:  # type: ignore[no-un
     assert queue.pending() == []
 
 
+def test_approval_keeps_each_claims_fact_label(home) -> None:  # type: ignore[no-untyped-def]
+    """Approval re-checks with code and rewrites the claims; their labels (ADR 0074) stay."""
+    from newsroom_agents.labels import ClaimLabeller
+    from newsroom_agents.prompts import load_prompt
+
+    engine, root = home
+    pack = load_beat(CITY_HALL)
+    assert pack.sources.x_fixture
+    x = FixtureXSource(pack.root / pack.sources.x_fixture)
+    [candidate] = (Scout(pack.sources, pack.index, EvidenceStore(engine, beat="city-hall"), x=x)
+                   .sweep(datetime(2026, 11, 24, tzinfo=UTC), NOW).candidates)  # fmt: skip
+    label = {"kind": "fact", "entity": None, "attribute": "date", "value": "March 12"}
+    model = ScriptedModel({"desk.decide": [PITCH], "writer.write": [STORY], "label.claims": [
+        {"labels": [{"n": n, **label} for n in (1, 2, 3)]}]})  # fmt: skip
+    pipeline = Pipeline.open(pack, engine, model, model)
+    pipeline.labeller = ClaimLabeller(model, load_prompt("label-claims"))
+    story_id = pipeline.process(candidate, NOW).story_id or ""
+    queue = Queue(engine, root / "stories", root / "site")
+    queue.approve(story_id, pack, LATER, by="editor")
+    first = queue.story(story_id).frontmatter.claims[0]
+    assert first.fact is not None and first.fact.value == "March 12"
+
+
 def test_a_published_story_is_exported_as_markdown_and_the_row_stays_the_story(home) -> None:  # type: ignore[no-untyped-def]
     from newsroom_core.storyfile import load_story
 

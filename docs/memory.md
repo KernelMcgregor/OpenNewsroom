@@ -166,6 +166,8 @@ The rule for scale: **keep everything, embed what was used.** Text is cheap. Emb
 
 Claims in the claim ledger gain `valid_from`, `valid_until` and `superseded_by` (built as a separate facts ledger, ADR 0074: `claims` rows are rewritten each time a story is saved, so dated facts are kept apart, recorded when a story goes out). When a new verified fact replaces an old one (the fight moved from March 5 to March 12), the old claim is closed, not deleted. Recall shows the current version by default and the history on request.
 
+Which claim is about what is a small labelling step once a story passes verification: each claim's kind, the entity it's about, the attribute it states and its value in its own words, each held by code (ADR 0074).
+
 Only **facts about the world** can be superseded. Attributed statements and opinions never invalidate each other. Two fan accounts trashing each other's fighter are two true records of what each said, stored as "this account said this, on this date." This builds on ADR 0050, which already separates opinions from facts.
 
 ### Corrections in memory from day one

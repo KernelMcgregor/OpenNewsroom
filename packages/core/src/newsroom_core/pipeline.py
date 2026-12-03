@@ -34,6 +34,7 @@ from newsroom_agents.fingerprint import score
 from newsroom_agents.gaps import fill, needs_of
 from newsroom_agents.humanize import Humanizer, draft_copy, voice_copy
 from newsroom_agents.judge import WritingJudge
+from newsroom_agents.labels import ClaimLabeller, Label
 from newsroom_agents.models import Model, ModelError, ModelUnavailable
 from newsroom_agents.outline import Outline, Outliner, check_quotes
 from newsroom_agents.perspectives import Perspective, Perspectivist
@@ -113,6 +114,7 @@ class Pipeline:
         answers: Callable[[list[QueryAnswer], datetime], dict[str, Answer]] | None = None,
         database: Callable[[str, datetime], DbCheck | None] | None = None,
         find: Callable[[str, datetime], Found | None] | None = None,
+        labeller: ClaimLabeller | None = None,
     ) -> None:
         self.pack, self.facts, self.store, self.ledger = pack, facts, store, ledger
         self.events, self.desk, self.writer, self.verifier = events, desk, writer, verifier
@@ -137,6 +139,8 @@ class Pipeline:
         # Asks the beat's databases what an outline point still needs (docs/memory.md Part 2,
         # the RaPID middle step; ADR 0071); None without one attached
         self.find = find
+        # Labels a verified story's claims as dated facts (ADR 0074); None without a judge
+        self.labeller = labeller
 
     @classmethod
     def open(
@@ -195,6 +199,7 @@ class Pipeline:
                 if perspectives
                 else None
             ),
+            labeller=ClaimLabeller(judge, load_prompt("label-claims")) if judge else None,
         )
 
     def process(
@@ -565,12 +570,15 @@ class Pipeline:
             read = self._answers(brief, now)
             verification = _bound(self.verifier.verify(draft, by_id, given, past, read), checked)
         blocked = verification.outcome != "pass"
+        labels: list[Label] = []
         if not blocked:
             log(story_id, "verified", now)
+            labels = self._labelled(story_id, now, candidate, verification)
 
         story = self._story(story_id, created, candidate, decision.story_type, draft,
                             verification, by_id, decision.follows, thread,
-                            _as_checked(_cited(brief.answers, draft), read, now))  # fmt: skip
+                            _as_checked(_cited(brief.answers, draft), read, now),
+                            labels)  # fmt: skip
         validate_story(story)
         saved = False
         try:
@@ -848,6 +856,24 @@ class Pipeline:
                            notes=[f"{i.label}: {i.sentence}" for i in notes.issues])  # fmt: skip
         return edited
 
+    def _labelled(
+        self, story_id: str, now: datetime, candidate: Candidate, verification: Verification
+    ) -> list[Label]:
+        """A verified story's claims labelled as facts (ADR 0074), one per claim, or none. A
+        label is memory, never a check: an unusable answer leaves the story unlabelled (logged)
+        and it goes on as it is. An outage or a spent budget still stops the run."""
+        if self.labeller is None or not verification.claims:
+            return []
+        names = {e.id: e.name for e in self.pack.entities}
+        entities = [(e, names.get(e, e)) for e in candidate.entities]
+        try:
+            return self.labeller.label([c.text for c in verification.claims], entities)
+        except ModelUnavailable:
+            raise
+        except ModelError as exc:
+            self.events.record(story_id, "labels_skipped", now, reason=str(exc)[:300])
+            return []
+
     def _thread(
         self, candidate: Candidate, decision: DeskDecision, threads: dict[str, str | None]
     ) -> tuple[str | None, DeskDecision]:
@@ -1023,6 +1049,7 @@ class Pipeline:
         follows: str | None,
         thread: str | None,
         answers: tuple[QueryAnswer, ...] = (),
+        labels: list[Label] | None = None,
     ) -> StoryFile:
         cited = dict.fromkeys(ref for c in draft.claims for ref in c.via if ref in evidence)
         asked = {r for c in draft.claims for r in c.via if r.startswith("q_")}
@@ -1056,7 +1083,8 @@ class Pipeline:
             ],
             "claims": [
                 {"text": c.text, "verdict": c.verdict, "via": list(c.via)}
-                for c in verification.claims
+                | ({"fact": vars(labels[n])} if labels and n < len(labels) else {})
+                for n, c in enumerate(verification.claims)
             ],
             "review": {
                 "outcome": "pass" if verification.outcome == "pass" else "block",

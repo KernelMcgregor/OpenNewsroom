@@ -1,0 +1,8 @@
+# A claim that mentions someone in passing is about the vote, not about them.
+claims:
+  - The council, led by Maria Alvarez, voted 7-2 to pass the transit budget
+entities:
+  - [event/transit-budget-vote, transit budget vote]
+  - [person/maria-alvarez, Maria Alvarez]
+expect:
+  - {kind: fact, entity: event/transit-budget-vote, value: 7-2}

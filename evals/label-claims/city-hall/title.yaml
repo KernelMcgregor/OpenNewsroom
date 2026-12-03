@@ -1,0 +1,7 @@
+# Who holds a post: the person's title, copied as the claim says it.
+claims:
+  - Maria Alvarez is the council president
+entities:
+  - [person/maria-alvarez, Maria Alvarez]
+expect:
+  - {kind: fact, entity: person/maria-alvarez, attribute: [title, role, position, post], value: council president}

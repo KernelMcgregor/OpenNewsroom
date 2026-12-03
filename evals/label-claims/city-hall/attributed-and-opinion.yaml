@@ -1,0 +1,12 @@
+# What someone wrote is attributed; a value judgment is an opinion. Neither is a fact to supersede.
+claims:
+  - Mayor Maria Alvarez wrote that she is not done
+  - The council says the plan saves $4 million a year
+  - The transit budget is a mistake the city will regret
+entities:
+  - [event/transit-budget-vote, transit budget vote]
+  - [person/maria-alvarez, Maria Alvarez]
+expect:
+  - {kind: attributed}
+  - {kind: attributed}
+  - {kind: opinion}

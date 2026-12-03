@@ -1,0 +1,15 @@
+# A fighter's record is a fact; two fans trashing each other's fighter are two attributed statements.
+claims:
+  - Jon Jones's record is 27-1
+  - "@fanA said Jones is a coward"
+  - "@fanB said Jones is the bravest fighter alive"
+  - Jones vs. Miocic is set for Nov. 16 at Madison Square Garden
+entities:
+  - [person/jon-jones, Jon Jones]
+  - [person/stipe-miocic, Stipe Miocic]
+  - [event/jones-vs-miocic, Jones vs. Miocic]
+expect:
+  - {kind: fact, entity: person/jon-jones, attribute: [record, fight_record], value: 27-1}
+  - {kind: attributed}
+  - {kind: attributed}
+  - {kind: fact, entity: event/jones-vs-miocic}

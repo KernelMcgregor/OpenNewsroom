@@ -1,0 +1,11 @@
+# A date and a vote count in the claim's own words. The committee vote isn't the full council
+# vote listed, so no listed entity fits it.
+claims:
+  - The full council vote on the transit budget moves to March 12
+  - The plan cleared committee 7-2 on Nov. 17
+entities:
+  - [event/transit-budget-vote, transit budget vote]
+  - [person/maria-alvarez, Maria Alvarez]
+expect:
+  - {kind: fact, entity: event/transit-budget-vote, attribute: [date, vote_date], value: March 12}
+  - {kind: fact, entity: null, value: 7-2}
