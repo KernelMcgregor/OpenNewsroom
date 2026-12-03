@@ -386,8 +386,8 @@ function Sampling({ detail, busy, act, name }: Part) {
           </p>
           <p className="mt-1 text-footnote text-muted-foreground">
             Each night, read again the answers stories published in the last month rest on, and
-            suggest a correction or follow-up in Needs you where one changed. Off unless you turn it
-            on.
+            suggest a correction or follow-up in Needs you where one changed. It needs sampling on
+            (with it off, nothing is read). Off unless you turn it on.
           </p>
         </div>
         <Checkbox
