@@ -17,6 +17,7 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    UniqueConstraint,
     text,
 )
 
@@ -108,6 +109,34 @@ claims = Table(
     Column("text", Text, nullable=False),
     Column("verdict", String, nullable=False, index=True),
     Column("via", JSON, nullable=False),
+)
+
+# What the newsroom has said about the world (docs/memory.md Part 1, Dated facts; ADR 0074):
+# each claim of a story that went out, with when it was true (valid_at, invalid_at) and when we
+# recorded and retired it (created_at, expired_at). A newer fact with the same entity and
+# attribute closes an older one, never deletes it; attributed statements and opinions never
+# supersede anything. Kept apart from `claims`, whose rows are rewritten on every save.
+facts = Table(
+    "facts",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("story_id", String, nullable=False, index=True),
+    Column("position", Integer, nullable=False),
+    Column("beat", String, nullable=False),
+    Column("text", Text, nullable=False),
+    Column("kind", String, nullable=False),  # fact | attributed | opinion
+    Column("entity", String, nullable=True),
+    Column("attribute_key", String, nullable=True),
+    Column("value", Text, nullable=True),
+    Column("valid_at", DateTime(timezone=True), nullable=False),
+    Column("invalid_at", DateTime(timezone=True), nullable=True),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("expired_at", DateTime(timezone=True), nullable=True),
+    Column("superseded_by", Integer, nullable=True, index=True),
+    Column("retracted", Boolean, nullable=False, default=False),
+    Column("evidence", JSON, nullable=False),  # what it rests on: ev_, data:, q_ ids
+    Index("ix_facts_entity_attribute", "entity", "attribute_key"),
+    UniqueConstraint("story_id", "position", name="uq_facts_story_id_position"),  # once each
 )
 
 # related_id has no foreign key: a story may point at one that isn't in this ledger.

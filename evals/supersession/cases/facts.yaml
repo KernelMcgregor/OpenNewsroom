@@ -1,0 +1,61 @@
+# Supersession (docs/memory.md, Evals; ADR 0074): facts recorded in order, then what must be
+# current and what must be history. Code only, no model: it runs in CI as a test.
+# Each step: [story, kind, entity, key, value, valid_at (day of 2026-11)], or "retract <story>".
+- name: a moved date replaces the old one, kept as history
+  steps:
+    - [st_1, fact, event/a-vs-b, date, 2027-03-05, 1]
+    - [st_2, fact, event/a-vs-b, date, 2027-03-12, 8]
+  current: [st_2]
+  history: [st_1]
+- name: a late report of the old date never becomes current
+  steps:
+    - [st_1, fact, event/a-vs-b, date, 2027-03-12, 8]
+    - [st_2, fact, event/a-vs-b, date, 2027-03-05, 1]
+  current: [st_1]
+  history: [st_2]
+- name: two opposing opinions never invalidate each other
+  steps:
+    - [st_1, opinion, person/b, title_shot, deserves it, 1]
+    - [st_2, opinion, person/b, title_shot, doesn't deserve it, 8]
+  current: [st_1, st_2]
+  history: []
+- name: two accounts saying opposite things are both kept
+  steps:
+    - [st_1, attributed, person/b, character, coward, 1]
+    - [st_2, attributed, person/b, character, brave, 8]
+  current: [st_1, st_2]
+  history: []
+- name: another bout's date never retires this one's
+  steps:
+    - [st_1, fact, event/a-vs-b, date, 2027-03-05, 1]
+    - [st_2, fact, event/c-vs-d, date, 2027-03-12, 8]
+  current: [st_1, st_2]
+  history: []
+- name: a retracted fact is never current and closes nothing
+  steps:
+    - [st_1, fact, event/a-vs-b, date, 2027-03-05, 1]
+    - retract st_1
+    - [st_2, fact, event/a-vs-b, date, 2027-03-12, 8]
+  current: [st_2]
+  history: [st_1]
+- name: an old value repeated then changed leaves only the change current
+  steps:
+    - [st_1, fact, event/a-vs-b, date, 2027-03-05, 1]
+    - [st_2, fact, event/a-vs-b, date, 2027-03-05, 4]
+    - [st_3, fact, event/a-vs-b, date, 2027-03-12, 8]
+  current: [st_3]
+  history: [st_1, st_2]
+- name: several late reports never become current
+  steps:
+    - [st_1, fact, event/a-vs-b, date, 2027-03-19, 15]
+    - [st_2, fact, event/a-vs-b, date, 2027-03-05, 1]
+    - [st_3, fact, event/a-vs-b, date, 2027-03-12, 8]
+  current: [st_1]
+  history: [st_2, st_3]
+- name: retracting the newer fact makes the older current again
+  steps:
+    - [st_1, fact, event/a-vs-b, date, 2027-03-05, 1]
+    - [st_2, fact, event/a-vs-b, date, 2027-03-12, 8]
+    - retract st_2
+  current: [st_1]
+  history: [st_2]
