@@ -255,7 +255,7 @@ This is the semantic layer, and probably the most useful part on its own.
 - From the schema and samples, the agent drafts a meaning for every table and column: "`fighters.dob`: date of birth", "`fighters.last_fight_at`: date of the fighter's most recent bout", plus units, codes and what a null means.
 - Each meaning has a state like the probe's slots: **inferred** (dotted) or **confirmed** by the owner. Ambiguous ones are flagged first ("two date columns, I'm not sure which is which").
 - The owner edits them on the connection's page, from newsroom Settings or from any beat that uses it.
-- The owner can also add **example claims with their SQL** ("Fighter X's record" maps to a query). These are retrieved per claim, Vanna-style, and become eval cases.
+- The owner can also add **example claims with their SQL** ("Fighter X's record" maps to a query). These are retrieved per claim, Vanna-style, and become eval cases (later, #247). Each is checked by the SQL checker before it's kept, kept with the dictionary, and given to a beat only when it reads nothing that beat wasn't given (ADR 0071).
 - Stored as a versioned file per connection (`connections/<name>/dictionary.yaml`, in the home) so it can be reviewed in git, WrenAI-style, with the database as the working copy (ADR 0070). A confirmed meaning is never overwritten by a redraft: the redraft is shown beside it to accept.
 - Only confirmed meanings can back a published verdict. A claim checked against an inferred column goes to a person.
 

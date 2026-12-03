@@ -138,10 +138,18 @@ class DatabaseChecker:
     def __init__(self, model: Model, prompt: Prompt, judge: ClaimJudge) -> None:
         self._model, self._prompt, self._judge = model, prompt, judge
 
-    def check(self, claim: str, tables: str, dialect: str, ask: Callable[[str], Asked]) -> DbCheck:
-        """`tables`: the schema context (JSON, as data). `ask` runs a query for the beat, raising
-        UnsafeQuery, QueryFailed or ValueError when it can't."""
-        ran = self._ran("claim", claim, tables, dialect, ask)
+    def check(
+        self,
+        claim: str,
+        tables: str,
+        dialect: str,
+        ask: Callable[[str], Asked],
+        examples: str = "[]",
+    ) -> DbCheck:
+        """`tables`: the schema context (JSON, as data); `examples`: the owner's example claims
+        with their SQL most like this one (JSON, as data). `ask` runs a query for the beat,
+        raising UnsafeQuery, QueryFailed or ValueError when it can't."""
+        ran = self._ran("claim", claim, tables, dialect, ask, examples)
         if ran.asked is None or not ran.asked.rows:
             return DbCheck("not_enough_info", ran.sql, ran.asked.answer if ran.asked else None,
                            ran.why, ran.tries, ran.written)  # fmt: skip
@@ -152,12 +160,19 @@ class DatabaseChecker:
                        shown=_shown(passage), span=span,
                        rests_on=span_rows(answer_rows(record), span))  # fmt: skip
 
-    def find(self, question: str, tables: str, dialect: str, ask: Callable[[str], Asked]) -> Found:
+    def find(
+        self,
+        question: str,
+        tables: str,
+        dialect: str,
+        ask: Callable[[str], Asked],
+        examples: str = "[]",
+    ) -> Found:
         """What the database holds on a question a story's outline needs answered (docs/memory.md
         Part 2, Research from your data). Nothing is judged here: an answer is material, and
         any claim later resting on it goes through the claim judge and the gate like any other.
         An empty answer, or none, answers nothing."""
-        ran = self._ran("question", question, tables, dialect, ask)
+        ran = self._ran("question", question, tables, dialect, ask, examples)
         if ran.asked is None or not ran.asked.rows:
             why = ran.why if ran.asked is None else "the answer was empty"
             return Found(question, ran.sql, why=why, tries=ran.tries, written=ran.written)
@@ -166,7 +181,13 @@ class DatabaseChecker:
                      written=ran.written)  # fmt: skip
 
     def _ran(
-        self, kind: str, text: str, tables: str, dialect: str, ask: Callable[[str], Asked]
+        self,
+        kind: str,
+        text: str,
+        tables: str,
+        dialect: str,
+        ask: Callable[[str], Asked],
+        examples: str = "[]",
     ) -> "_Ran":
         """The model writes a query for `text` (a claim, or a question); it's run through `ask`,
         and tried once more with the error if it fails."""
@@ -175,6 +196,8 @@ class DatabaseChecker:
         sql: str | None = None
         for _ in range(TRIES):
             data = [Untrusted(kind, text), Untrusted("tables", tables)]
+            if examples.strip() not in ("", "[]"):
+                data.append(Untrusted("examples", examples))
             if tries:
                 data.append(Untrusted("error", tries[-1]))
             try:

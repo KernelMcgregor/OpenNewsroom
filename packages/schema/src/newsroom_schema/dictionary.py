@@ -7,6 +7,30 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 
+class Example(BaseModel):
+    """
+    An example claim and the one plain SELECT that checks it, approved by the owner
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    claim: Annotated[str, Field(max_length=500, min_length=1)]
+    sql: Annotated[str, Field(max_length=4000, min_length=1)]
+    tables: list[str]
+    """
+    The tables it reads, as the checker named them: a beat is given it only when it can see all of them
+    """
+    reads: list[str]
+    """
+    Every column it reads, table.column
+    """
+    flag: Annotated[str | None, Field(max_length=300)] = None
+    """
+    Why it no longer holds (a column it reads was removed, say): a flagged example is never given to write-sql
+    """
+
+
 class Suggested(BaseModel):
     """
     A redraft of a confirmed meaning, kept beside it for the owner to accept or dismiss: a confirmed meaning is never overwritten
@@ -83,3 +107,7 @@ class Dictionary(BaseModel):
     Bumped on every save; a save from an older one is refused
     """
     tables: list[TableMeaning]
+    examples: Annotated[list[Example] | None, Field(max_length=200)] = None
+    """
+    The owner's example claims with the SQL that checks each (ADR 0071, Vanna's third kind of context): each checked by the SQL checker before it's kept, and given to write-sql for a claim that shares its words
+    """

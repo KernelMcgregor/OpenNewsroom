@@ -1087,39 +1087,43 @@ class TableMeaning(BaseModel):
     columns: list[ColumnMeaning]
 
 
-class Dictionary(BaseModel):
+class ExampleClaim(BaseModel):
     """
-    A connection's data dictionary (ADR 0070): a copy of dictionary.schema.json, so the web app's types come from this contract; a test fails if the two drift.
+    An example claim and the one plain SELECT that checks it, approved by the owner
     """
 
     model_config = ConfigDict(
         extra="forbid",
     )
-    connection: Annotated[str, Field(pattern="^[a-z][a-z0-9_]{0,39}$")]
+    claim: Annotated[str, Field(max_length=500, min_length=1)]
+    sql: Annotated[str, Field(max_length=4000, min_length=1)]
+    tables: list[str]
+    """
+    The tables it reads, as the checker named them: a beat is given it only when it can see all of them
+    """
+    reads: list[str]
+    """
+    Every column it reads, table.column
+    """
+    flag: Annotated[str | None, Field(max_length=300)] = None
+    """
+    Why it no longer holds (a column it reads was removed, say): a flagged example is never given to write-sql
+    """
+
+
+class ExampleChange(BaseModel):
+    """
+    POST /api/connections/{name}/examples: add an example claim with the SQL that checks it (kept only once the SQL checker passes it), or remove one by its number as listed (counted from 1), from the version read (ADR 0071).
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    action: Literal["add", "remove"]
     version: Annotated[int, Field(ge=0)]
-    """
-    Bumped on every save; a save from an older one is refused
-    """
-    tables: list[TableMeaning]
-
-
-class DictionaryPage(BaseModel):
-    """
-    GET /api/connections/{name}/dictionary, and the answer to every change of a meaning: the dictionary, and what waits for the owner's review, flagged first.
-    """
-
-    model_config = ConfigDict(
-        extra="forbid",
-    )
-    dictionary: Dictionary
-    review: list[str]
-    """
-    table or table.column, flagged first, then suggestions, then inferred
-    """
-    notes: list[str] | None = None
-    """
-    After a draft: what the model left out, described without being shown, or quoted from the data
-    """
+    claim: Annotated[str | None, Field(max_length=500)] = None
+    sql: Annotated[str | None, Field(max_length=4000)] = None
+    number: Annotated[int | None, Field(ge=1)] = None
 
 
 class MeaningChange(BaseModel):
@@ -1264,6 +1268,45 @@ class Probe(BaseModel):
     problems: list[str]
     """
     Why the last step fell short: a confirm that didn't save the beat, or no example stories to show
+    """
+
+
+class Dictionary(BaseModel):
+    """
+    A connection's data dictionary (ADR 0070): a copy of dictionary.schema.json, so the web app's types come from this contract; a test fails if the two drift.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    connection: Annotated[str, Field(pattern="^[a-z][a-z0-9_]{0,39}$")]
+    version: Annotated[int, Field(ge=0)]
+    """
+    Bumped on every save; a save from an older one is refused
+    """
+    tables: list[TableMeaning]
+    examples: Annotated[list[ExampleClaim] | None, Field(max_length=200)] = None
+    """
+    The owner's example claims with the SQL that checks each (ADR 0071, Vanna's third kind of context): each checked by the SQL checker before it's kept, and given to write-sql for a claim that shares its words
+    """
+
+
+class DictionaryPage(BaseModel):
+    """
+    GET /api/connections/{name}/dictionary, and the answer to every change of a meaning: the dictionary, and what waits for the owner's review, flagged first.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    dictionary: Dictionary
+    review: list[str]
+    """
+    table or table.column, flagged first, then suggestions, then inferred
+    """
+    notes: list[str] | None = None
+    """
+    After a draft: what the model left out, described without being shown, or quoted from the data
     """
 
 

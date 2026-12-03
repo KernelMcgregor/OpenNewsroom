@@ -350,3 +350,25 @@ def test_an_action_that_takes_no_words_refuses_them(client: TestClient, hall: st
     sent = {"target": "members", "version": 0, "action": "confirm", "meaning": "x"}
     refused = post(client, "/api/connections/hall/meaning", sent)
     assert refused.status_code == 422 and "takes no words" in refused.json()["detail"]
+
+
+def test_example_claims_are_added_and_removed_from_their_version(
+    client: TestClient, hall: str
+) -> None:
+    """The owner's example claims with their SQL (ADR 0071), each checked before it's kept."""
+    post(client, "/api/connections/hall/sampling", {"on": True})
+    version = client.get("/api/connections/hall/dictionary").json()["dictionary"]["version"]
+    add = {"action": "add", "version": version, "claim": "The parks vote passed",
+           "sql": "SELECT v.title, v.result FROM votes v"}  # fmt: skip
+    page = post(client, "/api/connections/hall/examples", add).json()
+    [example] = page["dictionary"]["examples"]
+    assert example["claim"] == "The parks vote passed" and example["tables"] == ["votes"]
+    stale = post(client, "/api/connections/hall/examples", add)
+    assert stale.status_code == 409
+    writes = {**add, "version": version + 1, "claim": "Wipe it", "sql": "DELETE FROM votes"}
+    assert post(client, "/api/connections/hall/examples", writes).status_code == 422
+    half = {"action": "add", "version": version + 1, "claim": "No SQL"}
+    assert post(client, "/api/connections/hall/examples", half).status_code == 422
+    gone = {"action": "remove", "version": version + 1, "number": 1}
+    assert post(client, "/api/connections/hall/examples", gone).json()["dictionary"][
+        "examples"] == []  # fmt: skip

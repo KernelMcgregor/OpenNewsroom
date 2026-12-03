@@ -1,0 +1,10 @@
+# The owner's example claims with their SQL (ADR 0071), for the "examples" mode: patterns for
+# the city-hall fixture, about other facts than the cases, so they show how, never the answer.
+- claim: "Maria Alvarez voted yes on the library hours vote."
+  sql: "SELECT m.name, v.title, mv.choice FROM member_votes mv JOIN members m ON m.id = mv.member_id JOIN votes v ON v.id = mv.vote_id WHERE m.name = 'Maria Alvarez' AND v.title = 'Library hours'"
+- claim: "Two council members voted yes on the library hours vote."
+  sql: "SELECT v.title, mv.choice, COUNT(mv.member_id) FROM member_votes mv JOIN votes v ON v.id = mv.vote_id WHERE v.title = 'Library hours' GROUP BY v.title, mv.choice"
+- claim: "Lena Brooks is a council member."
+  sql: "SELECT m.name, m.title FROM members m WHERE m.name = 'Lena Brooks'"
+- claim: "The transit budget vote was held on November 18, 2026."
+  sql: "SELECT v.title, v.held_on FROM votes v WHERE v.title = 'Transit budget'"

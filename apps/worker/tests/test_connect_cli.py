@@ -282,3 +282,34 @@ def test_meanings_are_drafted_from_the_cli(
     monkeypatch.setattr(cli, "open_models", broken)
     code, out = run(["connect", "describe", "hall", *home], capsys)
     assert code == 1 and "claude isn't installed" in out
+
+
+def test_example_claims_are_added_listed_and_removed_from_the_cli(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The owner's example claims with their SQL (ADR 0071), each checked before it's kept."""
+    sql = Path(__file__).parents[3] / "beats" / "examples" / "city-hall" / "data" / "city-hall.sql"
+    db = tmp_path / "hall.db"
+    with sqlite3.connect(db) as conn:
+        conn.executescript(sql.read_text())
+    home = ["--home", str(tmp_path / "home")]
+    run(["connect", "add", "hall", "--sqlite", str(db), *home], capsys)
+    run(["connect", "check", "hall", *home], capsys)
+    # Nothing is usable until sampling is on: no example can read anything yet
+    code, out = run(["connect", "examples", "hall", "--claim", "The parks vote passed", "--sql",
+                     "SELECT v.title FROM votes v", *home], capsys)  # fmt: skip
+    assert code == 1
+    run(["connect", "sampling", "hall", "on", *home], capsys)
+    assert "no examples yet" in run(["connect", "examples", "hall", *home], capsys)[1]
+    code, out = run(["connect", "examples", "hall", "--claim", "The parks vote passed", "--sql",
+                     "SELECT v.title, v.result FROM votes v", *home], capsys)  # fmt: skip
+    assert code == 0 and "1. The parks vote passed\n   SELECT v.title, v.result FROM votes v" in out
+    code, out = run(["connect", "examples", "hall", "--claim", "Wipe it", "--sql",
+                     "DELETE FROM votes", *home], capsys)  # fmt: skip
+    assert code == 1 and "Wipe it" not in run(["connect", "examples", "hall", *home], capsys)[1]
+    assert run(["connect", "examples", "hall", "--claim", "Only a claim", *home], capsys)[0] == 2
+    both = ["connect", "examples", "hall", "--remove", "1", "--claim", "x", "--sql", "y", *home]
+    assert run(both, capsys)[0] == 2
+    code, out = run(["connect", "examples", "hall", "--remove", "1", *home], capsys)
+    assert code == 0 and "no examples yet" in out
+    assert "examples:" in (tmp_path / "home/connections/hall/dictionary.yaml").read_text()

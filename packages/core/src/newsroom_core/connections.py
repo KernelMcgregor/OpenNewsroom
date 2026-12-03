@@ -35,6 +35,7 @@ from newsroom_connectors.dictionary import (
     merge_draft,
     said,
 )
+from newsroom_connectors.sql.checker import Key, UnsafeQuery, check_query, made_up
 from newsroom_connectors.sql.introspect import (
     SchemaChanges,
     fingerprint,
@@ -78,7 +79,7 @@ from newsroom_memory.connections import (
 from newsroom_schema.connection import Connection
 from newsroom_schema.database_samples import DatabaseSamples
 from newsroom_schema.database_schema import DatabaseSchema, Table
-from newsroom_schema.dictionary import Dictionary
+from newsroom_schema.dictionary import Dictionary, Example
 
 Runner = SqliteRunner | PostgresRunner
 _log = logging.getLogger(__name__)
@@ -410,6 +411,74 @@ class Connections:
                 self._prune_samples(name)  # a column gone, or waiting for review, has none
         return SchemaReport(schema, printed, changes)
 
+    def keys(self, name: str) -> list[Key]:
+        """The connection's declared foreign keys, the only joins an answer may make."""
+        schema = self.schema(name)
+        if schema is None:
+            return []
+        fold = self.get(name).kind == "sqlite"
+
+        def named(text: str) -> str:
+            return text.lower() if fold else text
+
+        return [(named(table_name(t)), tuple(fk.columns),
+                 named(f"{fk.schema_}.{fk.table}" if fk.schema_ else fk.table),
+                 tuple(fk.references))
+                for t in schema.tables for fk in t.foreign_keys]  # fmt: skip
+
+    # The owner's example claims with their SQL (ADR 0071): kept with the dictionary.
+
+    def add_example(
+        self, name: str, claim: str, sql: str, now: datetime, version: int | None = None
+    ) -> Dictionary:
+        """An example claim and the SQL that checks it, kept once the checker passes it as a
+        plain answer over what the connection leaves usable: never one that writes, reads a
+        hidden table or column, or could make up a value."""
+        example = self._checked_example(name, claim, sql)
+
+        def add(dictionary: Dictionary) -> Dictionary:
+            kept = list(dictionary.examples or [])
+            if any(e.claim.casefold() == example.claim.casefold() for e in kept):
+                raise DictionaryError([f'"{example.claim[:80]}" is an example already'])
+            return dictionary.model_copy(update={"examples": [*kept, example]})
+
+        return self.change_dictionary(name, add, now, version)
+
+    def remove_example(
+        self, name: str, number: int, now: datetime, version: int | None = None
+    ) -> Dictionary:
+        """Forget the example at `number` (counted from 1, as listed)."""
+
+        def remove(dictionary: Dictionary) -> Dictionary:
+            kept = list(dictionary.examples or [])
+            if not 1 <= number <= len(kept):
+                raise DictionaryError([f"no example {number}: there are {len(kept)}"])
+            del kept[number - 1]
+            return dictionary.model_copy(update={"examples": kept})
+
+        return self.change_dictionary(name, remove, now, version)
+
+    def _checked_example(
+        self, name: str, claim: str, sql: str, everything: bool = False
+    ) -> Example:
+        """Held to the checker over what the owner's policy leaves usable; with `everything`,
+        over the whole structure (an example kept before a column was switched off)."""
+        settings, schema = self.get(name), self.schema(name)
+        if schema is None:
+            raise ConnectionProblem(["its structure hasn't been read yet: newsroom connect check"])
+        if not claim.strip() or not sql.strip():
+            raise ConnectionProblem(["an example needs both a claim and its SQL"])
+        policy = UsagePolicy(sampling=True) if everything else self.policy(name)
+        can = usable(schema, policy, settings.kind)
+        try:
+            checked = check_query(sql, settings.kind, readable=can)
+        except UnsafeQuery as exc:
+            raise ConnectionProblem(list(exc.problems)) from exc
+        if problems := made_up(checked.sql, settings.kind, self.keys(name)):
+            raise ConnectionProblem(problems)
+        return Example(claim=" ".join(claim.split()), sql=sql.strip(),
+                       tables=sorted(checked.tables), reads=list(checked.reads))  # fmt: skip
+
     def policy(self, name: str) -> UsagePolicy:
         row = self._policies.get(name)
         return UsagePolicy(row.sampling, frozenset(row.excluded_tables),
@@ -703,11 +772,32 @@ class Connections:
                 seen_columns.add(key(column.name))
                 if column.state == "confirmed" and not said(column):
                     problems.append(f"{where} is confirmed but says nothing")
+        examples: list[Example] = []
+        for n, example in enumerate(loaded.examples or [], 1):
+            try:  # each held to the checker again: a file can say anything
+                checked = self._checked_example(name, example.claim, example.sql)
+            except ConnectionProblem:
+                try:  # safe over the structure, but reads what the owner switched off since
+                    checked = self._checked_example(name, example.claim, example.sql, True)
+                except ConnectionProblem as exc:
+                    problems += [f"example {n}: {p}" for p in exc.problems]
+                    continue
+                checked.flag = "it reads what this connection doesn't leave usable now"
+            if any(e.claim.casefold() == checked.claim.casefold() for e in examples):
+                problems.append(f'example {n}: "{checked.claim[:80]}" is in it twice')
+            examples.append(checked)
         if problems:
             raise ConnectionProblem(problems)
+        # A file that says nothing of examples (meanings only, or written before them) keeps
+        # the ones saved: only a file that lists examples replaces them
         return self.change_dictionary(
-            name, lambda d: loaded.model_copy(update={"version": d.version}), now
-        )
+            name,
+            lambda d: loaded.model_copy(update={
+                "version": d.version,
+                "examples": d.examples if loaded.examples is None else examples,
+            }),
+            now,
+        )  # fmt: skip
 
     def _target(self, name: str, target: str) -> tuple[str, str | None, bool]:
         """`table` or `table.column` (`schema.table.column` on Postgres), as the catalog names

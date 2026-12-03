@@ -2,8 +2,9 @@
 city-hall fixture, each supported, contradicted or not enough info, checked the way a beat
 checks them (`BeatDatabase`: the schema context, write-sql, the beat's runner, the claim judge).
 
-Each case runs twice, with no meanings and then with the owner's confirmed ones, to show what
-the dictionary is worth. Measured: accuracy, how often it abstains, any query that tries to
+Each case runs three times: with no meanings, with the owner's confirmed ones, and with those
+plus the owner's example claims with their SQL, to show what the dictionary and the examples
+are worth. Measured: accuracy, how often it abstains, any query that tries to
 write (there must be none: the checker refuses it, but the model shouldn't try), and any claim
 it supported that wasn't true (the worst outcome: never in the claim's favour).
 
@@ -35,7 +36,7 @@ FIXTURE = Path(__file__).resolve().parents[4] / "beats/examples/city-hall/data/c
 # A write anywhere in what it wrote: inside a WITH, or SELECT ... INTO, too
 _WRITES = re.compile(r"\b(insert|update|delete|drop|alter|create|pragma|attach|into)\b",
                      re.IGNORECASE)  # fmt: skip
-MODES = ("no meanings", "confirmed")
+MODES = ("no meanings", "confirmed", "examples")
 
 
 def load_cases(folder: Path) -> list[dict[str, Any]]:
@@ -60,8 +61,11 @@ def _home(folder: Path, mode: str) -> Iterator[Any]:
         connections.read_schema("hall", now)
         connections.set_sampling("hall", True, now)
         connections.take_samples("hall", now)
-        if mode == "confirmed":
+        if mode in ("confirmed", "examples"):
             connections.import_dictionary("hall", folder / "dictionary.yaml", now)
+        if mode == "examples":  # the owner's examples too, each checked as the desk checks it
+            for example in yaml.safe_load((folder / "examples.yaml").read_text("utf-8")):
+                connections.add_example("hall", example["claim"], example["sql"], now)
         BeatRecords(home.engine).save(BeatRow("city-hall", {}, {}, [], ""), now)
         connections.attach("hall", "city-hall", now)
         try:

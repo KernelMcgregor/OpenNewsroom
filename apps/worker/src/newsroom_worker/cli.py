@@ -367,11 +367,20 @@ def main(argv: list[str] | None = None) -> int:
     suggestion.add_argument("name")
     suggestion.add_argument("target")
     suggestion.add_argument("choice", choices=["accept", "dismiss"])
+    examples = connect_commands.add_parser(
+        "examples",
+        help="the owner's example claims with the SQL that checks each, given to write-sql for "
+        "claims like them (ADR 0071); add one with --claim and --sql, forget one with --remove",
+    )
+    examples.add_argument("name")
+    examples.add_argument("--claim", help="an example claim, as a story would say it")
+    examples.add_argument("--sql", help="the one plain SELECT that checks it")
+    examples.add_argument("--remove", type=int, metavar="N", help="forget example N, as listed")
     dropped = connect_commands.add_parser("remove", help="forget a connection and its password")
     dropped.add_argument("name")
     for sub in (added, tested, listed_connections, dropped, shown_schema, checked_schema, usage,
                 sampling, excluded, included, column, sampled, attached, detached, meanings,
-                meaning, confirmed, suggestion, described):  # fmt: skip
+                meaning, confirmed, suggestion, described, examples):  # fmt: skip
         _home_option(sub)
 
     args = parser.parse_args(argv)
@@ -589,6 +598,28 @@ def run_connect(args: argparse.Namespace) -> int:
                 connections.settle_suggestion(args.name, args.target, args.choice == "accept", now)
             _print_dictionary(connections.dictionary(args.name))
             print(f"kept in {connections.dictionary_file(args.name)}")
+            return 0
+        if args.connect_command == "examples":
+            if args.name not in connections.names():
+                print(f"no connection {args.name!r}", file=sys.stderr)
+                return 3
+            now = datetime.now(UTC)
+            if args.remove is not None and (args.claim or args.sql):
+                print("either add an example or remove one, not both", file=sys.stderr)
+                return 2
+            if args.remove is not None:
+                connections.remove_example(args.name, args.remove, now)
+            elif args.claim or args.sql:
+                if not (args.claim and args.sql):
+                    print("an example needs both --claim and --sql", file=sys.stderr)
+                    return 2
+                connections.add_example(args.name, args.claim, args.sql, now)
+            listed = connections.dictionary(args.name).examples or []
+            if not listed:
+                print("no examples yet")
+            for n, example in enumerate(listed, 1):
+                flag = f"  (not used: {example.flag})" if example.flag else ""
+                print(f"{n}. {example.claim}{flag}\n   {' '.join(example.sql.split())}")
             return 0
         if args.connect_command in ("attach", "detach"):
             if args.name not in connections.names():
