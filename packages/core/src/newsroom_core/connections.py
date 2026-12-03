@@ -458,13 +458,18 @@ class Connections:
 
         return self.change_dictionary(name, remove, now, version)
 
-    def _checked_example(self, name: str, claim: str, sql: str) -> Example:
+    def _checked_example(
+        self, name: str, claim: str, sql: str, everything: bool = False
+    ) -> Example:
+        """Held to the checker over what the owner's policy leaves usable; with `everything`,
+        over the whole structure (an example kept before a column was switched off)."""
         settings, schema = self.get(name), self.schema(name)
         if schema is None:
             raise ConnectionProblem(["its structure hasn't been read yet: newsroom connect check"])
         if not claim.strip() or not sql.strip():
             raise ConnectionProblem(["an example needs both a claim and its SQL"])
-        can = usable(schema, self.policy(name), settings.kind)
+        policy = UsagePolicy(sampling=True) if everything else self.policy(name)
+        can = usable(schema, policy, settings.kind)
         try:
             checked = check_query(sql, settings.kind, readable=can)
         except UnsafeQuery as exc:
@@ -771,9 +776,13 @@ class Connections:
         for n, example in enumerate(loaded.examples or [], 1):
             try:  # each held to the checker again: a file can say anything
                 checked = self._checked_example(name, example.claim, example.sql)
-            except ConnectionProblem as exc:
-                problems += [f"example {n}: {p}" for p in exc.problems]
-                continue
+            except ConnectionProblem:
+                try:  # safe over the structure, but reads what the owner switched off since
+                    checked = self._checked_example(name, example.claim, example.sql, True)
+                except ConnectionProblem as exc:
+                    problems += [f"example {n}: {p}" for p in exc.problems]
+                    continue
+                checked.flag = "it reads what this connection doesn't leave usable now"
             if any(e.claim.casefold() == checked.claim.casefold() for e in examples):
                 problems.append(f'example {n}: "{checked.claim[:80]}" is in it twice')
             examples.append(checked)

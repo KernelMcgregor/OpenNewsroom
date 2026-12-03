@@ -408,3 +408,8 @@ def test_an_imported_example_is_checked_again(
                                     "examples": [good]}))  # fmt: skip
     [example] = hall.import_dictionary("hall", path, NOW).examples or []
     assert example.tables == ["votes"]  # what the checker found, never what the file said
+    # An example that reads what the owner switched off since is kept, flagged, never used;
+    # it doesn't cost the import
+    hall.switch_column("hall", "votes.result", False, NOW)
+    [flagged] = hall.import_dictionary("hall", path, NOW).examples or []
+    assert flagged.flag and "usable" in flagged.flag
