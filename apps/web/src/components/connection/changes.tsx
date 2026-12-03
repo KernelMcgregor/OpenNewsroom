@@ -34,7 +34,7 @@ export function ChangesSection({
         id={id}
         label="Schema changes"
         tone={open.length ? "review" : undefined}
-        count={open.length ? `${items} to review` : history.length || undefined}
+        count={open.length ? `${items} to review` : undefined}
       />
       {history.length === 0 ? <Quiet>No changes since its structure was first read.</Quiet> : null}
       {open.length > 0 ? (
@@ -65,7 +65,7 @@ export function ChangesSection({
               disabled={busy !== null}
               onClick={() => onReview(Math.max(...open.map((c) => c.id)))}
             >
-              Mark reviewed
+              {busy === "reviewed" ? "Marking…" : "Mark reviewed"}
             </Button>
             <Button variant="ghost" disabled={busy !== null} onClick={onReinterpret}>
               {busy === "reinterpret" ? "Reinterpreting…" : "Reinterpret"}

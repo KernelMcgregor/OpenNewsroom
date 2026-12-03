@@ -133,6 +133,7 @@ function Today() {
                     ),
                   )
                 : null}
+              {/* After the stories, once they're in: a queue that fails to load says so above */}
               {queued.state === "ready"
                 ? others.map((need) => <NeedRow key={`${need.kind}:${need.href}`} need={need} />)
                 : null}

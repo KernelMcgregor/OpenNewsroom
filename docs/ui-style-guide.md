@@ -173,13 +173,13 @@ The serif is for headlines, titles and article text only. Controls, labels, kick
 
 | Section | Holds (spec statuses) | Label colour | Row shows | Actions |
 | --- | --- | --- | --- | --- |
-| Needs you | `queued` stories, blocked ones included | `--status-review-text` | The first as the lead (kicker, serif headline, dek); the rest as rows with a one-line reason | Review opens the story. Approve appears only on a story with no failing or doubtful check; otherwise the row offers Review only |
+| Needs you | `queued` stories, blocked ones included; then what needs the owner that isn't a story (`GET /api/desk/needs`: a database whose structure changed, ADR 0072) | `--status-review-text` | The first story as the lead (kicker, serif headline, dek); the rest as rows with a one-line reason; a non-story need after the stories as a row: orange-dot kicker ("Database · since …"), serif title, a one-line detail | Review opens the story. Approve appears only on a story with no failing or doubtful check; otherwise the row offers Review only. A non-story need offers Review only, to where it's settled |
 | Writing now | `planned` (shown "Researching"), `researched` ("Drafting"), `drafted` and `verified` ("Checking"; `verified` is the brief step before `queued`) | primary text | Kicker, serif title, the stage word on the right | None |
 | Up next | Pitches | primary text | Kicker with where it came from, serif title, one line of angle or sourcing | Write it, Skip; rows can be reordered |
 | Rail: Developing | Open packages | primary text | Package title, then a vertical timeline of its stories with role and status | The whole item opens the package |
 | Rail: Done today | Today's `approved` stories (blue dot, "Approved · not yet published") and `published` stories (green dot, time · channels) | `--status-verified-text` | Status line, serif title | The whole item opens the story |
 
-**Data comes first.** Build a section only from what the desk API serves (ADR 0031). Today that is the queue (`queued`), published stories, approve/reject and the beats list. Until the API serves them, **hide** Writing now, Up next, Developing and "Add a beat", and never show invented progress numbers (searches, posts, claims checked). Adding the data is a schema and API change first (`packages/schema`), in its own PR.
+**Data comes first.** Build a section only from what the desk API serves (ADR 0031). Today that is the queue (`queued`), published stories, approve/reject, the beats list and the needs that aren't stories (`/api/desk/needs`). Until the API serves them, **hide** Writing now, Up next, Developing and "Add a beat", and never show invented progress numbers (searches, posts, claims checked). Adding the data is a schema and API change first (`packages/schema`), in its own PR.
 
 **Trust rules on this screen.**
 - Approving from Today follows the queue's rules: a story with any failing or doubtful check can't be approved here; Review opens it, where the override confirmation (`despite_problems`) lives.

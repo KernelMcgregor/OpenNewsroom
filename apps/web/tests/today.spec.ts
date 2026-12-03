@@ -125,6 +125,9 @@ test("Needs you shows a changed database after the stories, and opens its page",
     "href",
     "/settings/connection?name=hall",
   );
+  // After every story: the last link in the section is the need's
+  const links = needs.getByRole("link");
+  await expect(links.nth((await links.count()) - 2)).toHaveText("Schema changed: hall");
   await row.scrollIntoViewIfNeeded();
   await shoot(page, "today-needs-database");
 });
@@ -135,10 +138,7 @@ test("a failure listing other needs never hides the stories", async ({ page }) =
     route.fulfill({ status: 500, json: { detail: "boom" } }),
   );
   await page.goto("/");
-  await expect(
-    page
-      .getByRole("region", { name: /Needs you/ })
-      .getByRole("link")
-      .first(),
-  ).toBeVisible();
+  const needs = page.getByRole("region", { name: /Needs you/ });
+  await expect(needs.getByRole("link").first()).toBeVisible();
+  await expect(needs.getByText("Schema changed")).toHaveCount(0);
 });
