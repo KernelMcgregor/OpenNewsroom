@@ -47,6 +47,8 @@ function Today() {
   // them, never the stories.
   const needsOwner = useLoad(() => listNeeds(beat), [beat, refresh]);
   const others = needsOwner.state === "ready" ? needsOwner.value : [];
+  // Counted and "nothing needs you" said only once these are in too (a failure hides them)
+  const settled = needsOwner.state !== "loading";
   const recent = useLoad(() => listStories("all", { beat, limit: 500 }), [beat, refresh]);
 
   const now = new Date();
@@ -118,10 +120,17 @@ function Today() {
                 id="needs-you"
                 label="Needs you"
                 tone="review"
-                count={queued.state === "ready" ? queued.value.length + others.length : undefined}
+                count={
+                  queued.state === "ready" && settled
+                    ? queued.value.length + others.length
+                    : undefined
+                }
               />
               {queued.state === "loading" ? <RowsSkeleton lead rows={2} /> : null}
-              {queued.state === "ready" && queued.value.length === 0 && others.length === 0 ? (
+              {queued.state === "ready" &&
+              settled &&
+              queued.value.length === 0 &&
+              others.length === 0 ? (
                 <Quiet>Nothing needs you right now.</Quiet>
               ) : null}
               {queued.state === "ready"

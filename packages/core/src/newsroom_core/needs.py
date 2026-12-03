@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
-from newsroom_core.connections import Connections
+from newsroom_core.connections import ConnectionProblem, Connections
 from newsroom_core.home import Home
 
 NeedKind = Literal["schema_changed"]
@@ -33,7 +33,10 @@ def needs(home: Home, beat: str | None = None) -> list[Need]:
         names = [n for n in names if n in used]
     found = []
     for name in names:
-        open_changes = connections.changes(name, open_only=True)
+        try:
+            open_changes = connections.changes(name, open_only=True)
+        except ConnectionProblem:
+            continue  # removed while listing: nothing of it waits any more
         if not open_changes:
             continue
         count = sum(len(Connections.described(c)) for c in open_changes)
