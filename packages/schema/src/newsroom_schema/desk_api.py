@@ -814,7 +814,7 @@ class ChangesReviewed(BaseModel):
 
 class Need(BaseModel):
     """
-    GET /api/desk/needs: something waiting for the owner that isn't a story, shown in Needs you (ADR 0072): a connection whose structure changed, unreviewed.
+    GET /api/desk/needs: something waiting for the owner that isn't a story, shown in Needs you (ADR 0072): a connection whose structure changed, unreviewed, or a correction or follow-up the nightly re-check suggests for a published story.
     """
 
     model_config = ConfigDict(

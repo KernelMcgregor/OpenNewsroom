@@ -52,6 +52,7 @@ def needs(home: Home, beat: str | None = None) -> list[Need]:
     ledger = StoryLedger(home.engine)
     for waiting in Suggestions(home.engine).open():
         story = ledger.get(waiting.story_id)
+        # A story deleted since has nothing left to correct: its suggestion isn't shown
         if story is None or (beat is not None and story.frontmatter.beat != beat):
             continue
         what = "Correction" if waiting.kind == "correction" else "Follow-up"
