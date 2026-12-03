@@ -73,8 +73,9 @@ class EvidenceStore:
         ev = evidence_id(item.url)
         dialect = postgresql if self._engine.dialect.name == "postgresql" else sqlite
         # Only an empty placeholder is filled, and never by a search result (a lead, ADR 0015):
-        # the placeholder's kind and trust came from a story file, and a snippet must not borrow
-        # them. A stored row's kind and trust never change (the ledger checks them).
+        # the placeholder's kind came from a story file, and a snippet must not borrow it. A
+        # stored row's url and kind never change (the ledger checks them); its trust is each
+        # beat's own (ADR 0073).
         replaceable: ColumnElement[bool] = evidence.c.raw_text.is_(None)
         if item.kind == "search_result":
             replaceable = false()
@@ -95,14 +96,40 @@ class EvidenceStore:
             if stored_url != item.url:  # raised inside the transaction, so nothing is written
                 raise ValueError(f"{ev} is already stored for {stored_url}, not {item.url}")
             if self._beat is not None:
-                rated = {"beat": self._beat, "evidence_id": ev, "trust": item.trust}
-                conn.execute(
-                    dialect.insert(beat_evidence)
-                    .values(**rated)
-                    .on_conflict_do_update(index_elements=["beat", "evidence_id"],
-                                           set_={"trust": item.trust})
-                )  # fmt: skip
+                rated = dialect.insert(beat_evidence).values(
+                    beat=self._beat, evidence_id=ev, trust=item.trust
+                )
+                kind = conn.execute(select(evidence.c.kind).where(evidence.c.id == ev)).scalar()
+                if kind == item.kind:  # the item as stored: the beat's newest rating of it
+                    rated = rated.on_conflict_do_update(
+                        index_elements=["beat", "evidence_id"], set_={"trust": item.trust}
+                    )
+                else:  # a search hit for a stored article never lowers the beat's rating
+                    rated = rated.on_conflict_do_nothing()
+                conn.execute(rated)
         return ev
+
+    def rated(self, evidence_id: str) -> bool:
+        """Whether this beat has rated the item itself."""
+        if self._beat is None:
+            return False
+        query = select(beat_evidence.c.trust).where(
+            beat_evidence.c.beat == self._beat, beat_evidence.c.evidence_id == evidence_id
+        )
+        with self._engine.connect() as conn:
+            return conn.execute(query).first() is not None
+
+    def rate(self, evidence_id: str, trust: Trust) -> None:
+        """Keep a rating as this beat's, unless it has one: never over the beat's own."""
+        if self._beat is None:
+            return
+        dialect = postgresql if self._engine.dialect.name == "postgresql" else sqlite
+        with self._engine.begin() as conn:
+            conn.execute(
+                dialect.insert(beat_evidence)
+                .values(beat=self._beat, evidence_id=evidence_id, trust=trust)
+                .on_conflict_do_nothing()
+            )
 
     def get(self, evidence_id: str) -> StoredEvidence | None:
         """With a beat, the item's trust is the beat's rating; one it never rated reads as

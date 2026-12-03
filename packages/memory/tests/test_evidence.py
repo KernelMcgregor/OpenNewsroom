@@ -169,3 +169,19 @@ def test_a_story_on_another_beat_may_cite_a_url_another_beat_rated_differently(
     StoryLedger(engine).save(story, body)  # never refused for the other beat's rating
     on_story_beat = EvidenceStore(engine, beat=story.beat).get(evidence_id(POST.url))
     assert on_story_beat is not None and on_story_beat.item.trust == "low"
+
+
+def test_a_search_hit_never_lowers_a_beats_rating_of_an_article(engine: Engine) -> None:
+    from dataclasses import replace
+
+    migrate(engine)
+    hall = EvidenceStore(engine, beat="city-hall")
+    article = replace(POST, url="https://herald.example/x", kind="article")
+    ev = hall.add(article, fetched_at=NOW)
+    hall.add(replace(article, kind="search_result", trust="low"), fetched_at=NOW)
+    assert hall.get(ev).item.trust == "high"  # type: ignore[union-attr]
+    assert hall.rated(ev) and not EvidenceStore(engine, beat="other").rated(ev)
+    EvidenceStore(engine, beat="other").rate(ev, "medium")
+    hall.rate(ev, "low")  # never over the beat's own
+    assert hall.get(ev).item.trust == "high"  # type: ignore[union-attr]
+    assert EvidenceStore(engine, beat="other").get(ev).item.trust == "medium"  # type: ignore[union-attr]

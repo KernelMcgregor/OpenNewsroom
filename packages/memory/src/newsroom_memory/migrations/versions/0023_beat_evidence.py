@@ -5,6 +5,7 @@ Revises: 0022
 Create Date: 2026-12-03 23:30:00.000000
 """
 
+import json
 from collections.abc import Sequence
 
 import sqlalchemy as sa
@@ -40,6 +41,29 @@ def upgrade() -> None:
         "JOIN evidence e ON e.id = i.evidence_id WHERE NOT EXISTS ("
         "SELECT 1 FROM beat_evidence b WHERE b.beat = i.beat AND b.evidence_id = i.evidence_id)"
     )
+
+    # A pitched assignment's evidence (stored for its beat, never in an inbox) keeps the rating
+    # it was pitched with too, so picking an angle after the upgrade reads what it found.
+    bind = op.get_bind()
+    pitched = bind.execute(
+        sa.text("SELECT beat, pitch FROM assignments WHERE status = 'pitched'")
+    ).all()
+    for beat, pitch in pitched:
+        data = pitch if isinstance(pitch, dict) else json.loads(pitch or "{}")
+        ids = set(data.get("evidence_ids") or [])
+        for angle in data.get("angles") or []:
+            ids |= set(angle.get("evidence_ids") or [])
+        for evidence_id in sorted(i for i in ids if isinstance(i, str)):
+            bind.execute(
+                sa.text(
+                    "INSERT INTO beat_evidence (beat, evidence_id, trust) "
+                    "SELECT CAST(:beat AS VARCHAR), e.id, e.trust FROM evidence e "
+                    "WHERE e.id = CAST(:id AS VARCHAR) AND NOT EXISTS (SELECT 1 FROM "
+                    "beat_evidence b WHERE b.beat = CAST(:beat AS VARCHAR) "
+                    "AND b.evidence_id = CAST(:id AS VARCHAR))"
+                ),
+                {"beat": beat, "id": evidence_id},
+            )
 
 
 def downgrade() -> None:

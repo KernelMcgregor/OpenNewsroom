@@ -424,7 +424,8 @@ def create_app(
             stored = beat_store.get(source.id)
             item = stored.item if stored else None
             sources.append(Source(
-                id=source.id, url=source.url, kind=source.kind, trust=source.trust,
+                id=source.id, url=source.url, kind=source.kind,
+                trust=stored.item.trust if stored else source.trust,  # the beat's rating now
                 outlet=item.source if item else None, title=item.title if item else None,
                 published_at=_stamp(item.published_at) if item else None,
                 text=item.text if item else None,

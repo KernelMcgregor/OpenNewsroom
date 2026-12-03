@@ -99,15 +99,15 @@ class Corroborator:
         if not wanted:
             return Corroboration((), ())
         cutoff = now - timedelta(days=DAYS)
+        hosts = self._hosts(wanted)
         stored = self._store.recent_articles(cutoff - timedelta(days=DAYS))
-        recent = [self._rated(e, now) for e in stored  # rated as this beat rates the outlet
+        recent = [self._rated(e, hosts) for e in stored  # as this beat rates the outlet
                   if (e.item.published_at or e.fetched_at or now) >= cutoff
                   and _site(e.item.url) in wanted]  # fmt: skip
         # First what the beat's feeds already brought in: free, and already read in full.
-        found = [e.id for e in self._usable(recent, subjects, owned, wanted, exclude)]
+        found = [self._kept(e) for e in self._usable(recent, subjects, owned, wanted, exclude)]
         if found or not search or self._search is None or self._articles is None:
             return Corroboration(tuple(found), ())
-        hosts = self._hosts(wanted)
         notes: list[str] = []
         searched: list[str] = []
         more = searches() if searches is not None else ()
@@ -144,12 +144,12 @@ class Corroborator:
             if outlet is None or outlet in owned or len(found) >= MAX_ADDED:
                 continue  # not a host one of the outlets publishes on (shared hosting, strangers)
             if (ev := self._store.by_url(hit.url)) is not None:
-                # Stored already, kind and trust fixed (ADR 0015): an outlet's article can
-                # corroborate; a search lead stays a lead.
+                # Stored already, its kind fixed (ADR 0015) and read as this beat rates it (ADR
+                # 0073): an outlet's article can corroborate; a search lead stays a lead.
                 stored = self._store.get(ev)
-                stored = self._rated(stored, now) if stored else None
+                stored = self._rated(stored, hosts) if stored else None
                 if stored and self._usable([stored], subjects, owned, wanted, exclude):
-                    found.append(ev)
+                    found.append(self._kept(stored))
                 continue
             try:
                 text = self._articles.read(hit.url, self._outlets[outlet].feed_url)
@@ -164,15 +164,24 @@ class Corroborator:
             found.append(self._store.add(item, fetched_at=now))
             owned.add(outlet)
 
-    def _rated(self, stored: StoredEvidence, now: datetime) -> StoredEvidence:
-        """An article from an outlet this beat watches, rated as this beat rates the outlet
-        (ADR 0073), before it can corroborate: never as another beat stored it. Anything else
-        is read as the beat rated it (low, a lead, if it never did)."""
-        outlet = self._outlets.get(_site(stored.item.url))
-        if outlet is None or stored.item.kind != "article":
+    def _rated(self, stored: StoredEvidence, hosts: dict[str, str]) -> StoredEvidence:
+        """As this beat reads it (ADR 0073): its own rating stands, whatever it is. An article
+        it never rated (read as low, a lead) on the exact feed host of an outlet it watches is
+        rated as that outlet, in memory only: never by a sibling host on shared hosting, never
+        a page with no text yet. It's kept as the beat's rating only if it corroborates."""
+        item = stored.item
+        if item.trust != "low" or item.kind != "article" or not item.text.strip():
             return stored
-        self._store.add(replace(stored.item, trust=outlet.trust), stored.fetched_at or now)
-        return self._store.get(stored.id) or stored
+        outlet = hosts.get(_host(item.url))
+        if outlet is None or self._store.rated(stored.id):
+            return stored
+        return replace(stored, item=replace(item, trust=self._outlets[outlet].trust))
+
+    def _kept(self, used: StoredEvidence) -> str:
+        """A stored article that corroborates: its rating, as this beat read it, kept as the
+        beat's own if it had none (ADR 0073), so the story is checked with it."""
+        self._store.rate(used.id, used.item.trust)
+        return used.id
 
     def _usable(
         self,

@@ -11,7 +11,7 @@ from newsroom_agents.corroborate import Corroborator
 from newsroom_agents.web_search import SearchBudgetExceeded, SearchResult
 from newsroom_memory.db import create_engine, migrate
 from newsroom_memory.entities import EntityIndex
-from newsroom_memory.evidence import EvidenceItem, EvidenceStore, StoredEvidence
+from newsroom_memory.evidence import EvidenceItem, EvidenceStore, StoredEvidence, evidence_id
 from newsroom_schema.entities import Entity
 from newsroom_schema.sources import Sources
 
@@ -326,3 +326,48 @@ def test_a_stored_article_corroborates_as_this_beat_rates_its_outlet(tmp_path: P
     assert found.evidence_ids == (ev,)
     assert transit.get(ev).item.trust == "medium"  # type: ignore[union-attr]
     assert EvidenceStore(engine, beat="city-hall").get(ev).item.trust == "high"  # type: ignore[union-attr]
+
+
+def test_a_beats_own_rating_of_a_stored_article_stands(tmp_path: Path) -> None:
+    """ADR 0073, review findings: a low tenant the beat stored itself on a shared host is never
+    promoted; an article the beat rated high is never lowered by a sibling feed; a page with no
+    text yet is never touched."""
+    engine = create_engine(f"sqlite:///{tmp_path / 'c.db'}")
+    migrate(engine)
+    store = EvidenceStore(engine, beat="transit")
+    sources = Sources.model_validate({"rss": [
+        {"url": "https://expert.substack.example/feed", "trust": "medium"},
+        {"url": "https://gossip.substack.example/feed", "trust": "low"}]})  # fmt: skip
+    gossip = store.add(EvidenceItem("https://gossip.substack.example/p/ruiz", "article", "low",
+                                    STORY, "Gossip", None, NOW), NOW)  # fmt: skip
+    c = Corroborator(FakeSearch([]), FakeArticles(), sources, INDEX, store)
+    found = c.find("Ana Ruiz is resigning", ("person/ana-ruiz",), _have(store), NOW)
+    assert gossip not in found.evidence_ids and store.get(gossip).item.trust == "low"  # type: ignore[union-attr]
+    # Rated high by the beat itself: a sibling feed's medium never lowers it
+    two = Sources.model_validate({"rss": [
+        {"url": "https://www.bbc.example/sport/rss", "trust": "medium"},
+        {"url": "https://feeds.bbc.example/news/rss", "trust": "high"}]})  # fmt: skip
+    news = store.add(EvidenceItem("https://www.bbc.example/news/ruiz", "article", "high", STORY,
+                                  "BBC", None, NOW), NOW)  # fmt: skip
+    Corroborator(FakeSearch([]), FakeArticles(), two, INDEX, store).find(
+        "Ana Ruiz is resigning", ("person/ana-ruiz",), _have(store), NOW)  # fmt: skip
+    assert store.get(news).item.trust == "high"  # type: ignore[union-attr]
+
+
+def test_a_placeholder_is_never_filled_by_corroboration(tmp_path: Path) -> None:
+    from sqlalchemy import select
+
+    from newsroom_memory.tables import evidence
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'c.db'}")
+    migrate(engine)
+    url = "https://feeds.herald.example/ruiz"
+    with engine.begin() as conn:  # a row a story made before anything was fetched
+        conn.execute(evidence.insert().values(id=evidence_id(url), url=url, kind="article",
+                                              trust="high"))  # fmt: skip
+    store = EvidenceStore(engine, beat="transit")
+    c = Corroborator(FakeSearch([url]), FakeArticles(), SOURCES, INDEX, store)
+    c.find("Parks Director Ana Ruiz is resigning", ("person/ana-ruiz",), _have(store), NOW)
+    with engine.connect() as conn:
+        assert conn.execute(select(evidence.c.raw_text).where(
+            evidence.c.id == evidence_id(url))).scalar() is None  # fmt: skip
