@@ -27,10 +27,11 @@ from sqlalchemy import Engine
 
 from newsroom_agents.claim_judge import ClaimJudge, Passage
 from newsroom_agents.corroborate import Corroborates
-from newsroom_agents.db_check import DbCheck
+from newsroom_agents.db_check import DbCheck, Found, answer_shown
 from newsroom_agents.desk import Coverage, Desk, DeskDecision, check_decision
 from newsroom_agents.extractor import ClaimExtractor
 from newsroom_agents.fingerprint import score
+from newsroom_agents.gaps import fill, needs_of
 from newsroom_agents.humanize import Humanizer, draft_copy, voice_copy
 from newsroom_agents.judge import WritingJudge
 from newsroom_agents.models import Model, ModelError, ModelUnavailable
@@ -43,7 +44,15 @@ from newsroom_agents.scout import TRUST_ORDER, Candidate
 from newsroom_agents.style import label_for, style_section, voice_fields
 from newsroom_agents.tells import detect
 from newsroom_agents.verifier import Answer, Verification, Verifier, count_owners
-from newsroom_agents.writer import TARGET_WORDS, AnswerRead, Brief, Draft, DraftClaim, Writer
+from newsroom_agents.writer import (
+    TARGET_WORDS,
+    AnswerRead,
+    Brief,
+    Draft,
+    DraftClaim,
+    Writer,
+    material_ids,
+)
 from newsroom_connectors import FactSource, open_fact_source
 from newsroom_core.beatpack import BeatPack
 from newsroom_core.ids import new_story_id
@@ -103,6 +112,7 @@ class Pipeline:
         perspectivist: Perspectivist | None = None,
         answers: Callable[[list[QueryAnswer], datetime], dict[str, Answer]] | None = None,
         database: Callable[[str, datetime], DbCheck | None] | None = None,
+        find: Callable[[str, datetime], Found | None] | None = None,
     ) -> None:
         self.pack, self.facts, self.store, self.ledger = pack, facts, store, ledger
         self.events, self.desk, self.writer, self.verifier = events, desk, writer, verifier
@@ -124,6 +134,9 @@ class Pipeline:
         self.answers = answers
         # Checks a claim against the beat's databases (ADR 0071); None without one attached
         self.database = database
+        # Asks the beat's databases what an outline point still needs (docs/memory.md Part 2,
+        # the RaPID middle step; ADR 0071); None without one attached
+        self.find = find
 
     @classmethod
     def open(
@@ -264,9 +277,12 @@ class Pipeline:
             brief = replace(brief, questions=tuple(f"{q} (open)" for q in brief.questions))
         outline = self._outline(story_id, now, brief)
         if outline is not None:
+            brief, outline = self._fill_gaps(story_id, now, brief, outline)
             brief = replace(brief, outline=outline.render())
         if not self._auto_write():
             plan = _plan(candidate, decision, thread, thin, corroborated, corroboration_tried)
+            if brief.answers:  # what research found in the database: the questions, never rows
+                plan["answers"] = [a.model_dump(mode="json") for a in brief.answers]
             return self._wait_to_write(story_id, now, candidate, decision, material, thread,
                                        thin, notes, outline, plan)  # fmt: skip
         return self._draft_and_check(story_id, now, now, candidate, decision, brief, material,
@@ -313,9 +329,10 @@ class Pipeline:
         coverage = self._with_followed(coverage, decision.follows)
         thin, thread = bool(plan.get("thin")), plan.get("thread")
         brief = self._brief(candidate, decision, evidence, coverage, thin)
+        brief = self._found_again(brief, plan.get("answers", ()), now)
         chosen = Outline.from_json(outline) if outline is not None else stored_outline
         if chosen is not None:
-            citable = {e.id for e in evidence} | {r.via for r in brief.records}
+            citable = set(material_ids(brief))
             stray = sorted({v for p in chosen.points for v in p.via} - citable)
             if stray:
                 raise ValueError(f"the outline cites what the story can't: {', '.join(stray)}")
@@ -553,7 +570,7 @@ class Pipeline:
 
         story = self._story(story_id, created, candidate, decision.story_type, draft,
                             verification, by_id, decision.follows, thread,
-                            _as_checked(brief.answers, read, now))  # fmt: skip
+                            _as_checked(_cited(brief.answers, draft), read, now))  # fmt: skip
         validate_story(story)
         saved = False
         try:
@@ -735,6 +752,58 @@ class Pipeline:
                            points=len(outline.points))  # fmt: skip
         return outline
 
+    def _found_again(self, brief: Brief, stored: Any, now: datetime) -> Brief:
+        """What research found in the database for a waiting story, read again now: the rows
+        the writer gets are today's. One that can't be read again is left out, so an outline
+        citing it is refused (a person edits it)."""
+        try:
+            found = [QueryAnswer.model_validate(a) for a in stored or ()]
+        except ValueError as exc:
+            raise ValueError("its stored research answers are unreadable") from exc
+        if not found:
+            return brief
+        if self.answers is None:  # say why, rather than refuse the outline's citations blind
+            raise ValueError("its research found database answers, and this newsroom can't "
+                             "read its databases now")  # fmt: skip
+        now_read = self.answers(found, now)
+        # One gone, or empty now, answers nothing, as when research first asked it
+        held = {ref for ref, again in now_read.items() if again.rows and not again.gone}
+        kept = [a for a in found if a.id in held]
+        return replace(
+            brief,
+            answers=tuple(a.model_copy(update={"rows_hash": now_read[a.id].rows_hash, "ran": now})
+                          for a in kept),
+            read=tuple(AnswerRead(a.id, answer_shown(now_read[a.id])) for a in kept),
+        )  # fmt: skip
+
+    def _fill_gaps(
+        self, story_id: str, now: datetime, brief: Brief, outline: Outline
+    ) -> tuple[Brief, Outline]:
+        """The research step between the outline and the writing (docs/memory.md Part 2; ADR
+        0071): what the outline's points still need is asked of the beat's databases; what
+        answers becomes material, and the outline is redone with it, once. A need nothing
+        answers is an open question, which the outline leaves out. Without a database, or with
+        nothing needed, the outline stands as it is."""
+        find = self.find
+        if find is None or not needs_of(outline):
+            return brief, outline
+        gaps = fill(outline, lambda need: find(need, now))
+        self.events.record(story_id, "research_gaps", now, asked=list(gaps.asked),
+                           found=[{"need": f.question, "answer": f.answer.id, "sql": f.sql,
+                                   "tries": list(f.tries)} for f in gaps.found],
+                           open=list(gaps.open), unasked=list(gaps.unasked))  # fmt: skip
+        if not gaps.found:
+            return brief, outline
+        answers = {a.id: a for a in brief.answers} | {f.answer.id: f.answer for f in gaps.found}
+        read = {r.id: r for r in brief.read} | {
+            f.answer.id: AnswerRead(f.answer.id, f.shown) for f in gaps.found
+        }
+        opened = tuple(f"{need} (open)" for need in gaps.open)
+        richer = replace(brief, answers=tuple(answers.values()), read=tuple(read.values()),
+                         questions=brief.questions + opened)  # fmt: skip
+        redone = self._outline(story_id, now, richer)
+        return richer, redone if redone is not None else outline
+
     def _notes(self, story_id: str, now: datetime, brief: Brief) -> ResearchNotes | None:
         """The story's research notes (ADR 0041). They're for a person to read, never worth a
         story: an unusable answer is logged and the story goes on without them. An outage or
@@ -908,10 +977,11 @@ class Pipeline:
                 if result.answer.id not in claim.via:
                     claim = DraftClaim(claim.text, (*claim.via, result.answer.id))
             claims.append(claim)
-        cited = {r for c in claims for r in c.via}  # only answers a claim still cites
-        kept = tuple(a for a in answers.values() if a.id in cited)
-        shown = tuple(r for r in read.values() if r.id in cited)  # the reviser reads their rows
-        return replace(draft, claims=tuple(claims)), replace(brief, answers=kept, read=shown)
+        # Every answer stays material while the story is written, research's included, so a
+        # revision may still cite one; the story keeps only those a claim cites (`_cited`)
+        return replace(draft, claims=tuple(claims)), replace(
+            brief, answers=tuple(answers.values()), read=tuple(read.values())
+        )
 
     def _answers(self, brief: Brief, now: datetime) -> dict[str, Answer]:
         """The brief's database answers read again now; with no way to read them, every one is
@@ -1053,6 +1123,12 @@ def _candidate_key(candidate: Candidate) -> str:
     """Events for a candidate the desk skipped, which never got a story id."""
     digest = hashlib.sha256("+".join(candidate.evidence_ids).encode()).hexdigest()[:16]
     return f"cand_{digest}"
+
+
+def _cited(answers: tuple[QueryAnswer, ...], draft: Draft) -> tuple[QueryAnswer, ...]:
+    """The answers a claim cites: the only ones the story keeps."""
+    cited = {ref for claim in draft.claims for ref in claim.via}
+    return tuple(a for a in answers if a.id in cited)
 
 
 def _as_checked(

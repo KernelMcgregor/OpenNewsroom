@@ -1100,11 +1100,11 @@ def main(argv: list[str]) -> int:
     agents = (["desk"], ["writer"], ["writer", "--no-judge"], ["judge"], ["claims"], ["extract"],
               ["consistency"], ["pitch"], ["probe"], ["notes"], ["outline"],
               ["humanize"], ["voices"], ["judge-voice"], ["voice-draft"],
-              ["perspectives"], ["dictionary"], ["db-claims"])  # fmt: skip
+              ["perspectives"], ["dictionary"], ["db-claims"], ["research-gaps"])  # fmt: skip
     if argv not in agents:
         usage = ("desk|writer [--no-judge]|judge|claims|extract|consistency|pitch|probe|notes"
                  "|outline|humanize|voices|judge-voice|voice-draft|perspectives"
-                 "|dictionary|db-claims")  # fmt: skip
+                 "|dictionary|db-claims|research-gaps")  # fmt: skip
         print(f"usage: python -m newsroom_agents.evals {usage}", file=sys.stderr)
         return 2
     models = open_models()
@@ -1145,6 +1145,19 @@ def main(argv: list[str]) -> int:
         folder = EVALS_ROOT / "db-claims"
         model, report = models.strong, run_db_claims(load_cases(folder), models.strong, folder)
         for line in db_summary(report):
+            print(line)
+    elif argv == ["research-gaps"]:
+        from newsroom_core.research_gaps_eval import run_research_gaps
+        from newsroom_core.research_gaps_eval import summary as gaps_summary
+
+        gap_cases = load_writer_cases(EVALS_ROOT / "research-gaps")
+        model, report = (
+            models.strong,
+            run_research_gaps(
+                gap_cases, models.strong, EVALS_ROOT / "research-gaps", EVALS_ROOT / "db-claims"
+            ),
+        )
+        for line in gaps_summary(report):
             print(line)
     elif argv == ["dictionary"]:
         meanings = load_dictionary_cases(EVALS_ROOT / "dictionary")
@@ -1201,6 +1214,11 @@ def main(argv: list[str]) -> int:
             for c in table.get("columns", []):
                 flag = f"  ? {c['flag']}" if c.get("flag") else ""
                 print(f"        {c['name']}: {c.get('meaning')}{flag}")
+        if report.agent == "research-gaps" and r.output:
+            for f in r.output.get("found", []):
+                print(f"      {f['need'][:60]} -> {(f.get('sql') or '')[:80]}")
+            for need in r.output.get("open", []):
+                print(f"      open: {need[:80]}")
         if report.agent == "db-claims" and r.output:
             print(f"      {r.output['label']}: {(r.output.get('sql') or '')[:100]}")
         if report.agent == "pitch" and r.output:

@@ -336,3 +336,18 @@ def test_a_status_claim_is_checked_and_an_unrelated_one_isnt(home: Home, hall: C
     assert got is not None and got.label == "supported"
     assert BeatDatabase(home, "city-hall", _scripted(None)).check(
         "the mood is good", NOW) is None  # fmt: skip
+
+
+def test_a_question_is_routed_like_a_claim_and_answered_from_the_beats_database(
+    home: Home, hall: Connections
+) -> None:
+    from newsroom_core.queries import BeatDatabase
+
+    hall.take_samples("hall", NOW)
+    database = BeatDatabase(home, "city-hall", _scripted(
+        "SELECT v.title, v.result FROM votes v WHERE v.title = 'Transit budget'"))  # fmt: skip
+    got = database.find("How did the transit budget vote end?", NOW)
+    assert got is not None and got.answer is not None and "votes.result: passed" in got.shown
+    assert QueryLog(home.engine).runs(got.answer.id)  # what ran is logged
+    assert BeatDatabase(home, "city-hall", _scripted(None)).find(
+        "What did the quarterback throw for?", NOW) is None  # fmt: skip

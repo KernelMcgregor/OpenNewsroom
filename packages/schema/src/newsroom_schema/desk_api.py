@@ -109,6 +109,10 @@ class OutlinePoint(BaseModel):
     )
     text: str
     via: list[str]
+    needs: list[str] | None = None
+    """
+    What the point still lacks that the beat's own data could state, as questions (ADR 0071); asked of the database, never written
+    """
 
 
 class HandDraft(BaseModel):

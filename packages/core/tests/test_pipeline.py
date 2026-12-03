@@ -1,6 +1,7 @@
 """The per-story pipeline on the real city-hall pack: scout -> desk -> writer -> verifier (with
 up to two revisions) -> story file + ledger, every step logged. Model answers are scripted."""
 
+import json
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -1558,3 +1559,121 @@ def test_without_notes_every_question_reaches_the_outline_as_open(setup) -> None
     [planned] = [d for d in task.data if d.id == "questions"]
     assert "1. What exactly happened, when, and who confirms it? (open)" in planned.text
     assert "2. Will fares rise? (open)" in planned.text
+
+
+# The research step between the outline and the writing (docs/memory.md Part 2; ADR 0071)
+Q = "q_5e1a0c3b9d2f4e61"
+POINTS: list[dict[str, Any]] = OUTLINE["points"]  # type: ignore[assignment]
+NEED = "How did each member vote on the transit budget?"
+NEEDY = {**OUTLINE, "points": [{**POINTS[0], "needs": [NEED]}, POINTS[1]]}
+REDONE = {**OUTLINE, "points": [*POINTS, {"text": "How each member voted.", "via": [Q]}]}
+SHOWN = "[database answer]\nmembers.name: Lena Brooks; member_votes.choice: yes"
+
+
+def _found(need: str) -> Any:
+    from newsroom_agents.db_check import Found
+    from newsroom_schema.story import QueryAnswer
+
+    answer = QueryAnswer(id=Q, connection="hall", sql="SELECT 1", params=[], rows_hash="h1",
+                         structure="f", ran=NOW, reads=[])  # fmt: skip
+    return Found(need, "SELECT 1", answer, SHOWN)
+
+
+def _gapped(setup, answers: dict[str, Any], find: Any, auto: bool = True):  # type: ignore[no-untyped-def]
+    from newsroom_schema.beat import Writing
+
+    base, engine, _ = setup
+    pack = base if auto else replace(base, beat=base.beat.model_copy(
+        update={"writing": Writing(auto_write=False)}))  # fmt: skip
+    assert pack.sources.x_fixture
+    x = FixtureXSource(pack.root / pack.sources.x_fixture)
+    [candidate] = (Scout(pack.sources, pack.index, EvidenceStore(engine), x=x)
+                   .sweep(datetime(2026, 11, 24, tzinfo=UTC), NOW).candidates)  # fmt: skip
+    model = ScriptedModel(answers)
+    pipeline = Pipeline.open(pack, engine, model, model, notes=model, outline=model)
+    pipeline.find = find
+    return pipeline, pipeline.process(candidate, NOW), model
+
+
+def test_what_the_outline_needs_is_asked_of_the_database_and_the_outline_redone(setup) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_memory.research import ResearchStore
+
+    asked: list[str] = []
+
+    def find(need: str, now: datetime) -> Any:
+        asked.append(need)
+        return _found(need)
+
+    answers = {"desk.decide": [PITCH], "research.notes": [NOTES], "outline": [NEEDY, REDONE],
+               "writer.write": [STORY]}  # fmt: skip
+    _, result, model = _gapped(setup, answers, find)
+    assert asked == ["How did each member vote on the transit budget?"]
+    first, again = [t for t in model.tasks if t.name == "outline"]
+    assert all(b.id != Q for b in first.data)
+    assert next(b.text for b in again.data if b.id == Q) == SHOWN  # the answer, as data
+    via = again.schema["properties"]["points"]["items"]["properties"]["via"]["items"]["enum"]
+    assert Q in via
+    write = next(t for t in model.tasks if t.name == "writer.write")
+    assert next(b.text for b in write.data if b.id == Q) == SHOWN  # written from it
+    assert "How each member voted." in next(b.text for b in write.data if b.id == "outline")
+    research = ResearchStore(setup[1]).get(result.story_id)
+    assert research is not None and research.outline == REDONE
+    gaps = next(e for e in EventLog(setup[1]).history(result.story_id)
+                if e.status == "research_gaps")  # fmt: skip
+    assert gaps.note["found"][0]["answer"] == Q and gaps.note["open"] == []
+
+
+def test_a_need_nothing_answers_leaves_the_outline_as_it_was(setup) -> None:  # type: ignore[no-untyped-def]
+    answers = {"desk.decide": [PITCH], "research.notes": [NOTES], "outline": [NEEDY],
+               "writer.write": [STORY]}  # fmt: skip
+    _, result, model = _gapped(setup, answers, lambda need, now: None)
+    assert len([t for t in model.tasks if t.name == "outline"]) == 1  # not redone
+    write = next(t for t in model.tasks if t.name == "writer.write")
+    assert all(not b.id.startswith("q_") for b in write.data)
+    gaps = next(e for e in EventLog(setup[1]).history(result.story_id)
+                if e.status == "research_gaps")  # fmt: skip
+    assert gaps.note["open"] == ["How did each member vote on the transit budget?"]
+
+
+def test_a_waiting_story_keeps_what_research_found_and_reads_it_again_to_write(setup) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_agents.verifier import Answer
+    from newsroom_memory.research import ResearchStore
+
+    answers = {"desk.decide": [PITCH], "research.notes": [NOTES], "outline": [NEEDY, REDONE],
+               "writer.write": [STORY]}  # fmt: skip
+    pipeline, waiting, model = _gapped(setup, answers, lambda need, now: _found(need), auto=False)
+    research = ResearchStore(setup[1]).get(waiting.story_id)
+    assert research is not None and research.plan is not None
+    [kept] = research.plan["answers"]
+    assert kept["id"] == Q and "Lena Brooks" not in json.dumps(research.plan)  # never its rows
+
+    def again(given: list[Any], now: datetime) -> dict[str, Answer]:
+        return {a.id: Answer(a.id, ("members.name", "member_votes.choice"),
+                             (("Lena Brooks", "no"),), rows_hash="h2") for a in given}  # fmt: skip
+
+    pipeline.answers = again
+    pipeline.write_ready(waiting.story_id, NOW.replace(hour=20))
+    write = next(t for t in model.tasks if t.name == "writer.write")
+    block = next(b.text for b in write.data if b.id == Q)
+    assert "member_votes.choice: no" in block  # today's rows, not research's
+
+
+def test_an_answer_research_found_that_cant_be_read_again_is_left_out(setup) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_agents.verifier import Answer
+
+    answers = {"desk.decide": [PITCH], "research.notes": [NOTES], "outline": [NEEDY, REDONE],
+               "writer.write": [STORY]}  # fmt: skip
+    pipeline, waiting, _ = _gapped(setup, answers, lambda need, now: _found(need), auto=False)
+    pipeline.answers = lambda given, now: {a.id: Answer(a.id, (), (), gone="dropped")
+                                           for a in given}  # fmt: skip
+    with pytest.raises(ValueError, match=Q):  # the stored outline cites it: a person edits it
+        pipeline.write_ready(waiting.story_id, NOW.replace(hour=20))
+    # With no way to read databases now, it says so rather than refuse the outline blind
+    pipeline.answers = None
+    with pytest.raises(ValueError, match="can't read its databases"):
+        pipeline.write_ready(waiting.story_id, NOW.replace(hour=20))
+    # Empty now answers nothing either, as when research first asked it
+    pipeline.answers = lambda given, now: {a.id: Answer(a.id, ("t",), (), rows_hash="h0")
+                                           for a in given}  # fmt: skip
+    with pytest.raises(ValueError, match=Q):
+        pipeline.write_ready(waiting.story_id, NOW.replace(hour=20))

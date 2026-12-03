@@ -16,7 +16,7 @@ Voice presets live in `voices/<slug>/style.md` (ADR 0051): one file each, versio
 | `desk/` | Desk editor: pitch, follow_up or skip a candidate | small |
 | `pitch/` | Assignment pitch: findings, angles and sourcing strength for a topic a person assigned | strong |
 | `research-notes/` | Researcher: per source, the facts it states and exact quotes, and a summary, kept with the story (ADR 0041) | small |
-| `outline/` | Outline: the lede and points in order, each citing its sources, kept with the story and written from (ADR 0042) | strong |
+| `outline/` | Outline: the lede and points in order, each citing its sources and naming what it still needs from the beat's data, kept with the story and written from (ADRs 0042, 0071) | strong |
 | `humanize/` | Humanize: take the AI tells out of a flagged draft in the beat's voice, quotes and claims unchanged (ADR 0049) | strong |
 | `judge-voice/` | Voice judge: how closely a story reads in a given voice, 1-5, and nothing else (ADR 0051) | strong |
 | `research-perspectives/` | The perspective step, ported from STORM: who would care about a story and the one question each would ask, with a search, at research depth Deep (ADR 0060) | strong |
@@ -35,5 +35,5 @@ Voice presets live in `voices/<slug>/style.md` (ADR 0051): one file each, versio
 | `probe-react/` | Beat probe: the slot changes an owner's reaction to an example suggests, and any contradiction | strong |
 | `connection-check/` | The Settings page's Test connection: answer `{"ok": true}` (ADR 0037; fixed answer, no eval) | small |
 | `describe-schema/` | Data dictionary: what each usable table and column means, with its kind, unit and what an empty value means, flagging what it can't tell; never a value from the data (ADR 0070) | strong |
-| `write-sql/` | Database check: one read-only SELECT that returns what a claim is about, from a few usable tables shown as data; abstains when they can't show it (ADR 0071) | strong |
+| `write-sql/` | Database check and research: one read-only SELECT that returns what a claim or an outline's question is about, from a few usable tables shown as data; abstains when they can't show it (ADR 0071) | strong |
 | `judge-writing/` | Writing judge: readability and line scores, quoted problem sentences; never rewrites | strong |

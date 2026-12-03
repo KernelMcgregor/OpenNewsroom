@@ -73,7 +73,7 @@ Read this section before writing any code for this spec. For each source it says
 - **Take:** (1) each outline section carries the *attributes* it needs filled (for us: entity, field, time range, kind of fact); (2) search is driven by those unfilled attributes, not by the topic as a whole; (3) the outline is revised after search, and the article is written section by section from the plan.
 - **Adapt:** RaPID searches the web for a Wikipedia-style article. Our attributes are routed first to the database (SQL) and memory (recall), and only unanswered ones to web or X search (Part 2, Research from your data). One round, not iterative, to bound cost; a second round only at research depth Deep.
 - **Ignore:** its outline corpus of example Wikipedia outlines (our story-type templates already do that job, ADR 0024), its topology generation step, and its polish step (our editor pass and humanize cover it).
-- **Lands in:** `newsroom_agents.outline` (outline gains `needs[]` per point), a new `newsroom_agents.gaps` module that turns needs into routed queries, `prompts/outline/` and a new `prompts/research-gaps/`, with `evals/research-gaps/`.
+- **Lands in:** `newsroom_agents.outline` (outline gains `needs[]` per point), a new `newsroom_agents.gaps` module that turns needs into routed queries, `prompts/outline/`, with `evals/research-gaps/`. (Milestone 1 asks the database only, and writes each need's SQL with `prompts/write-sql/` rather than a separate `research-gaps` prompt; ADR 0071.)
 
 ### Vanna (how to write SQL from a schema)
 

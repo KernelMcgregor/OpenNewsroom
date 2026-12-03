@@ -123,3 +123,25 @@ def test_an_answer_the_model_couldnt_give_is_not_enough_info_never_a_lost_story(
     check._model = ScriptedModel({"db.write_sql": broken})
     got = check.check(CLAIM, TABLES, "sqlite", lambda q: Ran(Ref(), (), ()))
     assert got.label == "not_enough_info" and "no usable query" in got.why
+
+
+def test_a_question_an_outline_needs_is_answered_without_a_judge() -> None:
+    check, model = checker([sql("SELECT title, result FROM votes")])
+    rows = (("Transit budget", "passed"),)
+    got = check.find("How did the transit budget vote end?", TABLES, "sqlite",
+                     lambda q: Ran(Ref(), ("votes.title", "votes.result"), rows))  # fmt: skip
+    assert got.answer == Ref() and got.shown.endswith(
+        "votes.title: Transit budget; votes.result: passed"
+    )
+    written = next(t for t in model.tasks if t.name == "db.write_sql")
+    assert {d.id for d in written.data} == {"question", "tables"}  # a question, as data
+    assert "question" in written.request and not any(t.name == "judge.claim" for t in model.tasks)
+
+
+def test_a_question_the_database_cant_answer_answers_nothing() -> None:
+    check, _ = checker([sql(None, "no table is about salaries")])
+    got = check.find("What is the president paid?", TABLES, "sqlite", lambda q: None)  # type: ignore[arg-type,return-value]
+    assert got.answer is None and got.shown == "" and got.why == "no table is about salaries"
+    check, _ = checker([sql("SELECT title FROM votes")])
+    empty = check.find("Which votes failed?", TABLES, "sqlite", lambda q: Ran(Ref(), ("t",), ()))
+    assert empty.answer is None and empty.why == "the answer was empty"

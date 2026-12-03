@@ -604,10 +604,14 @@ def test_a_claim_the_database_settles_cites_its_answer(home) -> None:  # type: i
     ]
     again, _ = pipeline._against_data("st_x", NOW, kept, out, checked)
     assert len(asked) == 3 and again.claims[0].via == ("ev_1", answer.id)  # asked once
-    # A revision that drops the claim drops its answer, and the rows the reviser read
+    # A revision that drops the claim keeps its answer as material, still citable; the story
+    # keeps only answers a claim cites
+    from newsroom_core.pipeline import _cited
+
     dropped = Draft("h", "", "b", (DraftClaim("It is 12 days away", ("ev_1",)),))
-    _, pruned = pipeline._against_data("st_x", NOW, kept, dropped, checked)
-    assert pruned.answers == () and pruned.read == ()
+    _, still = pipeline._against_data("st_x", NOW, kept, dropped, checked)
+    assert still.answers == (answer,) and [r.id for r in still.read] == [answer.id]
+    assert _cited(still.answers, dropped) == () and _cited(still.answers, out) == (answer,)
 
 
 def test_a_storys_database_checks_are_capped_counting_only_claims_it_asked(home) -> None:  # type: ignore[no-untyped-def]

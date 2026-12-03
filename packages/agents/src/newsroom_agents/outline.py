@@ -20,12 +20,16 @@ from newsroom_agents.research import numbered
 from newsroom_agents.writer import Brief, brief_material, material_ids, target_words
 
 MAX_POINTS = 8
+MAX_NEEDS = 2  # per point: what it still lacks that the beat's own data could state
 
 
 @dataclass(frozen=True)
 class Point:
     text: str
-    via: tuple[str, ...]  # ev_ ids and data:<table>/<key> rows it rests on
+    via: tuple[str, ...]  # ev_ ids, data:<table>/<key> rows and q_ answers it rests on
+    # What the point still lacks that the beat's own data could state, each as a question
+    # (docs/memory.md Part 2, the RaPID middle step): asked of the database, never written
+    needs: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -42,6 +46,9 @@ class Outline:
     def to_json(self) -> dict[str, Any]:
         """As stored: plain JSON, lists for tuples."""
         stored: dict[str, Any] = json.loads(json.dumps(asdict(self)))
+        for point in stored["points"]:  # a point with nothing to ask is stored as before
+            if not point["needs"]:
+                del point["needs"]
         return stored
 
     @classmethod
@@ -50,7 +57,8 @@ class Outline:
         one: a lede, and up to MAX_POINTS points, each with text and at least one id."""
         try:
             lede, raw = str(data["lede"]).strip(), list(data["points"])
-            points = tuple(Point(str(p["text"]).strip(), tuple(str(v) for v in p["via"]))
+            points = tuple(Point(str(p["text"]).strip(), tuple(str(v) for v in p["via"]),
+                                 _needs(p.get("needs", ())))
                            for p in raw)  # fmt: skip
         except (KeyError, TypeError) as exc:
             raise ValueError(f"not an outline: {exc!r}") from exc
@@ -84,10 +92,16 @@ class Outliner:
             schema=_schema(citable),
         )
         out = self._model.complete(task).output
-        points = tuple(Point(p["text"], tuple(p["via"])) for p in out["points"])
+        points = tuple(Point(p["text"], tuple(p["via"]), _needs(p.get("needs", ())))
+                       for p in out["points"])  # fmt: skip
         outline = Outline(out["lede"], points)
         check_quotes(outline, {e.id: e.item.text for e in brief.evidence})
         return outline
+
+
+def _needs(raw: Any) -> tuple[str, ...]:
+    """A point's needs, trimmed, at most MAX_NEEDS."""
+    return tuple(n for n in (" ".join(str(x).split()) for x in raw or ()) if n)[:MAX_NEEDS]
 
 
 def check_quotes(outline: Outline, texts: dict[str, str]) -> None:
@@ -120,6 +134,11 @@ def _schema(citable: list[str]) -> dict[str, Any]:
                     "required": ["text", "via"],
                     "properties": {
                         "text": {"type": "string", "minLength": 1, "maxLength": 300},
+                        "needs": {
+                            "type": "array",
+                            "maxItems": MAX_NEEDS,
+                            "items": {"type": "string", "minLength": 1, "maxLength": 160},
+                        },
                         "via": {
                             "type": "array",
                             "items": {"enum": citable},

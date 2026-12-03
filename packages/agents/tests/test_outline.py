@@ -117,3 +117,18 @@ def test_the_questions_reach_the_outline_as_data_with_their_answer_state() -> No
 def test_without_questions_the_outline_has_no_questions_block() -> None:
     _, model = outline(ANSWER)
     assert not any(d.id == "questions" for d in model.tasks[0].data)
+
+
+def test_a_points_needs_are_kept_with_it_never_written_and_capped() -> None:
+    from newsroom_agents.outline import MAX_NEEDS, Outline
+
+    raw = {"lede": "L", "points": [
+        {"text": "The vote.", "via": ["ev_a"],
+         "needs": ["How did  Brooks vote?", " ", "When?", "x"]},
+        {"text": "The date.", "via": ["ev_a"]}]}  # fmt: skip
+    plan = Outline.from_json(raw)
+    assert plan.points[0].needs == ("How did Brooks vote?", "When?")[:MAX_NEEDS]
+    assert "Brooks" not in plan.render()  # the writer never reads what it lacks
+    stored = plan.to_json()
+    assert stored["points"][0]["needs"] and "needs" not in stored["points"][1]
+    assert Outline.from_json(stored) == plan
