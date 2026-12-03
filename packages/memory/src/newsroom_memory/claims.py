@@ -54,10 +54,23 @@ class FactLedger:
 
     def record(self, new: Fact, now: datetime) -> Fact:
         """Keep a fact; then its key is settled: what it supersedes is closed, or it's closed
-        already if it arrived late."""
+        already if it arrived late. A story's claim is kept once: the same again returns it,
+        anything else for that claim is refused (retract it to correct it)."""
         _aware(new.valid_at, now)
+        if (new.id is not None or new.retracted or new.invalid_at or new.expired_at
+                or new.superseded_by is not None or new.created_at):  # fmt: skip
+            raise ValueError("a new fact can't say it's stored, closed or retracted already")
         with self._engine.begin() as conn:
             self._lock(conn, new)
+            same_claim = and_(facts.c.story_id == new.story_id, facts.c.position == new.position)
+            existing = conn.execute(select(facts).where(same_claim)).first()
+            if existing is not None:
+                if (existing.text, existing.kind, existing.entity, existing.attribute_key,
+                        existing.value) != (
+                        new.text, new.kind, new.entity, new.attribute_key, new.value):  # fmt: skip
+                    raise ValueError(f"{new.story_id} claim {new.position} is recorded already, "
+                                     "differently: retract it to correct it")  # fmt: skip
+                return _fact(existing)
             new_id = conn.execute(facts.insert().values(
                 story_id=new.story_id, position=new.position, beat=new.beat, text=new.text,
                 kind=new.kind, entity=new.entity, attribute_key=new.attribute_key,
@@ -76,14 +89,20 @@ class FactLedger:
         _aware(now)
         with self._engine.begin() as conn:
             row = conn.execute(select(facts).where(facts.c.id == fact_id)).first()
-            if row is None or row.retracted:
+            if row is None:
                 return False
-            self._lock(conn, _fact(row))
-            conn.execute(update(facts).where(facts.c.id == fact_id).values(
-                retracted=True,
-                expired_at=func.coalesce(facts.c.expired_at, now.astimezone(UTC))))  # fmt: skip
-            if row.kind == "fact" and row.entity and row.attribute_key:
-                _settle(conn, row.entity, row.attribute_key, now)
+            fact = _fact(row)
+            self._lock(conn, fact)
+            done = conn.execute(
+                update(facts).where(facts.c.id == fact_id, facts.c.retracted.is_(False))
+                .values(retracted=True,
+                        expired_at=func.coalesce(facts.c.expired_at, now.astimezone(UTC)))
+                .returning(facts.c.id)
+            ).all()  # fmt: skip
+            if not done:  # retracted already, maybe by another at the same moment
+                return False
+            if _supersedes(fact):
+                _settle(conn, fact.entity, fact.attribute_key, now)
         return True
 
     def _lock(self, conn: Connection, fact: Fact) -> None:
@@ -124,20 +143,31 @@ class FactLedger:
 
 
 def _settle(conn: Connection, entity: str | None, key: str | None, now: datetime) -> None:
-    """The one rule, applied to a whole key at once: its facts (kind fact, never retracted) in
-    the order they were true (ties: the one recorded later wins); each is closed by the first
-    later fact with a different value, its `invalid_at` that fact's `valid_at`, its
-    `expired_at` kept from when it was first closed; any other is current. So a duplicate of
-    an old value, a late report and a chain all come out the same, and a retracted fact
-    closes nothing."""
+    """The one rule, applied to a whole key at once: its facts (kind fact, with a value, never
+    retracted) in the order they were true (ties: the one recorded later wins); each is closed
+    by the first later fact with a different value, its `invalid_at` that fact's `valid_at`,
+    its `expired_at` kept from when it was first closed; any other is current. So a duplicate
+    of an old value, a late report and a chain all come out the same, and a retracted fact
+    closes nothing. One backward pass."""
     rows = conn.execute(
-        select(facts).where(
-            facts.c.kind == "fact", facts.c.entity == entity, facts.c.attribute_key == key,
-            facts.c.retracted.is_(False),
-        ).order_by(facts.c.valid_at, facts.c.id)
+        select(facts.c.id, facts.c.value, facts.c.valid_at, facts.c.superseded_by,
+               facts.c.expired_at)
+        .where(facts.c.kind == "fact", facts.c.entity == entity, facts.c.attribute_key == key,
+               facts.c.retracted.is_(False), facts.c.value.is_not(None))
+        .order_by(facts.c.valid_at, facts.c.id)
     ).all()  # fmt: skip
-    for n, row in enumerate(rows):
-        closer = next((r for r in rows[n + 1 :] if _norm(r.value) != _norm(row.value)), None)
+    rows = [r for r in rows if _norm(r.value)]  # a blank value says nothing either
+    # Backwards: a row's closer is the next row when their values differ, else the next
+    # row's own closer (the first later change of value is the same for both)
+    later: Any = None
+    later_closer: Any = None
+    for row in reversed(rows):
+        if later is None:
+            closer = None
+        elif _norm(later.value) != _norm(row.value):
+            closer = later
+        else:
+            closer = later_closer
         if closer is None:
             if row.superseded_by is not None or row.expired_at is not None:
                 conn.execute(update(facts).where(facts.c.id == row.id).values(
@@ -146,6 +176,7 @@ def _settle(conn: Connection, entity: str | None, key: str | None, now: datetime
             conn.execute(update(facts).where(facts.c.id == row.id).values(
                 invalid_at=closer.valid_at, superseded_by=closer.id,
                 expired_at=row.expired_at or now.astimezone(UTC)))  # fmt: skip
+        later, later_closer = row, closer
 
 
 def _aware(*moments: datetime) -> None:
@@ -154,7 +185,10 @@ def _aware(*moments: datetime) -> None:
 
 
 def _supersedes(fact: Fact) -> bool:
-    return fact.kind == "fact" and bool(fact.entity) and bool(fact.attribute_key)
+    """Only a fact (never a statement or an opinion) with an entity, an attribute and a value:
+    a claim nothing could be read from never closes, or is closed by, a known value."""
+    return (fact.kind == "fact" and bool(fact.entity) and bool(fact.attribute_key)
+            and bool(_norm(fact.value)))  # fmt: skip
 
 
 def _norm(value: str | None) -> str:

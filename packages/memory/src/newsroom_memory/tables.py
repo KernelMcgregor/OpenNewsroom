@@ -17,6 +17,7 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    UniqueConstraint,
     text,
 )
 
@@ -124,7 +125,7 @@ facts = Table(
     Column("beat", String, nullable=False),
     Column("text", Text, nullable=False),
     Column("kind", String, nullable=False),  # fact | attributed | opinion
-    Column("entity", String, nullable=True, index=True),
+    Column("entity", String, nullable=True),
     Column("attribute_key", String, nullable=True),
     Column("value", Text, nullable=True),
     Column("valid_at", DateTime(timezone=True), nullable=False),
@@ -135,6 +136,7 @@ facts = Table(
     Column("retracted", Boolean, nullable=False, default=False),
     Column("evidence", JSON, nullable=False),  # what it rests on: ev_, data:, q_ ids
     Index("ix_facts_entity_attribute", "entity", "attribute_key"),
+    UniqueConstraint("story_id", "position", name="uq_facts_story_id_position"),  # once each
 )
 
 # related_id has no foreign key: a story may point at one that isn't in this ledger.

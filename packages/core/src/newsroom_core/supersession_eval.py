@@ -13,6 +13,7 @@ from sqlalchemy import create_engine
 
 from newsroom_agents.evals import CaseResult, Report
 from newsroom_core.db_claims_eval import load_cases
+from newsroom_memory import claims as claims_module
 from newsroom_memory.claims import Fact, FactLedger
 from newsroom_memory.db import migrate
 
@@ -40,8 +41,16 @@ def _case(case: dict[str, Any]) -> CaseResult:
                                  NOW)  # fmt: skip
             ids[story] = kept.id or 0
         current = sorted(f.story_id for f in ledger.current())
-        history = sorted(s for s, i in ids.items() if s not in current)
         failures = []
+        # History from the ledger itself: every fact still kept, the closed ones as closed
+        found = {s: ledger.get(i) for s, i in ids.items()}
+        failures += [f"{s} was deleted" for s, row in found.items() if row is None]
+        stored = {s: row for s, row in found.items() if row is not None}
+        history = sorted(s for s, row in stored.items()
+                         if row.expired_at is not None or row.retracted)  # fmt: skip
+        failures += [f"{s} is closed with no end to when it was true"
+                     for s, row in stored.items()
+                     if row.superseded_by is not None and row.invalid_at is None]  # fmt: skip
         if current != sorted(case["current"]):
             failures.append(f"current {current}, expected {sorted(case['current'])}")
         if history != sorted(case["history"]):
@@ -55,7 +64,7 @@ def _case(case: dict[str, Any]) -> CaseResult:
 
 def cases_version(folder: Path) -> str:
     hashed = hashlib.sha256()
-    claims = Path(__file__).resolve().parents[3] / "memory/src/newsroom_memory/claims.py"
+    claims = Path(claims_module.__file__ or "")
     for path in [*sorted(folder.rglob("*.yaml")), Path(__file__), claims]:
         hashed.update(path.read_bytes())
     return hashed.hexdigest()[:12]

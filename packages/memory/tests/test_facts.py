@@ -3,6 +3,7 @@ about the world, with when it was true and when we recorded it. A newer fact clo
 with the same entity and attribute, never deletes it; attributed statements and opinions never
 supersede anything; a retracted fact is never current."""
 
+import itertools
 from datetime import UTC, datetime
 
 import pytest
@@ -24,10 +25,15 @@ def ledger(engine: Engine) -> FactLedger:
     return FactLedger(engine)
 
 
+_CLAIMS = itertools.count()
+
+
 def fact(text: str, value: str | None, valid_at: datetime, kind: str = "fact",
          entity: str | None = BOUT, key: str | None = "date", story: str = "st_1",
-         position: int = 0) -> Fact:  # fmt: skip
-    return Fact(story_id=story, position=position, beat="mma", text=text, kind=kind,  # type: ignore[arg-type]
+         position: int | None = None) -> Fact:  # fmt: skip
+    """A claim of a story: each its own place in it unless one is given."""
+    place = next(_CLAIMS) if position is None else position
+    return Fact(story_id=story, position=place, beat="mma", text=text, kind=kind,  # type: ignore[arg-type]
                 entity=entity, attribute_key=key, value=value, valid_at=valid_at,
                 evidence=("ev_1",))  # fmt: skip
 
@@ -160,3 +166,22 @@ def test_two_facts_on_a_key_recorded_at_once_leave_one_current(engine: Engine) -
     for t in threads:
         t.join()
     assert len(ledger.current(entity=BOUT)) == 1
+
+
+def test_a_fact_with_no_value_never_closes_a_known_one(ledger: FactLedger) -> None:
+    """Review: a claim nothing could be read from never wipes the known date."""
+    known = ledger.record(fact("March 12", "2027-03-12", DAY1), NOW)
+    ledger.record(fact("The date is set", None, DAY2, story="st_2"), NOW)
+    ledger.record(fact("The date is set", "  ", DAY3, story="st_3"), NOW)
+    assert known.id in {f.id for f in ledger.current(entity=BOUT)}
+    assert ledger.get(known.id or 0).superseded_by is None  # type: ignore[union-attr]
+
+
+def test_a_storys_claim_is_kept_once(ledger: FactLedger) -> None:
+    first = ledger.record(fact("March 12", "2027-03-12", DAY1, position=7), NOW)
+    again = ledger.record(fact("March 12", "2027-03-12", DAY1, position=7), NOW)
+    assert again.id == first.id and len(ledger.current(entity=BOUT)) == 1
+    with pytest.raises(ValueError, match="recorded already"):
+        ledger.record(fact("March 19", "2027-03-19", DAY1, position=7), NOW)
+    with pytest.raises(ValueError, match="stored, closed or retracted"):
+        ledger.record(Fact(**{**fact("x", "x", DAY1).__dict__, "retracted": True}), NOW)
