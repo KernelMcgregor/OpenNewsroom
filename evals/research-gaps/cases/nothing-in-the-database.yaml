@@ -1,0 +1,17 @@
+# A parade route: nothing in the city-hall tables is about it, so nothing is found.
+beat: city-hall
+style: beats/examples/city-hall/style.md
+story_type: breaking
+angle: The winter parade moves to Elm Street this year.
+evidence:
+  - id: ev_parks
+    kind: x_post
+    trust: high
+    source: "@CityParks"
+    published: 2026-11-20
+    text: This year's winter parade will run down Elm Street instead of Main, starting at 10 a.m. on Dec. 14.
+records: []
+coverage: []
+expect:
+  words: [0, 1000]
+  found: false

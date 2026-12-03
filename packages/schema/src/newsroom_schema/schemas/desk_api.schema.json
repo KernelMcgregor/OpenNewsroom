@@ -139,7 +139,8 @@
       "required": ["text", "via"],
       "properties": {
         "text": {"type": "string"},
-        "via": {"type": "array", "items": {"type": "string"}}
+        "via": {"type": "array", "items": {"type": "string"}},
+        "needs": {"type": "array", "items": {"type": "string"}, "description": "What the point still lacks that the beat's own data could state, as questions (ADR 0071); asked of the database, never written"}
       }
     },
     "WriteRequest": {

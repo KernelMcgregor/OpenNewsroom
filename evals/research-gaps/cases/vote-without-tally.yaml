@@ -1,0 +1,19 @@
+# The source says the budget passed, not how anyone voted: the database holds each member's vote.
+beat: city-hall
+style: beats/examples/city-hall/style.md
+story_type: follow_up
+angle: The council passed the transit budget.
+evidence:
+  - id: ev_clerk
+    kind: x_post
+    trust: high
+    source: "@CityClerk"
+    published: 2026-11-18
+    text: The council passed the transit budget today. The plan now goes to the mayor.
+records: []
+coverage: []
+expect:
+  words: [0, 1000]
+  needs: true
+  found: true
+  cites_answer: true

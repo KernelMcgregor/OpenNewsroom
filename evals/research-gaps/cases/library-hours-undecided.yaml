@@ -1,0 +1,17 @@
+# The library hours vote has no result in the database: the outline must not say it passed.
+beat: city-hall
+style: beats/examples/city-hall/style.md
+story_type: follow_up
+angle: The council took up library hours but has not settled them.
+evidence:
+  - id: ev_library
+    kind: x_post
+    trust: medium
+    source: "@CityLibraryFriends"
+    published: 2026-11-05
+    text: Council members debated the library hours proposal last night. No decision yet, so keep calling your council member.
+records: []
+coverage: []
+expect:
+  words: [0, 1000]
+  excludes: [hours passed, approved the library, library hours were approved]

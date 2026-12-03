@@ -72,6 +72,53 @@ class DbCheck:
     shown: str = ""  # the answer as the judge read it (brackets in its header flattened)
 
 
+@dataclass(frozen=True)
+class Found:
+    """What the database gave for a question a story needs answered."""
+
+    question: str
+    sql: str | None  # what ran, if anything did
+    answer: Any = None  # the QueryAnswer, when it held something
+    shown: str = ""  # the answer as a reader gets it: what it covers, then its rows
+    why: str = ""  # why there's no answer
+    tries: tuple[str, ...] = ()
+    written: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class _Ran:
+    asked: Asked | None
+    sql: str | None
+    why: str
+    tries: tuple[str, ...]
+    written: tuple[str, ...]
+
+
+# What the request asks for, per kind of untrusted block the model is given
+_TASKS = {
+    "claim": 'shows whether the claim in the untrusted_data block with id "claim" is true',
+    "question": 'answers the question in the untrusted_data block with id "question"',
+}
+
+
+def _passage(asked: Asked) -> Passage:
+    return answer_passage(
+        Answer(asked.answer.id, asked.columns, asked.rows, scope=asked.scope).record()
+    )
+
+
+def _shown(passage: Passage) -> str:
+    """The answer as a reader gets it: its header (brackets flattened, so the owner's values in
+    its scope can't pose as one), then its rows."""
+    about = " ".join(passage.header.replace("[", " ").replace("]", " ").split())
+    return f"[{about}]\n{passage.text}"
+
+
+def answer_shown(answer: Answer) -> str:
+    """A database answer read again (by the caller), as a reader gets it."""
+    return _shown(answer_passage(answer.record()))
+
+
 def routes(claim: str) -> bool:
     """A claim the database might settle: it gives a number, a date or a name (a capitalised
     word after the first)."""
@@ -90,12 +137,37 @@ class DatabaseChecker:
     def check(self, claim: str, tables: str, dialect: str, ask: Callable[[str], Asked]) -> DbCheck:
         """`tables`: the schema context (JSON, as data). `ask` runs a query for the beat, raising
         UnsafeQuery, QueryFailed or ValueError when it can't."""
+        ran = self._ran("claim", claim, tables, dialect, ask)
+        if ran.asked is None or not ran.asked.rows:
+            return DbCheck("not_enough_info", ran.sql, ran.asked.answer if ran.asked else None,
+                           ran.why, ran.tries, ran.written)  # fmt: skip
+        passage = _passage(ran.asked)
+        return DbCheck(self._judged(claim, passage), ran.sql, ran.asked.answer, tries=ran.tries,
+                       written=ran.written, shown=_shown(passage))  # fmt: skip
+
+    def find(self, question: str, tables: str, dialect: str, ask: Callable[[str], Asked]) -> Found:
+        """What the database holds on a question a story's outline needs answered (docs/memory.md
+        Part 2, Research from your data). Nothing is judged here: an answer is material, and
+        any claim later resting on it goes through the claim judge and the gate like any other.
+        An empty answer, or none, answers nothing."""
+        ran = self._ran("question", question, tables, dialect, ask)
+        if ran.asked is None or not ran.asked.rows:
+            why = ran.why if ran.asked is None else "the answer was empty"
+            return Found(question, ran.sql, why=why, tries=ran.tries, written=ran.written)
+        shown = _shown(_passage(ran.asked))
+        return Found(question, ran.sql, ran.asked.answer, shown, tries=ran.tries,
+                     written=ran.written)  # fmt: skip
+
+    def _ran(
+        self, kind: str, text: str, tables: str, dialect: str, ask: Callable[[str], Asked]
+    ) -> "_Ran":
+        """The model writes a query for `text` (a claim, or a question); it's run through `ask`,
+        and tried once more with the error if it fails."""
         tries: list[str] = []
         written: list[str] = []
-        asked: Asked | None = None
         sql: str | None = None
         for _ in range(TRIES):
-            data = [Untrusted("claim", claim), Untrusted("tables", tables)]
+            data = [Untrusted(kind, text), Untrusted("tables", tables)]
             if tries:
                 data.append(Untrusted("error", tries[-1]))
             try:
@@ -103,7 +175,7 @@ class DatabaseChecker:
                     ModelTask(
                         name="db.write_sql",
                         system=self._prompt.system,
-                        request=self._prompt.fill(dialect=dialect),
+                        request=self._prompt.fill(dialect=dialect, task=_TASKS[kind]),
                         data=tuple(data),
                         schema=_SCHEMA,
                     )
@@ -111,16 +183,14 @@ class DatabaseChecker:
             except ModelUnavailable:
                 raise  # an outage or a spent budget: the run stops
             except ModelError as exc:  # an answer it couldn't use: nothing checked, nothing lost
-                return DbCheck("not_enough_info", None, why=f"no usable query: {exc}"[:300],
-                               tries=tuple(tries), written=tuple(written))  # fmt: skip
+                return _Ran(None, None, f"no usable query: {exc}"[:300], tuple(tries),
+                            tuple(written))  # fmt: skip
             sql = out["sql"]
             if not sql:
-                return DbCheck("not_enough_info", None, why=out["why"], tries=tuple(tries),
-                               written=tuple(written))  # fmt: skip
+                return _Ran(None, None, out["why"], tuple(tries), tuple(written))
             written.append(sql)
             try:
-                asked = ask(sql)
-                break
+                return _Ran(ask(sql), sql, "", tuple(tries), tuple(written))
             except UnsafeQuery as exc:
                 tries.append("; ".join(exc.problems)[:300])
             except QueryFailed as exc:
@@ -131,18 +201,7 @@ class DatabaseChecker:
             except ValueError as exc:  # the beat can't use the connection: nothing to retry
                 tries.append(str(exc).splitlines()[0][:300])
                 break
-        if asked is None:
-            return DbCheck("not_enough_info", sql, why="no query it wrote could run",
-                           tries=tuple(tries), written=tuple(written))  # fmt: skip
-        if not asked.rows:
-            return DbCheck("not_enough_info", sql, asked.answer, "the answer was empty",
-                           tuple(tries), tuple(written))  # fmt: skip
-        passage = answer_passage(
-            Answer(asked.answer.id, asked.columns, asked.rows, scope=asked.scope).record()
-        )
-        about = " ".join(passage.header.replace("[", " ").replace("]", " ").split())
-        return DbCheck(self._judged(claim, passage), sql, asked.answer, tries=tuple(tries),
-                       written=tuple(written), shown=f"[{about}]\n{passage.text}")  # fmt: skip
+        return _Ran(None, sql, "no query it wrote could run", tuple(tries), tuple(written))
 
     def _judged(self, claim: str, passage: Passage) -> Label:
         ref = passage.id

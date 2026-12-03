@@ -219,6 +219,10 @@ points: OutlinePoint[]
 export interface OutlinePoint {
 text: string
 via: string[]
+/**
+ * What the point still lacks that the beat's own data could state, as questions (ADR 0071); asked of the database, never written
+ */
+needs?: string[]
 }
 export interface WriteRequest {
 /**

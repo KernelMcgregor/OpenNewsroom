@@ -18,7 +18,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from newsroom_agents.claim_judge import ClaimJudge
-from newsroom_agents.db_check import DatabaseChecker, DbCheck, routes
+from newsroom_agents.db_check import DatabaseChecker, DbCheck, Found, routes
 from newsroom_agents.models import Model
 from newsroom_agents.prompts import load_prompt
 from newsroom_agents.verifier import Answer
@@ -225,6 +225,26 @@ class BeatDatabase:
         """The claim checked against its best connection; None when no usable table is about
         it (nothing to ask, so nothing asked): a claim with a number, a date or a name needs
         one shared word with the tables, any other (a status: "the budget passed") two."""
+        best = self._best(claim)
+        if best is None:
+            return None
+        connection, context, kind = best
+        return self._checker.check(claim, context.text, kind,
+                                   lambda sql: self._queries.ask(connection, sql, now))  # fmt: skip
+
+    def find(self, question: str, now: datetime) -> Found | None:
+        """What the beat's best connection holds on a question a story needs answered (docs/
+        memory.md Part 2); routed like a claim. None when no usable table is about it."""
+        best = self._best(question)
+        if best is None:
+            return None
+        connection, context, kind = best
+        return self._checker.find(question, context.text, kind,
+                                  lambda sql: self._queries.ask(connection, sql, now))  # fmt: skip
+
+    def _best(self, text: str) -> tuple[str, Any, str] | None:
+        """The connection whose usable tables `text` is most about, with its schema context,
+        when they share enough words: one for a number, a date or a name, two otherwise."""
         best = None
         for access in self._connections.access(self._beat):
             schema = self._connections.schema(access.connection)
@@ -232,16 +252,14 @@ class BeatDatabase:
                 continue
             kind = self._connections.get(access.connection).kind
             kept = self._connections.samples(access.connection)
-            context = schema_context(claim, schema, access.usable, kind,
+            context = schema_context(text, schema, access.usable, kind,
                                      self._connections.dictionary(access.connection),
                                      kept[1] if kept else None)  # fmt: skip
             if context.score and (best is None or context.score > best[1].score):
                 best = (access.connection, context, kind)
-        if best is None or best[1].score < (1 if routes(claim) else 2):
+        if best is None or best[1].score < (1 if routes(text) else 2):
             return None
-        connection, context, kind = best
-        return self._checker.check(claim, context.text, kind,
-                                   lambda sql: self._queries.ask(connection, sql, now))  # fmt: skip
+        return best
 
 
 def wire_database(pipeline: "Pipeline", home: Home, beat: str, model: Model) -> None:
@@ -252,3 +270,4 @@ def wire_database(pipeline: "Pipeline", home: Home, beat: str, model: Model) -> 
     pipeline.answers = queries.recheck  # always: a cited answer is read again, or counts as gone
     if database.attached():
         pipeline.database = database.check
+        pipeline.find = database.find  # the outline's needs, asked while researching
