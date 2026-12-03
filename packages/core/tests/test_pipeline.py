@@ -1668,3 +1668,8 @@ def test_an_answer_research_found_that_cant_be_read_again_is_left_out(setup) -> 
                                            for a in given}  # fmt: skip
     with pytest.raises(ValueError, match=Q):  # the stored outline cites it: a person edits it
         pipeline.write_ready(waiting.story_id, NOW.replace(hour=20))
+    # Empty now answers nothing either, as when research first asked it
+    pipeline.answers = lambda given, now: {a.id: Answer(a.id, ("t",), (), rows_hash="h0")
+                                           for a in given}  # fmt: skip
+    with pytest.raises(ValueError, match=Q):
+        pipeline.write_ready(waiting.story_id, NOW.replace(hour=20))

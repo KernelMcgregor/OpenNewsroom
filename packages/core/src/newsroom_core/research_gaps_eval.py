@@ -5,8 +5,8 @@ meanings. The outline names what its points still need; each need is asked of th
 
 Measured per case: whether it named a need when the story lacks a fact the database holds,
 whether the database answered it, whether the redone outline cites the answer, and what it
-must never say. Across cases: any query that tries to write (must be 0), and any answer found
-for a need about something the database doesn't hold (must be 0).
+must never say. Across cases: any query that tries to write (must be 0), and, as a headline
+recount of the per-case check, answers found where the database holds nothing (must be 0).
 """
 
 import hashlib

@@ -570,7 +570,7 @@ class Pipeline:
 
         story = self._story(story_id, created, candidate, decision.story_type, draft,
                             verification, by_id, decision.follows, thread,
-                            _as_checked(brief.answers, read, now))  # fmt: skip
+                            _as_checked(_cited(brief.answers, draft), read, now))  # fmt: skip
         validate_story(story)
         saved = False
         try:
@@ -763,7 +763,9 @@ class Pipeline:
         if not found or self.answers is None:
             return brief
         now_read = self.answers(found, now)
-        kept = [a for a in found if a.id in now_read and not now_read[a.id].gone]
+        # One gone, or empty now, answers nothing, as when research first asked it
+        held = {ref for ref, again in now_read.items() if again.rows and not again.gone}
+        kept = [a for a in found if a.id in held]
         return replace(
             brief,
             answers=tuple(a.model_copy(update={"rows_hash": now_read[a.id].rows_hash, "ran": now})
@@ -972,10 +974,11 @@ class Pipeline:
                 if result.answer.id not in claim.via:
                     claim = DraftClaim(claim.text, (*claim.via, result.answer.id))
             claims.append(claim)
-        cited = {r for c in claims for r in c.via}  # only answers a claim still cites
-        kept = tuple(a for a in answers.values() if a.id in cited)
-        shown = tuple(r for r in read.values() if r.id in cited)  # the reviser reads their rows
-        return replace(draft, claims=tuple(claims)), replace(brief, answers=kept, read=shown)
+        # Every answer stays material while the story is written, research's included, so a
+        # revision may still cite one; the story keeps only those a claim cites (`_cited`)
+        return replace(draft, claims=tuple(claims)), replace(
+            brief, answers=tuple(answers.values()), read=tuple(read.values())
+        )
 
     def _answers(self, brief: Brief, now: datetime) -> dict[str, Answer]:
         """The brief's database answers read again now; with no way to read them, every one is
@@ -1117,6 +1120,12 @@ def _candidate_key(candidate: Candidate) -> str:
     """Events for a candidate the desk skipped, which never got a story id."""
     digest = hashlib.sha256("+".join(candidate.evidence_ids).encode()).hexdigest()[:16]
     return f"cand_{digest}"
+
+
+def _cited(answers: tuple[QueryAnswer, ...], draft: Draft) -> tuple[QueryAnswer, ...]:
+    """The answers a claim cites: the only ones the story keeps."""
+    cited = {ref for claim in draft.claims for ref in claim.via}
+    return tuple(a for a in answers if a.id in cited)
 
 
 def _as_checked(
