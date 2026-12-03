@@ -95,6 +95,14 @@ gh api repos/KernelMcgregor/OpenNewsroom/issues/<N>/comments -f body="**Stopped.
 gh api -X DELETE "repos/KernelMcgregor/OpenNewsroom/issues/<N>/labels/status:%20agent%20working"
 ```
 
-## After merge
+## After merge (or close)
 
-Nothing to do: the card moves to Done and the issue closes. If an epic's sub-issues are all closed and your PR didn't say `Closes #<epic>`, close it with a one-line comment.
+The card moves to Done and the issue closes. The remote branch is deleted by `.github/workflows/branch-cleanup.yml` when the PR closes; Claude Code can't delete remote branches, so don't try. Clean up locally:
+
+```bash
+git checkout main && git pull origin main
+git worktree remove <path>        # if you used a worktree
+git branch -D <branch>
+```
+
+If you abandon work, close its PR (with a comment on the issue saying why) so the branch is cleaned up too. Never push to a branch whose PR is closed; start a new branch from `main`. If an epic's sub-issues are all closed and your PR didn't say `Closes #<epic>`, close it with a one-line comment.
