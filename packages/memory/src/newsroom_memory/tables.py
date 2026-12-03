@@ -254,6 +254,32 @@ schema_changes = Table(
     Column("reviewed", DateTime(timezone=True), nullable=True),
 )
 
+# What the nightly re-check found (ADR 0072): a published story resting on a database answer
+# whose rows changed since, suggested to a person as a correction or a follow-up. Settled when
+# the person acts on it or dismisses it. Never the owner's values: the answer is named.
+suggestions = Table(
+    "suggestions",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("story_id", String, nullable=False, index=True),
+    Column("kind", String, nullable=False),  # correction | follow_up
+    Column("connection", String, nullable=False),
+    Column("query", String, nullable=False),  # the q_ answer that changed
+    Column("rows_hash", String, nullable=False),  # of the rows it changed to
+    Column("found", DateTime(timezone=True), nullable=False),
+    Column("detail", Text, nullable=False),
+    Column("settled", DateTime(timezone=True), nullable=True),
+    Column("how", String, nullable=True),  # done | dismissed
+)
+
+# When each connection's nightly re-check last ran (ADR 0072), so it runs once a day.
+rechecks = Table(
+    "rechecks",
+    metadata,
+    Column("connection", String, primary_key=True),
+    Column("ran", DateTime(timezone=True), nullable=False),
+)
+
 # The owner's usage policy for each connection (ADR 0069): kept by name, apart from any read
 # of the schema, so the choices outlive its changes.
 connection_policies = Table(

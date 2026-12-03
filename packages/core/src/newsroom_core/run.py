@@ -46,6 +46,7 @@ from newsroom_core.home import Home
 from newsroom_core.pipeline import HandWritten, Pipeline, Result
 from newsroom_core.queries import check_structures, wire_database
 from newsroom_core.queue import AUTO_APPROVER, Queue, QueueError
+from newsroom_core.recheck import recheck_due
 from newsroom_memory.evidence import EvidenceStore
 from newsroom_memory.inbox import Inbox
 from newsroom_memory.ledger import StoryLedger
@@ -196,6 +197,8 @@ def run_once(
             report.lines.append(f"{label} {result.story_id}")
             if queue is not None and result.story_id and _may_publish_alone(pack, result, report):
                 _publish_alone(queue, pack, result.story_id, now, report)
+    # Once a day, the newsroom's published answers read again where the owner asked (ADR 0072)
+    report.lines += recheck_due(home, now)
     _record(log, pack, lane, now, report, clean)
     return report
 

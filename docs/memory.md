@@ -278,7 +278,7 @@ Every database-backed claim stores the query it ran, when it ran, and a hash of 
 
 - **What we published stays honest:** the story said what the data said at that time, and memory keeps it as of that date.
 - **Before publishing,** the gate re-runs the query; if the value changed since drafting, the story goes back for a revision.
-- **After publishing,** an optional nightly re-check (off by default, switched on per connection) re-runs recent claims' queries. A changed value on a records or changing-state table becomes a suggested correction or follow-up for a person. A changed model-output value is ignored.
+- **After publishing,** an optional nightly re-check (off by default, switched on per connection; ADR 0072) re-runs recent claims' queries. A changed value on a records or changing-state table becomes a suggested correction or follow-up for a person. A changed model-output value is ignored.
 - The spec's existing rule holds: current data wins over memory, and the writer says when something has changed.
 
 ### When the schema changes
