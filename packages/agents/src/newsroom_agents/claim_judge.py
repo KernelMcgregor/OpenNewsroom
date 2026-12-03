@@ -230,6 +230,29 @@ def _normal(text: str) -> str:
     return " ".join(_quotes(text).split()).casefold()
 
 
+def span_rows(text: str, span: str) -> tuple[int, ...]:
+    """The lines of `text` (counted from 1) a span covers, matched as the judge matches it: a
+    database answer holds one row per line, so these are the rows a verdict rests on (ADR
+    0071). A span found in several places covers each; one it doesn't hold covers nothing."""
+    want = _normal(span)
+    if not want:
+        return ()
+    flat, lines = "", []
+    for n, line in enumerate(text.split("\n"), 1):
+        normal = _normal(line)
+        if not normal:
+            continue
+        flat += " " if flat else ""
+        lines.append((len(flat), len(flat) + len(normal), n))
+        flat += normal
+    rows: set[int] = set()
+    at = flat.find(want)
+    while at != -1:
+        rows |= {n for start, end, n in lines if start < at + len(want) and at < end}
+        at = flat.find(want, at + 1)
+    return tuple(sorted(rows))
+
+
 def _about(span: str, claim_words: set[str]) -> bool:
     """A span is about the claim when it shares a number with it, or three of its real words
     (all of them, for a claim with fewer): a name and a title alone are only its subject."""

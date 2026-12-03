@@ -113,9 +113,16 @@ def test_a_story_shows_its_database_work(client: TestClient, home: Home) -> None
                           "votes v", "tries": ["no such table: vote"]}], open=[])  # fmt: skip
     events.record(story_id, "checked_against_data", at, claim="It passed",
                   label="not_enough_info", sql=None, tries=[], answer=None)  # fmt: skip
+    events.record(story_id, "judged_against_data", at, claims=[
+        {"claim": "Transit budget passed", "answer": ref, "label": "supports",
+         "span": "title: Transit budget", "rests_on": [1], "rows_hash": "h"}])  # fmt: skip
     data = client.get(f"/api/stories/{story_id}").json()["data"]
     assert [(d["kind"], d["label"]) for d in data] == [("researched", "found"),
-                                                       ("checked", "not_enough_info")]  # fmt: skip
+                                                       ("checked", "not_enough_info"),
+                                                       ("verified", "supported")]  # fmt: skip
+    # What the verdict rests on: the judge's span, and the row it covers
+    assert (data[2]["span"], data[2]["rests_on"]) == ("title: Transit budget", [1])
+    assert (data[1]["span"], data[1]["rests_on"]) == ("", [])
     found = data[0]
     assert found["tries"] == ["no such table: vote"]
     # A connection removed since: its rows still show, under the names they ran with

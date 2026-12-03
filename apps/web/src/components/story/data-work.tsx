@@ -37,13 +37,19 @@ export function DataWork({ steps }: { steps: DataStep[] }) {
   );
 }
 
+const KIND: Record<DataStep["kind"], string> = {
+  checked: "Claim checked",
+  researched: "Outline asked",
+  verified: "Verifier read",
+};
+
 function Step({ step }: { step: DataStep }) {
   const outcome = OUTCOME[step.label] ?? { word: step.label, tone: null };
   return (
     <>
       <p className="flex items-center gap-2 text-caption uppercase tracking-wide text-muted-foreground">
         <Dot tone={outcome.tone} />
-        <span>{step.kind === "checked" ? "Claim checked" : "Outline asked"}</span>
+        <span>{KIND[step.kind]}</span>
         <span aria-hidden>·</span>
         <span className={classes(outcome.tone ? TONE_TEXT[outcome.tone] : null)}>
           {outcome.word}

@@ -173,3 +173,29 @@ def test_the_judge_reads_each_row_of_an_answer_on_one_line() -> None:
     assert (
         answer_text(two) == "title: Transit budget; result: passed\ntitle: Library; result: (empty)"
     )
+
+
+def test_the_gates_read_of_an_answer_keeps_its_span_and_rows_never_in_a_problem() -> None:
+    """The verifier's own judging of a q_ answer (ADR 0071): kept per claim for the desk, and
+    never in a problem, which is kept with the story."""
+
+    def judged(label: str, span: str) -> ClaimJudge:
+        def answer_with(task: ModelTask) -> dict[str, Any]:
+            blocks = [d for d in task.data if d.id != "claim" and not d.id.endswith(".about")]
+            return {"labels": [{"id": d.id, "label": label, "span": span} for d in blocks]}
+
+        return ClaimJudge(ScriptedModel({"judge.claim": answer_with}), load_prompt("judge-claims"))
+
+    two = Answer(Q, ("member", "yes_votes"), (("Dev Patel", "14"), ("Lena Brooks", "9")),
+                 rows_hash="h1")  # fmt: skip
+    result = verify(two, judge=judged("supports", "member: Dev Patel; yes_votes: 14"))
+    [kept] = result.claims[0].answer_spans
+    assert (kept.ref, kept.label, kept.span, kept.rows, kept.rows_hash) == (
+        Q, "supports", "member: Dev Patel; yes_votes: 14", (1,), "h1")  # fmt: skip
+    against = verify(two, judge=judged("contradicts", "member: Lena Brooks; yes_votes: 9"))
+    [kept] = against.claims[0].answer_spans
+    assert kept.label == "contradicts" and kept.rows == (2,)
+    assert not any("Lena Brooks" in p for p in against.claims[0].problems)
+    # Silent, or a span the answer doesn't hold: nothing kept
+    assert verify(two, judge=judged("silent", "")).claims[0].answer_spans == ()
+    assert verify(two, judge=judged("supports", "yes_votes: 140")).claims[0].answer_spans == ()

@@ -282,8 +282,12 @@ def test_show_prints_what_the_story_asked_of_its_databases(
     events = EventLog(engine)
     events.record(story_id, "checked_against_data", at, claim="The budget passed",
                   label="supported", sql="SELECT v.result FROM votes v",
-                  tries=["no such column: outcome"], answer=ref)  # fmt: skip
+                  tries=["no such column: outcome"], answer=ref, span="result: passed",
+                  rests_on=[1], rows_hash="h")  # fmt: skip
     events.record(story_id, "research_gaps", at, asked=["Pay?"], found=[], open=["Pay?"])
+    events.record(story_id, "judged_against_data", at, claims=[
+        {"claim": "The budget passed", "answer": ref, "label": "supports",
+         "span": "result: passed", "rests_on": [1], "rows_hash": "h"}])  # fmt: skip
     common = ["--home", str(root), "--beats-dir", str(REPO / "beats")]
     code, out = cli(["queue", "show", story_id, *common], capsys)
     assert code == 0 and out.index("database:") < out.index("history:")
@@ -291,6 +295,9 @@ def test_show_prints_what_the_story_asked_of_its_databases(
     assert "failed try: no such column: outcome" in out
     assert f"{ref} on hall: SELECT v.result FROM votes v" in out and "result: passed" in out
     assert "asked: Pay?\n    open: nothing answered it" in out
+    # What each verdict rests on: the judge's span, and the row it covers marked
+    assert 'rests on: "result: passed"' in out and "    > result: passed" in out
+    assert "verified: The budget passed\n    supported" in out
 
 
 def test_show_survives_an_odd_research_row_and_strips_control_characters(

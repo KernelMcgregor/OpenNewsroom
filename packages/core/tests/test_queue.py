@@ -614,6 +614,40 @@ def test_a_claim_the_database_settles_cites_its_answer(home) -> None:  # type: i
     assert _cited(still.answers, dropped) == () and _cited(still.answers, out) == (answer,)
 
 
+def test_a_database_check_keeps_the_judges_span_and_rows_and_the_verify_its_own(home) -> None:  # type: ignore[no-untyped-def]
+    """Showing the work (ADR 0071): what each verdict rests on is kept in the newsroom's own
+    events for the desk, never in the story."""
+    from newsroom_agents.db_check import DbCheck
+    from newsroom_agents.verifier import AnswerSpan, ClaimCheck, Verification
+    from newsroom_agents.writer import Brief, Draft, DraftClaim
+    from newsroom_schema.story import QueryAnswer
+
+    engine, _ = home
+    model = ScriptedModel({})
+    pipeline = Pipeline.open(load_beat(CITY_HALL), engine, model, model)
+    answer = QueryAnswer(id="q_0123456789abcdef", connection="hall", sql="SELECT 1", params=[],
+                         rows_hash="h1", structure="f", ran=NOW, reads=[])  # fmt: skip
+    pipeline.database = lambda claim, now: DbCheck(
+        "supported", "SELECT 1", answer, shown="[database answer]\nresult: passed",
+        span="result: passed", rests_on=(1,))  # fmt: skip
+    draft = Draft("h", "", "b", (DraftClaim("It passed 7-2", ("ev_1",)),))
+    pipeline._against_data("st_x", NOW, Brief("city-hall", "b", "x", [], [], [], ""), draft, {})
+    [event] = [e for e in pipeline.events.history("st_x") if e.status == "checked_against_data"]
+    assert event.note["span"] == "result: passed" and event.note["rests_on"] == [1]
+    assert event.note["rows_hash"] == "h1"
+    span = AnswerSpan(answer.id, "contradicts", "result: failed", (2,), "h2")
+    checks = (ClaimCheck("It passed 7-2", (answer.id,), "fail", ("q_ contradicts it",),
+                         answer_spans=(span,)),
+              ClaimCheck("Other", ("ev_1",), "pass", ()))  # fmt: skip
+    pipeline._judged_against_data("st_x", NOW, Verification("fixable", checks, (), ()))
+    [judged] = [e for e in pipeline.events.history("st_x") if e.status == "judged_against_data"]
+    assert judged.note == {"claims": [{"claim": "It passed 7-2", "answer": answer.id,
+                                       "label": "contradicts", "span": "result: failed",
+                                       "rests_on": [2], "rows_hash": "h2"}]}  # fmt: skip
+    pipeline._judged_against_data("st_y", NOW, Verification("pass", checks[1:], (), ()))
+    assert pipeline.events.history("st_y") == []  # nothing judged against data: nothing said
+
+
 def test_a_storys_database_checks_are_capped_counting_only_claims_it_asked(home) -> None:  # type: ignore[no-untyped-def]
     from newsroom_agents.db_check import DbCheck
     from newsroom_agents.writer import Brief, Draft, DraftClaim

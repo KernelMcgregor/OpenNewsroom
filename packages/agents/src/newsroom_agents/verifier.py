@@ -44,7 +44,7 @@ from typing import Literal
 from urllib.parse import urlparse
 
 from newsroom_agents.articles import site
-from newsroom_agents.claim_judge import ClaimJudge, Passage
+from newsroom_agents.claim_judge import ClaimJudge, Judgement, Passage, span_rows
 from newsroom_agents.copying import copied
 from newsroom_agents.extractor import ClaimExtractor
 from newsroom_agents.models import ModelError, ModelUnavailable
@@ -88,12 +88,13 @@ class Answer:
         fields = {f"{n}.{c}" if len(self.rows) > 1 else c: str(v)
                   for n, row in enumerate(self.rows, 1)
                   for c, v in zip(self.columns, row, strict=False)}  # fmt: skip
-        return AnswerRecord(ANSWER, self.ref, MappingProxyType(fields), self.scope)
+        return AnswerRecord(ANSWER, self.ref, MappingProxyType(fields), self.scope, self.rows_hash)
 
 
 @dataclass(frozen=True)
 class AnswerRecord(Record):
     scope: str = ""  # which rows the answer covers: shown to the judge beside it
+    rows_hash: str = ""  # of the rows it holds
 
 
 ANSWER = "database answer"  # a Record's table, for an answer read as a row
@@ -130,12 +131,26 @@ ANSWER_NEEDS_HUMAN = "a claim rests on a database answer a person must confirm"
 
 
 @dataclass(frozen=True)
+class AnswerSpan:
+    """What the claim judge's verdict on a claim rests on in a database answer: the exact span
+    it quoted, and the answer's rows (counted from 1) that span covers, as read now. The
+    owner's data: for the desk, never in a problem or a story file (ADR 0071)."""
+
+    ref: str  # q_<16 hex>
+    label: Literal["supports", "contradicts"]
+    span: str
+    rows: tuple[int, ...]
+    rows_hash: str  # of the rows it was read against
+
+
+@dataclass(frozen=True)
 class ClaimCheck:
     text: str
     via: tuple[str, ...]
     verdict: Verdict
     problems: tuple[str, ...]
     supported_by: tuple[str, ...] = ()  # what the claim judge found supports it (ADR 0022)
+    answer_spans: tuple[AnswerSpan, ...] = ()  # the judge's reading of each answer it cites
 
 
 @dataclass(frozen=True)
@@ -326,17 +341,20 @@ def _judged(
     if not passages:
         return check, False  # only web search: already needs a person
     try:
-        problems, doubt, supporters = _assess(judge, claim.text, passages)
+        problems, doubt, supporters, judgement = _assess(judge, claim.text, passages)
     except ModelUnavailable:  # an outage or a spent budget: stop, judge nothing
         raise
     except ModelError:
         problem = "the claim judge's answer was unusable: a person must confirm it"
         verdict: Verdict = "needs_review"
         return ClaimCheck(check.text, check.via, verdict, (*check.problems, problem)), True
+    spans = _answer_spans(judgement, passages, rows)
     if problems:  # proven failures fail the claim, whatever else the judge said
-        return ClaimCheck(check.text, check.via, "fail", (*check.problems, *problems)), False
+        return ClaimCheck(check.text, check.via, "fail", (*check.problems, *problems),
+                          answer_spans=spans), False  # fmt: skip
     if doubt:
-        return ClaimCheck(check.text, check.via, "needs_review", (*check.problems, doubt)), True
+        return ClaimCheck(check.text, check.via, "needs_review", (*check.problems, doubt),
+                          answer_spans=spans), True  # fmt: skip
     # The sourcing rule again, on what the judge found supports the claim: a citation it found
     # silent is no source, so padding a claim with a second outlet doesn't make it two.
     backing = [evidence[ref] for ref in supporters
@@ -344,8 +362,25 @@ def _judged(
     if check.verdict == "pass" and backing and not _well_sourced(backing):
         problem = "one source, not high trust: a person must confirm it"
         return ClaimCheck(check.text, check.via, "needs_review", (*check.problems, problem),
-                          supporters), False  # fmt: skip
-    return replace(check, supported_by=supporters), False
+                          supporters, spans), False  # fmt: skip
+    return replace(check, supported_by=supporters, answer_spans=spans), False
+
+
+def _answer_spans(
+    judgement: Judgement, passages: list[Passage], rows: Mapping[str, Record | None]
+) -> tuple[AnswerSpan, ...]:
+    """The judge's span on each database answer it supported or contradicted from, with the
+    rows that span covers. The judge keeps only a span its passage holds."""
+    text = {p.id: p.text for p in passages}
+    kept = []
+    for lab in judgement.labels:
+        if not lab.id.startswith("q_") or lab.label not in ("supports", "contradicts"):
+            continue
+        row = rows.get(lab.id)
+        rows_hash = row.rows_hash if isinstance(row, AnswerRecord) else ""
+        kept.append(AnswerSpan(lab.id, lab.label, lab.span, span_rows(text[lab.id], lab.span),
+                               rows_hash))  # fmt: skip
+    return tuple(kept)
 
 
 def _consistency(judge: ClaimJudge, claim: str, past: list[Passage]) -> list[str]:
@@ -393,7 +428,7 @@ def _statements(
     problems, passed = [], []
     for statement in extraction.statements:
         try:
-            found, doubt, _ = _assess(judge, statement.text, pool)
+            found, doubt, _, _ = _assess(judge, statement.text, pool)
         except ModelUnavailable:
             raise
         except ModelError:
@@ -433,7 +468,7 @@ def _passages(
 
 def _assess(
     judge: ClaimJudge, text: str, passages: list[Passage]
-) -> tuple[list[str], str, tuple[str, ...]]:
+) -> tuple[list[str], str, tuple[str, ...], Judgement]:
     """The judge's proven problems with `text`, and a doubt a person must settle ("" if none).
     Raises ModelError when the answer is unusable."""
     judgement = judge.judge(text, passages)
@@ -464,7 +499,8 @@ def _assess(
     if judgement.unproven:
         doubt = (f"the claim judge said {', '.join(judgement.unproven)} contradicts it but "
                  "couldn't show where: a person must confirm it")  # fmt: skip
-    return problems, doubt, tuple(lab.id for lab in labels if lab.label == "supports")
+    supporters = tuple(lab.id for lab in labels if lab.label == "supports")
+    return problems, doubt, supporters, judgement
 
 
 def _check_claim(

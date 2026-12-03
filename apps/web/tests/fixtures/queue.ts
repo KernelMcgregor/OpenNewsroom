@@ -160,6 +160,8 @@ export const DETAILS: Record<string, StoryDetail> = {
           as_checked: true,
           changed_since: false,
         },
+        span: "",
+        rests_on: [],
       },
       {
         kind: "checked",
@@ -170,6 +172,8 @@ export const DETAILS: Record<string, StoryDetail> = {
         tries: [],
         why: "",
         answer: null,
+        span: "",
+        rests_on: [],
       },
     ],
   },

@@ -1321,7 +1321,8 @@ def _data_step(step: Step) -> DataStep:
     return DataStep.model_validate({"kind": step.kind, "text": step.text, "label": step.label,
                                     "at": _stamp(step.at) or "", "sql": step.sql,
                                     "tries": list(step.tries), "why": step.why,
-                                    "answer": answer})  # fmt: skip
+                                    "answer": answer, "span": step.span,
+                                    "rests_on": list(step.rests_on)})  # fmt: skip
 
 
 def _summary(row: StoredStory, writing: bool = False) -> StorySummary:

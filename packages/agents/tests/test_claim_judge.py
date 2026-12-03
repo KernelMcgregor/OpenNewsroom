@@ -588,3 +588,17 @@ def test_text_that_changes_length_when_lowercased_cant_shift_the_window() -> Non
         "\u0130" * 40 + ' filler. "I asked for a recount," Marta Gomez said; Director Ruiz agreed.'
     )
     assert _label(text, "Ana Ruiz asked for a recount", "I asked for a recount") == "silent"
+
+
+def test_a_span_is_placed_on_the_rows_it_quotes() -> None:
+    """Which rows of a database answer a verdict rests on (ADR 0071): the lines its span
+    covers, worked out in code, never said by the model."""
+    from newsroom_agents.claim_judge import span_rows
+
+    text = "title: Transit budget; result: passed\ntitle: Library; result: failed\ntitle: Parks"
+    assert span_rows(text, "title: Library; result: failed") == (2,)
+    assert span_rows(text, "  RESULT:   passed ") == (1,)  # as the judge matches: case, spaces
+    assert span_rows(text, "result: passed title: Library") == (1, 2)  # across two rows
+    assert span_rows(text, "result: passed\ntitle: Library; result: failed\ntitle") == (1, 2, 3)
+    # A span the answer doesn't hold rests on nothing, never on a row it didn't quote
+    assert span_rows(text, "result: adopted") == () and span_rows(text, "") == ()
