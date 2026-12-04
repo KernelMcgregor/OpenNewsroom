@@ -12,6 +12,7 @@ from typing import Any
 from newsroom_agents.desk import Coverage
 from newsroom_agents.models import Model, ModelTask, Untrusted
 from newsroom_agents.prompts import Prompt
+from newsroom_agents.quotes import decode, quote_spans
 from newsroom_connectors.facts import Record
 from newsroom_memory.evidence import StoredEvidence
 from newsroom_schema.story import QueryAnswer
@@ -189,18 +190,23 @@ def brief_material(brief: Brief) -> tuple[Untrusted, ...]:
     return (*evidence, *records, *answers, *coverage)
 
 
-# A quoted passage, straight or curly: never handed on from our own past copy
-_QUOTED = re.compile(r'"[^"\n]*"|“[^”\n]*”')
+def _unquoted(text: str) -> str:
+    """`text` with every quoted span the verifier would see (any marks, across lines, and
+    blockquotes) put as "[a quote]": our own past copy never hands on a quote."""
+    decoded = decode(text)
+    for start, end in reversed(quote_spans(decoded)):
+        decoded = f"{decoded[:start]}[a quote]{decoded[end:]}"
+    return decoded
 
 
 def _coverage_text(c: Coverage) -> str:
     """One of our earlier stories as the writer sees it. The one a follow-up follows comes with
     what it reported, each claim dated, its quotes taken out: a quote is only ever from the
     evidence it was checked against, never from our own past copy (ADR 0077)."""
-    text = f"[our story, {c.published}]\n{c.headline}"
     if not c.claims:
-        return text
-    lines = "\n".join(f"- {_QUOTED.sub('[a quote]', claim)}" for claim in c.claims)
+        return f"[our story, {c.published}]\n{c.headline}"
+    text = f"[our story, {c.published}]\n{_unquoted(c.headline)}"
+    lines = "\n".join(f"- {_unquoted(claim)}" for claim in c.claims)
     return f"{text}\nWhat it reported, each as of its date (background, never a source):\n{lines}"
 
 

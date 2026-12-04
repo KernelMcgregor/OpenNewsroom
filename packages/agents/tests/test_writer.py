@@ -218,3 +218,30 @@ def test_the_followed_story_comes_with_its_dated_claims_never_its_quotes() -> No
     plain = Coverage("st_01JD8K3Q5Z7X9V2B4N6M8P0R1V", "Another", "2026-11-20")
     [only] = brief_material(Brief("city-hall", "breaking", "angle", [], [], [plain], ""))
     assert only.text == "[our story, 2026-11-20]\nAnother"
+
+
+@pytest.mark.parametrize("quoted", [
+    "\u2018We will win this vote\u2019", "'We will win this vote'", "«We will win this vote»",
+    "„We will win this vote“", '"We will win\nthis vote"',
+])  # fmt: skip
+def test_no_kind_of_quote_from_our_own_copy_reaches_the_writer(quoted: str) -> None:
+    """Review: every span the verifier reads as a quote is taken out, the headline's too."""
+    from newsroom_agents.desk import Coverage
+    from newsroom_agents.writer import brief_material
+
+    followed = Coverage("st_01JD8K3Q5Z7X9V2B4N6M8P0R1T", f"Alvarez: {quoted}", "2026-11-24",
+                        claims=(f"Alvarez said {quoted} (said 2026-11-24)",))  # fmt: skip
+    [block] = brief_material(Brief("city-hall", "follow_up", "angle", [], [], [followed], ""))
+    assert "win" not in block.text and block.text.count("[a quote]") == 2
+
+
+def test_a_claim_can_never_cite_our_own_story() -> None:
+    """Review: the schema's via never holds a coverage id: our story is never a source."""
+    from newsroom_agents.desk import Coverage
+    from newsroom_agents.writer import draft_schema
+
+    followed = Coverage("st_01JD8K3Q5Z7X9V2B4N6M8P0R1T", "Vote set", "2026-11-10",
+                        claims=("The vote is set (as of 2026-11-10)",))  # fmt: skip
+    schema = draft_schema(Brief("city-hall", "follow_up", "angle", [EV], [], [followed], ""))
+    via = schema["properties"]["claims"]["items"]["properties"]["via"]["items"]["enum"]
+    assert followed.story_id not in via and via

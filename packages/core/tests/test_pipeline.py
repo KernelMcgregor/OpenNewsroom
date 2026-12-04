@@ -1947,3 +1947,36 @@ def test_the_followed_story_comes_with_its_current_dated_claims(setup) -> None: 
     listed = pipeline._coverage(("event/transit-budget-vote",))[0]
     [kept] = pipeline._with_followed(listed, story_id)
     assert kept.claims == after.claims
+
+
+def test_the_followed_claims_merge_claim_by_claim(setup) -> None:  # type: ignore[no-untyped-def]
+    """Review: a story out before the ledger, one claim retracted since: its other checked claims
+    stay; a superseded or opinion fact never comes; a claim that failed its check never does;
+    another beat's story adds nothing."""
+    from dataclasses import replace as changed
+
+    from newsroom_core.queue import Queue
+    from newsroom_memory.claims import FactLedger
+
+    first, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    pack, _, stories = setup
+    story_id = first.story_id or ""
+    monkey = pytest.MonkeyPatch()
+    monkey.setattr(Queue, "_remember", lambda *a, **k: None)  # out before the ledger
+    queue = Queue(engine, stories, stories.parent / "site")
+    queue.approve(story_id, pack, NOW, by="editor")
+    monkey.undo()
+    queue.retract(story_id, 1, NOW, by="editor", reason="wrong")  # records and retracts one
+    pipeline = Pipeline.open(pack, engine, ScriptedModel({}), ScriptedModel({}))
+    [followed] = pipeline._with_followed([], story_id)
+    assert len(followed.claims) == 2  # the other two, from the frontmatter
+    ledger = FactLedger(engine)
+    first_fact = ledger.record(changed(ledger.of_stories([story_id])[(story_id, 1)], id=None,
+                                       position=0, retracted=False, expired_at=None,
+                                       created_at=None, kind="opinion"), NOW)  # fmt: skip
+    assert first_fact.kind == "opinion"
+    [now_followed] = pipeline._with_followed([], story_id)
+    assert len(now_followed.claims) == 1  # the opinion is left out
+    other = pipeline.pack.beat.model_copy(update={"beat": "elsewhere"})
+    pipeline.pack = changed(pipeline.pack, beat=other)
+    assert pipeline._with_followed([], story_id) == []  # another beat's story adds nothing

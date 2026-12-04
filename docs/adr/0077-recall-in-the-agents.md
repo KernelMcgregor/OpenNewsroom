@@ -36,12 +36,13 @@ Until now the desk's coverage was our stories on the candidate's exact entities 
 ## Decision: the followed story's dated claims for the writer (#234)
 - **Context:** `docs/memory.md`: "Writer: the followed story's key claims with their dates, not just its headline. A quote is never reused from our own past copy, only from the evidence it was checked against." Until now the writer saw only each earlier story's headline and date.
 - **What the writer gets:** the story a follow-up follows comes with what it reported that's still current, at most eight claims, each with the date it was true as of.
-  - They come from the facts ledger (ADR 0074): current facts and attributed statements, never one a newer fact replaced, never a retracted one, never an opinion.
-  - A story that went out before the ledger, or isn't out yet, gives its checked (passed) claims, as of when it was written.
+  - Only the story's checked claims (verdict pass), taken claim by claim. One the facts ledger holds (ADR 0074) is kept only while current: never one a newer fact replaced, never a retracted one, never an opinion. It's dated by when it was true, and a statement by when it was said.
+  - One the ledger doesn't hold (the story went out before the ledger, or isn't out yet) is dated by when the story was written.
+  - Only this beat's story: a follows id naming another beat's story adds nothing.
   - The block is marked "What it reported, each as of its date (background, never a source)".
-- **Never our own quotes:** every quoted passage is taken out of those claims in code (`[a quote]`) before the writer sees them. A quote is only ever from the evidence it was checked against, and the verifier still blocks any quote that isn't.
+- **Never our own quotes:** every span the verifier would read as a quote (any quote marks, across lines, and blockquotes, found by its own `quote_spans`) is taken out of those claims and the headline in code (`[a quote]`) before the writer sees them. A quote is only ever from the evidence it was checked against, and the verifier still blocks any quote that isn't.
 - **The writer prompt** gains one rule: use the dated claims to tell what's new and what changed since, never as a source. No claim may cite our story, and nothing is quoted from it.
-- **Eval:** a new writer case, `follow-up-dated-claims`. The followed story said the vote was March 5 and carried a quote. The new evidence says March 12. The draft must lead with March 12, cite the evidence and not our story (a new `via_excludes` check), and never carry that quote.
+- **Eval:** a new writer case, `follow-up-dated-claims`. The followed story said the vote was March 5 and carried a quote. The new evidence says March 12. The draft must lead with March 12, cite the evidence, and never carry that quote. The writer's schema never lets a claim cite one of our stories anyway (a coverage id isn't material), and `via_excludes` checks it again. Writer eval: 7/7 before (prompt ac46b665abac), 8/8 after (b34cb9bb994a), in `evals/results/writer.jsonl`.
 
 ## Consequences
 - With no embedding model, related stories are found by keyword alone, which already catches the same news worded alike.
