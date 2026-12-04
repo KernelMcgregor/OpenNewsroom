@@ -208,11 +208,11 @@ def run_once(
     except Exception as exc:  # never the sweep's record: said, and tried again tomorrow
         report.errors.append(f"nightly re-check: {type(exc).__name__}")
     # Meaning search's vectors, for what was used, last of all (ADR 0076)
-    if embedder is not None:
+    if embedder is not None and lane == "full":  # the fast lane stays fast
         try:
             report.lines += embed_due(home, embedder, now)
         except Exception as exc:  # never the sweep's record: tried again next sweep
-            report.errors.append(f"embedding: {type(exc).__name__}: {exc}")
+            report.errors.append(f"embedding: {type(exc).__name__}")  # its text may hold data
     _record(log, pack, lane, now, report, clean)
     return report
 

@@ -73,8 +73,10 @@ def test_another_sweep_embedding_now_is_left_to_it(home: Home) -> None:
         assert embed_due(home, FakeEmbedder(16), NOW) == []  # another sweep has it
 
 
-def test_a_wrong_model_or_key_stops_after_a_few_refusals(home: Home) -> None:
-    """Review: refused from the first, it's the model or its key, not the items."""
+def test_a_wrong_model_or_key_stops_at_once(home: Home) -> None:
+    """Code review: a setup error is said as such, after one call; never blamed on items."""
+    from newsroom_agents.embeddings import EmbedderSetupError
+
     calls: list[int] = []
 
     class Wrong:
@@ -82,8 +84,31 @@ def test_a_wrong_model_or_key_stops_after_a_few_refusals(home: Home) -> None:
 
         def embed(self, texts: Any) -> Any:
             calls.append(1)
-            raise ModelError("model not found; key sk-secret-1234")
+            raise EmbedderSetupError("model not found")
 
     said = embed_due(home, Wrong(), NOW)
-    assert len(calls) == 3
-    assert any("check the model name and its key" in line for line in said)
+    assert len(calls) == 1 and "check the model name and its key" in said[0]
+
+
+def test_refused_items_never_stop_the_rest(home: Home) -> None:
+    """Code review: however many of the oldest are refused, the rest still embed."""
+    fake = FakeEmbedder(16)
+
+    class TooLong:
+        model = "fake/16"
+
+        def embed(self, texts: Any) -> Any:
+            if any("part 0" in t or "part 1" in t for t in texts):
+                raise ModelError("too long for this model")
+            return fake.embed(texts)
+
+    said = embed_due(home, TooLong(), NOW)
+    assert said[0] == "embedded 1 item in memory (fake/16)" and "2 refused" in said[1]
+
+
+def test_out_of_time_the_rest_wait(home: Home, monkeypatch: pytest.MonkeyPatch) -> None:
+    import newsroom_core.embedding as embedding
+
+    monkeypatch.setattr(embedding, "TIME_BUDGET_S", -1.0)
+    said = embed_due(home, FakeEmbedder(16), NOW)
+    assert said == ["embedding: out of time for this sweep; the rest next sweep"]

@@ -752,6 +752,17 @@ def test_a_failing_embedder_never_costs_the_sweep_its_record(tmp_path: Path) -> 
     report = run_once(load_beat(CITY_HALL), home, models(answers), NOW, offline=True,
                       embedder=Broken())  # fmt: skip
     assert report.queued == 1
-    assert any(e.startswith("embedding:") for e in report.errors)
+    assert report.errors == ["embedding: RuntimeError"]  # its type, never its text
     with home.engine.connect() as conn:  # the sweep is recorded all the same
         assert conn.execute(select(func.count()).select_from(sweeps)).scalar() == 1
+
+
+def test_the_fast_lane_never_embeds(tmp_path: Path) -> None:
+    from newsroom_agents.embeddings import FakeEmbedder
+    from newsroom_memory.vectors import VectorStore
+
+    home = open_home(tmp_path / "home")
+    answers = {"desk.decide": [C.PITCH], "writer.write": [C.STORY]}
+    run_once(load_beat(CITY_HALL), home, models(answers), NOW, offline=True, lane="fast",
+             embedder=FakeEmbedder(16))  # fmt: skip
+    assert VectorStore(home.engine).models() == {}
