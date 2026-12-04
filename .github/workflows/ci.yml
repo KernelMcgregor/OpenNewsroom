@@ -17,8 +17,42 @@ env:
   UV_PYTHON_PREFERENCE: only-managed
 
 jobs:
+  # What this change touches, so each job runs only when it can be affected (issue #274). A push
+  # to main runs everything. Plain git, no third-party action. A job skipped here counts as
+  # passing for required checks.
+  changes:
+    name: What changed
+    runs-on: ubuntu-latest
+    outputs:
+      python: ${{ steps.paths.outputs.python }}
+      web: ${{ steps.paths.outputs.web }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: paths
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "python=true" >> "$GITHUB_OUTPUT"; echo "web=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          files=$(git diff --name-only "$BASE"...HEAD)
+          echo "$files"
+          # Here-strings, not pipes: grep -q stops at its first match, and under pipefail a
+          # writer cut off mid-pipe would read as no match
+          # Python: anything but docs, Markdown and the web app's own files
+          if grep -qvE '^(docs/|apps/web/|packages/ui/)|\.md$' <<< "$files"; then
+            echo "python=true" >> "$GITHUB_OUTPUT"; else echo "python=false" >> "$GITHUB_OUTPUT"; fi
+          # Web: the web app, its UI kit, the schema its types come from, JS tooling, this file
+          if grep -qE '^(apps/web/|packages/ui/|packages/schema/|\.github/workflows/ci\.yml$)|(^|/)(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|turbo\.json|biome\.jsonc?)$|\.(ts|tsx|js|mjs|cjs|css)$' <<< "$files"; then
+            echo "web=true" >> "$GITHUB_OUTPUT"; else echo "web=false" >> "$GITHUB_OUTPUT"; fi
+
   python:
     name: Python (SQLite)
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -33,6 +67,8 @@ jobs:
 
   python-postgres:
     name: Python (Postgres + pgvector)
+    needs: changes
+    if: needs.changes.outputs.python == 'true'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -61,6 +97,8 @@ jobs:
 
   js:
     name: TypeScript
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -79,6 +117,8 @@ jobs:
     # the approval flows (confirm an override, a reason to reject, no double submit) and the
     # style guide's modes. Screenshots are uploaded for review, never committed by CI.
     name: Web UI (Playwright)
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
