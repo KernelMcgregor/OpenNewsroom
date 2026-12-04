@@ -1181,8 +1181,10 @@ def run_memory(args: argparse.Namespace) -> int:
     from newsroom_memory.indexing import reindex
 
     home = open_home(args.home)
-    counts = reindex(home.engine, datetime.now(UTC))
-    home.engine.dispose()
+    try:
+        counts = reindex(home.engine, datetime.now(UTC))
+    finally:
+        home.engine.dispose()
     print(f"went over {counts['story']} {'story' if counts['story'] == 1 else 'stories'}, "
           f"research for {counts['research']}, {counts['evidence']} evidence items and "
           f"{counts['fact']} facts")  # fmt: skip

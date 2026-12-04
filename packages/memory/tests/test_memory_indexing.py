@@ -284,3 +284,26 @@ def test_a_new_rating_reaches_memory(index: MemoryIndex, engine: Engine) -> None
     store.rate(ev, "high")  # corroboration raised it
     kept = index.find("evidence", ev)
     assert kept is not None and kept.item.trust == "high"
+
+
+def test_reindex_skips_a_story_deleted_while_it_runs(
+    index: MemoryIndex, engine: Engine, make_story: Callable[..., tuple[Story, str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    """PR review: a row listed, then deleted (the pipeline's undo), never aborts a reindex."""
+    import newsroom_memory.indexing as indexing
+
+    story, body = make_story()
+    StoryLedger(engine).save(story, body)
+    real = indexing.index_evidence
+    deleted: list[bool] = []
+
+    def delete_the_story_first(*args: object, **kwargs: object) -> None:
+        if not deleted:
+            StoryLedger(engine).delete(story.id)
+            deleted.append(True)
+        real(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(indexing, "index_evidence", delete_the_story_first)
+    reindex(engine, T)  # never raises
+    assert index.find("story", story.id) is None

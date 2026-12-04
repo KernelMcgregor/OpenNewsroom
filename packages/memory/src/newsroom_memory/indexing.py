@@ -180,17 +180,23 @@ def reindex(engine: Engine, now: datetime, batch: int = 200) -> dict[str, int]:
 
     def one_story(conn: Connection, story_id: str) -> None:
         row = conn.execute(select(stories.c.frontmatter, stories.c.body)
-                           .where(stories.c.id == story_id)).one()  # fmt: skip
+                           .where(stories.c.id == story_id)).first()  # fmt: skip
+        if row is None:  # deleted since it was listed (the pipeline's undo): nothing to keep
+            return
         front = Story.model_validate(upgrade_story(row.frontmatter))
         index_story(conn, front, row.body or "", now)
 
     def one_research(conn: Connection, story_id: str) -> None:
         row = conn.execute(select(story_research)
-                           .where(story_research.c.story_id == story_id)).one()  # fmt: skip
+                           .where(story_research.c.story_id == story_id)).first()  # fmt: skip
+        if row is None:
+            return
         index_research(conn, story_id, row.notes, row.outline, row.created, now)
 
     def one_fact(conn: Connection, fact_id: int) -> None:
-        index_fact(conn, conn.execute(select(facts).where(facts.c.id == fact_id)).one(), now)
+        row = conn.execute(select(facts).where(facts.c.id == fact_id)).first()
+        if row is not None:
+            index_fact(conn, row, now)
 
     each(evidence_ids, one_evidence)
     each(story_ids, one_story)
