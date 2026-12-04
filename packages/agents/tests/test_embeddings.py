@@ -84,3 +84,9 @@ def test_a_request_that_was_wrong_is_an_error_never_unavailable(
         LiteLLMEmbedder("ollama/x").embed(["a"])
     assert not isinstance(caught.value, ModelUnavailable)
     assert open_embedder({"NEWSROOM_EMBEDDING_MODEL": "fake/0"}).__class__ is LiteLLMEmbedder
+
+
+def test_the_fake_gives_text_with_no_words_a_direction() -> None:
+    """Code review: a note that's only a dash or an emoji must still be embeddable."""
+    dash, emoji = FakeEmbedder(16).embed(["—", "🥊"])
+    assert any(dash) and any(emoji)

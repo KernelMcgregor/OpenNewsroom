@@ -20,7 +20,8 @@ from newsroom_agents.models import ModelError, ModelUnavailable
 _WORD = re.compile(r"[^\W_]+")
 # LiteLLM's errors for a request that was wrong (too long, no such model), not a provider down
 _REFUSED = frozenset({"BadRequestError", "NotFoundError", "ContextWindowExceededError",
-                      "UnprocessableEntityError", "AuthenticationError"})  # fmt: skip
+                      "UnprocessableEntityError", "AuthenticationError",
+                      "PermissionDeniedError"})  # fmt: skip
 
 
 class Embedder(Protocol):
@@ -47,7 +48,8 @@ class FakeEmbedder:
 
     def _one(self, text: str) -> list[float]:
         vector = [0.0] * self.dims
-        for word in _WORD.findall(text.lower()):
+        # Words; text with none (a dash, an emoji) by its characters, so it still has a direction
+        for word in _WORD.findall(text.lower()) or [c for c in text if not c.isspace()]:
             slot = int.from_bytes(hashlib.sha256(word.encode()).digest()[:4], "big")
             vector[slot % self.dims] += 1.0
         norm = math.sqrt(sum(x * x for x in vector))
@@ -72,7 +74,7 @@ class LiteLLMEmbedder:
             try:
                 response = litellm.embedding(model=self.model, input=part)
             except Exception as exc:  # provider errors come in many types
-                if type(exc).__name__ in _REFUSED:  # what was asked was wrong: never "retry"
+                if _REFUSED & {k.__name__ for k in type(exc).__mro__}:  # wrong, never "retry"
                     raise ModelError(f"embed: {self.model}: {exc}") from exc
                 raise ModelUnavailable(f"embed: {self.model}: {exc}") from exc
             out += _in_order(response, len(part), self.model)
