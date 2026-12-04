@@ -240,3 +240,47 @@ def test_reindex_twice_and_after_a_reject_agrees_with_live_indexing(
     reindex(engine, T, batch=1)
     second = index.find("evidence", "ev_123")
     assert second == first
+
+
+def test_a_source_a_story_drops_is_no_longer_cited_by_it(
+    index: MemoryIndex, engine: Engine, make_story: Callable[..., tuple[Story, str]]
+) -> None:
+    """Code review: a re-save without a source (a failed write saving the waiting story back)."""
+    story, body = make_story()
+    ledger = StoryLedger(engine)
+    ledger.save(story, body)
+    kept = [s for s in story.sources if s.id != "ev_124"]
+    claims = [c.model_copy(update={"via": [v for v in c.via if v != "ev_124"] or ["ev_123"]})
+              for c in story.claims]  # fmt: skip
+    ledger.save(story.model_copy(update={"sources": kept, "claims": claims}), body)
+    dropped = index.find("evidence", "ev_124")
+    assert dropped is not None and not dropped.item.cited and dropped.item.story_id is None
+
+
+def test_a_waiting_story_cites_nothing(
+    index: MemoryIndex, engine: Engine, make_story: Callable[..., tuple[Story, str]]
+) -> None:
+    story, _ = make_story()
+    StoryLedger(engine).save(story.model_copy(update={"status": "ready_to_write"}), "\n")
+    gathered = index.find("evidence", "ev_123")  # never fetched, never cited: not in memory
+    assert gathered is None or not gathered.item.cited
+
+
+def test_a_retracted_fact_leaves_memory_and_reindex_never_brings_it_back(
+    index: MemoryIndex, engine: Engine
+) -> None:
+    ledger = FactLedger(engine)
+    fact = ledger.record(Fact("st_1", 0, "mma", "The bout moved to March 12", "fact",
+                              "event/a-vs-b", "date", "March 12", T), T)  # fmt: skip
+    assert fact.id is not None and ledger.retract(fact.id, T)
+    assert index.find("fact", str(fact.id)) is None
+    reindex(engine, T)
+    assert index.find("fact", str(fact.id)) is None
+
+
+def test_a_new_rating_reaches_memory(index: MemoryIndex, engine: Engine) -> None:
+    store = EvidenceStore(engine, beat="mma")
+    ev = store.add(EvidenceItem(COUNCIL, "article", "low", "an article"), T)
+    store.rate(ev, "high")  # corroboration raised it
+    kept = index.find("evidence", ev)
+    assert kept is not None and kept.item.trust == "high"

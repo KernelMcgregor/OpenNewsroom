@@ -17,7 +17,7 @@ from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Connection, Engine, select, update
+from sqlalchemy import Connection, Engine, func, select, update
 
 from newsroom_memory.items import MemoryItem, put, remove, remove_story_items
 from newsroom_memory.tables import (
@@ -47,19 +47,22 @@ def index_story(conn: Connection, front: Any, body: str, now: datetime) -> None:
             entities=tuple(front.entities),
         ), now)  # fmt: skip
     sources = sorted({s.id for s in front.sources})  # one order: two saves never deadlock
-    if front.status != "rejected":
+    if front.status in KEPT_STATUSES and body.strip():  # only a story kept with copy cites
         for source in sources:
             index_evidence(conn, source, front.beat, now, front.entities, cited_by=front.id)
     recite(conn, sources)
 
 
 def recite(conn: Connection, evidence_ids: Iterable[str]) -> None:
-    """Whether each item is cited, and by which story first, from the stories that still cite
-    it (none rejected): so a rejected or deleted story's sources go back to how they were."""
+    """Whether each item is cited, and by which story first, from the stories kept with copy
+    that still cite it: so a rejected, deleted or waiting story's sources, or one a story no
+    longer cites, go back to how they were."""
     for evidence_id in sorted(set(evidence_ids)):
         first = conn.execute(
             select(stories.c.id).join(story_sources, story_sources.c.story_id == stories.c.id)
-            .where(story_sources.c.evidence_id == evidence_id, stories.c.status != "rejected")
+            .where(story_sources.c.evidence_id == evidence_id,
+                   stories.c.status.in_(KEPT_STATUSES),
+                   func.length(func.trim(stories.c.body)) > 0)
             .order_by(stories.c.created, stories.c.id).limit(1)
         ).scalar()  # fmt: skip
         conn.execute(update(memory_items).where(
@@ -134,7 +137,12 @@ def index_research(
 
 
 def index_fact(conn: Connection, fact_row: Any, now: datetime) -> None:
-    """A dated fact, with its kind and the entity it's about."""
+    """A dated fact, with its kind and the entity it's about. A retracted one is never in
+    memory; a superseded one stays as history, Recall reading which is current from the ledger
+    (docs/memory.md, Corrections in memory)."""
+    if fact_row.retracted:
+        remove(conn, "fact", str(fact_row.id))
+        return
     put(conn, MemoryItem(
         kind="fact", ref=str(fact_row.id), beat=fact_row.beat, title="", text=fact_row.text,
         as_of=_aware(fact_row.valid_at), claim_kind=fact_row.kind, story_id=fact_row.story_id,

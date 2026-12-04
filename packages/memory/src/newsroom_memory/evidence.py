@@ -127,6 +127,7 @@ class EvidenceStore:
                 .on_conflict_do_update(index_elements=["beat", "evidence_id"],
                                        set_={"trust": trust})
             )  # fmt: skip
+            index_evidence(conn, evidence_id, self._beat, datetime.now(UTC))  # memory follows
 
     def get(self, evidence_id: str) -> StoredEvidence | None:
         """With a beat, the item's trust is the beat's rating; one it never rated reads as

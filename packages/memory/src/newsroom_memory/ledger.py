@@ -102,10 +102,14 @@ class StoryLedger:
                 .values(id=story.id, **values)
                 .on_conflict_do_update(index_elements=["id"], set_=values)
             )
+            cited = story_sources.c
+            had = list(conn.execute(select(cited.evidence_id)
+                                    .where(cited.story_id == story.id)).scalars())  # fmt: skip
             for table in (story_entities, story_sources, claims, story_related):
                 conn.execute(delete(table).where(table.c.story_id == story.id))
             _insert_links(conn, story)
             index_story(conn, story, body, datetime.now(UTC))  # in memory, as kept (ADR 0075)
+            recite(conn, had)  # a source it no longer cites goes back to how it was
 
     def delete(self, story_id: str) -> None:
         """Remove a story and its link rows (to undo a save that couldn't complete)."""

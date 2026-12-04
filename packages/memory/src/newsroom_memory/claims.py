@@ -27,6 +27,7 @@ from sqlalchemy import Connection, Engine, Row, and_, func, select, text, update
 from sqlalchemy.dialects import postgresql, sqlite
 
 from newsroom_memory.indexing import index_fact
+from newsroom_memory.items import remove
 from newsroom_memory.tables import facts
 
 Kind = Literal["fact", "attributed", "opinion"]
@@ -117,6 +118,7 @@ class FactLedger:
                 return False
             if _supersedes(fact):
                 _settle(conn, fact.entity, fact.attribute_key, now)
+            remove(conn, "fact", str(fact_id))  # never in memory again (ADR 0075)
         return True
 
     def _lock(self, conn: Connection, fact: Fact) -> None:
