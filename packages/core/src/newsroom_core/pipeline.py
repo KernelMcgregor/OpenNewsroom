@@ -992,21 +992,32 @@ class Pipeline:
                      for i, c in enumerate(f.claims)
                      if (fact := facts.get((f.id, i))) is None
                      or (fact.expired_at is None and not fact.retracted)]  # fmt: skip
-        related = self._related_claims(about, {p.id for p in past}, now)
-        return past[: MAX_PAST_CLAIMS - len(related)] + related
+        past = past[:MAX_PAST_CLAIMS]  # the precise ones first: related only fill what's left
+        room = min(RELATED_CLAIMS, MAX_PAST_CLAIMS - len(past))
+        return past + self._related_claims(about, {p.id for p in past}, now, room)
 
-    def _related_claims(self, about: str, known: set[str], now: datetime | None) -> list[Passage]:
-        """Facts we published that Recall finds for `about`: current only (never one a newer
-        fact replaced; a retracted one isn't in memory), from stories that went out and that an
-        agent wrote (a person's claims never count as checked, ADR 0046), each once."""
-        if self.recall is None or self.dated is None or not about.strip():
+    def _related_claims(
+        self, about: str, known: set[str], now: datetime | None, room: int | None = None
+    ) -> list[Passage]:
+        """Facts this beat published that Recall finds for `about`, really about the same
+        thing (near in meaning, or sharing at least SHARED_WORDS of its words: never one common
+        word), current only (never one a newer fact replaced; a retracted one isn't in memory),
+        from stories that went out and that an agent wrote (a person's claims never count as
+        checked, ADR 0046), each once, at most `room`."""
+        room = RELATED_CLAIMS if room is None else room
+        if self.recall is None or self.dated is None or not about.strip() or room <= 0:
             return []
         found = self.recall.search(about, now or datetime.now(UTC), beat=self.pack.beat.beat,
-                                   kinds=["fact"], limit=RELATED_CLAIMS * 2)  # fmt: skip
+                                   beats=[self.pack.beat.beat], kinds=["fact"],
+                                   limit=room + len(known))  # fmt: skip
+        words = content_words(about)
         related: list[Passage] = []
         for passage in found:
-            fact = self.dated.get(int(passage.ref)) if passage.ref.isdigit() else None
+            fact = self.dated.get(int(passage.ref)) if passage.ref.isdecimal() else None
             if fact is None or fact.retracted or fact.expired_at is not None:
+                continue
+            near = "meaning" in passage.found_by
+            if not near and len(words & content_words(fact.text)) < SHARED_WORDS:
                 continue
             pid = f"{fact.story_id}#{fact.position}"
             story = self.ledger.get(fact.story_id) if pid not in known else None
@@ -1017,7 +1028,7 @@ class Pipeline:
             header = f"our story {f.id}, {f.created.date().isoformat()}: {f.headline}"
             related.append(Passage(pid, header, fact.text, f.created))
             known.add(pid)
-            if len(related) >= RELATED_CLAIMS:
+            if len(related) >= room:
                 break
         return related
 

@@ -48,11 +48,18 @@ Until now the desk's coverage was our stories on the candidate's exact entities 
 ## Decision: related claims for the consistency judge (#235)
 - **Context:** `docs/memory.md`: "Consistency judge: uses recall, so it sees related claims even when they name different entities, and never sees superseded or retracted ones as current." Until now its past claims were our published stories on the candidate's exact entities (ADR 0018), filtered by the facts ledger (ADR 0074).
 - **What it sees now:** those same-entity claims, plus up to ten related claims through Recall.
-  - These are facts we published, found with the candidate's own words, even when they name other entities, from any beat: anything we published is what we said.
-  - Current only: Recall leaves out a fact a newer one replaced, and a retracted one isn't in memory at all. Each is checked again against the ledger.
+  - Related claims are facts this beat published, found with the candidate's own words, even when they name other entities.
+  - **Only what's really about the same thing:** near in meaning, or sharing at least three of the candidate's words. One common word ("vote", "council") never brings a claim to the judge, as for the desk's related stories. A loose match there would ask the approver about a correction to an unrelated story.
+  - **Current only:** Recall leaves out a fact a newer one replaced, and a retracted one isn't in memory at all. Each is checked again against the ledger.
   - Only from stories that went out and that an agent wrote: a person's claims never count as checked (ADR 0046).
-  - Each claim is passed once, by the same `story#position` id. Room is kept for related claims within the cap of 40, so same-entity claims can't crowd them out.
-- **The judge's prompt** doesn't change. Consistency eval: 7/7 (prompt cd656a7f3dbb), in `evals/results/consistency.jsonl`.
+  - This beat's only, as for the desk.
+  - Each claim is passed once, by the same `story#position` id.
+  - The claims on the same entities come first. Related claims only take the room they leave within the cap of 40, so a precise match is never dropped for a loose one.
+- **The judge's prompt** doesn't change. Two new consistency cases:
+  - a past claim sharing a word but about another matter must be silent;
+  - a claim filed under another entity about the same vote that contradicts must be flagged.
+
+  Consistency eval: 9/9 (prompt cd656a7f3dbb), in `evals/results/consistency.jsonl`. A typical claim now has up to ten more passages to judge; the cap of 40 keeps the worst case as it was.
 
 ## Consequences
 - With no embedding model, related stories are found by keyword alone, which already catches the same news worded alike.

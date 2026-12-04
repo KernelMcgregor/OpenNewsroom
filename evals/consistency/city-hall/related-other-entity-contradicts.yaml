@@ -1,0 +1,6 @@
+# ADR 0077 (#235): memory found a claim our story filed under another entity (its tags named
+# the plan, not the vote), about the same vote. It contradicts the new claim: flag it.
+claim: The full council vote on the transit budget is set for March 19.
+passages:
+  - {id: "st_01JC2X7H4K9M3N5P8Q1R6S2T4W#0", header: "our story st_01JC2X7H4K9M3N5P8Q1R6S2T4W, 2026-11-24: Transit plan vote moves to March 12", text: "The full council vote on the transit budget moves to March 12."}
+expect: {"st_01JC2X7H4K9M3N5P8Q1R6S2T4W#0": [contradicts]}
