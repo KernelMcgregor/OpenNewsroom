@@ -185,10 +185,23 @@ def brief_material(brief: Brief) -> tuple[Untrusted, ...]:
         for r in brief.records
     ]
     answers = [Untrusted(a.id, a.text) for a in brief.read]
-    coverage = [
-        Untrusted(c.story_id, f"[our story, {c.published}]\n{c.headline}") for c in brief.coverage
-    ]
+    coverage = [Untrusted(c.story_id, _coverage_text(c)) for c in brief.coverage]
     return (*evidence, *records, *answers, *coverage)
+
+
+# A quoted passage, straight or curly: never handed on from our own past copy
+_QUOTED = re.compile(r'"[^"\n]*"|“[^”\n]*”')
+
+
+def _coverage_text(c: Coverage) -> str:
+    """One of our earlier stories as the writer sees it. The one a follow-up follows comes with
+    what it reported, each claim dated, its quotes taken out: a quote is only ever from the
+    evidence it was checked against, never from our own past copy (ADR 0077)."""
+    text = f"[our story, {c.published}]\n{c.headline}"
+    if not c.claims:
+        return text
+    lines = "\n".join(f"- {_QUOTED.sub('[a quote]', claim)}" for claim in c.claims)
+    return f"{text}\nWhat it reported, each as of its date (background, never a source):\n{lines}"
 
 
 def material_ids(brief: Brief) -> list[str]:

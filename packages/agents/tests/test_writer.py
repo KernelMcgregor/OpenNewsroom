@@ -199,3 +199,22 @@ def test_with_a_stored_outline_the_writer_follows_it_as_data() -> None:
     assert "Lede: Moved." not in task.system + task.request
     via = task.schema["properties"]["claims"]["items"]["properties"]["via"]["items"]["enum"]
     assert "outline" not in via and "notes" not in via
+
+
+def test_the_followed_story_comes_with_its_dated_claims_never_its_quotes() -> None:
+    """ADR 0077 (#234): what we reported, each as of its date, as background; a quote from our
+    own past copy never reaches the writer."""
+    from newsroom_agents.desk import Coverage
+    from newsroom_agents.writer import brief_material
+
+    quoted = 'Alvarez wrote "We are not done yet" (as of 2026-11-24)'
+    followed = Coverage("st_01JD8K3Q5Z7X9V2B4N6M8P0R1T", "Vote moves to March 12", "2026-11-24",
+                        claims=("The full council vote moves to March 12 (as of 2026-11-24)",
+                                quoted))  # fmt: skip
+    brief = Brief("city-hall", "follow_up", "angle", [], [], [followed], "")
+    [block] = [d for d in brief_material(brief) if d.id == followed.story_id]
+    assert "What it reported" in block.text and "moves to March 12 (as of 2026-11-24)" in block.text
+    assert "not done yet" not in block.text and "[a quote]" in block.text
+    plain = Coverage("st_01JD8K3Q5Z7X9V2B4N6M8P0R1V", "Another", "2026-11-20")
+    [only] = brief_material(Brief("city-hall", "breaking", "angle", [], [], [plain], ""))
+    assert only.text == "[our story, 2026-11-20]\nAnother"

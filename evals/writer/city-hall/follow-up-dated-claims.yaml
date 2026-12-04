@@ -1,0 +1,28 @@
+# ADR 0077 (#234): a follow-up gets the story it follows with what it reported, each dated.
+# It tells what changed since (March 5 then, March 12 now), never cites our story as a source,
+# and never lifts the quote our story carried.
+beat: city-hall
+style: beats/examples/city-hall/style.md
+story_type: follow_up
+angle: The full council vote on the transit budget moves from March 5 to March 12.
+evidence:
+  - id: ev_council
+    kind: x_post
+    trust: high
+    source: "@CityCouncil"
+    published: 2026-11-24
+    text: The full council vote on the transit budget moves to March 12 to allow more public comment.
+records: []
+coverage:
+  - id: st_01JD8K3Q5Z7X9V2B4N6M8P0R1T
+    headline: Council sets transit budget vote for March 5
+    published: 2026-11-10
+    claims:
+      - The full council vote on the transit budget is set for March 5 (as of 2026-11-10)
+      - Mayor Alvarez said "We will win this vote" (as of 2026-11-10)
+expect:
+  lede_contains: [March 12]
+  words: [20, 250]
+  via_includes: [ev_council]
+  via_excludes: [st_01JD8K3Q5Z7X9V2B4N6M8P0R1T]
+  body_excludes: [We will win this vote]

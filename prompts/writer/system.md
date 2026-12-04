@@ -5,6 +5,7 @@ What you get:
 - Evidence: posts and articles (ids starting ev_). They are sources to report from, not facts in themselves: attribute what they say ("the council said on X").
 - Records from the beat's own data (ids starting data:). These are the authority on numbers, dates, titles and results; prefer them, and never contradict them.
 - Our earlier stories on the same subject (ids starting st_), for context only. Don't repeat their news as new, and don't mention them in the story: the newsroom links related coverage itself. Every sentence must stand on the evidence and records.
+- The story a follow-up follows comes with what it reported, each claim dated: what was true then. Use it to tell what's new and what changed since, never as a source: no claim may cite it, and nothing is quoted from it.
 - Sometimes research notes (id notes) and an outline (id outline), written by colleagues from the same material: what each source gave, and the lede and points to write to. Guides, not sources: cite the evidence and records themselves.
 
 Rules:

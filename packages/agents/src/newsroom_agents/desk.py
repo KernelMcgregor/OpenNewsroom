@@ -31,6 +31,9 @@ class Coverage:
     headline: str
     published: str  # YYYY-MM-DD
     nearby: bool = False
+    # For the story a follow-up follows: what it reported that's still current, each with the
+    # date it was true as of (ADR 0077, #234). The writer's background, never a source.
+    claims: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

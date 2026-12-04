@@ -1922,3 +1922,28 @@ def test_an_assignment_cannot_follow_a_related_story(setup) -> None:  # type: ig
     pipeline = Pipeline.open(pack, engine, ScriptedModel({}), ScriptedModel({}))
     with pytest.raises(ValueError, match="related story"):
         pipeline.process(candidate, NOW, decision=follow)
+
+
+def test_the_followed_story_comes_with_its_current_dated_claims(setup) -> None:  # type: ignore[no-untyped-def]
+    """ADR 0077 (#234): what the followed story reported that's still current, each dated; a
+    retracted claim never; from its frontmatter's checked claims if it went out before facts."""
+    from newsroom_core.queue import Queue
+    from newsroom_memory.claims import FactLedger
+
+    first, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    pack, _, stories = setup
+    pipeline = Pipeline.open(pack, engine, ScriptedModel({}), ScriptedModel({}))
+    story_id = first.story_id or ""
+    # Before it went out: no facts yet, its checked claims as of when it was written
+    [before] = pipeline._with_followed([], story_id)
+    assert len(before.claims) == 3 and all("(as of 2026-11-24)" in c for c in before.claims)
+    Queue(engine, stories, stories.parent / "site").approve(story_id, pack, NOW, by="editor")
+    ledger = FactLedger(engine)
+    wrong = ledger.of_stories([story_id])[(story_id, 1)]
+    assert wrong.id is not None and ledger.retract(wrong.id, NOW)
+    [after] = pipeline._with_followed([], story_id)
+    assert len(after.claims) == 2 and not any(wrong.text in c for c in after.claims)
+    # Already in the coverage: the same claims added to it, never listed twice
+    listed = pipeline._coverage(("event/transit-budget-vote",))[0]
+    [kept] = pipeline._with_followed(listed, story_id)
+    assert kept.claims == after.claims

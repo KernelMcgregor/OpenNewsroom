@@ -926,14 +926,33 @@ class Pipeline:
         return sorted({f"thread/{k}-{slug}" for k, _, slug in split if k in kinds})
 
     def _with_followed(self, coverage: list[Coverage], follows: str | None) -> list[Coverage]:
-        """The story a follow-up follows is always in the writer's coverage, first."""
-        if follows is None or any(c.story_id == follows for c in coverage):
+        """The story a follow-up follows is always in the writer's coverage, first, with what it
+        reported that's still current, each claim dated (ADR 0077, #234)."""
+        if follows is None:
             return coverage
         stored = self.ledger.get(follows)
         if stored is None:
             return coverage
         front = stored.frontmatter
-        return [Coverage(front.id, front.headline, front.created.date().isoformat()), *coverage]
+        followed = Coverage(front.id, front.headline, front.created.date().isoformat(),
+                            claims=self._still_current(stored))  # fmt: skip
+        return [followed, *(c for c in coverage if c.story_id != follows)]
+
+    def _still_current(self, stored: StoredStory) -> tuple[str, ...]:
+        """A story's claims as the facts ledger holds them now: current ones only (never one a
+        newer fact replaced, never a retracted one), facts and attributed statements, each with
+        the date it was true as of. A story from before the ledger (or not yet out): its checked
+        claims, as of when it was written. At most FOLLOWED_CLAIMS."""
+        front = stored.frontmatter
+        facts = self.dated.of_stories([front.id]) if self.dated else {}
+        if facts:
+            kept = [f for _, f in sorted(facts.items()) if f.expired_at is None
+                    and not f.retracted and f.kind != "opinion"]  # fmt: skip
+            return tuple(f"{f.text} (as of {f.valid_at.date().isoformat()})"
+                         for f in kept[:FOLLOWED_CLAIMS])  # fmt: skip
+        written = front.created.date().isoformat()
+        return tuple(f"{c.text} (as of {written})" for c in front.claims
+                     if c.verdict == "pass")[:FOLLOWED_CLAIMS]  # fmt: skip
 
     def _published_claims(self, entities: tuple[str, ...]) -> list[Passage]:
         """The claims of our stories on these entities that went out, newest first:
@@ -1243,6 +1262,7 @@ def _candidate_key(candidate: Candidate) -> str:
 
 RELATED = 5  # related stories the desk sees beside those on the same entities (ADR 0077)
 SHARED_WORDS = 3  # words a related story shares with the candidate, or near in meaning
+FOLLOWED_CLAIMS = 8  # the followed story's current claims the writer gets (ADR 0077)
 ABOUT_CHARS = 600
 
 
