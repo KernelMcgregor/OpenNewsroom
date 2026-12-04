@@ -422,7 +422,7 @@ def test_a_database_failure_costs_the_data_not_the_assignment(tmp_path: Path) ->
     model = ScriptedModel({"pitch.assignment": pitch_answer})
     assignment = research(load_beat(CITY_HALL), home, "the transit budget vote", NOW,
                           Models(model, model), x=TopicX(), web=None, find=broken)  # fmt: skip
-    assert any("unreadable" in p for p in assignment.pitch["problems"])
+    assert "data: RuntimeError: the stored schema is unreadable" in assignment.pitch["problems"]
     assert assignment.pitch["answers"] == [] and len(model.tasks) == 1
 
 
@@ -471,3 +471,15 @@ def test_a_waiting_assignment_story_reads_its_answer_again_to_write(
     assert len(read) >= 2  # read when picked, and again to write (and to check)
     write_task = next(t for t in model.tasks if t.name == "writer.write")
     assert any(b.id == Q for b in write_task.data)
+
+
+def test_an_empty_answer_is_noted_on_the_pitch(tmp_path: Path) -> None:
+    from dataclasses import replace
+
+    home = open_home(tmp_path / "home")
+    model = ScriptedModel({"pitch.assignment": pitch_answer})
+    assignment = research(load_beat(CITY_HALL), home, "the transit budget vote", NOW,
+                          Models(model, model), x=TopicX(), web=None,
+                          find=lambda q, now: replace(_found(q), shown=""))  # fmt: skip
+    assert assignment.pitch["answers"] == []
+    assert "data: the answer held nothing to show" in assignment.pitch["problems"]

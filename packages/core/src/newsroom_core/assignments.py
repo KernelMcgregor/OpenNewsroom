@@ -86,12 +86,12 @@ def research(
         asked = find(DATA_QUESTION.format(topic=topic), now) if find is not None else None
         if asked is not None and asked.answer is not None and asked.shown:
             data = asked
-        elif asked is not None and asked.why:
-            problems.append(f"data: {asked.why}")
+        elif asked is not None:
+            problems.append(f"data: {asked.why or 'the answer held nothing to show'}")
     except (ModelUnavailable, BudgetReached):
         raise
-    except Exception as exc:
-        problems.append(f"data: {exc}")
+    except Exception as exc:  # said with its type, so a bug isn't mistaken for a bad database
+        problems.append(f"data: {type(exc).__name__}: {exc}")
     trust = {w.handle.casefold(): w.trust for w in pack.sources.x_watchlist or []}
     posts: list[EvidenceItem] = []
     hits: list[EvidenceItem] = []
@@ -155,8 +155,9 @@ def write(
     memory = set(assignment.pitch.get("remembered") or [])
     answers = [a for a in assignment.pitch.get("answers") or []
                if a.get("id") in chosen.evidence_ids]  # fmt: skip
+    data = {a["id"] for a in assignment.pitch.get("answers") or []}
     background = tuple(e for e in chosen.evidence_ids if e in memory)
-    fresh = [e for e in chosen.evidence_ids if e not in memory and not e.startswith("q_")]
+    fresh = [e for e in chosen.evidence_ids if e not in memory and e not in data]
     evidence = [e for e in map(store.get, fresh) if e is not None]
     if not evidence and background:
         raise AssignmentError(f"angle {angle} rests only on what we already had: research found "
