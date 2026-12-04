@@ -145,6 +145,7 @@ uv run newsroom connect add mma --sqlite ./mma.db   # a database, read-only (als
 uv run newsroom voices list      # the voice presets a beat can start from (ADR 0051)
 uv run newsroom memory reindex   # build the keyword index again from everything stored (ADR 0075)
 uv run newsroom memory search "the transit budget" --beat city-hall   # what memory has, each passage with its labels (also --entity, --limit; ADR 0075)
+uv run newsroom memory embed     # embed what was used now, with NEWSROOM_EMBEDDING_MODEL (sweeps do it after queueing; ADR 0076)
 uv run newsroom desk             # the web desk: builds and starts the web app and API, opens the browser
 uv run newsroom desk --dev       # the same with the web app's dev server (also: pnpm dev)
 uv run newsroom assign new city-hall "the transit budget" --offline   # research a topic into a pitch

@@ -29,7 +29,7 @@ _LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
 # A model name reaches `claude --model <name>` and LiteLLM: letters, digits and . _ : / @ -, and
 # never starting with "-", so a saved name can't become a command-line option.
 _MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]*")
-_MODEL_KEYS = ("NEWSROOM_SMALL_MODEL", "NEWSROOM_STRONG_MODEL")
+_MODEL_KEYS = ("NEWSROOM_SMALL_MODEL", "NEWSROOM_STRONG_MODEL", "NEWSROOM_EMBEDDING_MODEL")
 _HEADER = (
     "# The newsroom's saved settings (ADR 0037), written by the desk's Settings page and\n"
     "# `newsroom settings`. Private: keep it to yourself, never commit or share it. A variable\n"
@@ -87,6 +87,10 @@ GROUPS: tuple[Group, ...] = (
         Setting("NEWSROOM_STRONG_MODEL", "Strong model",
                 "Writer and verifier. With Claude Code: sonnet unless you name another; with an "
                 "API key, e.g. anthropic/claude-sonnet-5."),
+        Setting("NEWSROOM_EMBEDDING_MODEL", "Embedding model",
+                "Optional: meaning search in memory, through LiteLLM, e.g. "
+                "ollama/nomic-embed-text or openai/text-embedding-3-small. Empty: off, and "
+                "keyword search works as ever."),
         Setting("ANTHROPIC_API_KEY", "Anthropic API key",
                 "Only with an API key. Any one provider is enough.", "secret"),
         Setting("OPENAI_API_KEY", "OpenAI API key",

@@ -547,3 +547,18 @@ def test_memory_search_limits_entities_and_plain_text(
     engine.dispose()
     code, out = cli(["memory", "search", "sneaky", "--beat", "city-hall", *common], capsys)
     assert code == 0 and "\x1b" not in out and "sneaky" in out
+
+
+def test_memory_embed_runs_now_or_says_it_is_off(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`newsroom memory embed` (ADR 0076)."""
+    root, _ = queue_one(tmp_path, {"desk.decide": [C.PITCH], "writer.write": [C.STORY]})
+    monkeypatch.delenv("NEWSROOM_EMBEDDING_MODEL", raising=False)
+    code, out = cli(["memory", "embed", "--home", str(root)], capsys)
+    assert code == 1 and "meaning search is off" in out
+    monkeypatch.setenv("NEWSROOM_EMBEDDING_MODEL", "fake/16")
+    code, out = cli(["memory", "embed", "--home", str(root)], capsys)
+    assert code == 0 and "embedded" in out and "fake/16" in out
+    code, out = cli(["memory", "embed", "--home", str(root)], capsys)
+    assert code == 0 and "nothing waits" in out

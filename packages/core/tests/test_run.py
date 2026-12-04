@@ -710,3 +710,26 @@ def test_a_sweep_says_what_the_nightly_recheck_found_and_survives_its_failure(
     assert "nightly re-check: RuntimeError" in report.errors
     with home.engine.connect() as conn:  # both sweeps recorded, the failed re-check's too
         assert conn.execute(select(func.count()).select_from(sweeps)).scalar_one() == 2
+
+
+def test_a_sweep_embeds_what_it_used_once_its_stories_are_queued(tmp_path: Path) -> None:
+    """ADR 0076: after the sweep, never on the publish path; off without an embedder."""
+    from newsroom_agents.embeddings import FakeEmbedder
+    from newsroom_memory.vectors import VectorStore
+
+    home = open_home(tmp_path / "home")
+    answers = {"desk.decide": [C.PITCH], "writer.write": [C.STORY]}
+    report = run_once(load_beat(CITY_HALL), home, models(answers), NOW, offline=True,
+                      embedder=FakeEmbedder(16))  # fmt: skip
+    assert report.queued == 1
+    assert any(line.startswith("embedded ") for line in report.lines)
+    assert VectorStore(home.engine).models()["fake/16"] >= 1  # the story, at least
+
+
+def test_no_embedder_embeds_nothing(tmp_path: Path) -> None:
+    from newsroom_memory.vectors import VectorStore
+
+    home = open_home(tmp_path / "home")
+    answers = {"desk.decide": [C.PITCH], "writer.write": [C.STORY]}
+    run_once(load_beat(CITY_HALL), home, models(answers), NOW, offline=True)
+    assert VectorStore(home.engine).models() == {}
