@@ -109,3 +109,38 @@ def test_an_item_can_be_removed(index: MemoryIndex) -> None:
 def test_a_naive_time_is_refused(index: MemoryIndex) -> None:
     with pytest.raises(ValueError, match="time zone"):
         index.put(item("ev_1", "x", as_of=datetime(2026, 1, 1)), NOW)
+
+
+def test_another_beat_never_takes_an_item_over(index: MemoryIndex) -> None:
+    """Review blocker: evidence is shared by URL; a second beat putting it keeps the first's
+    beat of origin and that beat's labels (ADR 0073)."""
+    first = index.put(item("ev_5", "a post", beat="mma", trust="high", source="@a", sourcing=2,
+                           cited=True), NOW)  # fmt: skip
+    index.put(item("ev_5", "a post", beat="boxing", trust="low", source="@b", sourcing=1), NOW)
+    got = index.get(first)
+    assert got is not None
+    assert (got.item.beat, got.item.trust, got.item.source, got.item.sourcing) == (
+        "mma", "high", "@a", 2)  # fmt: skip
+    assert got.item.cited  # once used, always used
+    index.put(item("ev_5", "a post", beat="mma", trust="medium"), NOW)  # its own beat: updates
+    again = index.get(first)
+    assert again is not None and again.item.trust == "medium" and again.item.cited
+
+
+def test_the_title_counts_for_more_on_both_backends(index: MemoryIndex) -> None:
+    index.put(item("ev_body", "rematch rematch rematch and more about the card"), NOW)
+    index.put(item("ev_title", "a short note", title="Rematch"), NOW)
+    assert index.keyword("rematch")[0].item.ref == "ev_title"
+
+
+def test_common_words_and_accents_behave_the_same_on_both_backends(index: MemoryIndex) -> None:
+    index.put(item("ev_1", "Not about José Aldo at all"), NOW)
+    assert index.keyword("not about") == []  # common words: left out on both
+    assert [h.item.ref for h in index.keyword("José")] == ["ev_1"]
+    assert index.keyword("jose") == []  # accents kept on both
+
+
+def test_an_empty_filter_finds_nothing(index: MemoryIndex) -> None:
+    index.put(item("ev_1", "rematch", beat=""), NOW)
+    assert index.keyword("rematch", beats=[]) == []
+    assert index.keyword("rematch", entities=[]) == []

@@ -6,7 +6,8 @@ Create Date: 2026-12-04 18:00:00.000000
 
 The first migration that differs by backend: the keyword index is SQLite's FTS5 or Postgres's
 full-text search. Both read the item's title and text with punctuation as spaces, so "7-2" is
-the words 7 and 2 on both, and stem English words ("budgets" finds "budget").
+the words 7 and 2 on both, stem English words ("budgets" finds "budget"), keep accents, and
+weigh the title over the text.
 
 SQLite: an external-content FTS5 table kept in step by triggers. A later migration that rebuilds
 memory_items (Alembic's batch mode does, for most ALTERs on SQLite) drops those triggers: it
@@ -23,8 +24,15 @@ down_revision: str | None = "0024"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
-# Punctuation as spaces before tokenising, the same on both backends
-_TEXT = "regexp_replace(coalesce(title, '') || ' ' || text, '[^[:alnum:]]+', ' ', 'g')"
+
+def _words(column: str) -> str:
+    """Punctuation as spaces before tokenising ("7-2" is 7 and 2, as FTS5 splits it)."""
+    return f"regexp_replace(coalesce({column}, ''), '[[:punct:]]+', ' ', 'g')"
+
+
+# The title weighs more than the text, as FTS5's bm25 weights below
+_SEARCH = (f"setweight(to_tsvector('english', {_words('title')}), 'A') || "
+           f"setweight(to_tsvector('english', {_words('text')}), 'B')")  # fmt: skip
 
 
 def upgrade() -> None:
@@ -71,14 +79,15 @@ def upgrade() -> None:
     if op.get_bind().dialect.name == "postgresql":
         op.execute(
             "ALTER TABLE memory_items ADD COLUMN search tsvector GENERATED ALWAYS AS "
-            f"(to_tsvector('english', {_TEXT})) STORED"
+            f"({_SEARCH}) STORED"
         )
         op.execute("CREATE INDEX ix_memory_items_search ON memory_items USING gin (search)")
         return
-    # SQLite: unicode61 already splits on punctuation; porter stems
+    # SQLite: unicode61 already splits on punctuation; porter stems; accents are kept, as
+    # Postgres keeps them ("José" is never "jose" on either)
     op.execute(
         "CREATE VIRTUAL TABLE memory_fts USING fts5(title, text, content='memory_items', "
-        "content_rowid='id', tokenize='porter unicode61')"
+        "content_rowid='id', tokenize='porter unicode61 remove_diacritics 0')"
     )
     op.execute(
         "CREATE TRIGGER memory_fts_insert AFTER INSERT ON memory_items BEGIN "

@@ -25,14 +25,19 @@ Accepted. Step 8 of `docs/memory.md`'s build order (epic #150). Built: memory it
   - beat of origin;
   - the story it belongs to.
 
-  Its entities go in `memory_item_entities`. Putting an item again replaces its text, labels and entities; its beat of origin, once set, stays.
+  Its entities go in `memory_item_entities`. Putting an item again replaces its text, labels and entities, with three exceptions:
+  - Its beat of origin, once set, stays. So do that beat's source, trust and sourcing when another beat puts the same item: evidence is shared by URL, and a second beat never takes it over (ADR 0073).
+  - Once cited, it stays cited.
+  - Stored at is when it was first kept.
 - **What's kept:** everything with copy, cited or not ("keep everything, embed what was used"). A rejected story is a discarded draft and leaves the index. A story waiting to be written has no copy yet.
 - **One interface** (`newsroom_memory.items.MemoryIndex`) offers `put`, `remove`, `get`, `find`, `keyword(query, beats, entities, since, until)` and `with_entities(entities, beats)`. The last returns items naming *every* entity, newest first: "anything with both A and B". No model call.
 - **The keyword index** is each backend's own, made in the migration and not described in `tables.py` (`db.KEYWORD_INDEX`; Alembic's comparison skips it):
-  - SQLite: an external-content FTS5 table with the porter tokenizer, kept by three triggers, ranked by BM25 with the title weighted 2 to the text's 1.
-  - Postgres: a generated `tsvector` (english) over the title and text with punctuation as spaces, a GIN index, and `ts_rank_cd`.
+  - SQLite: an external-content FTS5 table (porter over unicode61, accents kept), kept by three triggers, ranked by BM25 with the title weighted 2 to the text's 1.
+  - Postgres: a generated `tsvector` (english) with the title weighted A and the text B, punctuation (`[[:punct:]]`, not a locale-dependent letter class) as spaces, a GIN index, and `ts_rank_cd` with the text at 0.2 of the title. Postgres's ranking has no word rarity, BM25's does, so the order can differ in detail; what's found is the same, and a title match ranks first on both.
+  - Accents are kept on both ("José" is never "jose"): stripping them on Postgres needs the `unaccent` extension, a requirement we don't add.
+  - A test fails if the SQLite triggers go missing.
   - A later migration that rebuilds `memory_items` on SQLite (batch mode) must make the triggers again and rebuild the index.
-- **A query is only ever words:** its letters and digits, lower-cased, without about 35 common English words (left out on both backends alike), at most 32, joined by OR (quoted words on FTS5, `|` on Postgres). So a query can't fail or steer the search, and the two backends find the same items. Scores are each engine's own; only ranks leave the index.
+- **A query is only ever words:** its letters and digits, lower-cased, without Postgres's 127 english stop words (left out of the query on both backends alike), at most 32, joined by OR (quoted words on FTS5, `|` on Postgres). So a query can't fail or steer the search, and the two backends find the same items. Scores are each engine's own; only ranks leave the index.
 - **Times** are kept as aware UTC, as everywhere; filters on as-of bind as the table's own type on both backends. An undated item never passes a date filter.
 
 ## Consequences

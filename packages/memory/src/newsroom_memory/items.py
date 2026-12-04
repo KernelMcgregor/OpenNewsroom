@@ -19,18 +19,39 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from sqlalchemy import DateTime, Engine, bindparam, delete, select, text
+from sqlalchemy import (
+    DateTime,
+    Engine,
+    bindparam,
+    case,
+    delete,
+    distinct,
+    func,
+    or_,
+    select,
+    text,
+)
 from sqlalchemy.dialects import postgresql, sqlite
 
 from newsroom_memory.tables import memory_item_entities, memory_items
 
 ItemKind = Literal["story", "notes", "outline", "question", "evidence", "fact"]
 MAX_QUERY_WORDS = 32
-# Too common to look for: left out on both backends alike (Postgres drops them, FTS5 wouldn't)
+# Too common to look for: Postgres's english stop words, left out of every query on both
+# backends alike, so both find the same items (FTS5 would match them)
 _COMMON = frozenset({
-    "a", "an", "and", "are", "as", "at", "be", "but", "by", "for", "from", "has", "have", "he",
-    "her", "his", "i", "in", "is", "it", "its", "of", "on", "or", "she", "that", "the", "their",
-    "they", "this", "to", "was", "were", "will", "with",
+    "i", "me", "my", "myself", "we", "our", "ours", "ourselves", "you", "your", "yours",
+    "yourself", "yourselves", "he", "him", "his", "himself", "she", "her", "hers", "herself",
+    "it", "its", "itself", "they", "them", "their", "theirs", "themselves", "what", "which",
+    "who", "whom", "this", "that", "these", "those", "am", "is", "are", "was", "were", "be",
+    "been", "being", "have", "has", "had", "having", "do", "does", "did", "doing", "a", "an",
+    "the", "and", "but", "if", "or", "because", "as", "until", "while", "of", "at", "by", "for",
+    "with", "about", "against", "between", "into", "through", "during", "before", "after",
+    "above", "below", "to", "from", "up", "down", "in", "out", "on", "off", "over", "under",
+    "again", "further", "then", "once", "here", "there", "when", "where", "why", "how", "all",
+    "any", "both", "each", "few", "more", "most", "other", "some", "such", "no", "nor", "not",
+    "only", "own", "same", "so", "than", "too", "very", "s", "t", "can", "will", "just", "don",
+    "should", "now",
 })  # fmt: skip
 _WORD = re.compile(r"[^\W_]+")
 
@@ -75,7 +96,9 @@ class MemoryIndex:
 
     def put(self, new: MemoryItem, now: datetime) -> int:
         """Keep an item, or replace what's kept for the same kind and id (its text, labels and
-        entities): the index follows. Its beat of origin, once set, stays."""
+        entities): the index follows. Its beat of origin, once set, stays, and so do that
+        beat's source, trust and sourcing when another beat puts it; once cited, it stays
+        cited; when it was first kept stays."""
         _aware(now, *([new.as_of] if new.as_of else []))
         dialect = postgresql if self._engine.dialect.name == "postgresql" else sqlite
         values = {
@@ -87,7 +110,14 @@ class MemoryIndex:
         insert = dialect.insert(memory_items).values(**values)
         changed: dict[str, Any] = {k: v for k, v in values.items()
                                    if k not in ("kind", "ref", "stored_at")}  # fmt: skip
-        changed["beat"] = memory_items.c.beat if new.beat is None else new.beat
+        # Its beat of origin stays, and with it that beat's labels: another beat putting the
+        # same item (evidence is shared by URL) never takes it over (ADR 0073)
+        mine = or_(memory_items.c.beat.is_(None), memory_items.c.beat == insert.excluded.beat)
+        changed["beat"] = func.coalesce(memory_items.c.beat, insert.excluded.beat)
+        for label in ("source", "trust", "sourcing"):
+            changed[label] = case((mine, insert.excluded[label]), else_=memory_items.c[label])
+        # Once used, always used: a later fetch never makes it uncited
+        changed["cited"] = or_(memory_items.c.cited, insert.excluded.cited)
         with self._engine.begin() as conn:
             item_id = conn.execute(
                 insert.on_conflict_do_update(index_elements=["kind", "ref"], set_=changed)
@@ -132,17 +162,20 @@ class MemoryIndex:
         until: datetime | None = None,
         limit: int = 50,
     ) -> list[Hit]:
-        """Items matching any of the query's words, best first: more of them, rarer ones and in
-        the title count for more. Filters: beat of origin, any of these entities, when it was
-        said or true (an undated item passes no date filter)."""
+        """Items matching any of the query's words, best first: more of them, and in the title,
+        count for more (on SQLite rarer words too: BM25; Postgres's ranking has no rarity).
+        Filters: beat of origin, any of these entities, when it was said or true (an undated
+        item passes no date filter)."""
         words = _words(query)
         if not words:
             return []
+        if (beats is not None and not beats) or (entities is not None and not entities):
+            return []  # filtered to nothing
         where, params = _filters(beats, entities, since, until)
         params["limit"] = limit
         if self._engine.dialect.name == "postgresql":
             params["q"] = " | ".join(words)
-            sql = ("SELECT m.id, ts_rank_cd(m.search, q) AS score "
+            sql = ("SELECT m.id, ts_rank_cd('{0.1, 0.1, 0.2, 1.0}', m.search, q) AS score "
                    "FROM memory_items m, to_tsquery('english', :q) q "
                    f"WHERE m.search @@ q{where} "
                    "ORDER BY score DESC, m.id LIMIT :limit")  # fmt: skip
@@ -175,7 +208,7 @@ class MemoryIndex:
         link = memory_item_entities.c
         having_all = (select(link.item_id).where(link.entity.in_(wanted))
                       .group_by(link.item_id)
-                      .having(text(f"count(DISTINCT entity) = {len(wanted)}")))  # fmt: skip
+                      .having(func.count(distinct(link.entity)) == len(wanted)))  # fmt: skip
         query = select(memory_items.c.id).where(memory_items.c.id.in_(having_all))
         if beats is not None:
             query = query.where(memory_items.c.beat.in_(list(beats)))
@@ -216,11 +249,11 @@ def _filters(
     where, params = "", dict[str, Any]()
     if beats is not None:
         where += " AND m.beat IN :beats"
-        params["beats"] = list(beats) or [""]
+        params["beats"] = list(beats)
     if entities is not None:
         where += (" AND EXISTS (SELECT 1 FROM memory_item_entities e "
                   "WHERE e.item_id = m.id AND e.entity IN :entities)")  # fmt: skip
-        params["entities"] = list(entities) or [""]
+        params["entities"] = list(entities)
     if since is not None:
         _aware(since)
         where += " AND m.as_of >= :since"
@@ -252,10 +285,8 @@ def _utc(moment: datetime | None) -> datetime | None:
     return moment.astimezone(UTC) if moment is not None else None
 
 
-def _from_db(moment: datetime | str | None) -> datetime | None:
-    """SQLite hands back naive datetimes (UTC here), or text from raw SQL."""
+def _from_db(moment: datetime | None) -> datetime | None:
+    """SQLite hands back naive datetimes, which are UTC here."""
     if moment is None:
         return None
-    if isinstance(moment, str):
-        moment = datetime.fromisoformat(moment)
     return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
