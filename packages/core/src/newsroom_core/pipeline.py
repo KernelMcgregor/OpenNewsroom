@@ -968,8 +968,8 @@ class Pipeline:
     ) -> list[Passage]:
         """The claims of our stories on these entities that went out, newest first: what a new
         story must not contradict without saying so (ADR 0018). With `about` (the candidate's
-        words), up to RELATED_CLAIMS more through Recall (ADR 0077): current facts we published,
-        even naming other entities, from any beat. Room is kept for them."""
+        words), up to RELATED_CLAIMS more through Recall (ADR 0077): current facts this beat
+        published, even naming other entities, in the room the others leave."""
         ids = dict.fromkeys(sid for e in entities for sid in self.ledger.stories_for_entity(e))
         # Only what agents wrote and the verifier checked: a person's claims never count as
         # checked facts (ADR 0046).

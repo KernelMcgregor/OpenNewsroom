@@ -1827,7 +1827,7 @@ def test_a_retracted_claim_never_reaches_the_writer(setup) -> None:  # type: ign
 
     story_id, engine = _published(setup)
     ledger = FactLedger(engine)
-    wrong = ledger.of_stories([story_id])[(story_id, 1)]
+    wrong = ledger.of_stories([story_id])[(story_id, 0)]
     assert wrong.id is not None
     ledger.retract(wrong.id, NOW)
     pipeline = Pipeline.open(setup[0], engine, ScriptedModel({}), ScriptedModel({}))
@@ -1939,7 +1939,7 @@ def test_the_followed_story_comes_with_its_current_dated_claims(setup) -> None: 
     assert len(before.claims) == 3 and all("(as of 2026-11-24)" in c for c in before.claims)
     Queue(engine, stories, stories.parent / "site").approve(story_id, pack, NOW, by="editor")
     ledger = FactLedger(engine)
-    wrong = ledger.of_stories([story_id])[(story_id, 0)]
+    wrong = ledger.of_stories([story_id])[(story_id, 1)]
     assert wrong.id is not None and ledger.retract(wrong.id, NOW)
     [after] = pipeline._with_followed([], story_id)
     assert len(after.claims) == 2 and not any(wrong.text in c for c in after.claims)
