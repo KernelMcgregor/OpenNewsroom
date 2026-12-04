@@ -489,7 +489,11 @@ def create_app(
                                 reason=request.reason)  # fmt: skip
             except ACTION_ERRORS as exc:
                 raise HTTPException(409, str(exc)) from exc
-        [state] = [s for s in claim_states(home.engine, story_id) if s.position == position]
+        state = next((s for s in claim_states(home.engine, story_id) if s.position == position),
+                     None)  # fmt: skip
+        if state is None:  # retracted, but its state can't be read back: say so, plainly
+            raise HTTPException(500, f"{story_id} claim {position} was retracted, but its "
+                                "state couldn't be read back: reload the story")  # fmt: skip
         return _fact_state(state)
 
     @app.post("/api/stories/{story_id}/reject")

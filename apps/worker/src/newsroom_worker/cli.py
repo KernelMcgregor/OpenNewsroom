@@ -1236,7 +1236,8 @@ _LABELS = {"supported": "supported", "contradicted": "contradicted",
 
 def _render_facts(engine: Any, story_id: str, front_claims: list[Any]) -> str:
     """Each claim as the facts ledger holds it (ADR 0074), counted from 1: current, superseded
-    (by what) or retracted (by whom, why). Claims are model output: printed as plain text."""
+    (by what) or retracted (by whom, why). Claims are model output and reasons free text:
+    printed as plain text (control characters: #265)."""
     states = claim_states(engine, story_id)
     if not states:
         return ""
@@ -1245,6 +1246,8 @@ def _render_facts(engine: Any, story_id: str, front_claims: list[Any]) -> str:
         key = f" [{s.entity} {s.attribute}: {s.value}]" if s.entity and s.attribute else ""
         if s.retracted is not None:
             state = f"retracted by {s.retracted.by} ({s.retracted.reason})"
+        elif s.state == "retracted":  # its log entry was never written
+            state = "retracted (who and why weren't recorded)"
         elif s.superseded_by is not None:
             by = s.superseded_by
             state = f"superseded by {by.story_id} ({by.value}, {by.valid_at:%Y-%m-%d})"

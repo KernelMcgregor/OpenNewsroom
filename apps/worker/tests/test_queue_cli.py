@@ -460,3 +460,20 @@ def test_retract_a_claim_and_see_it_as_history(
     assert code == 1 and "already retracted" in out
     code, out = cli(["queue", "retract", story_id, "0", "--reason", "x", *common], capsys)
     assert code == 1 and "no claim 0" in out
+
+
+def test_a_retraction_whose_log_was_lost_still_says_retracted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """PR review: a retracted fact with no log entry prints as retracted, saying so."""
+    from newsroom_memory.claims import FactLedger
+
+    root, story_id = queue_one(tmp_path, {"desk.decide": [C.PITCH], "writer.write": [C.STORY]})
+    common = ["--home", str(root), "--beats-dir", str(REPO / "beats")]
+    cli(["queue", "approve", story_id, "--by", "editor", *common], capsys)
+    engine = open_home(root).engine
+    fact = FactLedger(engine).of_stories([story_id])[(story_id, 0)]
+    assert fact.id is not None and FactLedger(engine).retract(fact.id, NOW)  # no log entry
+    engine.dispose()
+    code, out = cli(["queue", "show", story_id, *common], capsys)
+    assert code == 0 and "claim 1: retracted (who and why weren't recorded)" in out
