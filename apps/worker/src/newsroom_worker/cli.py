@@ -251,7 +251,8 @@ def main(argv: list[str] | None = None) -> int:
     )
     search_command.add_argument("--entity", action="append", default=[],
                                 help="an entity id to link on (repeat for several)")  # fmt: skip
-    search_command.add_argument("--limit", type=int, default=10)
+    search_command.add_argument("--limit", type=int, default=10,
+                                help="how many passages (1 to 100, default 10)")  # fmt: skip
     _home_option(search_command)
     _beats_dir_option(search_command)
 
@@ -1219,7 +1220,10 @@ def _memory_search(args: argparse.Namespace) -> int:
     home = open_home(args.home)
     try:
         names = None
-        if args.beat is not None:
+        if args.beat is not None:  # the newsroom's beat, by name: its ratings are kept by it
+            if args.beat not in BeatLibrary(home).slugs():
+                print(f"no beat {args.beat!r} in this newsroom", file=sys.stderr)
+                return 3
             pack = _open_beat(args.beat, home, args.beats_dir)
             if pack is None:
                 return 3
@@ -1235,20 +1239,20 @@ def _memory_search(args: argparse.Namespace) -> int:
         return 0
     for n, p in enumerate(found, 1):
         when = f"{p.as_of:%Y-%m-%d}" if p.as_of else "undated"
-        counts = "only informs" if p.informs_only else f"counts for {args.beat}"
-        print(f"{n}. {p.kind} {p.ref} · {p.beat or 'no beat'} · {when} · {counts}"
-              + (" · history" if p.history else ""))  # fmt: skip
+        counts = "only informs" if p.informs_only else f"may count for {args.beat}"
+        print(f"{n}. {p.kind} {_plain(p.ref)} · {_plain(p.beat) or 'no beat'} · {when} · "
+              f"{counts}" + (" · history" if p.history else ""))  # fmt: skip
         if p.title:
             print(f"   {_plain(p.title)}")
         labels = [f"source {_plain(p.source)}" if p.source else "",
-                  f"trust {p.trust}" if p.trust else "",
+                  f"trust {_plain(p.trust)}" if p.trust else "",
                   f"{p.sourcing} {'source' if p.sourcing == 1 else 'sources'}"
                   if p.sourcing is not None else "",
-                  p.claim_kind or "", "cited" if p.cited else ""]  # fmt: skip
+                  _plain(p.claim_kind), "cited" if p.cited else ""]  # fmt: skip
         if any(labels):
             print("   " + ", ".join(label for label in labels if label))
         if p.entities:
-            print(f"   entities: {', '.join(p.entities)}")
+            print(f"   entities: {', '.join(_plain(e) for e in p.entities)}")
         print(f"   {_plain(p.snippet)}")
     return 0
 

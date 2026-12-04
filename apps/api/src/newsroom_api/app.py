@@ -423,9 +423,9 @@ def create_app(
 
     @app.get("/api/memory/search")
     def memory_search(
-        q: str = "",
+        q: Annotated[str, Query(max_length=500)] = "",
         beat: str | None = None,
-        entity: Annotated[list[str] | None, Query()] = None,
+        entity: Annotated[list[str] | None, Query(max_length=20)] = None,
         limit: Annotated[int, Query(ge=1, le=100)] = 10,
     ) -> list[MemoryPassage]:
         """What memory has on a question, each passage with its labels (ADR 0075). `beat`: the
@@ -444,7 +444,7 @@ def create_app(
             kind=p.kind, ref=p.ref, beat=p.beat, title=p.title, snippet=p.snippet,
             as_of=p.as_of, stored_at=p.stored_at, source=p.source, trust=p.trust,
             sourcing=p.sourcing, claim_kind=p.claim_kind, cited=p.cited, story_id=p.story_id,
-            entities=list(p.entities), found_by=list(p.found_by),  # type: ignore[arg-type]
+            entities=list(p.entities), found_by=list(p.found_by),
             informs_only=p.informs_only, history=p.history,
         ) for p in found]  # fmt: skip
 

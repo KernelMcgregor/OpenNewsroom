@@ -23,7 +23,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy import Engine, or_, select
 
@@ -32,6 +32,7 @@ from newsroom_memory.items import ItemKind, MemoryIndex, StoredItem, query_words
 from newsroom_memory.tables import beat_evidence, facts
 
 RRF_K = 60  # Cormack et al. 2009
+FoundBy = Literal["keyword", "entities", "keyword+entity"]  # each list Recall searches
 # How much trust weighs, as a factor on the fused score: our own work (no trust label) counts as
 # trusted; a low-trust source still comes back, a little lower
 TRUST_WEIGHT = {"high": 1.0, "medium": 0.95, "low": 0.85, None: 1.0}
@@ -61,7 +62,7 @@ class Recalled:
     cited: bool
     story_id: str | None
     entities: tuple[str, ...]
-    found_by: tuple[str, ...]  # "keyword", "entities", "keyword+entity"
+    found_by: tuple[FoundBy, ...]
     informs_only: bool  # another beat's: never counts as corroboration here
     history: bool  # a fact a newer one replaced: shown as what was said then
     score: float
@@ -119,7 +120,7 @@ class Recall:
             "beats": beats, "since": since, "until": until, "kinds": kinds, "with_text": False,
             "current_only": not include_history,
         }  # fmt: skip
-        lists: dict[str, list[int]] = {
+        lists: dict[FoundBy, list[int]] = {
             "keyword": [h.id for h in self._index.keyword(query, limit=depth, **scope)],
         }
         if wanted:

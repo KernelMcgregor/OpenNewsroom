@@ -589,3 +589,5 @@ def test_memory_search_returns_passages_with_their_labels(client: TestClient) ->
     assert entity.status_code == 200 and entity.json()
     assert client.get("/api/memory/search", params={"q": "x", "beat": "nope"}).status_code == 404
     assert client.get("/api/memory/search", params={"q": "x", "limit": 500}).status_code == 422
+    assert client.get("/api/memory/search", params={"q": ""}).json() == []  # nothing asked
+    assert client.get("/api/memory/search", params={"q": "x" * 501}).status_code == 422
