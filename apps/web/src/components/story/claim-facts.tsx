@@ -71,6 +71,9 @@ export function ClaimFacts({
       onChanged?.();
     } catch (failure) {
       toast.error(asApiError(failure).message);
+      // Retracted elsewhere meanwhile, or retracted but not read back: show what's stored
+      setAsking(false);
+      onChanged?.();
     } finally {
       setBusy(false);
     }

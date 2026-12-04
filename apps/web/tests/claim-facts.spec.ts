@@ -98,3 +98,26 @@ test("cancelling a retraction forgets the reason", async ({ page }) => {
   await expect(page.getByLabel("Why retract it")).toHaveValue("");
   expect(posted).toEqual([]);
 });
+
+test("a retraction the server refuses says why and reads the story again", async ({ page }) => {
+  await mockApi(page);
+  const { API } = await import("./mock-api");
+  const { DETAILS } = await import("./fixtures/queue");
+  const detail = DETAILS[PUBLISHED.id];
+  let reads = 0;
+  await page.route(`${API}/stories/${PUBLISHED.id}`, (route) => {
+    reads++;
+    return route.fulfill({ json: detail });
+  });
+  await page.route(`${API}/stories/${PUBLISHED.id}/claims/1/retract`, (route) =>
+    route.fulfill({ status: 409, json: { detail: "claim 1 is already retracted" } }),
+  );
+  await page.goto(`/story?id=${PUBLISHED.id}#checks`);
+  const vote = claim(page, "Budget and Finance Committee");
+  await vote.getByRole("button", { name: "Retract" }).click();
+  await page.getByLabel("Why retract it").fill("wrong");
+  await page.getByRole("dialog").getByRole("button", { name: "Retract" }).click();
+  await expect(page.getByText("claim 1 is already retracted")).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(() => reads).toBeGreaterThan(1);
+});
