@@ -382,7 +382,8 @@ def _review(check: Verification) -> dict[str, Any]:
 
 def _claims(check: Verification, story: StoryFile) -> list[dict[str, Any]]:
     """The re-checked claims, each keeping the fact label it was written with (ADR 0074): the
-    same claim is the same text from the same sources; approval never labels anew."""
+    same claim is the same text from the same sources (two such claims say the same, so share
+    one label); approval never labels anew."""
     facts = {(c.text, tuple(c.via)): c.fact for c in story.frontmatter.claims if c.fact}
     out: list[dict[str, Any]] = []
     for c in check.claims:

@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from newsroom_agents.labels import MAX_CLAIMS, ClaimLabeller, Label
+from newsroom_agents.labels import ATTRIBUTE, ENTITY, MAX_CLAIMS, MAX_VALUE, ClaimLabeller, Label
 from newsroom_agents.models import ModelError, ModelTask, ScriptedModel
 from newsroom_agents.prompts import load_prompt
 
@@ -60,6 +60,22 @@ def test_a_value_is_whole_words_kept_as_the_claim_says_it() -> None:
                        label(3, "fact", None, "date", "march 12")])  # fmt: skip
     first, second, third = lab.label(claims, [])
     assert first.value is None and second.value is None and third.value == "March  12"
+
+
+def test_a_label_the_story_couldnt_hold_is_dropped_never_a_failed_story() -> None:
+    """Review: a value grown past the schema's cap by the claim's spacing, and an entity id the
+    schema's pattern refuses, are dropped; the labeller's patterns are the schema's own."""
+    from newsroom_schema import load_schema
+
+    fact = load_schema("story")["$defs"]["ClaimFact"]["properties"]
+    entity_id = load_schema("story")["$defs"]["EntityId"]
+    assert f"^{ENTITY.pattern}$" == entity_id["pattern"]
+    assert f"^{ATTRIBUTE.pattern}$" == fact["attribute"]["pattern"]
+    assert fact["value"]["maxLength"] == MAX_VALUE
+    claims = ["The motto is one" + " " * 300 + "two"]
+    lab, _ = labeller([label(1, "fact", "Person/Odd_Id", "motto", "one two")])
+    [got] = lab.label(claims, [("Person/Odd_Id", "odd")])
+    assert got.value is None and got.entity is None
 
 
 def test_only_the_first_claims_up_to_the_cap_are_labelled() -> None:

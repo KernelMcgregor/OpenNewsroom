@@ -24,7 +24,11 @@ from newsroom_agents.prompts import Prompt
 
 Kind = Literal["fact", "attributed", "opinion"]
 MAX_CLAIMS = 60
-_ATTRIBUTE = re.compile(r"[a-z][a-z0-9_]{0,39}")  # whole: fullmatch, never "date\n"
+# The story schema's own (ClaimFact; a test keeps them the same), matched whole, never "date\n":
+# a label the story can't hold is dropped, never a failed story
+ENTITY = re.compile(r"[a-z]+/[a-z0-9][a-z0-9-]*")
+ATTRIBUTE = re.compile(r"[a-z][a-z0-9_]{0,39}")
+MAX_VALUE = 200
 
 
 @dataclass(frozen=True)
@@ -70,9 +74,9 @@ def _held(kind: Kind, item: dict[str, Any], claim: str, entities: set[str]) -> L
     entity = item.get("entity")
     attribute = item.get("attribute")
     value = item.get("value")
-    if entity not in entities:
+    if entity not in entities or not ENTITY.fullmatch(entity):
         entity = None
-    if not isinstance(attribute, str) or not _ATTRIBUTE.fullmatch(attribute):
+    if not isinstance(attribute, str) or not ATTRIBUTE.fullmatch(attribute):
         attribute = None
     said = _said(value, claim) if isinstance(value, str) else None
     return Label(kind, entity, attribute, said)  # never a value the claim doesn't state
@@ -88,7 +92,8 @@ def _said(value: str, claim: str) -> str | None:
     pattern = (r"(?<!\w)(?<!\w[-.,/:])" + r"\s+".join(map(re.escape, words))
                + r"(?!\w)(?![-.,/:]\w)")  # fmt: skip
     found = re.search(pattern, claim.translate(_QUOTES), re.IGNORECASE)
-    return claim[found.start() : found.end()] if found else None  # quotes map one to one
+    said = claim[found.start() : found.end()] if found else None  # quotes map one to one
+    return said if said is not None and len(said) <= MAX_VALUE else None
 
 
 _QUOTES = {0x2018: "'", 0x2019: "'", 0x201C: '"', 0x201D: '"'}
@@ -111,7 +116,7 @@ _SCHEMA: dict[str, Any] = {
                     "kind": {"enum": ["fact", "attributed", "opinion"]},
                     "entity": {"type": ["string", "null"], "maxLength": 80},
                     "attribute": {"type": ["string", "null"], "maxLength": 40},
-                    "value": {"type": ["string", "null"], "maxLength": 200},
+                    "value": {"type": ["string", "null"], "maxLength": MAX_VALUE},
                 },
             },
         }
