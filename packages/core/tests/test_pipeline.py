@@ -431,8 +431,8 @@ def test_the_writer_always_sees_the_story_it_follows(setup, monkeypatch) -> None
     earlier = stored(engine, first.story_id).frontmatter.id
     original = Pipeline._coverage
 
-    def crowded(self: Pipeline, entities: Any) -> Any:  # ten newer stories pushed it off the list
-        _, cited, threads = original(self, entities)
+    def crowded(self: Pipeline, entities: Any, *more: Any) -> Any:  # pushed off the list
+        _, cited, threads = original(self, entities, *more)
         return [], cited, threads
 
     monkeypatch.setattr(Pipeline, "_coverage", crowded)
@@ -1837,3 +1837,88 @@ def test_a_retracted_claim_never_reaches_the_writer(setup) -> None:  # type: ign
     brief = Brief("city-hall", "breaking", "angle", [], [], coverage, "")
     ours = [d.text for d in brief_material(brief) if d.id == story_id]
     assert ours and all(wrong.text not in text for text in ours)
+
+
+def test_the_desk_sees_related_stories_from_memory_never_as_threads(setup) -> None:  # type: ignore[no-untyped-def]
+    """ADR 0077: this beat's stories Recall finds for the candidate's words, naming other
+    entities, join the coverage as related; their evidence counts as reported; threads stay in
+    code, from stories on the same entities only."""
+    first, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    pack, _, _ = setup
+    pipeline = Pipeline.open(pack, engine, ScriptedModel({}), ScriptedModel({}))
+    about = "the transit budget vote moves to March 12"
+    coverage, cited, threads = pipeline._coverage(("event/some-other-vote",), about)
+    assert [(c.story_id, c.nearby) for c in coverage] == [(first.story_id, True)]
+    assert threads == {}  # a related story never anchors a thread
+    assert {COUNCIL, MAYOR} <= cited  # what it cited counts as reported
+    # Same entities: plain coverage, as before, and never twice
+    same, _, _ = pipeline._coverage(("event/transit-budget-vote",), "transit budget vote")
+    assert [(c.story_id, c.nearby) for c in same] == [(first.story_id, False)]
+    # No words to search with: same entities only
+    assert pipeline._coverage(("event/some-other-vote",), "")[0] == []
+
+
+def test_through_the_pipeline_the_desk_sees_it_and_the_writer_never(setup) -> None:  # type: ignore[no-untyped-def]
+    """Review: end to end. A candidate on other entities, worded like a story we ran: the
+    desk's task shows that story as related; the writer's never does."""
+    from newsroom_agents.models import ModelError
+    from newsroom_agents.scout import Candidate
+    from newsroom_memory.evidence import EvidenceItem
+
+    first, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    pack, _, _ = setup
+    item = EvidenceItem("https://x.com/RidersUnion/status/1", "x_post", "high",
+                        "The riders union says the full council vote on the transit budget "
+                        "moves to March 12 and they will pack the hall.",
+                        source="@RidersUnion", published_at=NOW)  # fmt: skip
+    ev = _hall(engine).add(item, NOW)
+    candidate = Candidate(("org/riders-union",), (ev,), NOW, NOW, "high")
+    pitch = {**PITCH, "evidence_ids": [ev], "angle": "Riders plan to pack the March 12 vote."}
+    model = ScriptedModel({"desk.decide": [pitch], "writer.write": [STORY]})
+    with pytest.raises(ModelError):  # the scripted draft cites the first story's sources
+        Pipeline.open(pack, engine, model, model).process(candidate, NOW)
+    [desk_task] = [t for t in model.tasks if t.name == "desk.decide"]
+    shown = {d.id: d.text for d in desk_task.data}
+    assert shown[first.story_id or ""].startswith("[a related story of ours")
+    [write_task] = [t for t in model.tasks if t.name == "writer.write"]
+    assert first.story_id not in {d.id for d in write_task.data}
+
+
+def test_one_common_word_is_never_a_related_story(setup) -> None:  # type: ignore[no-untyped-def]
+    """Review: a mature beat shares words everywhere; one in common isn't the same thing."""
+    first, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    pack, _, _ = setup
+    pipeline = Pipeline.open(pack, engine, ScriptedModel({}), ScriptedModel({}))
+    coverage, _, _ = pipeline._coverage(("event/some-other-vote",), "a council picnic", NOW)
+    assert first.story_id not in [c.story_id for c in coverage]
+
+
+def test_shared_words_count_the_whole_candidate(setup) -> None:  # type: ignore[no-untyped-def]
+    """Code review: never only the first few dozen words of a long candidate."""
+    first, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    pack, _, _ = setup
+    pipeline = Pipeline.open(pack, engine, ScriptedModel({}), ScriptedModel({}))
+    filler = " ".join(f"unrelated{n}" for n in range(50))  # past the old 32-word cap
+    about = f"{filler} the transit budget vote moves to March"
+    coverage, _, _ = pipeline._coverage(("event/some-other-vote",), about, NOW)
+    assert first.story_id in [c.story_id for c in coverage]
+
+
+def test_an_assignment_cannot_follow_a_related_story(setup) -> None:  # type: ignore[no-untyped-def]
+    """PR review: a person's decision obeys the same rule as the desk's schema (ADR 0077)."""
+    from newsroom_agents.desk import DeskDecision
+    from newsroom_agents.scout import Candidate
+    from newsroom_memory.evidence import EvidenceItem
+
+    first, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    pack, _, _ = setup
+    item = EvidenceItem("https://x.com/RidersUnion/status/2", "x_post", "high",
+                        "The riders union says the full council vote on the transit budget "
+                        "moves to March 12.", source="@RidersUnion", published_at=NOW)  # fmt: skip
+    ev = _hall(engine).add(item, NOW)
+    candidate = Candidate(("org/riders-union",), (ev,), NOW, NOW, "high")
+    follow = DeskDecision("follow_up", "more on it", "follow_up", "Riders react.",
+                          first.story_id, (ev,))  # fmt: skip
+    pipeline = Pipeline.open(pack, engine, ScriptedModel({}), ScriptedModel({}))
+    with pytest.raises(ValueError, match="related story"):
+        pipeline.process(candidate, NOW, decision=follow)

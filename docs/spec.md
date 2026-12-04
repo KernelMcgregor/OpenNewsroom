@@ -260,7 +260,7 @@ The detailed design, with research memory, recall, database connections with edi
 
 2.  Pull stories and threads that share those entities from the past N days (exact match).
 
-3.  Add semantic neighbors from embeddings to catch related stories that name different people.
+3.  Add related stories that name different people: this beat's stories Recall finds for the candidate's own words, by keyword and, with an embedding model, by meaning. The desk sees them as related, as context for news we already ran under other names; they're never followed and never anchor a thread (ADR 0077).
 
 4.  Rank by recency and overlap, then give the planner a short brief: what we published, open questions, and claims already verified.
 

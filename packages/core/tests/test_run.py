@@ -766,3 +766,14 @@ def test_the_fast_lane_never_embeds(tmp_path: Path) -> None:
     run_once(load_beat(CITY_HALL), home, models(answers), NOW, offline=True, lane="fast",
              embedder=FakeEmbedder(16))  # fmt: skip
     assert VectorStore(home.engine).models() == {}
+
+
+def test_a_sweeps_desk_searches_memory_with_a_short_wait() -> None:
+    """ADR 0077: the desk's query embedding waits a search's seconds, never the sweep's minute."""
+    from newsroom_agents.embeddings import QUERY_TIMEOUT_S, FakeEmbedder, LiteLLMEmbedder
+    from newsroom_core.run import _for_queries
+
+    quick = _for_queries(LiteLLMEmbedder("ollama/x"))
+    assert isinstance(quick, LiteLLMEmbedder) and quick.timeout == QUERY_TIMEOUT_S
+    fake = FakeEmbedder(8)
+    assert _for_queries(fake) is fake and _for_queries(None) is None

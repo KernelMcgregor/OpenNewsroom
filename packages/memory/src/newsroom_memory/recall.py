@@ -111,6 +111,9 @@ class Recall:
     ) -> None:
         self._embedder = embedder
         self._max_distance = max_distance
+        # Once meaning fails, it's left out for this Recall's life: build one per sweep or
+        # request (the pipeline and the API do), never one held for a process's life
+        self._meaning_down: str | None = None
         self._vectors = VectorStore(engine)
         self.last_note: str | None = None
         self._engine = engine
@@ -212,6 +215,9 @@ class Recall:
         failed (said in last_note): never a reason for the rest of the search to fail."""
         if self._embedder is None or not query.strip():
             return None
+        if self._meaning_down is not None:  # failed earlier: never waited on again
+            self.last_note = self._meaning_down
+            return None
         try:
             [vector] = self._embedder.embed([query])
             found = self._vectors.nearest(vector, self._embedder.model, limit=depth,
@@ -219,7 +225,8 @@ class Recall:
                                           current_only=not include_history)  # fmt: skip
         except Exception as exc:  # a provider down, a refusal, no sqlite-vec: keyword still works
             # Its type only: a provider's message can quote a key or a URL with one in it
-            self.last_note = f"meaning search left out this time ({type(exc).__name__})"
+            self.last_note = f"meaning search left out ({type(exc).__name__})"
+            self._meaning_down = self.last_note  # for this Recall's life: a sweep, a request
             return None
         return [item for item, distance in found if distance <= self._max_distance]
 

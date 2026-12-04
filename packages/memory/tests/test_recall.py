@@ -285,3 +285,22 @@ def test_meaning_keeps_the_filters_and_the_beat_rules(recall: Recall, engine: En
     only = Recall(engine, embedder=topics).search("the fight", beat="mma", now=NOW,
                                                   beats=["mma"])  # fmt: skip
     assert [p.ref for p in only] == ["st_mine"]
+
+
+def test_once_meaning_fails_it_is_never_waited_on_again(recall: Recall, engine: Engine) -> None:
+    """Code review: a provider down costs one wait, never one per search in a sweep."""
+    calls: list[int] = []
+
+    class Down:
+        model = "topics/3"
+
+        def embed(self, texts: list[str]) -> list[list[float]]:
+            calls.append(1)
+            raise RuntimeError("timed out")
+
+    put(engine, "st_1", "the rematch is set", kind="story")
+    broken = Recall(engine, embedder=Down())
+    for _ in range(3):
+        assert [p.ref for p in broken.search("rematch", beat="mma", now=NOW)] == ["st_1"]
+        assert broken.last_note is not None and "RuntimeError" in broken.last_note
+    assert len(calls) == 1

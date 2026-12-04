@@ -210,3 +210,23 @@ def test_the_beats_editorial_line_reaches_the_desk_as_its_own_instructions() -> 
     assert task.system.index(news) < task.system.index(line)
     assert task.system.rstrip().endswith(line)
     assert line not in task.request
+
+
+RELATED = Coverage("st_01JC2X7H4K9M3N5P8Q1R6S2T4W", "Transit plan vote put off to spring",
+                   "2026-11-20", nearby=True)  # fmt: skip
+
+
+def test_a_related_story_is_shown_as_related_and_never_followed() -> None:
+    """ADR 0077: found by Recall, naming other people or events: context for what we already
+    ran under other names, never the story a follow-up follows."""
+    answer = {**PITCH, "action": "follow_up", "story_type": "follow_up",
+              "follows": RELATED.story_id}  # fmt: skip
+    d, model = desk(answer)
+    with pytest.raises(ModelError, match="does not match"):
+        d.decide(CANDIDATE, EVIDENCE, coverage=[*COVERAGE, RELATED], cited=set())
+    shown = {u.id: u.text for u in model.tasks[0].data}
+    assert shown[RELATED.story_id].startswith("[a related story of ours, 2026-11-20")
+    assert shown[COVERAGE[0].story_id].startswith("[our story, 2026-11-17]")
+    skip = {**PITCH, "action": "skip", "story_type": None, "angle": None}
+    d, _ = desk(skip)  # skipping as already covered under other names is fine
+    assert d.decide(CANDIDATE, EVIDENCE, coverage=[RELATED], cited=set()).action == "skip"
