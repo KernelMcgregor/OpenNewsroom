@@ -111,6 +111,8 @@ class Recall:
     ) -> None:
         self._embedder = embedder
         self._max_distance = max_distance
+        # Once meaning fails, it's left out for this Recall's life: build one per sweep or
+        # request (the pipeline and the API do), never one held for a process's life
         self._meaning_down: str | None = None
         self._vectors = VectorStore(engine)
         self.last_note: str | None = None

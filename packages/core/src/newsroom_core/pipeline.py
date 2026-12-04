@@ -234,6 +234,8 @@ class Pipeline:
             if not set(decision.evidence_ids) <= set(candidate.evidence_ids):
                 raise ValueError("a decision may only use the candidate's own evidence")
             check_decision(decision)
+            if decision.follows in {c.story_id for c in coverage if c.nearby}:  # ADR 0077
+                raise ValueError("a decision can't follow a related story: it names others")
             fresh = tuple(e for e in decision.evidence_ids if e not in cited)
             if not fresh:
                 reason = "every item is already cited by one of our stories"

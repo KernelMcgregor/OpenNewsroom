@@ -1902,3 +1902,23 @@ def test_shared_words_count_the_whole_candidate(setup) -> None:  # type: ignore[
     about = f"{filler} the transit budget vote moves to March"
     coverage, _, _ = pipeline._coverage(("event/some-other-vote",), about, NOW)
     assert first.story_id in [c.story_id for c in coverage]
+
+
+def test_an_assignment_cannot_follow_a_related_story(setup) -> None:  # type: ignore[no-untyped-def]
+    """PR review: a person's decision obeys the same rule as the desk's schema (ADR 0077)."""
+    from newsroom_agents.desk import DeskDecision
+    from newsroom_agents.scout import Candidate
+    from newsroom_memory.evidence import EvidenceItem
+
+    first, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    pack, _, _ = setup
+    item = EvidenceItem("https://x.com/RidersUnion/status/2", "x_post", "high",
+                        "The riders union says the full council vote on the transit budget "
+                        "moves to March 12.", source="@RidersUnion", published_at=NOW)  # fmt: skip
+    ev = _hall(engine).add(item, NOW)
+    candidate = Candidate(("org/riders-union",), (ev,), NOW, NOW, "high")
+    follow = DeskDecision("follow_up", "more on it", "follow_up", "Riders react.",
+                          first.story_id, (ev,))  # fmt: skip
+    pipeline = Pipeline.open(pack, engine, ScriptedModel({}), ScriptedModel({}))
+    with pytest.raises(ValueError, match="related story"):
+        pipeline.process(candidate, NOW, decision=follow)

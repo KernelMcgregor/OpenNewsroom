@@ -1141,7 +1141,7 @@ def run_labels(cases: list[LabelCase], model: Model, folder: Path | None = None)
 
 
 def _coverage(raw: list[dict[str, Any]]) -> list[Coverage]:
-    return [Coverage(c["id"], c["headline"], str(c["published"]), bool(c.get("related", False)))
+    return [Coverage(c["id"], c["headline"], str(c["published"]), bool(c.get("nearby", False)))
             for c in raw]  # fmt: skip
 
 

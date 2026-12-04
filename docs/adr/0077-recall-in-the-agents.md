@@ -20,11 +20,11 @@ Until now the desk's coverage was our stories on the candidate's exact entities 
   - Shared words are counted over the whole candidate and the story's headline, dek and opening. The keyword search takes up to 64 of a query's words (it was 32), so a candidate's 600 characters fit.
   - The search is by keyword always, and by meaning too when an embedding model is set (ADR 0076). A query waits only a search's five seconds for its vector.
 - **Related stories are context, never a thread:**
-  - `Coverage.nearby` marks them (`related` in the eval cases), and the desk sees each as "a related story of ours: it names other people or events".
+  - `Coverage.nearby` marks them (in the eval cases too), and the desk sees each as "a related story of ours: it names other people or events".
   - The desk's schema allows `follows` only on stories about the same entities, so a related story is never followed.
   - Threads come from same-entity stories only, so vectors never assign threads (ADR 0013).
   - The evidence a related story cited counts as already reported, so it can't be the evidence for a new story.
-- **Assignments** (ADR 0023): a decision handed in by a person still checks what's reported, so evidence a related story already cited can't be an assignment's either.
+- **Assignments** (ADR 0023): a decision handed in by a person still checks what's reported, so evidence a related story already cited can't be an assignment's either; and it can't follow a related story either.
 - **The writer's coverage** stays our stories on the same entities, plus the story it follows. Related stories were the desk's context; what the writer gets from memory is #234.
 - **The desk prompt** gains one rule: if a related story already reported this same news under other names, skip it as covered. Otherwise ignore it: never follow it, and never let it make news look old.
 - **Eval:** two new desk cases:
