@@ -71,11 +71,13 @@ def test_filters_by_beat_date_and_kind(recall: Recall, engine: Engine) -> None:
     put(engine, "ev_2", "rematch talk", beat="boxing")
     put(engine, "ev_3", "rematch talk", beat="mma", as_of=TWO_YEARS_AGO)
     put(engine, "st_1", "rematch talk", kind="story", beat="mma")
-    assert {p.ref for p in recall.search("rematch", beats=["mma"], now=NOW)} == {
+    assert {p.ref for p in recall.search("rematch", beats=["mma"], beat="mma", now=NOW)} == {
         "ev_1", "ev_3", "st_1"}  # fmt: skip
     since = datetime(2026, 1, 1, tzinfo=UTC)
-    assert "ev_3" not in {p.ref for p in recall.search("rematch", since=since, now=NOW)}
-    assert {p.ref for p in recall.search("rematch", kinds=["story"], now=NOW)} == {"st_1"}
+    assert "ev_3" not in {p.ref for p in recall.search("rematch", since=since, beat="mma", now=NOW)}
+    assert {p.ref for p in recall.search("rematch", kinds=["story"], beat="mma", now=NOW)} == {
+        "st_1"
+    }
 
 
 def test_another_beats_item_informs_but_never_corroborates(recall: Recall, engine: Engine) -> None:
@@ -104,8 +106,12 @@ def test_a_superseded_fact_comes_back_as_history(recall: Recall, engine: Engine)
                              "event/a-vs-b", "date", "March 5", LAST_WEEK), NOW)  # fmt: skip
     new = ledger.record(Fact("st_2", 0, "mma", "The bout moved to March 12", "fact",
                              "event/a-vs-b", "date", "March 12", NOW), NOW)  # fmt: skip
-    found = {p.ref: p for p in recall.search("bout March", entities=["event/a-vs-b"],
-                                             beat="mma", now=NOW)}  # fmt: skip
+    current = {p.ref for p in recall.search("bout March", entities=["event/a-vs-b"],
+                                            beat="mma", now=NOW)}  # fmt: skip
+    assert str(new.id) in current and str(old.id) not in current  # the current version only
+    everything = recall.search("bout March", entities=["event/a-vs-b"], beat="mma", now=NOW,
+                               include_history=True)  # fmt: skip
+    found = {p.ref: p for p in everything}
     assert found[str(old.id)].history and not found[str(new.id)].history
     assert found[str(new.id)].claim_kind == "fact"
 
@@ -122,12 +128,79 @@ def test_a_long_item_comes_back_as_a_snippet_around_the_match(
     recall: Recall, engine: Engine
 ) -> None:
     put(engine, "ev_long", "filler " * 500 + "the rematch is set " + "filler " * 500)
-    [found] = recall.search("rematch", now=NOW)
+    [found] = recall.search("rematch", beat="mma", now=NOW)
     assert "rematch is set" in found.snippet and len(found.snippet) <= 700
 
 
 def test_nothing_asked_finds_nothing(recall: Recall, engine: Engine) -> None:
     put(engine, "ev_1", "rematch")
-    assert recall.search("", now=NOW) == []
+    assert recall.search("", beat="mma", now=NOW) == []
     with pytest.raises(ValueError, match="time zone"):
-        recall.search("rematch", now=datetime(2026, 1, 1))
+        recall.search("rematch", beat="mma", now=datetime(2026, 1, 1))
+
+
+def test_unrated_or_beatless_evidence_never_counts_for_a_beat(
+    recall: Recall, engine: Engine
+) -> None:
+    """Review blocker: an item no beat rated fails safe: it only informs, weighing as low."""
+    unbound = EvidenceStore(engine).add(EvidenceItem("https://x.example/1", "article", "high",
+                                                     "rematch rumour"), NOW)  # fmt: skip
+    fetched = EvidenceItem("https://y.example/2", "article", "high", "rematch rumour")
+    mine = EvidenceStore(engine, beat="mma").add(fetched, NOW)
+    found = {p.ref: p for p in recall.search("rematch", beat="mma", now=NOW)}
+    assert found[unbound].informs_only and not found[mine].informs_only
+    assert recall.search("rematch", beat="mma", now=NOW)[0].ref == mine
+    # A source this beat rates medium counts; low never does
+    EvidenceStore(engine, beat="mma").rate(unbound, "medium")
+    assert not {p.ref: p for p in recall.search("rematch", beat="mma", now=NOW)}[
+        unbound].informs_only  # fmt: skip
+    EvidenceStore(engine, beat="mma").rate(mine, "low")
+    assert {p.ref: p for p in recall.search("rematch", beat="mma", now=NOW)}[mine].informs_only
+
+
+def test_no_asking_beat_means_everything_only_informs(recall: Recall, engine: Engine) -> None:
+    put(engine, "ev_1", "rematch", trust="high")
+    assert all(p.informs_only for p in recall.search("rematch", beat=None, now=NOW))
+
+
+def test_a_kind_filter_reaches_past_many_other_items(recall: Recall, engine: Engine) -> None:
+    for n in range(60):
+        put(engine, f"ev_{n}", f"budget line {n}")
+    put(engine, "st_1", "the budget story", kind="story", as_of=TWO_YEARS_AGO)
+    assert [p.ref for p in recall.search("budget", kinds=["story"], beat="mma", now=NOW)] == [
+        "st_1"]  # fmt: skip
+
+
+def test_the_old_post_naming_both_is_a_candidate_under_many_newer_ones(
+    recall: Recall, engine: Engine
+) -> None:
+    """Review: once a bout is booked, many new items name both; the old one still comes back
+    when its words are asked for."""
+    put(engine, "ev_old", "trash talk from the camp", as_of=TWO_YEARS_AGO, entities=(A, B))
+    for n in range(60):
+        put(engine, f"ev_new{n}", f"fight booked {n}", entities=(A, B))
+    found = recall.search("trash talk", entities=[A, B], beat="mma", now=NOW)
+    assert found[0].ref == "ev_old"
+
+
+def test_an_entity_only_search_and_its_dates(recall: Recall, engine: Engine) -> None:
+    put(engine, "ev_old", "x", as_of=TWO_YEARS_AGO, entities=(A, B))
+    put(engine, "ev_new", "y", as_of=LAST_WEEK, entities=(A, B))
+    assert {p.ref for p in recall.search("", entities=[A, B], beat="mma", now=NOW)} == {
+        "ev_old", "ev_new"}  # fmt: skip
+    since = datetime(2026, 1, 1, tzinfo=UTC)
+    assert [p.ref for p in recall.search("", entities=[A, B], beat="mma", now=NOW,
+                                         since=since)] == ["ev_new"]  # fmt: skip
+
+
+def test_a_snippet_finds_whole_words_in_any_script(recall: Recall, engine: Engine) -> None:
+    put(engine, "ev_1", "İ" * 400 + " start " + "x " * 100 + " the rematch is set " + "y " * 300)
+    [found] = recall.search("rematch", beat="mma", now=NOW)
+    assert "rematch is set" in found.snippet
+
+
+def test_an_undated_item_is_never_as_fresh_as_today(recall: Recall, engine: Engine) -> None:
+    put(engine, "ev_dated", "rematch", as_of=NOW)
+    put(engine, "ev_undated", "rematch", as_of=None)
+    assert [p.ref for p in recall.search("rematch", beat="mma", now=NOW)] == [
+        "ev_dated", "ev_undated"]  # fmt: skip

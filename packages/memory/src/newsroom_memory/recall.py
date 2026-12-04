@@ -19,11 +19,13 @@ corroboration unless the asking beat trusts the source itself, its own rating me
 (ADR 0073). Another beat's story, research or fact always only informs.
 """
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
 
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine, or_, select
 
 from newsroom_memory.entities import EntityIndex
 from newsroom_memory.items import ItemKind, MemoryIndex, StoredItem, query_words
@@ -35,6 +37,8 @@ RRF_K = 60  # Cormack et al. 2009
 TRUST_WEIGHT = {"high": 1.0, "medium": 0.95, "low": 0.85, None: 1.0}
 SNIPPET_CHARS = 600
 _WIDE = 50  # each list's depth before merging
+_ENTITY_DEPTH = 500  # the entity-link list's: ids only, cheap
+UNDATED_RECENCY = 0.85
 
 
 @dataclass(frozen=True)
@@ -85,66 +89,75 @@ class Recall:
         self,
         query: str,
         now: datetime,
+        *,
+        beat: str | None,
         entities: Sequence[str] = (),
-        beat: str | None = None,
         beats: Sequence[str] | None = None,
         since: datetime | None = None,
         until: datetime | None = None,
         kinds: Sequence[ItemKind] | None = None,
         names: EntityIndex | None = None,
+        include_history: bool = False,
         limit: int = 10,
     ) -> list[Recalled]:
-        """What memory has on `query`, best first. `beat`: the asking beat (whose trust
-        decides what only informs); `beats`: only these beats' items. `names`: the beat's
-        entity index, to resolve names in the query (aliases too) into entities."""
+        """What memory has on `query`, best first.
+
+        `beat`: the asking beat, always said (None: no beat, and then everything only informs).
+        `beats`, `since`, `until`, `kinds`: only those items. `entities`: what to link on; with
+        none, the names in the query are resolved through `names` (the beat's aliases).
+        `include_history`: also the facts a newer one replaced (memory.md: the current version
+        by default, the history on request)."""
         if now.tzinfo is None:
             raise ValueError("pass a time with a time zone (UTC), not a naive datetime")
         wanted = list(dict.fromkeys(entities))
-        if names is not None:
-            wanted += [m.entity_id for m in names.find_mentions(query)
-                       if m.entity_id not in wanted]  # fmt: skip
+        if not wanted and names is not None:  # only when the caller didn't say
+            wanted = list(dict.fromkeys(m.entity_id for m in names.find_mentions(query)))
         if not query_words(query) and not wanted:
             return []
+        depth = max(_WIDE, limit)
+        scope: dict[str, Any] = {"beats": beats, "since": since, "until": until, "kinds": kinds,
+                 "with_text": False}  # fmt: skip
         lists: dict[str, list[int]] = {
-            "keyword": [h.id for h in self._index.keyword(query, beats=beats, since=since,
-                                                           until=until, limit=_WIDE)],
-        }  # fmt: skip
+            "keyword": [h.id for h in self._index.keyword(query, limit=depth, **scope)],
+        }
         if wanted:
+            # Deep: once two people are booked to fight, many new items name both, and the old
+            # one-source post naming both must still be among the candidates
             lists["entities"] = [s.id for s in self._index.with_entities(
-                wanted, beats=beats, since=since, until=until, limit=_WIDE)]  # fmt: skip
+                wanted, limit=max(_ENTITY_DEPTH, limit), **scope)]  # fmt: skip
             lists["keyword+entity"] = [h.id for h in self._index.keyword(
-                query, beats=beats, entities=wanted, since=since, until=until,
-                limit=_WIDE)]  # fmt: skip
+                query, entities=wanted, limit=depth, **scope)]  # fmt: skip
         # Naming every one of two or more entities is the strongest sign there is (an AND of
         # them): that list counts double
         weights = [2.0 if name == "entities" and len(wanted) > 1 else 1.0 for name in lists]
         fused = fuse(list(lists.values()), weights)
-        stored = {s.id: s for s in self._index.load(list(fused))}
-        if kinds is not None:
-            stored = {i: s for i, s in stored.items() if s.item.kind in kinds}
-        ratings = self._ratings(beat, [s.item.ref for s in stored.values()
+        labelled = {s.id: s for s in self._index.load(list(fused), with_text=False)}
+        closed = self._closed([s.item.ref for s in labelled.values() if s.item.kind == "fact"])
+        if not include_history:
+            labelled = {i: s for i, s in labelled.items()
+                        if not (s.item.kind == "fact" and s.item.ref in closed)}  # fmt: skip
+        ratings = self._ratings(beat, [s.item.ref for s in labelled.values()
                                        if s.item.kind == "evidence"])  # fmt: skip
-        closed = self._closed([s.item.ref for s in stored.values() if s.item.kind == "fact"])
-        passages = []
+        scored = []
         for item_id, rrf in fused.items():
-            if item_id not in stored:
-                continue
-            s = stored[item_id]
-            own = ratings.get(s.item.ref) if s.item.kind == "evidence" else None
-            trust = own or s.item.trust
-            score = rrf * _recency(s, now) * TRUST_WEIGHT.get(trust, 1.0)
-            passages.append(Recalled(
-                id=s.id, kind=s.item.kind, ref=s.item.ref, beat=s.item.beat, title=s.item.title,
-                snippet=_snippet(s.item.text, query), as_of=s.item.as_of, stored_at=s.stored_at,
-                source=s.item.source, trust=trust, sourcing=s.item.sourcing,
-                claim_kind=s.item.claim_kind, cited=s.item.cited, story_id=s.item.story_id,
-                entities=s.item.entities,
-                found_by=tuple(name for name, ids in lists.items() if item_id in ids),
-                informs_only=_informs_only(s, beat, own),
-                history=s.item.kind == "fact" and s.item.ref in closed, score=score,
-            ))  # fmt: skip
-        passages.sort(key=lambda p: (-p.score, p.id))
-        return passages[:limit]
+            if item_id in labelled:
+                s = labelled[item_id]
+                own = ratings.get(s.item.ref) if s.item.kind == "evidence" else None
+                trust = own or s.item.trust
+                scored.append((rrf * _recency(s, now) * _trust_weight(s, trust), s, own, trust))
+        scored.sort(key=lambda x: (-x[0], x[1].id))
+        scored = scored[:limit]
+        texts = {s.id: s.item.text for s in self._index.load([x[1].id for x in scored])}
+        return [Recalled(
+            id=s.id, kind=s.item.kind, ref=s.item.ref, beat=s.item.beat, title=s.item.title,
+            snippet=_snippet(texts.get(s.id, ""), query), as_of=s.item.as_of,
+            stored_at=s.stored_at, source=s.item.source, trust=trust, sourcing=s.item.sourcing,
+            claim_kind=s.item.claim_kind, cited=s.item.cited, story_id=s.item.story_id,
+            entities=s.item.entities,
+            found_by=tuple(name for name, ids in lists.items() if s.id in ids),
+            informs_only=_informs_only(s, beat, own),
+            history=s.item.kind == "fact" and s.item.ref in closed, score=score,
+        ) for score, s, own, trust in scored]  # fmt: skip
 
     def _ratings(self, beat: str | None, refs: list[str]) -> dict[str, str]:
         """The asking beat's own rating of each item it has rated."""
@@ -157,40 +170,55 @@ class Recall:
             return {r.evidence_id: r.trust for r in rows}
 
     def _closed(self, refs: list[str]) -> set[str]:
-        """Facts a newer one has replaced: history, never current."""
+        """Facts a newer one has replaced: history, never current. (A retracted fact is never
+        in memory; should one be, it's history too.)"""
         ids = [int(r) for r in refs if r.isdigit()]
         if not ids:
             return set()
+        closed = or_(facts.c.superseded_by.is_not(None), facts.c.expired_at.is_not(None),
+                     facts.c.retracted.is_(True))  # fmt: skip
         with self._engine.connect() as conn:
-            rows = conn.execute(select(facts.c.id).where(
-                facts.c.id.in_(ids), facts.c.expired_at.is_not(None)))  # fmt: skip
+            rows = conn.execute(select(facts.c.id).where(facts.c.id.in_(ids), closed))
             return {str(r.id) for r in rows}
 
 
 def _informs_only(s: StoredItem, beat: str | None, own: str | None) -> bool:
-    """Another beat's item, unless this beat trusts the source itself (evidence it rated medium
-    or high). No asking beat: nothing to corroborate, so nothing is held back."""
-    if beat is None or s.item.beat in (None, beat):
-        return False
-    return not (s.item.kind == "evidence" and own in ("high", "medium"))
+    """Whether it may only inform here, never count as corroboration (ADR 0073). The asking
+    beat's own work, and evidence it fetched or rates medium or high itself, may count; anything
+    else only informs, an item with no beat too. No asking beat: everything only informs (fails
+    safe: a caller that forgets its beat never gets corroboration from memory)."""
+    if beat is None:
+        return True
+    if s.item.kind == "evidence":
+        return not (own in ("high", "medium") or (s.item.beat == beat and own != "low"))
+    return s.item.beat != beat
+
+
+def _trust_weight(s: StoredItem, trust: str | None) -> float:
+    """Our own work counts as trusted; evidence no beat rated, or rated something unknown,
+    weighs as low."""
+    if s.item.kind != "evidence":
+        return TRUST_WEIGHT.get(trust, TRUST_WEIGHT[None]) if trust else TRUST_WEIGHT[None]
+    return TRUST_WEIGHT.get(trust, TRUST_WEIGHT["low"]) if trust else TRUST_WEIGHT["low"]
 
 
 def _recency(s: StoredItem, now: datetime) -> float:
     """1 for today, falling to about 0.88 at a year and 0.83 at two: old items still come back,
-    a little lower (the two-year-old one-source post is the case memory is for)."""
-    when = s.item.as_of or s.stored_at
-    days = max((now.astimezone(UTC) - when.astimezone(UTC)).days, 0)
+    a little lower (the two-year-old one-source post is the case memory is for). An undated
+    item: in between, never as fresh as today because it was kept today."""
+    if s.item.as_of is None:
+        return UNDATED_RECENCY
+    days = max((now.astimezone(UTC) - s.item.as_of.astimezone(UTC)).days, 0)
     return 0.75 + 0.25 / (1 + days / 365)
 
 
 def _snippet(text: str, query: str) -> str:
-    """The text, or a window of it around the first of the query's words it holds."""
+    """The text, or a window of it around the first whole word of the query it holds (found in
+    the text itself, so case folding never shifts it)."""
     if len(text) <= SNIPPET_CHARS:
         return text
-    lowered = text.lower()
-    hits = [i for w in query_words(query) if (i := lowered.find(w)) >= 0]
-    start = max(min(hits) - SNIPPET_CHARS // 3, 0) if hits else 0
-    window = text[start : start + SNIPPET_CHARS]
-    return (
-        ("…" if start else "") + window.strip() + ("…" if start + SNIPPET_CHARS < len(text) else "")
-    )
+    found = [m.start() for w in query_words(query)
+             if (m := re.search(rf"\b{re.escape(w)}\b", text, re.IGNORECASE))]  # fmt: skip
+    start = max(min(found) - SNIPPET_CHARS // 3, 0) if found else 0
+    window = text[start : start + SNIPPET_CHARS].strip()
+    return ("…" if start else "") + window + ("…" if start + SNIPPET_CHARS < len(text) else "")

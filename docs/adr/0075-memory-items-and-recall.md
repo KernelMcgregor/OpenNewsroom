@@ -54,22 +54,24 @@ Accepted. Step 8 of `docs/memory.md`'s build order (epic #150). Built: memory it
   - The beat of origin of an item two beats fetched is a best guess, because which beat fetched it first isn't stored.
 
 ## Decision: Recall (#228)
-- **`newsroom_memory.recall.Recall.search(query, now, entities, beat, beats, since, until, kinds, names)`**, with no model call.
-  - Entities come from the caller, or are named in the query and resolved through the beat's aliases (`EntityIndex`).
-  - The filters are beats, dates and kinds.
-- **Three ranked lists, side by side, each 50 deep:**
-  - keyword;
-  - entity links (items naming *every* entity asked about);
+- **`newsroom_memory.recall.Recall.search(query, now, *, beat, entities, beats, since, until, kinds, names, include_history)`**, with no model call.
+  - `beat`, the asking beat, must always be passed. `None` means no beat, and then everything only informs: a caller that forgets its beat never gets corroboration from memory.
+  - Entities come from the caller. With none given, the names in the query are resolved through the beat's aliases (`EntityIndex`), so a loose alias match never adds to what the caller asked for.
+  - The filters are beats, dates and kinds. Each applies inside each list, before its depth cut, so a filter never leaves the results short.
+- **Three ranked lists, side by side:**
+  - keyword, 50 deep (or `limit`, if larger);
+  - entity links (items naming *every* entity asked about), 500 deep (ids only). Once a bout is booked, many new items name both fighters, and the old one-source post naming both must still be a candidate;
   - keyword among items naming any of them.
-- **Merging** uses reciprocal rank fusion, `weight / (60 + rank)` summed over the lists. The entity-link list counts double when two or more entities are asked about: naming all of them is an AND of the strongest signals, and the newer noise that names one of them would otherwise win on the keyword lists alone.
-- **Weighing:** the merged score is then multiplied by recency and by trust:
-  - recency: 1 today, 0.88 at a year, 0.83 at two;
-  - trust: high 1, medium 0.95, low 0.85; our own work counts as trusted.
-  - Both are gentle on purpose. The two-year-old one-source post naming both fighters is the case memory exists for, and the test plants it under newer noise.
-- **Passages** come back with their labels: as of, stored at, source, trust (the asking beat's own rating when it has one), sourcing, claim kind, cited, beat, story and entities. Each also carries a snippet of about 600 characters around the first matching word, and which lists found it.
-  - A fact a newer one replaced comes back marked `history`, read from the facts ledger. A retracted fact is never in memory.
+- **Merging** uses reciprocal rank fusion, `weight / (60 + rank)` summed over the lists. The entity-link list counts double when two or more entities are asked about: naming all of them is an AND of the strongest signals, and newer noise naming one of them would otherwise win on the keyword lists alone.
+- **Weighing:** the merged score is multiplied by recency and by trust:
+  - recency: 1 today, 0.88 at a year, 0.83 at two; an undated item gets 0.85, never as fresh as today just because it was kept today;
+  - trust: high 1, medium 0.95, low 0.85. Our own work counts as trusted; evidence no beat rated, or rated with an unknown label, weighs as low.
+  - Both are gentle on purpose: the two-year-old one-source post naming both fighters is the case memory exists for. The recall eval (#229) is where they get tuned.
+- **Speed:** candidates are ranked from their labels alone, and text is loaded only for the passages returned.
+- **Passages** come back with their labels: as of, stored at, source, trust (the asking beat's own rating when it has one), sourcing, claim kind, cited, beat, story, entities, and which lists found them. Each also carries a snippet of about 600 characters around the first whole matching word, found in the text itself.
   - Stored text is untrusted evidence: callers pass it on as data.
-- **One memory, filtered by beat:** an item from another beat is `informs_only` (it can never count as corroboration here) unless the asking beat has rated that source medium or high itself (ADR 0073). Another beat's story, research or fact always only informs. With no asking beat, nothing is held back.
+- **History:** the current version by default, as `memory.md` asks. A fact a newer one replaced comes back only with `include_history=True`, and then marked `history`. A retracted fact is never in memory.
+- **One memory, filtered by beat:** an item may count as corroboration for the asking beat only if it's that beat's own work, or evidence the beat fetched itself (and doesn't rate low), or evidence it rates medium or high. Anything else is `informs_only`, including an item no beat holds (ADR 0073).
 
 ## Consequences
 - Step 9's vectors go beside these rows, embedding only what was used (cited evidence, stories, research), each recording its model and size.
