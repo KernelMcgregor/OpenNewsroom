@@ -136,8 +136,8 @@ class Scout:
                  *self._search_items(feeds_since or since, now, errors)]  # fmt: skip
         read: dict[str, datetime] = {}
         for item, seen in items:
-            if self._mentions(item):
-                read.setdefault(self._store.add(item, fetched_at=now), seen)
+            if mentions := self._mentions(item):  # kept in memory with what it names (ADR 0075)
+                read.setdefault(self._store.add(item, fetched_at=now, entities=mentions), seen)
         context: list[str] = []
         if self._inbox is not None:
             inbox, beat = self._inbox

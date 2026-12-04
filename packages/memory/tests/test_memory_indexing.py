@@ -1,0 +1,138 @@
+"""Everything kept is indexed as it's saved (docs/memory.md Part 1, What gets kept; ADR 0075):
+stories, their research notes, outlines and questions, every fetched item (cited or not) and
+dated facts, in the same transaction as the save, on both backends; `reindex` rebuilds it all."""
+
+from collections.abc import Callable
+from datetime import UTC, datetime
+
+import pytest
+from sqlalchemy import Engine, delete
+
+from newsroom_memory.claims import Fact, FactLedger
+from newsroom_memory.db import migrate
+from newsroom_memory.evidence import EvidenceItem, EvidenceStore, evidence_id
+from newsroom_memory.indexing import reindex
+from newsroom_memory.items import MemoryIndex
+from newsroom_memory.ledger import StoryLedger
+from newsroom_memory.research import ResearchStore
+from newsroom_memory.tables import memory_item_entities, memory_items
+from newsroom_schema import Story
+
+T = datetime(2026, 11, 29, 20, 0, tzinfo=UTC)
+COUNCIL = "https://x.com/CityCouncil/status/1861000000000000000"
+NOTES = {"sources": [{"id": "ev_123", "takeaways": [{"fact": "The vote moved to March 12.",
+                                                     "quotes": []}]}],
+         "summary": "The council moved the transit vote.", "dropped_quotes": [],
+         "questions": [{"question": "Why did the vote move?", "answered": False},
+                       {"question": "Who asked for it?", "answered": True}]}  # fmt: skip
+OUTLINE = {"lede": "The vote moves to March 12.",
+           "points": [{"text": "The committee cleared it 7-2.", "via": ["ev_123"]}]}  # fmt: skip
+
+
+@pytest.fixture
+def index(engine: Engine) -> MemoryIndex:
+    migrate(engine)
+    return MemoryIndex(engine)
+
+
+def refs(hits: list) -> list[str]:  # type: ignore[type-arg]
+    return [h.item.ref for h in hits]
+
+
+def test_a_saved_story_is_indexed_with_its_entities(
+    index: MemoryIndex, engine: Engine, make_story: Callable[..., tuple[Story, str]]
+) -> None:
+    story, body = make_story()
+    StoryLedger(engine).save(story, body)
+    kept = index.find("story", story.id)
+    assert kept is not None
+    assert kept.item.title == story.headline and kept.item.beat == "city-hall"
+    assert set(kept.item.entities) == set(story.entities) and kept.item.sourcing == 2
+    assert story.id in refs(index.keyword("delays transit"))
+    # Its sources are evidence it used: cited, linked to it, naming its entities
+    used = index.find("evidence", "ev_123")
+    assert used is not None and used.item.cited and used.item.story_id == story.id
+    assert "event/transit-budget-vote" in used.item.entities
+
+
+def test_a_rejected_story_leaves_the_index(
+    index: MemoryIndex, engine: Engine, make_story: Callable[..., tuple[Story, str]]
+) -> None:
+    story, body = make_story()
+    ledger = StoryLedger(engine)
+    ledger.save(story, body)
+    ledger.save(story.model_copy(update={"status": "rejected"}), body)
+    assert index.find("story", story.id) is None
+
+
+def test_every_fetched_item_is_indexed_cited_or_not(index: MemoryIndex, engine: Engine) -> None:
+    """The 2025 'nothing burger' is never thrown away: findable by keyword and entity."""
+    store = EvidenceStore(engine, beat="mma")
+    ev = store.add(EvidenceItem(COUNCIL, "x_post", "low", "Volkanovsky rematch is off, sources say",
+                                source="@fan", published_at=T), T,
+                   entities=("person/alexander-volkanovski",))  # fmt: skip
+    kept = index.find("evidence", ev)
+    assert kept is not None and not kept.item.cited
+    assert (kept.item.beat, kept.item.trust, kept.item.source) == ("mma", "low", "@fan")
+    assert refs(index.keyword("rematch")) == [ev]
+    assert [s.item.ref for s in index.with_entities(["person/alexander-volkanovski"])] == [ev]
+    # Another beat fetching it adds what it names; the first beat's labels stay
+    EvidenceStore(engine, beat="boxing").add(
+        EvidenceItem(COUNCIL, "x_post", "high", "x"), T, entities=("person/someone",)
+    )
+    again = index.find("evidence", ev)
+    assert again is not None and again.item.trust == "low" and again.item.beat == "mma"
+    assert set(again.item.entities) == {"person/alexander-volkanovski", "person/someone"}
+
+
+def test_research_is_indexed_and_replaced_with_its_story(
+    index: MemoryIndex, engine: Engine, make_story: Callable[..., tuple[Story, str]]
+) -> None:
+    story, body = make_story()
+    StoryLedger(engine).save(story, body)
+    research = ResearchStore(engine)
+    research.save(story.id, T, notes=NOTES, outline=OUTLINE)
+    notes = index.find("notes", story.id)
+    assert notes is not None and "moved the transit vote" in notes.item.text
+    assert set(notes.item.entities) == set(story.entities) and notes.item.story_id == story.id
+    outline = index.find("outline", story.id)
+    assert outline is not None and "committee cleared it 7-2" in outline.item.text
+    assert ("outline", story.id) in {(h.item.kind, h.item.ref)
+                                     for h in index.keyword("committee cleared")}  # fmt: skip
+    asked = [h.item for h in index.keyword("why vote move")]
+    assert any(i.kind == "question" and i.title == "Open question" for i in asked)
+    research.save(story.id, T, notes={**NOTES, "questions": []})  # replaced: no questions now
+    assert [h for h in index.keyword("why vote move") if h.item.kind == "question"] == []
+    assert index.find("outline", story.id) is None
+
+
+def test_a_fact_is_indexed_with_its_kind_and_entity(index: MemoryIndex, engine: Engine) -> None:
+    fact = FactLedger(engine).record(Fact("st_1", 0, "mma", "The bout moved to March 12", "fact",
+                                          "event/a-vs-b", "date", "March 12", T), T)  # fmt: skip
+    kept = index.find("fact", str(fact.id))
+    assert kept is not None and kept.item.claim_kind == "fact" and kept.item.as_of == T
+    assert kept.item.entities == ("event/a-vs-b",) and kept.item.story_id == "st_1"
+
+
+def test_reindex_rebuilds_everything_from_what_is_stored(
+    index: MemoryIndex, engine: Engine, make_story: Callable[..., tuple[Story, str]]
+) -> None:
+    story, body = make_story()
+    StoryLedger(engine).save(story, body)
+    ResearchStore(engine).save(story.id, T, notes=NOTES, outline=OUTLINE)
+    EvidenceStore(engine, beat="city-hall").add(EvidenceItem(COUNCIL, "x_post", "high",
+                                                             "the council post"), T)  # fmt: skip
+    FactLedger(engine).record(Fact(story.id, 0, "city-hall", "moved", "fact", "event/x", "date",
+                                   "March 12", T), T)  # fmt: skip
+    before = sorted((h.item.kind, h.item.ref) for h in index.keyword("council transit vote moved"))
+    with engine.begin() as conn:  # an empty index, as after an upgrade
+        conn.execute(delete(memory_item_entities))
+        conn.execute(delete(memory_items))
+    counts = reindex(engine, T)
+    assert counts["story"] == 1 and counts["evidence"] >= 1 and counts["fact"] == 1
+    after = sorted((h.item.kind, h.item.ref) for h in index.keyword("council transit vote moved"))
+    assert after == before and before
+    used = index.find("evidence", "ev_123")
+    assert used is not None and used.item.cited  # the story cites it
+    fetched = index.find("evidence", evidence_id(COUNCIL))
+    assert fetched is not None and not fetched.item.cited  # fetched, never cited

@@ -3,7 +3,7 @@
 Date: 2026-12-04
 
 ## Status
-Accepted. Step 8 of `docs/memory.md`'s build order (epic #150). Built: memory items with their labels and the keyword index (#227, part 1). Next: indexing as things are saved and `newsroom memory reindex` (#227, part 2); the Recall service (#228); the recall eval in CI (#229); `newsroom memory search` and its API (#230).
+Accepted. Step 8 of `docs/memory.md`'s build order (epic #150). Built: memory items with their labels and the keyword index, indexed as things are saved, and `newsroom memory reindex` (#227). Next: the Recall service (#228); the recall eval in CI (#229); `newsroom memory search` and its API (#230).
 
 ## Context
 `docs/memory.md` Part 1 keeps the newsroom's own work forever and makes every fetched item findable by keyword and entity, each with a label (as of, source and trust, sourcing strength, kind, beat of origin). Part 2 asks for one Recall service with no model call: filter by entities and dates, search by keyword, meaning and entity links, merge with reciprocal rank fusion, weight by recency and trust. Until now nothing searched: FTS5 and pgvector appeared only in smoke tests, and the stories, research, evidence and facts each live in their own tables.
@@ -41,6 +41,13 @@ Accepted. Step 8 of `docs/memory.md`'s build order (epic #150). Built: memory it
 - **Text** past 100,000 characters (and a title past 1,000) (the evidence store's own cap) isn't kept, far under Postgres's 1MB tsvector limit. Query words are lower-cased, never case-folded (neither index folds "ß" to "ss").
 - **Times** are kept as aware UTC, as everywhere; filters on as-of bind as the table's own type on both backends. An undated item never passes a date filter.
 
+## Decision: indexed as things are saved (#227, part 2)
+- **In the same transaction as the save** (`newsroom_memory.indexing`), so nothing kept goes unindexed and a save that fails leaves no item behind:
+  - `StoryLedger.save`: the story, with its dek and body, its entities and its sources counted. A rejected story or one with no copy leaves the index. Each source it cites becomes evidence it used: cited, linked to the story, and naming its entities. `StoryLedger.delete` forgets the story and its research.
+  - `ResearchStore.save`: the notes (summary and takeaways), the outline (lede and points) and each perspective question ("Open question" or "Answered question"), with their story's beat and entities, replacing what it had.
+  - `EvidenceStore.add`: every fetched item as first stored, with this beat's trust in it and the entities the caller says it names. The scout passes its mentions. Each beat's mentions add to what it named.
+  - `FactLedger.record`: each fact with its kind, entity and when it was true.
+- **`newsroom memory reindex`** (`indexing.reindex`) builds the index again from every story, research row, fetched item and fact (after this upgrade, or to repair it). It's safe to run again: each item is kept once, and the scout's mentions an item had are kept. On an index emptied by hand they're gone: only the entities of the stories citing an item come back.
+
 ## Consequences
-- Nothing is indexed yet: part 2 indexes as things are saved and backfills.
 - Step 9's vectors go beside these rows, embedding only what was used (cited evidence, stories, research), each recording its model and size.

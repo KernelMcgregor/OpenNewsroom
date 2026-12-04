@@ -231,6 +231,14 @@ def main(argv: list[str] | None = None) -> int:
     for sub in (approve, reject, retract, clear):
         sub.add_argument("--by", default=getpass.getuser(), help="who is deciding (default: you)")
 
+    memory = commands.add_parser("memory", help="the newsroom's memory (ADR 0075)")
+    reindex_command = memory.add_subparsers(dest="memory_command", required=True).add_parser(
+        "reindex",
+        help="build the keyword index again from every story, note, fetched item "
+        "and fact stored (after an upgrade, or to repair it)",
+    )
+    _home_option(reindex_command)
+
     voices = commands.add_parser("voices", help="the voice presets a beat can start from")
     voices.add_subparsers(dest="voices_command", required=True).add_parser(
         "list", help="each preset, what it sounds like, and its example"
@@ -425,6 +433,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "voices":
         return run_voices()
+    if args.command == "memory":
+        return run_memory(args)
     if args.command == "settings":
         return run_settings(args)
     if args.command == "connect":
@@ -1164,6 +1174,19 @@ def _print_pitch(a: Assignment) -> None:
         print("  no angles: nothing found supports a story yet")
     for problem in pitch.get("problems", []):
         print(f"  note: {problem}")
+
+
+def run_memory(args: argparse.Namespace) -> int:
+    """`newsroom memory reindex`: everything stored, indexed again (ADR 0075)."""
+    from newsroom_memory.indexing import reindex
+
+    home = open_home(args.home)
+    counts = reindex(home.engine, datetime.now(UTC))
+    home.engine.dispose()
+    print(f"indexed {counts['story']} {'story' if counts['story'] == 1 else 'stories'}, "
+          f"research for {counts['research']}, {counts['evidence']} evidence items, "
+          f"{counts['fact']} facts")  # fmt: skip
+    return 0
 
 
 def _home_option(parser: argparse.ArgumentParser) -> None:

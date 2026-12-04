@@ -26,6 +26,7 @@ from typing import Any, Literal
 from sqlalchemy import Connection, Engine, Row, and_, func, select, text, update
 from sqlalchemy.dialects import postgresql, sqlite
 
+from newsroom_memory.indexing import index_fact
 from newsroom_memory.tables import facts
 
 Kind = Literal["fact", "attributed", "opinion"]
@@ -86,6 +87,8 @@ class FactLedger:
                 return _same(raced, new)
             if _supersedes(new):
                 _settle(conn, new.entity, new.attribute_key, now)
+            stored = conn.execute(select(facts).where(facts.c.id == new_id)).one()
+            index_fact(conn, stored, now)  # in memory, as kept (ADR 0075)
         kept = self.get(int(new_id))
         assert kept is not None
         return kept

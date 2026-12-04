@@ -143,6 +143,7 @@ uv run newsroom queue retract <id> 2 --reason "…"   # a claim of a story that 
 uv run newsroom settings list    # saved settings, secrets masked (also: set KEY [VALUE], unset KEY; the desk's Settings page; ADR 0037)
 uv run newsroom connect add mma --sqlite ./mma.db   # a database, read-only (also: --postgres --host --database --user, password asked hidden; test, list, remove, schema, check, usage, sampling, exclude, include [--all], column, sample [--show], attach NAME BEAT [--table T] [--schema S], detach, describe (the model drafts meanings), meanings [--import FILE], meaning NAME TARGET --meaning …, confirm, suggestion; ADR 0068, 0069, 0070)
 uv run newsroom voices list      # the voice presets a beat can start from (ADR 0051)
+uv run newsroom memory reindex   # build the keyword index again from everything stored (ADR 0075)
 uv run newsroom desk             # the web desk: builds and starts the web app and API, opens the browser
 uv run newsroom desk --dev       # the same with the web app's dev server (also: pnpm dev)
 uv run newsroom assign new city-hall "the transit budget" --offline   # research a topic into a pitch

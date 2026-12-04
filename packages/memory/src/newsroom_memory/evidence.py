@@ -10,6 +10,7 @@ each beat's own (ADR 0073): read it through a store bound to the beat.
 
 import hashlib
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -18,6 +19,7 @@ from sqlalchemy import Engine, and_, false, func, literal, select
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.sql.elements import ColumnElement
 
+from newsroom_memory.indexing import index_evidence
 from newsroom_memory.tables import beat_evidence, evidence
 
 MAX_TEXT_CHARS = 100_000
@@ -67,11 +69,12 @@ class EvidenceStore:
     def for_beat(self, beat: str) -> "EvidenceStore":
         return EvidenceStore(self._engine, beat)
 
-    def add(self, item: EvidenceItem, fetched_at: datetime) -> str:
+    def add(self, item: EvidenceItem, fetched_at: datetime, entities: Iterable[str] = ()) -> str:
         """Store an item and return its id. A URL already fetched keeps its first version.
         Bound to a beat, the item's trust is that beat's rating, its newest: a change to the
         beat's sources applies when the item is next fetched (or, for an article, when it
-        corroborates)."""
+        corroborates). It's kept in memory too, cited or not, with the `entities` it names
+        when the caller knows them (ADR 0075)."""
         ev = evidence_id(item.url)
         dialect = postgresql if self._engine.dialect.name == "postgresql" else sqlite
         # Only an empty placeholder is filled, and never by a search result (a lead, ADR 0015):
@@ -109,6 +112,7 @@ class EvidenceStore:
                         index_elements=["beat", "evidence_id"], set_={"trust": item.trust}
                     )
                 )
+            index_evidence(conn, ev, self._beat, _utc(fetched_at) or fetched_at, entities)
         return ev
 
     def rate(self, evidence_id: str, trust: Trust) -> None:
