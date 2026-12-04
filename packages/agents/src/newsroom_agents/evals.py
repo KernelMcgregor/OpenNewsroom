@@ -784,6 +784,9 @@ def _writer_failures(draft: Draft, case: WriterCase) -> list[str]:
     for ref in expect.get("via_includes", []):
         if ref not in cited:
             failures.append(f"no claim cites {ref}")
+    for ref in expect.get("via_excludes", []):  # our own earlier story is never a source
+        if ref in cited:
+            failures.append(f"a claim cites {ref}")
     for group in expect.get("cite_together", []):  # a fact two outlets report cites both
         if not any(set(group) <= set(claim.via) for claim in draft.claims):
             failures.append(f"no claim cites all of {group}")
@@ -1141,7 +1144,8 @@ def run_labels(cases: list[LabelCase], model: Model, folder: Path | None = None)
 
 
 def _coverage(raw: list[dict[str, Any]]) -> list[Coverage]:
-    return [Coverage(c["id"], c["headline"], str(c["published"]), bool(c.get("nearby", False)))
+    return [Coverage(c["id"], c["headline"], str(c["published"]), bool(c.get("nearby", False)),
+                     tuple(str(x) for x in c.get("claims", [])))
             for c in raw]  # fmt: skip
 
 

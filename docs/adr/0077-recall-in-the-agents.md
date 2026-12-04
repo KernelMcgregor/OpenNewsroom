@@ -3,7 +3,7 @@
 Date: 2026-12-04
 
 ## Status
-Accepted. Step 10 of `docs/memory.md`'s build order (epic #152). Built: related stories in the desk's coverage (#233). Next: the followed story's dated claims for the writer (#234); related claims through Recall for the consistency judge (#235); then the outline-gap step across memory and the database (#153), and assignments searching memory first (#154).
+Accepted. Step 10 of `docs/memory.md`'s build order (epic #152). Built: related stories in the desk's coverage (#233); the followed story's dated claims for the writer (#234). Next: related claims through Recall for the consistency judge (#235); then the outline-gap step across memory and the database (#153), and assignments searching memory first (#154).
 
 ## Context
 `docs/memory.md` Part 2, Who gets what:
@@ -32,6 +32,18 @@ Until now the desk's coverage was our stories on the candidate's exact entities 
   - a related story that reads alike but is other news (pitch).
 
   The baseline was 14/14 on the existing cases (prompt ce8a8d69584c); after the change, 16/16 with the two new ones (prompt 4398b5ed91bf), in `evals/results/desk.jsonl`.
+
+## Decision: the followed story's dated claims for the writer (#234)
+- **Context:** `docs/memory.md`: "Writer: the followed story's key claims with their dates, not just its headline. A quote is never reused from our own past copy, only from the evidence it was checked against." Until now the writer saw only each earlier story's headline and date.
+- **What the writer gets:** the story a follow-up follows comes with what it reported that's still current, at most eight claims, each with the date it was true as of.
+  - Only the story's checked claims (verdict pass), taken claim by claim. One the facts ledger holds (ADR 0074) is kept only while current: never one a newer fact replaced, never a retracted one, never an opinion. It's dated by when it was true, and a statement by when it was said.
+  - One the ledger doesn't hold (the story went out before the ledger, or isn't out yet) is dated by when the story was written.
+  - Only this beat's story brings its claims: another beat's story is still followed by its headline, as before, with no claims.
+  - The first eight current claims in the story's own order (its lede first): a long story's later claims are left out, by choice, since the lede carries the news.
+  - The block is marked "What it reported, each as of its date (background, never a source)".
+- **Never our own quotes:** every span the verifier would read as a quote (any quote marks, across lines, and blockquotes, found by its own `quote_spans`) is taken out of those claims, and out of every earlier story's headline, in code (`[a quote]`) before the writer sees them. Overlapping spans (a quote inside a blockquote) come out whole. A quote is only ever from the evidence it was checked against, and the verifier still blocks any quote that isn't.
+- **The writer prompt** gains one rule: use the dated claims to tell what's new and what changed since, never as a source. No claim may cite our story, and nothing is quoted from it.
+- **Eval:** a new writer case, `follow-up-dated-claims`. The followed story said the vote was March 5 and carried a quote. The new evidence says March 12. The draft must lead with March 12, cite the evidence, and never carry that quote. The writer's schema never lets a claim cite one of our stories anyway (a coverage id isn't material), and `via_excludes` checks it again. Writer eval: 7/7 before (prompt ac46b665abac), 8/8 after (b34cb9bb994a), in `evals/results/writer.jsonl`.
 
 ## Consequences
 - With no embedding model, related stories are found by keyword alone, which already catches the same news worded alike.

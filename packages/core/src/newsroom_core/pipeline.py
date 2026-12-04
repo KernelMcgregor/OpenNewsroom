@@ -926,14 +926,41 @@ class Pipeline:
         return sorted({f"thread/{k}-{slug}" for k, _, slug in split if k in kinds})
 
     def _with_followed(self, coverage: list[Coverage], follows: str | None) -> list[Coverage]:
-        """The story a follow-up follows is always in the writer's coverage, first."""
-        if follows is None or any(c.story_id == follows for c in coverage):
+        """The story a follow-up follows is always in the writer's coverage, first, with what it
+        reported that's still current, each claim dated (ADR 0077, #234): its claims only when
+        it's this beat's (another beat's story is followed by its headline, as before). A related
+        story can't be followed (ADR 0077), so it's never marked nearby here."""
+        if follows is None:
             return coverage
         stored = self.ledger.get(follows)
         if stored is None:
             return coverage
         front = stored.frontmatter
-        return [Coverage(front.id, front.headline, front.created.date().isoformat()), *coverage]
+        mine = front.beat == self.pack.beat.beat
+        followed = Coverage(front.id, front.headline, front.created.date().isoformat(),
+                            claims=self._still_current(stored) if mine else ())  # fmt: skip
+        return [followed, *(c for c in coverage if c.story_id != follows)]
+
+    def _still_current(self, stored: StoredStory) -> tuple[str, ...]:
+        """A story's checked claims (verdict pass) as they stand now, claim by claim: one the
+        facts ledger holds is kept only while current (never one a newer fact replaced, never a
+        retracted one, never an opinion), dated by when it was true; one it doesn't (the story
+        went out before the ledger, or isn't out) is dated by when the story was written. A
+        statement says when it was said. At most FOLLOWED_CLAIMS."""
+        front = stored.frontmatter
+        facts = self.dated.of_stories([front.id]) if self.dated else {}
+        written = front.created.date().isoformat()
+        kept: list[str] = []
+        for position, claim in enumerate(front.claims):
+            if claim.verdict != "pass":
+                continue
+            fact = facts.get((front.id, position))
+            if fact is None:
+                kept.append(f"{claim.text} (as of {written})")
+            elif fact.expired_at is None and not fact.retracted and fact.kind != "opinion":
+                when = "said" if fact.kind == "attributed" else "as of"
+                kept.append(f"{fact.text} ({when} {fact.valid_at.date().isoformat()})")
+        return tuple(kept[:FOLLOWED_CLAIMS])
 
     def _published_claims(self, entities: tuple[str, ...]) -> list[Passage]:
         """The claims of our stories on these entities that went out, newest first:
@@ -1243,6 +1270,7 @@ def _candidate_key(candidate: Candidate) -> str:
 
 RELATED = 5  # related stories the desk sees beside those on the same entities (ADR 0077)
 SHARED_WORDS = 3  # words a related story shares with the candidate, or near in meaning
+FOLLOWED_CLAIMS = 8  # the followed story's current claims the writer gets (ADR 0077)
 ABOUT_CHARS = 600
 
 
