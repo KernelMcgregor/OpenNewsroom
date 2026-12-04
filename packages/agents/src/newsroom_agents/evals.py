@@ -1141,7 +1141,8 @@ def run_labels(cases: list[LabelCase], model: Model, folder: Path | None = None)
 
 
 def _coverage(raw: list[dict[str, Any]]) -> list[Coverage]:
-    return [Coverage(c["id"], c["headline"], str(c["published"])) for c in raw]
+    return [Coverage(c["id"], c["headline"], str(c["published"]), bool(c.get("related", False)))
+            for c in raw]  # fmt: skip
 
 
 def _date(value: Any) -> date:

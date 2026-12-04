@@ -431,8 +431,8 @@ def test_the_writer_always_sees_the_story_it_follows(setup, monkeypatch) -> None
     earlier = stored(engine, first.story_id).frontmatter.id
     original = Pipeline._coverage
 
-    def crowded(self: Pipeline, entities: Any) -> Any:  # ten newer stories pushed it off the list
-        _, cited, threads = original(self, entities)
+    def crowded(self: Pipeline, entities: Any, about: str = "") -> Any:  # pushed off the list
+        _, cited, threads = original(self, entities, about)
         return [], cited, threads
 
     monkeypatch.setattr(Pipeline, "_coverage", crowded)
@@ -1837,3 +1837,22 @@ def test_a_retracted_claim_never_reaches_the_writer(setup) -> None:  # type: ign
     brief = Brief("city-hall", "breaking", "angle", [], [], coverage, "")
     ours = [d.text for d in brief_material(brief) if d.id == story_id]
     assert ours and all(wrong.text not in text for text in ours)
+
+
+def test_the_desk_sees_related_stories_from_memory_never_as_threads(setup) -> None:  # type: ignore[no-untyped-def]
+    """ADR 0077: this beat's stories Recall finds for the candidate's words, naming other
+    entities, join the coverage as related; their evidence counts as reported; threads stay in
+    code, from stories on the same entities only."""
+    first, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    pack, _, _ = setup
+    pipeline = Pipeline.open(pack, engine, ScriptedModel({}), ScriptedModel({}))
+    about = "the transit budget vote moves to March 12"
+    coverage, cited, threads = pipeline._coverage(("event/some-other-vote",), about)
+    assert [(c.story_id, c.related) for c in coverage] == [(first.story_id, True)]
+    assert threads == {}  # a related story never anchors a thread
+    assert {COUNCIL, MAYOR} <= cited  # what it cited counts as reported
+    # Same entities: plain coverage, as before, and never twice
+    same, _, _ = pipeline._coverage(("event/transit-budget-vote",), "transit budget vote")
+    assert [(c.story_id, c.related) for c in same] == [(first.story_id, False)]
+    # No words to search with: same entities only
+    assert pipeline._coverage(("event/some-other-vote",), "")[0] == []

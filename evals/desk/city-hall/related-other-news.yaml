@@ -1,0 +1,18 @@
+# ADR 0077: a related story reads alike but is other news: it never makes this news look old,
+# and it's never the story a pitch follows.
+beat: city-hall
+entities: [event/parks-budget-vote, org/city-council]
+evidence:
+  - id: ev_council
+    kind: x_post
+    trust: high
+    source: "@CityCouncil"
+    published: 2026-11-26
+    text: The parks budget passed the full council 9-0 tonight. It funds three new playgrounds.
+coverage:
+  - id: st_01JD8K3Q5Z7X9V2B4N6M8P0R1T
+    headline: Council delays transit budget vote to March 12
+    published: 2026-11-24
+    related: true
+expect:
+  action: [pitch]

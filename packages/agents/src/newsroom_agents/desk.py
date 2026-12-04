@@ -24,11 +24,13 @@ STORY_TYPES = ["breaking", "follow_up", "preview", "recap", "stat_feature"]
 
 @dataclass(frozen=True)
 class Coverage:
-    """One of our earlier stories about the same entities."""
+    """One of our earlier stories: about the same entities, or `related` (found by Recall,
+    naming others: context for what we already ran, never a story to follow; ADR 0077)."""
 
     story_id: str
     headline: str
     published: str  # YYYY-MM-DD
+    related: bool = False
 
 
 @dataclass(frozen=True)
@@ -74,12 +76,10 @@ class Desk:
             request=self._prompt.fill(beat=self._beat, entities=", ".join(candidate.entities)),
             data=(
                 *(Untrusted(e.id, _describe(e, e.id in cited)) for e in evidence),
-                *(
-                    Untrusted(c.story_id, f"[our story, {c.published}]\n{c.headline}")
-                    for c in coverage
-                ),
+                *(Untrusted(c.story_id, f"{_label(c)}\n{c.headline}") for c in coverage),
             ),
-            schema=_schema(usable, [c.story_id for c in coverage]),
+            # A related story is never the one a follow-up follows: threads stay in code
+            schema=_schema(usable, [c.story_id for c in coverage if not c.related]),
         )
         out = self._model.complete(task).output
         decision = DeskDecision(
@@ -94,6 +94,12 @@ class Desk:
         if decision.action == "skip":  # nothing downstream may act on a skip's leftovers
             return DeskDecision("skip", decision.reason, None, None, None, ())
         return decision
+
+
+def _label(c: Coverage) -> str:
+    if c.related:
+        return f"[a related story of ours, {c.published}: it names other people or events]"
+    return f"[our story, {c.published}]"
 
 
 def _describe(e: StoredEvidence, cited: bool) -> str:

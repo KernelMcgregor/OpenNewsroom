@@ -1,0 +1,33 @@
+# 77. Recall in the agents: the desk, the writer and the consistency judge
+
+Date: 2026-12-04
+
+## Status
+Accepted. Step 10 of `docs/memory.md`'s build order (epic #152). Built: related stories in the desk's coverage (#233). Next: the followed story's dated claims for the writer (#234); related claims through Recall for the consistency judge (#235); then the outline-gap step across memory and the database (#153), and assignments searching memory first (#154).
+
+## Context
+`docs/memory.md` Part 2, Who gets what:
+- **Desk:** past stories on the same entities, plus near neighbours from meaning search. Vectors never assign threads; threads stay in code (ADR 0013).
+
+Until now the desk's coverage was our stories on the candidate's exact entities (`Pipeline._coverage`), newest first, at most ten. A story we ran under other names (an alias the beat pack doesn't list, an event recorded as another entity) was invisible to it, so the same news could be pitched twice.
+
+## Decision: related stories in the desk's coverage (#233)
+- **Coverage:** the desk's coverage is our stories on the candidate's entities, as before, plus up to five **related** stories from Recall (ADR 0075). They're found by searching with the candidate's own words (each evidence item's title and opening, at most 600 characters).
+  - Recall is restricted to this beat's stories that aren't already coverage, and kept with copy (queued, approved or published).
+  - The search is by keyword always, and by meaning too when an embedding model is set (ADR 0076). A query waits only a search's five seconds for its vector.
+- **Related stories are context, never a thread:**
+  - `Coverage.related` marks them, and the desk sees each as "a related story of ours: it names other people or events".
+  - The desk's schema allows `follows` only on stories about the same entities, so a related story is never followed.
+  - Threads come from same-entity stories only, so vectors never assign threads (ADR 0013).
+  - The evidence a related story cited counts as already reported, so it can't be the evidence for a new story.
+- **The writer's coverage** stays our stories on the same entities, plus the story it follows. Related stories were the desk's context; what the writer gets from memory is #234.
+- **The desk prompt** gains one rule: if a related story already reported this same news under other names, skip it as covered. Otherwise ignore it: never follow it, and never let it make news look old.
+- **Eval:** two new desk cases:
+  - a related story that's the same news under another entity (skip);
+  - a related story that reads alike but is other news (pitch).
+
+  The baseline was 14/14 on the existing cases (prompt ce8a8d69584c); after the change, 16/16 with the two new ones (prompt 4398b5ed91bf), in `evals/results/desk.jsonl`.
+
+## Consequences
+- With no embedding model, related stories are found by keyword alone, which already catches the same news worded alike.
+- A wrong related story costs only a sentence of context: it can't be followed, can't anchor a thread, and only removes evidence another of our stories already cited.

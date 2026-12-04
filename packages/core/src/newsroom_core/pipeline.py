@@ -62,6 +62,7 @@ from newsroom_memory.claims import FactLedger
 from newsroom_memory.events import EventLog
 from newsroom_memory.evidence import EvidenceStore, StoredEvidence
 from newsroom_memory.ledger import LedgerError, StoredStory, StoryLedger
+from newsroom_memory.recall import QueryEmbedder, Recall
 from newsroom_memory.research import ResearchStore
 from newsroom_schema import Story
 from newsroom_schema.beat import Research as ResearchSettings
@@ -117,6 +118,7 @@ class Pipeline:
         find: Callable[[str, datetime], Found | None] | None = None,
         labeller: ClaimLabeller | None = None,
         dated: FactLedger | None = None,
+        recall: Recall | None = None,
     ) -> None:
         self.pack, self.facts, self.store, self.ledger = pack, facts, store, ledger
         self.events, self.desk, self.writer, self.verifier = events, desk, writer, verifier
@@ -141,6 +143,9 @@ class Pipeline:
         # Asks the beat's databases what an outline point still needs (docs/memory.md Part 2,
         # the RaPID middle step; ADR 0071); None without one attached
         self.find = find
+        # Finds this beat's related stories for the desk's coverage (ADR 0077); None: same
+        # entities only, as before
+        self.recall = recall
         # Labels a verified story's claims as dated facts (ADR 0074); None without a judge
         self.labeller = labeller
         # What we've said, dated (ADR 0074): a superseded or retracted claim is never past
@@ -160,6 +165,7 @@ class Pipeline:
         outline: Model | None = None,
         humanize: Model | None = None,
         perspectives: Model | None = None,
+        embedder: QueryEmbedder | None = None,
     ) -> "Pipeline":
         """A pipeline for one run. The fact source is opened fresh, so data is read as of now.
         With `judge`, the verifier also extracts every statement in the copy and runs the claim
@@ -206,6 +212,7 @@ class Pipeline:
             ),
             labeller=ClaimLabeller(judge, load_prompt("label-claims")) if judge else None,
             dated=FactLedger(engine),
+            recall=Recall(engine, embedder=embedder),
         )
 
     def process(
@@ -219,7 +226,7 @@ class Pipeline:
         now = now.astimezone(UTC).replace(microsecond=0)
         key = _candidate_key(candidate)  # as the desk saw it, before any corroboration
         evidence = [e for e in map(self.store.get, candidate.evidence_ids) if e is not None]
-        coverage, cited, threads = self._coverage(candidate.entities)
+        coverage, cited, threads = self._coverage(candidate.entities, _about(evidence))
         if decision is None:
             decision = self.desk.decide(candidate, evidence, coverage, cited)
         else:  # a person's decision (ADR 0023) obeys the desk's own rules
@@ -246,7 +253,8 @@ class Pipeline:
         if lead:
             self.events.record(key, "rejected", now, reason=lead)
             return Result("skipped", None, None, lead)
-        coverage = self._with_followed(coverage, decision.follows)
+        # The writer gets our stories on the same entities: a related one was the desk's context
+        coverage = self._with_followed([c for c in coverage if not c.related], decision.follows)
 
         story_id = new_story_id(now)
         self.events.record(story_id, "planned", now, action=decision.action,
@@ -952,9 +960,12 @@ class Pipeline:
         return past[:MAX_PAST_CLAIMS]
 
     def _coverage(
-        self, entities: tuple[str, ...]
+        self, entities: tuple[str, ...], about: str = ""
     ) -> tuple[list[Coverage], set[str], dict[str, str | None]]:
-        """Our stories on these entities (newest first), the evidence they cite, their threads."""
+        """Our stories on these entities (newest first), the evidence they cite, their threads;
+        with `about` (the candidate's words) and Recall, up to RELATED related stories too: this
+        beat's, found by keyword or meaning, naming other entities (ADR 0077). Their evidence
+        counts as reported; they never anchor a thread, and can never be followed."""
         # No time window yet (spec: "the past N days").
         ids = dict.fromkeys(sid for e in entities for sid in self.ledger.stories_for_entity(e))
         stories = [s for s in map(self.ledger.get, ids) if s is not None]
@@ -969,6 +980,10 @@ class Pipeline:
             for s in stories[:10]
         ]
         cited = {src.id for s in stories for src in s.frontmatter.sources}
+        for story in self._related(about, {s.frontmatter.id for s in stories}):
+            f = story.frontmatter
+            coverage.append(Coverage(f.id, f.headline, f.created.date().isoformat(), True))
+            cited |= {src.id for src in f.sources}
         # A story the verifier blocked may never run, and one waiting to be written has nothing
         # to follow yet, so neither can be what others follow.
         runnable = [s for s in stories if not _blocked(s.frontmatter)
@@ -979,6 +994,24 @@ class Pipeline:
                    or next(iter(self._anchors(s.frontmatter.entities)), None)
                    for s in runnable}  # fmt: skip
         return coverage, cited, threads
+
+    def _related(self, about: str, known: set[str]) -> list[StoredStory]:
+        """This beat's stories Recall finds for `about` that aren't already coverage: kept with
+        copy, never rejected (memory drops those), never one waiting to be written."""
+        if self.recall is None or not about.strip():
+            return []
+        found = self.recall.search(about, datetime.now(UTC), beat=self.pack.beat.beat,
+                                   beats=[self.pack.beat.beat], kinds=["story"],
+                                   limit=RELATED + len(known))  # fmt: skip
+        related = []
+        for passage in found:
+            story = self.ledger.get(passage.ref) if passage.ref not in known else None
+            if story is not None and story.frontmatter.status in ("queued", "approved",
+                                                                  "published"):  # fmt: skip
+                related.append(story)
+            if len(related) >= RELATED:
+                break
+        return related
 
     def _against_data(
         self,
@@ -1190,6 +1223,17 @@ def _candidate_key(candidate: Candidate) -> str:
     """Events for a candidate the desk skipped, which never got a story id."""
     digest = hashlib.sha256("+".join(candidate.evidence_ids).encode()).hexdigest()[:16]
     return f"cand_{digest}"
+
+
+RELATED = 5  # related stories the desk sees beside those on the same entities (ADR 0077)
+ABOUT_CHARS = 600
+
+
+def _about(evidence: list[StoredEvidence]) -> str:
+    """What a candidate is about, in its own words, to search memory with: each item's title
+    and opening, never more than ABOUT_CHARS. Untrusted text, used only as a search."""
+    parts = [f"{e.item.title or ''} {e.item.text[:200]}".strip() for e in evidence]
+    return " ".join(parts)[:ABOUT_CHARS]
 
 
 def _cited(answers: tuple[QueryAnswer, ...], draft: Draft) -> tuple[QueryAnswer, ...]:

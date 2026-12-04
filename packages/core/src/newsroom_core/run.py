@@ -30,14 +30,14 @@ spend). Rejected stories don't count.
 import contextlib
 import os
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from newsroom_agents.articles import ArticleReader
 from newsroom_agents.budget import BudgetedModel, BudgetReached
 from newsroom_agents.corroborate import Corroborator
-from newsroom_agents.embeddings import Embedder
+from newsroom_agents.embeddings import QUERY_TIMEOUT_S, Embedder, LiteLLMEmbedder
 from newsroom_agents.models import Models, ModelUnavailable
 from newsroom_agents.scout import FixtureXSource, HttpFeedFetcher, Scout, XSource
 from newsroom_agents.web_search import SearchError, TavilySearch
@@ -132,7 +132,7 @@ def run_once(
             x = XApiSource(token, pack.beat.beat, budget.x_reads_per_day, usage, now=lambda: now)
         elif x is None and pack.sources.x_fixture:
             x = FixtureXSource(pack.root / pack.sources.x_fixture)
-        pipeline = _pipeline(pack, home, models, usage, now)
+        pipeline = _pipeline(pack, home, models, usage, now, embedder)
         # Drift found first, and what it touched redrafted on the beat's budget (ADR 0072)
         strong = BudgetedModel(models.strong, usage, pack.beat.beat,
                                pack.beat.budget.llm_usd_per_day, now=lambda: now)  # fmt: skip
@@ -218,9 +218,16 @@ def run_once(
 
 
 def _pipeline(
-    pack: BeatPack, home: Home, models: Models, usage: UsageLedger, now: datetime
+    pack: BeatPack,
+    home: Home,
+    models: Models,
+    usage: UsageLedger,
+    now: datetime,
+    embedder: Embedder | None = None,
 ) -> Pipeline:
-    """The pipeline a sweep or Write article runs, inside the beat's daily model budget."""
+    """The pipeline a sweep or Write article runs, inside the beat's daily model budget. With
+    `embedder`, the desk's related stories are found by meaning too (ADR 0077), waiting only a
+    search's few seconds for each query's vector."""
     small, strong = (
         BudgetedModel(m, usage, pack.beat.beat, pack.beat.budget.llm_usd_per_day, now=lambda: now)
         for m in (models.small, models.strong)
@@ -230,7 +237,7 @@ def _pipeline(
     # the research notes (ADR 0041).
     pipeline = Pipeline.open(pack, home.engine, small, strong, judge=strong, editor=strong,
                              notes=small, outline=strong, humanize=strong,
-                             perspectives=strong)  # fmt: skip
+                             perspectives=strong, embedder=_for_queries(embedder))  # fmt: skip
     # The beat's databases (ADR 0071): claims checked against them on the strong model, and
     # their answers read again before every check
     wire_database(pipeline, home, pack.beat.beat, strong)
@@ -281,6 +288,14 @@ def write_by_hand(
     on it, and the publish gate never sees it."""
     pipeline = _pipeline(pack, home, models, UsageLedger(home.engine), now)
     return pipeline.write_by_hand(story_id, now, headline, dek, body, by)
+
+
+def _for_queries(embedder: Embedder | None) -> Embedder | None:
+    """The sweep's embedder, with a search's short timeout: a query waits seconds, not a
+    minute, then the search goes on without meaning."""
+    if isinstance(embedder, LiteLLMEmbedder):
+        return replace(embedder, timeout=QUERY_TIMEOUT_S)
+    return embedder
 
 
 def _label(result: Result) -> str:

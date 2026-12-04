@@ -1,0 +1,18 @@
+# ADR 0077: a related story (found by Recall, naming other entities) already ran this same
+# news under other names: skip as covered, never pitch it again.
+beat: city-hall
+entities: [event/transit-budget-council-vote]
+evidence:
+  - id: ev_reporter
+    kind: x_post
+    trust: medium
+    source: "@CityHallNews"
+    published: 2026-11-24
+    text: The full council will now vote on the transit budget on March 12, the council says.
+coverage:
+  - id: st_01JD8K3Q5Z7X9V2B4N6M8P0R1T
+    headline: Council delays transit budget vote to March 12
+    published: 2026-11-24
+    related: true
+expect:
+  action: [skip]
