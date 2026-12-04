@@ -16,7 +16,8 @@ Until now the desk's coverage was our stories on the candidate's exact entities 
   - Recall is restricted to this beat's stories that aren't already coverage, and kept with copy (queued, approved or published).
   - A story counts as related only if it's near in meaning, or shares at least three of the candidate's words. A mature beat shares single words ("council", "budget") everywhere, and one common word never makes two stories the same thing.
   - A story the verifier blocked isn't shown to the desk as one we ran. Its evidence still counts as reported, as for same-entity stories, so the same bad candidate isn't retried.
-  - The fast lane searches by keyword only, so no query waits on an embedding provider there. The search uses the sweep's own time, never the clock.
+  - The fast lane searches by keyword only, so no query waits on an embedding provider there. Once meaning fails in a sweep, Recall leaves it out for the rest of that sweep: one wait, never one per candidate. The search uses the sweep's own time, never the clock.
+  - Shared words are counted over the whole candidate and the story's headline, dek and opening. The keyword search takes up to 64 of a query's words (it was 32), so a candidate's 600 characters fit.
   - The search is by keyword always, and by meaning too when an embedding model is set (ADR 0076). A query waits only a search's five seconds for its vector.
 - **Related stories are context, never a thread:**
   - `Coverage.nearby` marks them (`related` in the eval cases), and the desk sees each as "a related story of ours: it names other people or events".

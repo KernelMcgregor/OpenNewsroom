@@ -1891,3 +1891,14 @@ def test_one_common_word_is_never_a_related_story(setup) -> None:  # type: ignor
     pipeline = Pipeline.open(pack, engine, ScriptedModel({}), ScriptedModel({}))
     coverage, _, _ = pipeline._coverage(("event/some-other-vote",), "a council picnic", NOW)
     assert first.story_id not in [c.story_id for c in coverage]
+
+
+def test_shared_words_count_the_whole_candidate(setup) -> None:  # type: ignore[no-untyped-def]
+    """Code review: never only the first few dozen words of a long candidate."""
+    first, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    pack, _, _ = setup
+    pipeline = Pipeline.open(pack, engine, ScriptedModel({}), ScriptedModel({}))
+    filler = " ".join(f"unrelated{n}" for n in range(50))  # past the old 32-word cap
+    about = f"{filler} the transit budget vote moves to March"
+    coverage, _, _ = pipeline._coverage(("event/some-other-vote",), about, NOW)
+    assert first.story_id in [c.story_id for c in coverage]

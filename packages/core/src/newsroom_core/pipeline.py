@@ -61,7 +61,7 @@ from newsroom_core.storyfile import StoryFile, validate_story
 from newsroom_memory.claims import FactLedger
 from newsroom_memory.events import EventLog
 from newsroom_memory.evidence import EvidenceStore, StoredEvidence
-from newsroom_memory.items import query_words
+from newsroom_memory.items import content_words
 from newsroom_memory.ledger import LedgerError, StoredStory, StoryLedger
 from newsroom_memory.recall import QueryEmbedder, Recall
 from newsroom_memory.research import ResearchStore
@@ -1010,7 +1010,7 @@ class Pipeline:
         found = self.recall.search(about, now or datetime.now(UTC), beat=self.pack.beat.beat,
                                    beats=[self.pack.beat.beat], kinds=["story"],
                                    limit=RELATED + len(known))  # fmt: skip
-        words = set(query_words(about))
+        words = content_words(about)
         related = []
         for passage in found:
             if passage.ref in known:
@@ -1020,7 +1020,7 @@ class Pipeline:
                                                                  "published"):  # fmt: skip
                 continue
             f = story.frontmatter
-            shared = words & set(query_words(f"{f.headline} {f.dek or ''} {story.body[:500]}"))
+            shared = words & content_words(f"{f.headline} {f.dek or ''} {story.body[:500]}")
             if "meaning" in passage.found_by or len(shared) >= SHARED_WORDS:
                 related.append(story)
             if len(related) >= RELATED:

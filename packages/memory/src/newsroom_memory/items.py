@@ -37,7 +37,7 @@ from sqlalchemy.dialects import postgresql, sqlite
 from newsroom_memory.tables import memory_item_entities, memory_items
 
 ItemKind = Literal["story", "notes", "outline", "question", "evidence", "fact"]
-MAX_QUERY_WORDS = 32
+MAX_QUERY_WORDS = 64  # a candidate's 600 characters fit (ADR 0077)
 # The evidence store's own cap: far under Postgres's 1MB a tsvector may hold
 MAX_TEXT_CHARS = 100_000
 MAX_TITLE_CHARS = 1_000
@@ -328,6 +328,11 @@ def remove_story_items(conn: Connection, kind: ItemKind, story_id: str) -> None:
         conn.execute(delete(memory_item_entities)
                      .where(memory_item_entities.c.item_id.in_(ids)))  # fmt: skip
         conn.execute(delete(memory_items).where(memory_items.c.id.in_(ids)))
+
+
+def content_words(text: str) -> set[str]:
+    """Every uncommon word in `text`, lower case, uncapped (query_words caps a query's)."""
+    return {w for w in _WORD.findall(text.lower()) if w not in _COMMON}
 
 
 def query_words(query: str) -> list[str]:
