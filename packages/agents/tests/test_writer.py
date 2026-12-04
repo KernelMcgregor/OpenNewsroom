@@ -245,3 +245,17 @@ def test_a_claim_can_never_cite_our_own_story() -> None:
     schema = draft_schema(Brief("city-hall", "follow_up", "angle", [EV], [], [followed], ""))
     via = schema["properties"]["claims"]["items"]["properties"]["via"]["items"]["enum"]
     assert followed.story_id not in via and via
+
+
+def test_no_earlier_headline_hands_on_a_quote_and_nested_quotes_come_out_whole() -> None:
+    """Code review: quotes leave every earlier story's headline, claims or none; a quote in a
+    blockquote comes out as one span, never leaving a fragment."""
+    from newsroom_agents.desk import Coverage
+    from newsroom_agents.writer import brief_material
+
+    plain = Coverage("st_01JD8K3Q5Z7X9V2B4N6M8P0R1V", 'Alvarez: "We will win"', "2026-11-20")
+    claim = '> She said "we will win this" and left (as of 2026-11-10)'
+    nested = Coverage("st_01JD8K3Q5Z7X9V2B4N6M8P0R1T", "Vote set", "2026-11-10", claims=(claim,))
+    blocks = brief_material(Brief("city-hall", "follow_up", "angle", [], [], [plain, nested], ""))
+    assert all("win" not in b.text for b in blocks)
+    assert "[a quote]" in blocks[0].text and "[a quote]" in blocks[1].text

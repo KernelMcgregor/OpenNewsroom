@@ -194,7 +194,13 @@ def _unquoted(text: str) -> str:
     """`text` with every quoted span the verifier would see (any marks, across lines, and
     blockquotes) put as "[a quote]": our own past copy never hands on a quote."""
     decoded = decode(text)
-    for start, end in reversed(quote_spans(decoded)):
+    merged: list[list[int]] = []  # overlapping spans (a quote inside a blockquote) as one
+    for start, end in quote_spans(decoded):
+        if merged and start <= merged[-1][1]:
+            merged[-1][1] = max(merged[-1][1], end)
+        else:
+            merged.append([start, end])
+    for start, end in reversed(merged):
         decoded = f"{decoded[:start]}[a quote]{decoded[end:]}"
     return decoded
 
@@ -203,9 +209,9 @@ def _coverage_text(c: Coverage) -> str:
     """One of our earlier stories as the writer sees it. The one a follow-up follows comes with
     what it reported, each claim dated, its quotes taken out: a quote is only ever from the
     evidence it was checked against, never from our own past copy (ADR 0077)."""
+    text = f"[our story, {c.published}]\n{_unquoted(c.headline)}"  # any of ours: no quotes
     if not c.claims:
-        return f"[our story, {c.published}]\n{c.headline}"
-    text = f"[our story, {c.published}]\n{_unquoted(c.headline)}"
+        return text
     lines = "\n".join(f"- {_unquoted(claim)}" for claim in c.claims)
     return f"{text}\nWhat it reported, each as of its date (background, never a source):\n{lines}"
 
