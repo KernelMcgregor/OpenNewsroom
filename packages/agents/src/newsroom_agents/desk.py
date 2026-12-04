@@ -25,12 +25,12 @@ STORY_TYPES = ["breaking", "follow_up", "preview", "recap", "stat_feature"]
 @dataclass(frozen=True)
 class Coverage:
     """One of our earlier stories: about the same entities, or `related` (found by Recall,
-    naming others: context for what we already ran, never a story to follow; ADR 0077)."""
+    naming others; `nearby`: context for what we already ran, never a story to follow; ADR 0077)."""
 
     story_id: str
     headline: str
     published: str  # YYYY-MM-DD
-    related: bool = False
+    nearby: bool = False
 
 
 @dataclass(frozen=True)
@@ -79,7 +79,7 @@ class Desk:
                 *(Untrusted(c.story_id, f"{_label(c)}\n{c.headline}") for c in coverage),
             ),
             # A related story is never the one a follow-up follows: threads stay in code
-            schema=_schema(usable, [c.story_id for c in coverage if not c.related]),
+            schema=_schema(usable, [c.story_id for c in coverage if not c.nearby]),
         )
         out = self._model.complete(task).output
         decision = DeskDecision(
@@ -97,7 +97,7 @@ class Desk:
 
 
 def _label(c: Coverage) -> str:
-    if c.related:
+    if c.nearby:
         return f"[a related story of ours, {c.published}: it names other people or events]"
     return f"[our story, {c.published}]"
 

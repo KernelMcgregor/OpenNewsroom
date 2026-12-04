@@ -61,6 +61,7 @@ from newsroom_core.storyfile import StoryFile, validate_story
 from newsroom_memory.claims import FactLedger
 from newsroom_memory.events import EventLog
 from newsroom_memory.evidence import EvidenceStore, StoredEvidence
+from newsroom_memory.items import query_words
 from newsroom_memory.ledger import LedgerError, StoredStory, StoryLedger
 from newsroom_memory.recall import QueryEmbedder, Recall
 from newsroom_memory.research import ResearchStore
@@ -226,7 +227,7 @@ class Pipeline:
         now = now.astimezone(UTC).replace(microsecond=0)
         key = _candidate_key(candidate)  # as the desk saw it, before any corroboration
         evidence = [e for e in map(self.store.get, candidate.evidence_ids) if e is not None]
-        coverage, cited, threads = self._coverage(candidate.entities, _about(evidence))
+        coverage, cited, threads = self._coverage(candidate.entities, _about(evidence), now)
         if decision is None:
             decision = self.desk.decide(candidate, evidence, coverage, cited)
         else:  # a person's decision (ADR 0023) obeys the desk's own rules
@@ -254,7 +255,7 @@ class Pipeline:
             self.events.record(key, "rejected", now, reason=lead)
             return Result("skipped", None, None, lead)
         # The writer gets our stories on the same entities: a related one was the desk's context
-        coverage = self._with_followed([c for c in coverage if not c.related], decision.follows)
+        coverage = self._with_followed([c for c in coverage if not c.nearby], decision.follows)
 
         story_id = new_story_id(now)
         self.events.record(story_id, "planned", now, action=decision.action,
@@ -960,7 +961,7 @@ class Pipeline:
         return past[:MAX_PAST_CLAIMS]
 
     def _coverage(
-        self, entities: tuple[str, ...], about: str = ""
+        self, entities: tuple[str, ...], about: str = "", now: datetime | None = None
     ) -> tuple[list[Coverage], set[str], dict[str, str | None]]:
         """Our stories on these entities (newest first), the evidence they cite, their threads;
         with `about` (the candidate's words) and Recall, up to RELATED related stories too: this
@@ -980,10 +981,11 @@ class Pipeline:
             for s in stories[:10]
         ]
         cited = {src.id for s in stories for src in s.frontmatter.sources}
-        for story in self._related(about, {s.frontmatter.id for s in stories}):
+        for story in self._related(about, {s.frontmatter.id for s in stories}, now):
             f = story.frontmatter
-            coverage.append(Coverage(f.id, f.headline, f.created.date().isoformat(), True))
-            cited |= {src.id for src in f.sources}
+            cited |= {src.id for src in f.sources}  # reported, blocked or not
+            if not _blocked(f):  # never shown as news we ran: the verifier stopped it
+                coverage.append(Coverage(f.id, f.headline, f.created.date().isoformat(), True))
         # A story the verifier blocked may never run, and one waiting to be written has nothing
         # to follow yet, so neither can be what others follow.
         runnable = [s for s in stories if not _blocked(s.frontmatter)
@@ -995,19 +997,31 @@ class Pipeline:
                    for s in runnable}  # fmt: skip
         return coverage, cited, threads
 
-    def _related(self, about: str, known: set[str]) -> list[StoredStory]:
+    def _related(
+        self, about: str, known: set[str], now: datetime | None = None
+    ) -> list[StoredStory]:
         """This beat's stories Recall finds for `about` that aren't already coverage: kept with
-        copy, never rejected (memory drops those), never one waiting to be written."""
+        copy (queued, a blocked one included, approved or published; never rejected, never one
+        waiting to be written), and really about the same thing: near in meaning, or sharing at
+        least SHARED_WORDS of its words, never one common word."""
         if self.recall is None or not about.strip():
             return []
-        found = self.recall.search(about, datetime.now(UTC), beat=self.pack.beat.beat,
+        # Deep enough that RELATED new ones come back past the stories already known
+        found = self.recall.search(about, now or datetime.now(UTC), beat=self.pack.beat.beat,
                                    beats=[self.pack.beat.beat], kinds=["story"],
                                    limit=RELATED + len(known))  # fmt: skip
+        words = set(query_words(about))
         related = []
         for passage in found:
-            story = self.ledger.get(passage.ref) if passage.ref not in known else None
-            if story is not None and story.frontmatter.status in ("queued", "approved",
-                                                                  "published"):  # fmt: skip
+            if passage.ref in known:
+                continue
+            story = self.ledger.get(passage.ref)
+            if story is None or story.frontmatter.status not in ("queued", "approved",
+                                                                 "published"):  # fmt: skip
+                continue
+            f = story.frontmatter
+            shared = words & set(query_words(f"{f.headline} {f.dek or ''} {story.body[:500]}"))
+            if "meaning" in passage.found_by or len(shared) >= SHARED_WORDS:
                 related.append(story)
             if len(related) >= RELATED:
                 break
@@ -1226,6 +1240,7 @@ def _candidate_key(candidate: Candidate) -> str:
 
 
 RELATED = 5  # related stories the desk sees beside those on the same entities (ADR 0077)
+SHARED_WORDS = 3  # words a related story shares with the candidate, or near in meaning
 ABOUT_CHARS = 600
 
 

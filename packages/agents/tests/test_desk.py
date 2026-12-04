@@ -213,7 +213,7 @@ def test_the_beats_editorial_line_reaches_the_desk_as_its_own_instructions() -> 
 
 
 RELATED = Coverage("st_01JC2X7H4K9M3N5P8Q1R6S2T4W", "Transit plan vote put off to spring",
-                   "2026-11-20", related=True)  # fmt: skip
+                   "2026-11-20", nearby=True)  # fmt: skip
 
 
 def test_a_related_story_is_shown_as_related_and_never_followed() -> None:

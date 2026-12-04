@@ -132,7 +132,8 @@ def run_once(
             x = XApiSource(token, pack.beat.beat, budget.x_reads_per_day, usage, now=lambda: now)
         elif x is None and pack.sources.x_fixture:
             x = FixtureXSource(pack.root / pack.sources.x_fixture)
-        pipeline = _pipeline(pack, home, models, usage, now, embedder)
+        # The fast lane searches memory by keyword only: no query waits on a provider
+        pipeline = _pipeline(pack, home, models, usage, now, embedder if lane == "full" else None)
         # Drift found first, and what it touched redrafted on the beat's budget (ADR 0072)
         strong = BudgetedModel(models.strong, usage, pack.beat.beat,
                                pack.beat.budget.llm_usd_per_day, now=lambda: now)  # fmt: skip
