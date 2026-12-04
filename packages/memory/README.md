@@ -19,3 +19,5 @@ The evidence store (`newsroom_memory.evidence.EvidenceStore`) keeps every fetche
 `newsroom_memory.usage.UsageLedger` records metered spend (X reads, model dollars) per beat per UTC day, for the budgets.
 
 `newsroom_memory.inbox.Inbox` is each beat's inbox: evidence its desk hasn't decided on yet, which the scout builds candidates from. `newsroom_memory.sweeps.SweepLog` logs every sweep; the start of the last full X read is the X cursor (ADR 0012).
+
+Memory and Recall (ADR 0075): `newsroom_memory.items.MemoryIndex` keeps each story, note, outline, question, fetched item and fact as a labelled memory item with a keyword index (FTS5 on SQLite, a tsvector on Postgres), filled as each store saves (`newsroom_memory.indexing`; `reindex` rebuilds it). `newsroom_memory.recall.Recall` searches it, keyword and entity links merged by reciprocal rank fusion, with no model call; another beat's item only informs unless this beat trusts its source. The facts ledger (`newsroom_memory.claims.FactLedger`, ADR 0074) keeps dated facts, superseded and retracted, never deleted.

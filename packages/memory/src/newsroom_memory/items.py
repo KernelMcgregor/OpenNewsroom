@@ -60,6 +60,14 @@ _COMMON = frozenset({
 _WORD = re.compile(r"[^\W_]+")
 
 
+# Never a fact a newer one replaced (or retracted): filtered inside the search, before any
+# depth cut, so the current version is never crowded out by its own history
+def _current(table: str) -> str:
+    return (f"NOT ({table}.kind = 'fact' AND EXISTS (SELECT 1 FROM facts f "
+            f"WHERE CAST(f.id AS VARCHAR) = {table}.ref AND (f.expired_at IS NOT NULL "
+            "OR f.superseded_by IS NOT NULL OR f.retracted)))")  # fmt: skip
+
+
 @dataclass(frozen=True)
 class MemoryItem:
     kind: ItemKind
@@ -109,7 +117,7 @@ class MemoryIndex:
             return remove(conn, kind, ref)
 
     def get(self, item_id: int) -> StoredItem | None:
-        found = self._load([item_id])
+        found = self.load([item_id])
         return found[0] if found else None
 
     def find(self, kind: ItemKind, ref: str) -> StoredItem | None:
@@ -126,17 +134,22 @@ class MemoryIndex:
         since: datetime | None = None,
         until: datetime | None = None,
         limit: int = 50,
+        kinds: Sequence[ItemKind] | None = None,
+        with_text: bool = True,
+        current_only: bool = False,
     ) -> list[Hit]:
         """Items matching any of the query's words, best first: more of them, and in the title,
         count for more (on SQLite rarer words too: BM25; Postgres's ranking has no rarity).
         Filters: beat of origin, any of these entities, when it was said or true (an undated
         item passes no date filter)."""
-        words = _words(query)
+        words = query_words(query)
         if not words:
             return []
-        if (beats is not None and not beats) or (entities is not None and not entities):
+        if any(f is not None and not f for f in (beats, entities, kinds)):
             return []  # filtered to nothing
-        where, params = _filters(beats, entities, since, until)
+        where, params = _filters(beats, entities, since, until, kinds)
+        if current_only:
+            where += " AND " + _current("m")
         params["limit"] = limit
         if self._engine.dialect.name == "postgresql":
             params["q"] = " | ".join(words)
@@ -151,7 +164,7 @@ class MemoryIndex:
                    f"WHERE memory_fts MATCH :q{where} "
                    "ORDER BY score DESC, m.id LIMIT :limit")  # fmt: skip
         statement = text(sql)
-        for name in ("beats", "entities"):
+        for name in ("beats", "entities", "kinds"):
             if name in params:
                 statement = statement.bindparams(bindparam(name, expanding=True))
         for name in ("since", "until"):  # stored as the table stores them, on both backends
@@ -159,11 +172,19 @@ class MemoryIndex:
                 statement = statement.bindparams(bindparam(name, type_=DateTime(timezone=True)))
         with self._engine.connect() as conn:
             rows = conn.execute(statement, params).all()
-        loaded = {s.id: s for s in self._load([r.id for r in rows])}
+        loaded = {s.id: s for s in self.load([r.id for r in rows], with_text=with_text)}
         return [Hit(loaded[r.id].item, r.id, float(r.score)) for r in rows if r.id in loaded]
 
     def with_entities(
-        self, entities: Sequence[str], beats: Sequence[str] | None = None, limit: int = 50
+        self,
+        entities: Sequence[str],
+        beats: Sequence[str] | None = None,
+        since: datetime | None = None,
+        until: datetime | None = None,
+        limit: int = 50,
+        kinds: Sequence[ItemKind] | None = None,
+        with_text: bool = True,
+        current_only: bool = False,
     ) -> list[StoredItem]:
         """Items that name every one of these entities, newest first (as of, then kept): the
         entity links of "anything with both A and B", keyword or not."""
@@ -177,19 +198,32 @@ class MemoryIndex:
         query = select(memory_items.c.id).where(memory_items.c.id.in_(having_all))
         if beats is not None:
             query = query.where(memory_items.c.beat.in_(list(beats)))
+        if kinds is not None:
+            query = query.where(memory_items.c.kind.in_(list(kinds)))
+        if current_only:
+            query = query.where(text(_current("memory_items")))
+        if since is not None:
+            _aware(since)
+            query = query.where(memory_items.c.as_of >= _utc(since))
+        if until is not None:
+            _aware(until)
+            query = query.where(memory_items.c.as_of < _utc(until))
         query = query.order_by(memory_items.c.as_of.desc().nulls_last(),
                                memory_items.c.stored_at.desc(),
                                memory_items.c.id.desc()).limit(limit)  # fmt: skip
         with self._engine.connect() as conn:
             ids = [int(r.id) for r in conn.execute(query)]
-        loaded = {s.id: s for s in self._load(ids)}
+        loaded = {s.id: s for s in self.load(ids, with_text=with_text)}
         return [loaded[i] for i in ids if i in loaded]
 
-    def _load(self, ids: Sequence[int]) -> list[StoredItem]:
+    def load(self, ids: Sequence[int], with_text: bool = True) -> list[StoredItem]:
+        """These items, in this order (any not found left out). `with_text=False`: their labels
+        only, the text left empty (cheap, for ranking many)."""
         if not ids:
             return []
+        columns = [c for c in memory_items.c if with_text or c.name != "text"]
         with self._engine.connect() as conn:
-            rows = conn.execute(select(memory_items).where(memory_items.c.id.in_(list(ids))))
+            rows = conn.execute(select(*columns).where(memory_items.c.id.in_(list(ids))))
             items = {r.id: r for r in rows}
             named: dict[int, list[str]] = {}
             for link in conn.execute(select(memory_item_entities).where(
@@ -295,7 +329,7 @@ def remove_story_items(conn: Connection, kind: ItemKind, story_id: str) -> None:
         conn.execute(delete(memory_items).where(memory_items.c.id.in_(ids)))
 
 
-def _words(query: str) -> list[str]:
+def query_words(query: str) -> list[str]:
     """The query's words, lower case, without the most common ones: letters and digits only,
     so nothing in a query is ever the engine's syntax."""
     # lower(), not casefold(): neither index folds "ß" to "ss", so neither may the query
@@ -308,8 +342,12 @@ def _filters(
     entities: Sequence[str] | None,
     since: datetime | None,
     until: datetime | None,
+    kinds: Sequence[str] | None = None,
 ) -> tuple[str, dict[str, Any]]:
     where, params = "", dict[str, Any]()
+    if kinds is not None:
+        where += " AND m.kind IN :kinds"
+        params["kinds"] = list(kinds)
     if beats is not None:
         where += " AND m.beat IN :beats"
         params["beats"] = list(beats)
@@ -330,7 +368,7 @@ def _filters(
 
 def _stored(r: Any, entities: tuple[str, ...]) -> StoredItem:
     item = MemoryItem(
-        kind=r.kind, ref=r.ref, beat=r.beat, title=r.title, text=r.text,
+        kind=r.kind, ref=r.ref, beat=r.beat, title=r.title, text=getattr(r, "text", ""),
         as_of=_from_db(r.as_of), source=r.source, trust=r.trust, sourcing=r.sourcing,
         claim_kind=r.claim_kind, cited=bool(r.cited), story_id=r.story_id, entities=entities,
     )  # fmt: skip
