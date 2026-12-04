@@ -40,7 +40,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, model_validator
 
 from newsroom_agents.connection import check_connection
-from newsroom_agents.embeddings import open_embedder
+from newsroom_agents.embeddings import QUERY_TIMEOUT_S, open_embedder
 from newsroom_agents.models import (
     Model,
     ModelError,
@@ -424,6 +424,7 @@ def create_app(
 
     @app.get("/api/memory/search")
     def memory_search(
+        response: Response,
         q: Annotated[str, Query(max_length=500)] = "",
         beat: str | None = None,
         entity: Annotated[list[str] | None, Query(max_length=20)] = None,
@@ -431,16 +432,20 @@ def create_app(
     ) -> list[MemoryPassage]:
         """What memory has on a question, each passage with its labels (ADR 0075). `beat`: the
         asking beat, whose aliases resolve names and whose trust decides what only informs;
-        without one, everything only informs."""
+        without one, everything only informs. Meaning joins with an embedding model set
+        (ADR 0076); when it's left out, the X-Recall-Note header says why."""
         names = None
         if beat is not None:
             if beat not in library.slugs():
                 raise HTTPException(404, f"no beat {beat}")
             names = library.get(beat).index
-        found = Recall(home.engine, embedder=open_embedder()).search(
+        recall = Recall(home.engine, embedder=open_embedder(timeout=QUERY_TIMEOUT_S))
+        found = recall.search(
             q, datetime.now(UTC), beat=beat, entities=entity or [],
             names=names if not entity else None, limit=limit,
         )  # fmt: skip
+        if recall.last_note:
+            response.headers["X-Recall-Note"] = recall.last_note
         return [MemoryPassage(
             kind=p.kind, ref=p.ref, beat=p.beat, title=p.title, snippet=p.snippet,
             as_of=p.as_of, stored_at=p.stored_at, source=p.source, trust=p.trust,

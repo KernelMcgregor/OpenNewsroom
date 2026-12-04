@@ -571,8 +571,11 @@ def test_a_claim_that_cant_be_recorded_to_retract_is_a_409(
     assert done.status_code == 409 and "recorded already" in done.json()["detail"]
 
 
-def test_memory_search_returns_passages_with_their_labels(client: TestClient) -> None:
+def test_memory_search_returns_passages_with_their_labels(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """GET /api/memory/search (ADR 0075)."""
+    monkeypatch.delenv("NEWSROOM_EMBEDDING_MODEL", raising=False)  # never a real model here
     story_id = _only(client)["id"]
     found = client.get("/api/memory/search", params={"q": "transit budget", "beat": "city-hall"})
     assert found.status_code == 200
@@ -591,3 +594,22 @@ def test_memory_search_returns_passages_with_their_labels(client: TestClient) ->
     assert client.get("/api/memory/search", params={"q": "x", "limit": 500}).status_code == 422
     assert client.get("/api/memory/search", params={"q": ""}).json() == []  # nothing asked
     assert client.get("/api/memory/search", params={"q": "x" * 501}).status_code == 422
+
+
+def test_memory_search_adds_meaning_with_an_embedding_model(
+    client: TestClient, home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ADR 0076: with a model set, meaning joins; when it fails, a header says so."""
+    from newsroom_agents.embeddings import FakeEmbedder
+    from newsroom_core.embedding import embed_due
+
+    monkeypatch.setenv("NEWSROOM_EMBEDDING_MODEL", "fake/16")
+    embed_due(home, FakeEmbedder(16), NOW)
+    near = C.STORY["body"]  # the story's own words: as near in meaning as it gets
+    found = client.get("/api/memory/search", params={"q": near, "beat": "city-hall"})
+    assert found.status_code == 200 and "X-Recall-Note" not in found.headers
+    assert any("meaning" in p["found_by"] for p in found.json())
+    monkeypatch.setenv("NEWSROOM_EMBEDDING_MODEL", "broken/model")  # LiteLLM can't reach it
+    left_out = client.get("/api/memory/search", params={"q": "transit budget"})
+    assert left_out.status_code == 200 and left_out.json()  # keyword search stands
+    assert "meaning search left out" in left_out.headers["X-Recall-Note"]

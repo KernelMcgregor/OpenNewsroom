@@ -254,7 +254,8 @@ def test_meaning_finds_a_paraphrase_no_word_matches(recall: Recall, engine: Engi
     assert recall.search("the fight", beat="mma", now=NOW) == []  # keyword alone: nothing
     with_meaning = Recall(engine, embedder=topics)
     found = with_meaning.search("the fight", beat="mma", now=NOW)
-    assert found[0].ref == "st_showdown" and found[0].found_by == ("meaning",)
+    assert [p.ref for p in found] == ["st_showdown"]  # the budget story is nowhere near
+    assert found[0].found_by == ("meaning",)
 
 
 def test_a_query_embedder_that_fails_leaves_keyword_search_standing(
@@ -269,7 +270,8 @@ def test_a_query_embedder_that_fails_leaves_keyword_search_standing(
     put(engine, "st_1", "the rematch is set", kind="story")
     broken = Recall(engine, embedder=Down())
     assert [p.ref for p in broken.search("rematch", beat="mma", now=NOW)] == ["st_1"]
-    assert broken.last_note is not None and "connection refused" in broken.last_note
+    assert broken.last_note is not None and "RuntimeError" in broken.last_note
+    assert "connection refused" not in broken.last_note  # a provider's text can quote a key
 
 
 def test_meaning_keeps_the_filters_and_the_beat_rules(recall: Recall, engine: Engine) -> None:

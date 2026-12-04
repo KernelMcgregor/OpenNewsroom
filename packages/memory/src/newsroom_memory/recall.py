@@ -50,6 +50,10 @@ class QueryEmbedder(Protocol):
 TRUST_WEIGHT = {"high": 1.0, "medium": 0.95, "low": 0.85, None: 1.0}
 SNIPPET_CHARS = 600
 _WIDE = 50  # each list's depth before merging
+# How near in meaning an item must be (cosine distance; 0 is the same direction, 1 unrelated)
+# to count: the nearest of nothing in common is still "nearest", never a result
+MAX_DISTANCE = 0.6
+MEANING_WEIGHT = 0.5
 _ENTITY_DEPTH = 500  # the entity-link list's: ids only, cheap
 UNDATED_RECENCY = 0.85
 
@@ -95,11 +99,18 @@ def fuse(
 
 class Recall:
     """With `embedder` (ADR 0076), meaning joins the search: the query embedded, and the items
-    nearest it under that model a fourth ranked list. Without one, or when it fails, keyword
-    and entity links work as ever (`last_note` says why meaning was left out)."""
+    nearest it under that model (within `max_distance`) a fourth ranked list. Without one, or
+    when it fails, keyword and entity links work as ever (`last_note` says why meaning was left
+    out, by the error's type only)."""
 
-    def __init__(self, engine: Engine, embedder: QueryEmbedder | None = None) -> None:
+    def __init__(
+        self,
+        engine: Engine,
+        embedder: QueryEmbedder | None = None,
+        max_distance: float = MAX_DISTANCE,
+    ) -> None:
         self._embedder = embedder
+        self._max_distance = max_distance
         self._vectors = VectorStore(engine)
         self.last_note: str | None = None
         self._engine = engine
@@ -154,7 +165,10 @@ class Recall:
             lists["meaning"] = meaning
         # Naming every one of two or more entities is the strongest sign there is (an AND of
         # them): that list counts double
-        weights = [2.0 if name == "entities" and len(wanted) > 1 else 1.0 for name in lists]
+        # Meaning finds paraphrases but also the merely related: it adds candidates at half weight,
+        # never outvoting what the words and the names agree on
+        weights = [2.0 if name == "entities" and len(wanted) > 1
+                   else MEANING_WEIGHT if name == "meaning" else 1.0 for name in lists]  # fmt: skip
         fused = fuse(list(lists.values()), weights)
         labelled = {s.id: s for s in self._index.load(list(fused), with_text=False)}
         # Replaced facts were left out inside each list; asked for, they're marked as history
@@ -204,9 +218,10 @@ class Recall:
                                           beats=beats, kinds=kinds, since=since, until=until,
                                           current_only=not include_history)  # fmt: skip
         except Exception as exc:  # a provider down, a refusal, no sqlite-vec: keyword still works
-            self.last_note = f"meaning search left out: {type(exc).__name__}: {exc}"[:300]
+            # Its type only: a provider's message can quote a key or a URL with one in it
+            self.last_note = f"meaning search left out this time ({type(exc).__name__})"
             return None
-        return [item for item, _ in found]
+        return [item for item, distance in found if distance <= self._max_distance]
 
     def _ratings(self, beat: str | None, refs: list[str]) -> dict[str, str]:
         """The asking beat's own rating of each item it has rated."""

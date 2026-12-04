@@ -49,15 +49,18 @@ Accepted. Step 9 of `docs/memory.md`'s build order (epic #151). Built: the vecto
 - Spend on a hosted embedding model isn't counted in a beat's daily model budget yet: it's small, at most 100 items a sweep (#278).
 
 ## Decision: meaning search in Recall (#232)
-- **`Recall(engine, embedder=…)`:** with an embedder, the query is embedded, and the items nearest it among that model's vectors (with the same beat, date and kind filters, and current facts only) are a fourth ranked list, `meaning`, in the rank fusion, weighted 1. Our own work, the beat rules and the labels are as for any result.
-- **Without one, or when it fails** (a provider down, a refusal, no sqlite-vec), meaning is left out of that search and `last_note` says why. Keyword and entity links work as ever, so search never fails because meaning did.
+- **`Recall(engine, embedder=…)`:** with an embedder, the query is embedded, and the items nearest it among that model's vectors are a fourth ranked list, `meaning`, in the rank fusion. The same beat, date and kind filters apply, and current facts only. Our own work, the beat rules and the labels are as for any result.
+  - **Only what's near:** an item counts within a cosine distance of 0.6 (0 is the same direction, 1 unrelated). The nearest of nothing in common is still "nearest", and would otherwise pad every search. Real models put related texts at about 0.4 to 0.6 and unrelated ones at 0.8 or more; a live eval run is where this gets tuned.
+  - **Half weight:** meaning finds paraphrases but also the merely related, so it adds candidates without outvoting what the words and the names agree on. In the eval, at weight 1 the mixed MRR fell from 0.79 to 0.58; at 0.5 it holds at 0.79.
+  - **A query waits 5 seconds** for its vector (a sweep's embedding waits 60), then goes without.
+- **Without one, or when it fails** (a provider down, a refusal, no sqlite-vec), meaning is left out of that search, and keyword and entity links work as ever, so search never fails because meaning did. `last_note` says why, by the error's type only (a provider's message can quote a key). The CLI prints it, and the API sends it as the `X-Recall-Note` header.
 - **`found_by` gains `meaning`** (`MemoryPassage` too). `newsroom memory search` and `/api/memory/search` use the embedding model set.
 - **The recall eval** embeds its corpus, on its own database, and adds two modes:
   - `meaning` alone;
   - `all`: keyword, entity links and meaning together.
 
   A case must pass with `all` as with `both`, so meaning joining never pushes a gold item out of the first ten.
-  - CI uses the fixed fake (`fake/64`, hashed words): it shows meaning never costs recall, but it can't show paraphrases.
+  - CI uses the fixed fake (`fake/64`, hashed words), with the generated noise cited so it's embedded too. It shows that meaning joining keeps every gold item in the first ten and costs mean MRR at most 0.1 (asserted), but it can't show paraphrases.
   - A live run with `NEWSROOM_EMBEDDING_MODEL` set measures the real thing: `uv run python -m newsroom_agents.evals recall`.
 
 ## Consequences

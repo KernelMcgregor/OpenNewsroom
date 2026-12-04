@@ -1185,7 +1185,8 @@ def main(argv: list[str]) -> int:
         report = run_recall(recall_cases(folder), folder, embedder=embedder)
         print(summary(report))
         live = not isinstance(embedder, FakeEmbedder)
-        return _finish(report, embedder.model if live else "no model (code only, fake/64)")
+        return _finish(report, f"{embedder.model} (live)" if live
+                       else f"no model (code only, {embedder.model})")  # fmt: skip
     models = open_models()
     if argv == ["desk"]:
         model, report = models.small, run_desk(load_desk_cases(EVALS_ROOT / "desk"), models.small)
