@@ -27,7 +27,7 @@ Accepted. Step 8 of `docs/memory.md`'s build order (epic #150). Built: memory it
 
   Its entities go in `memory_item_entities`. Putting an item again replaces its text, labels and entities, with three exceptions:
   - Its beat of origin, once set, stays. So do that beat's source, trust and sourcing when another beat puts the same item: evidence is shared by URL, and a second beat never takes it over (ADR 0073).
-  - Once cited, it stays cited.
+  - Once cited, it stays cited and linked to the first story that used it; an as-of or claim kind is never cleared by a later put.
   - Stored at is when it was first kept.
 - **What's kept:** everything with copy, cited or not ("keep everything, embed what was used"). A rejected story is a discarded draft and leaves the index. A story waiting to be written has no copy yet.
 - **One interface** (`newsroom_memory.items.MemoryIndex`) offers `put`, `remove`, `get`, `find`, `keyword(query, beats, entities, since, until)` and `with_entities(entities, beats)`. The last returns items naming *every* entity, newest first: "anything with both A and B". No model call.
@@ -38,6 +38,7 @@ Accepted. Step 8 of `docs/memory.md`'s build order (epic #150). Built: memory it
   - A test fails if the SQLite triggers go missing.
   - A later migration that rebuilds `memory_items` on SQLite (batch mode) must make the triggers again and rebuild the index.
 - **A query is only ever words:** its letters and digits, lower-cased, without Postgres's 127 english stop words (left out of the query on both backends alike), at most 32, joined by OR (quoted words on FTS5, `|` on Postgres). So a query can't fail or steer the search, and the two backends find the same items. Scores are each engine's own; only ranks leave the index.
+- **Text** past 100,000 characters (the evidence store's own cap) isn't kept, far under Postgres's 1MB tsvector limit. Query words are lower-cased, never case-folded (neither index folds "ß" to "ss").
 - **Times** are kept as aware UTC, as everywhere; filters on as-of bind as the table's own type on both backends. An undated item never passes a date filter.
 
 ## Consequences

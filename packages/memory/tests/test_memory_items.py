@@ -144,3 +144,27 @@ def test_an_empty_filter_finds_nothing(index: MemoryIndex) -> None:
     index.put(item("ev_1", "rematch", beat=""), NOW)
     assert index.keyword("rematch", beats=[]) == []
     assert index.keyword("rematch", entities=[]) == []
+
+
+def test_a_later_put_never_unlinks_or_undates_an_item(index: MemoryIndex) -> None:
+    """Code review: a later fetch of cited evidence keeps the story that used it and its date."""
+    first = index.put(item("ev_7", "a cited post", story_id="st_1", cited=True,
+                           claim_kind="fact", as_of=TWO_YEARS_AGO), NOW)  # fmt: skip
+    index.put(item("ev_7", "a cited post", story_id="st_2", as_of=None), NOW)
+    got = index.get(first)
+    assert got is not None
+    assert (got.item.story_id, got.item.as_of, got.item.claim_kind) == (
+        "st_1", TWO_YEARS_AGO, "fact")  # fmt: skip
+
+
+def test_words_are_lowered_never_folded(index: MemoryIndex) -> None:
+    index.put(item("ev_1", "Die Straße ist gesperrt"), NOW)
+    assert [h.item.ref for h in index.keyword("Straße")] == ["ev_1"]
+
+
+def test_text_past_the_cap_isnt_kept(index: MemoryIndex) -> None:
+    from newsroom_memory.items import MAX_TEXT_CHARS
+
+    kept = index.put(item("ev_big", "word " * (MAX_TEXT_CHARS // 2)), NOW)  # never fails
+    got = index.get(kept)
+    assert got is not None and len(got.item.text) == MAX_TEXT_CHARS

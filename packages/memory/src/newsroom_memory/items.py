@@ -37,6 +37,8 @@ from newsroom_memory.tables import memory_item_entities, memory_items
 
 ItemKind = Literal["story", "notes", "outline", "question", "evidence", "fact"]
 MAX_QUERY_WORDS = 32
+# The evidence store's own cap: far under Postgres's 1MB a tsvector may hold
+MAX_TEXT_CHARS = 100_000
 # Too common to look for: Postgres's english stop words, left out of every query on both
 # backends alike, so both find the same items (FTS5 would match them)
 _COMMON = frozenset({
@@ -98,12 +100,13 @@ class MemoryIndex:
         """Keep an item, or replace what's kept for the same kind and id (its text, labels and
         entities): the index follows. Its beat of origin, once set, stays, and so do that
         beat's source, trust and sourcing when another beat puts it; once cited, it stays
-        cited; when it was first kept stays."""
+        cited, and linked to its first story; an as-of or claim kind is never cleared; when it
+        was first kept stays. Text past MAX_TEXT_CHARS isn't kept."""
         _aware(now, *([new.as_of] if new.as_of else []))
         dialect = postgresql if self._engine.dialect.name == "postgresql" else sqlite
         values = {
             "kind": new.kind, "ref": new.ref, "beat": new.beat, "title": new.title,
-            "text": new.text, "as_of": _utc(new.as_of), "stored_at": _utc(now),
+            "text": new.text[:MAX_TEXT_CHARS], "as_of": _utc(new.as_of), "stored_at": _utc(now),
             "source": new.source, "trust": new.trust, "sourcing": new.sourcing,
             "claim_kind": new.claim_kind, "cited": new.cited, "story_id": new.story_id,
         }  # fmt: skip
@@ -116,8 +119,12 @@ class MemoryIndex:
         changed["beat"] = func.coalesce(memory_items.c.beat, insert.excluded.beat)
         for label in ("source", "trust", "sourcing"):
             changed[label] = case((mine, insert.excluded[label]), else_=memory_items.c[label])
-        # Once used, always used: a later fetch never makes it uncited
+        # Once used, always used: a later fetch never makes it uncited, nor unlinks the story
+        # that used it, nor forgets when it was said or what kind of claim it is
         changed["cited"] = or_(memory_items.c.cited, insert.excluded.cited)
+        changed["story_id"] = func.coalesce(memory_items.c.story_id, insert.excluded.story_id)
+        for kept in ("as_of", "claim_kind"):
+            changed[kept] = func.coalesce(insert.excluded[kept], memory_items.c[kept])
         with self._engine.begin() as conn:
             item_id = conn.execute(
                 insert.on_conflict_do_update(index_elements=["kind", "ref"], set_=changed)
@@ -236,7 +243,8 @@ class MemoryIndex:
 def _words(query: str) -> list[str]:
     """The query's words, lower case, without the most common ones: letters and digits only,
     so nothing in a query is ever the engine's syntax."""
-    words = [w for w in _WORD.findall(query.casefold()) if w not in _COMMON]
+    # lower(), not casefold(): neither index folds "ß" to "ss", so neither may the query
+    words = [w for w in _WORD.findall(query.lower()) if w not in _COMMON]
     return list(dict.fromkeys(words))[:MAX_QUERY_WORDS]
 
 
