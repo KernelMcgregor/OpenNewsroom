@@ -58,6 +58,11 @@ _COMMON = frozenset({
     "should", "now",
 })  # fmt: skip
 _WORD = re.compile(r"[^\W_]+")
+# Never a fact a newer one replaced (or retracted): filtered inside the search, before any
+# depth cut, so the current version is never crowded out by its own history
+_CURRENT = (" AND NOT (m.kind = 'fact' AND EXISTS (SELECT 1 FROM facts f "
+            "WHERE CAST(f.id AS VARCHAR) = m.ref AND (f.expired_at IS NOT NULL "
+            "OR f.superseded_by IS NOT NULL OR f.retracted)))")  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -128,6 +133,7 @@ class MemoryIndex:
         limit: int = 50,
         kinds: Sequence[ItemKind] | None = None,
         with_text: bool = True,
+        current_only: bool = False,
     ) -> list[Hit]:
         """Items matching any of the query's words, best first: more of them, and in the title,
         count for more (on SQLite rarer words too: BM25; Postgres's ranking has no rarity).
@@ -139,6 +145,8 @@ class MemoryIndex:
         if any(f is not None and not f for f in (beats, entities, kinds)):
             return []  # filtered to nothing
         where, params = _filters(beats, entities, since, until, kinds)
+        if current_only:
+            where += _CURRENT
         params["limit"] = limit
         if self._engine.dialect.name == "postgresql":
             params["q"] = " | ".join(words)
@@ -173,6 +181,7 @@ class MemoryIndex:
         limit: int = 50,
         kinds: Sequence[ItemKind] | None = None,
         with_text: bool = True,
+        current_only: bool = False,
     ) -> list[StoredItem]:
         """Items that name every one of these entities, newest first (as of, then kept): the
         entity links of "anything with both A and B", keyword or not."""
@@ -188,6 +197,8 @@ class MemoryIndex:
             query = query.where(memory_items.c.beat.in_(list(beats)))
         if kinds is not None:
             query = query.where(memory_items.c.kind.in_(list(kinds)))
+        if current_only:
+            query = query.where(text(_CURRENT.removeprefix(" AND ").replace("m.", "memory_items.")))
         if since is not None:
             _aware(since)
             query = query.where(memory_items.c.as_of >= _utc(since))

@@ -115,8 +115,10 @@ class Recall:
         if not query_words(query) and not wanted:
             return []
         depth = max(_WIDE, limit)
-        scope: dict[str, Any] = {"beats": beats, "since": since, "until": until, "kinds": kinds,
-                 "with_text": False}  # fmt: skip
+        scope: dict[str, Any] = {
+            "beats": beats, "since": since, "until": until, "kinds": kinds, "with_text": False,
+            "current_only": not include_history,
+        }  # fmt: skip
         lists: dict[str, list[int]] = {
             "keyword": [h.id for h in self._index.keyword(query, limit=depth, **scope)],
         }

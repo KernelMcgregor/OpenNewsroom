@@ -204,3 +204,18 @@ def test_an_undated_item_is_never_as_fresh_as_today(recall: Recall, engine: Engi
     put(engine, "ev_undated", "rematch", as_of=None)
     assert [p.ref for p in recall.search("rematch", beat="mma", now=NOW)] == [
         "ev_dated", "ev_undated"]  # fmt: skip
+
+
+def test_the_current_fact_is_never_crowded_out_by_its_history(
+    recall: Recall, engine: Engine
+) -> None:
+    """Code review: replaced facts are left out inside each list, before its depth cut."""
+    ledger = FactLedger(engine)
+    for n in range(60):
+        ledger.record(Fact(f"st_{n}", 0, "mma", f"His record is 20-{n}", "fact", "person/a",
+                           "record", f"20-{n}", datetime(2025, 1, 1, tzinfo=UTC).replace(
+                               day=1 + n % 28, month=1 + n // 28)), NOW)  # fmt: skip
+    current = ledger.current(entity="person/a")
+    assert len(current) == 1
+    found = recall.search("record", beat="mma", now=NOW)
+    assert [p.ref for p in found] == [str(current[0].id)]
