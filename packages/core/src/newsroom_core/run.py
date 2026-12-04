@@ -90,8 +90,8 @@ def run_once(
     `approval` is `auto` or `auto_after_checks`, a story that passed every check with no doubt,
     backed by more than one source, publishes on its own through the queue's approval (ADR 0022);
     anything else waits for a person. With `embedder`, what memory kept and was used is embedded
-    once the sweep's stories are queued (ADR 0076): never on the publish path. `offline` doesn't
-    stop it: a hosted embedder is still called, as models are."""
+    once the sweep's stories are queued (ADR 0076): never on the publish path. The CLI passes
+    none offline."""
     if now.tzinfo is None:
         raise ValueError("pass a time with a time zone (UTC), not a naive datetime")
     now = now.astimezone(UTC)

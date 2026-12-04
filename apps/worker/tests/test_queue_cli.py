@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from newsroom_agents.models import ScriptedModel
+from newsroom_agents.models import Models, ScriptedModel
 from newsroom_agents.scout import FixtureXSource, Scout
 from newsroom_core.beatpack import load_beat
 from newsroom_core.beats import BeatLibrary
@@ -568,3 +568,23 @@ def test_memory_embed_runs_now_or_says_it_is_off(
     assert code == 0 and "embedded" in out and "fake/16" in out
     code, out = cli(["memory", "embed", "--home", str(root)], capsys)
     assert code == 0 and "nothing waits" in out
+
+
+def test_an_offline_run_never_embeds(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """PR review: --offline is the demo and test path: nothing goes to an embedding provider."""
+    from newsroom_memory.vectors import VectorStore
+
+    monkeypatch.setenv("NEWSROOM_EMBEDDING_MODEL", "fake/16")
+    root = with_city_hall(tmp_path / "home")
+    import newsroom_worker.cli as cli_module
+
+    model = ScriptedModel({"desk.decide": [C.PITCH], "writer.write": [C.STORY]})
+    monkeypatch.setattr(cli_module, "open_models", lambda: Models(model, model))
+    code, _out = cli(["run", "city-hall", "--once", "--offline", "--home", str(root),
+                      "--beats-dir", str(REPO / "beats")], capsys)  # fmt: skip
+    assert code == 0
+    engine = open_home(root).engine
+    assert VectorStore(engine).models() == {}
+    engine.dispose()

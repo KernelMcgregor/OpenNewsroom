@@ -40,9 +40,10 @@ Accepted. Step 9 of `docs/memory.md`'s build order (epic #151). Built: the vecto
   - A provider that can't be reached (or takes more than 60 seconds) stops it until the next sweep.
   - A wrong setup (no such model, a bad key, no permission: LiteLLM's NotFound, Authentication and PermissionDenied errors) stops it too, said as "check the model name and its key".
   - An item the provider refuses (too long for its context, say) is skipped and said, and the rest go on, however many are refused. Refused items aren't remembered across sweeps yet (#279).
-  - It runs on full sweeps only, never the fast lane, and stops after two minutes, leaving the rest for the next sweep.
+  - It runs on full sweeps only, never the fast lane. It takes no new item after two minutes (the limit is checked between items, so one more call of up to 60 seconds can run past it), leaving the rest for the next sweep.
   - Errors are said with any key redacted. An unexpected fault is the sweep's error, recorded by its type only (its text may hold data), and never costs the sweep its stories or its record.
-  - `--offline` doesn't stop it: a hosted embedder is still called, as the models are.
+  - `newsroom run --offline` (the demo and test path) doesn't embed.
+  - **What leaves the machine:** with a hosted embedding model, the text of what was used goes to that provider: stories, research, and cited evidence (scraped text). A local model through LiteLLM (Ollama) keeps it on the machine.
 - **The setting:** `NEWSROOM_EMBEDDING_MODEL`, in Settings' Model group (and `newsroom settings set`). It's a LiteLLM model name, checked like the other model names; empty means off. A hosted one needs its provider's key in the environment. A running scheduler reads the saved settings again at every sweep, so a new setting applies without a restart.
 - **`newsroom memory embed [--limit]`** does the same now, under the same lock. It says so when meaning search is off.
 - Spend on a hosted embedding model isn't counted in a beat's daily model budget yet: it's small, at most 100 items a sweep (#278).

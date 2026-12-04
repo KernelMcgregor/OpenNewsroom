@@ -1071,7 +1071,7 @@ def run_beat(args: argparse.Namespace) -> int:
             since = now - timedelta(hours=args.hours) if args.hours else None
             report = run_once(pack, home, models, now, since=since, offline=args.offline,
                               queue=_gate_queue(pack, home),
-                              embedder=open_embedder())  # fmt: skip
+                              embedder=None if args.offline else open_embedder())  # fmt: skip
     except BeatLocked as exc:
         print(f"{pack.beat.beat}: {exc}", file=sys.stderr)
         return 1
@@ -1103,7 +1103,7 @@ def _schedule(pack: BeatPack, home: Home, models: Models, offline: bool) -> int:
             offline=offline,
             lane=lane,
             queue=queue,
-            embedder=open_embedder(),
+            embedder=None if offline else open_embedder(),  # offline: nothing leaves
         )
 
     log = lambda line: print(line, flush=True)  # noqa: E731
