@@ -1,0 +1,43 @@
+# Each query on the city-hall beat, and what must come back in the first ten (gold), with both
+# keyword and entity links. `entities`: what the caller names; with `names: true` they're
+# resolved from the query's own words through the beat's aliases instead. `modes`: what each
+# mode alone must (min) or must not (max) find, so the eval fails if a part of Recall stops
+# pulling its weight. `counts` and `informs_only`: which results may count as corroboration for
+# city-hall and which only inform (ADR 0073). `not_by_entities`: never found by entity links.
+- name: planted-one-source-item-naming-both
+  query: Alvarez Okafor
+  entities: [person/maria-alvarez, person/dev-okafor]
+  gold: [ev_2024_feud]
+  modes: {keyword: {max: 0.0}, entities: {min: 1.0}}
+  informs_only: [ev_2024_feud]  # one low-trust source: a lead, never corroboration
+- name: planted-item-found-from-the-names-alone
+  query: Mayor Alvarez and Councilmember Okafor
+  names: true
+  gold: [ev_2024_feud]
+  modes: {keyword: {max: 0.0}, entities: {min: 1.0}}
+- name: the-mayor-on-the-transit-budget-through-aliases
+  query: What has the mayor said about the transit budget?
+  names: true
+  gold: [ev_mayor_1, st_vote]
+  counts: [ev_mayor_1, st_vote]  # the beat's own story, and a source it rates high
+- name: an-exact-vote-count
+  query: 7-2 committee vote
+  gold: [st_vote, notes_vote]
+- name: a-date
+  query: March 12 council vote
+  gold: [st_vote, ev_council_post]
+  counts: [st_vote, ev_council_post]
+- name: another-beats-item-on-our-story
+  query: riders union delay transit budget
+  gold: [ev_transit_union]
+  informs_only: [ev_transit_union]  # the transit beat's; city-hall never rated it
+- name: an-entity-with-no-shared-words
+  query: his schedule this week
+  entities: [person/dev-okafor]
+  gold: [ev_okafor_2]
+  modes: {keyword: {max: 0.0}, entities: {min: 1.0}}
+- name: the-council-is-never-the-county-council
+  query: What did the council decide on the budget?
+  names: true
+  gold: [st_vote]
+  not_by_entities: [ev_county]  # "the council" is City Council, never County Council

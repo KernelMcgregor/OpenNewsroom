@@ -1153,12 +1153,12 @@ def main(argv: list[str]) -> int:
               ["consistency"], ["pitch"], ["probe"], ["notes"], ["outline"],
               ["humanize"], ["voices"], ["judge-voice"], ["voice-draft"],
               ["perspectives"], ["dictionary"], ["db-claims"], ["research-gaps"],
-              ["schema-drift"], ["supersession"], ["label-claims"])  # fmt: skip
+              ["schema-drift"], ["supersession"], ["label-claims"], ["recall"])  # fmt: skip
     if argv not in agents:
         usage = ("desk|writer [--no-judge]|judge|claims|extract|consistency|pitch|probe|notes"
                  "|outline|humanize|voices|judge-voice|voice-draft|perspectives"
                  "|dictionary|db-claims|research-gaps|schema-drift|supersession"
-                 "|label-claims")  # fmt: skip
+                 "|label-claims|recall")  # fmt: skip
         print(f"usage: python -m newsroom_agents.evals {usage}", file=sys.stderr)
         return 2
     if argv == ["schema-drift"]:
@@ -1174,6 +1174,14 @@ def main(argv: list[str]) -> int:
 
         folder = EVALS_ROOT / "supersession"
         return _finish(run_supersession(facts_cases(folder), folder), "no model (code only)")
+    if argv == ["recall"]:  # code only, no model (ADR 0075): in CI as a test too
+        from newsroom_core.recall_eval import load_cases as recall_cases
+        from newsroom_core.recall_eval import run_recall, summary
+
+        folder = EVALS_ROOT / "recall"
+        report = run_recall(recall_cases(folder), folder)
+        print(summary(report))
+        return _finish(report, "no model (code only)")
     models = open_models()
     if argv == ["desk"]:
         model, report = models.small, run_desk(load_desk_cases(EVALS_ROOT / "desk"), models.small)
