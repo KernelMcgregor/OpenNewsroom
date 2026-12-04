@@ -20,6 +20,8 @@ from sqlalchemy import Engine, create_engine
 from newsroom_agents.evals import CaseResult, Report
 from newsroom_core.beatpack import load_beat
 from newsroom_core.db_claims_eval import load_cases
+from newsroom_memory import entities as entities_module
+from newsroom_memory import items as items_module
 from newsroom_memory import recall as recall_module
 from newsroom_memory.db import downgrade, migrate
 from newsroom_memory.entities import EntityIndex
@@ -160,7 +162,8 @@ def _item(raw: dict[str, Any]) -> MemoryItem:
 
 def cases_version(folder: Path) -> str:
     hashed = hashlib.sha256()
+    measured = (recall_module, items_module, entities_module)  # Recall, its index, its names
     for path in [*sorted(folder.rglob("*.yaml")), Path(__file__),
-                 Path(recall_module.__file__ or "")]:  # fmt: skip
+                 *(Path(m.__file__ or "") for m in measured)]:  # fmt: skip
         hashed.update(path.read_bytes())
     return hashed.hexdigest()[:12]
