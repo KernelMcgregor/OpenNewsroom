@@ -1271,7 +1271,7 @@ def _memory_search(args: argparse.Namespace) -> int:
             if pack is None:
                 return 3
             names = pack.index
-        found = Recall(home.engine).search(
+        found = Recall(home.engine, embedder=open_embedder()).search(
             args.query, datetime.now(UTC), beat=args.beat, entities=args.entity,
             names=names if not args.entity else None, limit=args.limit,
         )  # fmt: skip

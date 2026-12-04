@@ -3,7 +3,7 @@
 Date: 2026-12-04
 
 ## Status
-Accepted. Step 9 of `docs/memory.md`'s build order (epic #151). Built: the vector store and the embedders, embedding after each sweep, the setting and `newsroom memory embed` (#231). Next: meaning search in Recall, compared in the recall eval (#232).
+Accepted. Step 9 of `docs/memory.md`'s build order (epic #151). Built: the vector store and the embedders, embedding after each sweep, the setting and `newsroom memory embed` (#231). Meaning search in Recall, compared in the recall eval (#232). Step 9 is done.
 
 ## Context
 `docs/memory.md` Part 2 makes embeddings optional: keyword and entity recall always work, including offline and on the Claude Code backend, and meaning search turns on when an embedding model is set. Part 1: keep everything, embed what was used. Each vector records the model and size that made it, so changing models re-embeds rather than mixing. The owner's decision (2026-12-03, #151): embeddings through LiteLLM only, with no bundled model and no new dependency; a local model goes through LiteLLM too.
@@ -47,6 +47,18 @@ Accepted. Step 9 of `docs/memory.md`'s build order (epic #151). Built: the vecto
 - **The setting:** `NEWSROOM_EMBEDDING_MODEL`, in Settings' Model group (and `newsroom settings set`). It's a LiteLLM model name, checked like the other model names; empty means off. A hosted one needs its provider's key in the environment. A running scheduler reads the saved settings again at every sweep, so a new setting applies without a restart.
 - **`newsroom memory embed [--limit]`** does the same now, under the same lock. It says so when meaning search is off.
 - Spend on a hosted embedding model isn't counted in a beat's daily model budget yet: it's small, at most 100 items a sweep (#278).
+
+## Decision: meaning search in Recall (#232)
+- **`Recall(engine, embedder=…)`:** with an embedder, the query is embedded, and the items nearest it among that model's vectors (with the same beat, date and kind filters, and current facts only) are a fourth ranked list, `meaning`, in the rank fusion, weighted 1. Our own work, the beat rules and the labels are as for any result.
+- **Without one, or when it fails** (a provider down, a refusal, no sqlite-vec), meaning is left out of that search and `last_note` says why. Keyword and entity links work as ever, so search never fails because meaning did.
+- **`found_by` gains `meaning`** (`MemoryPassage` too). `newsroom memory search` and `/api/memory/search` use the embedding model set.
+- **The recall eval** embeds its corpus, on its own database, and adds two modes:
+  - `meaning` alone;
+  - `all`: keyword, entity links and meaning together.
+
+  A case must pass with `all` as with `both`, so meaning joining never pushes a gold item out of the first ten.
+  - CI uses the fixed fake (`fake/64`, hashed words): it shows meaning never costs recall, but it can't show paraphrases.
+  - A live run with `NEWSROOM_EMBEDDING_MODEL` set measures the real thing: `uv run python -m newsroom_agents.evals recall`.
 
 ## Consequences
 - Nothing embeds yet: part 2 runs it after each sweep, never on the publish path.

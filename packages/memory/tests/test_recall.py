@@ -220,3 +220,66 @@ def test_the_current_fact_is_never_crowded_out_by_its_history(
     assert len(current) == 1
     found = recall.search("record", beat="mma", now=NOW)
     assert [p.ref for p in found] == [str(current[0].id)]
+
+
+class Topics:
+    """A toy embedder: a text's direction is the topics it touches, so paraphrases meet."""
+
+    model = "topics/3"
+    words = ({"rematch", "bout", "fight", "showdown"}, {"budget", "money"}, {"weather"})
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        out = []
+        for text in texts:
+            seen = set(text.lower().replace(",", " ").split())
+            vector = [float(bool(seen & topic)) for topic in self.words]
+            out.append(vector if any(vector) else [0.0, 0.0, 1.0])
+        return out
+
+
+def _embed_all(engine: Engine, embedder: Topics) -> None:
+    from newsroom_memory.vectors import VectorStore
+
+    store = VectorStore(engine)
+    for item in store.pending(embedder.model):
+        store.save(item.item_id, embedder.model, embedder.embed(item.chunks), item.text_hash, NOW)
+
+
+def test_meaning_finds_a_paraphrase_no_word_matches(recall: Recall, engine: Engine) -> None:
+    """#232: a story about the 'showdown' comes back for 'the fight', which no word matches."""
+    put(engine, "st_showdown", "Showdown set for March", kind="story")
+    put(engine, "st_budget", "The budget passed", kind="story")
+    topics = Topics()
+    _embed_all(engine, topics)
+    assert recall.search("the fight", beat="mma", now=NOW) == []  # keyword alone: nothing
+    with_meaning = Recall(engine, embedder=topics)
+    found = with_meaning.search("the fight", beat="mma", now=NOW)
+    assert found[0].ref == "st_showdown" and found[0].found_by == ("meaning",)
+
+
+def test_a_query_embedder_that_fails_leaves_keyword_search_standing(
+    recall: Recall, engine: Engine
+) -> None:
+    class Down:
+        model = "topics/3"
+
+        def embed(self, texts: list[str]) -> list[list[float]]:
+            raise RuntimeError("connection refused")
+
+    put(engine, "st_1", "the rematch is set", kind="story")
+    broken = Recall(engine, embedder=Down())
+    assert [p.ref for p in broken.search("rematch", beat="mma", now=NOW)] == ["st_1"]
+    assert broken.last_note is not None and "connection refused" in broken.last_note
+
+
+def test_meaning_keeps_the_filters_and_the_beat_rules(recall: Recall, engine: Engine) -> None:
+    put(engine, "st_mine", "a showdown", kind="story", beat="mma")
+    put(engine, "st_theirs", "a showdown", kind="story", beat="boxing")
+    topics = Topics()
+    _embed_all(engine, topics)
+    found = {p.ref: p for p in Recall(engine, embedder=topics).search("the fight", beat="mma",
+                                                                       now=NOW)}  # fmt: skip
+    assert not found["st_mine"].informs_only and found["st_theirs"].informs_only
+    only = Recall(engine, embedder=topics).search("the fight", beat="mma", now=NOW,
+                                                  beats=["mma"])  # fmt: skip
+    assert [p.ref for p in only] == ["st_mine"]

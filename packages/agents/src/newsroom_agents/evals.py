@@ -1175,13 +1175,17 @@ def main(argv: list[str]) -> int:
         folder = EVALS_ROOT / "supersession"
         return _finish(run_supersession(facts_cases(folder), folder), "no model (code only)")
     if argv == ["recall"]:  # code only, no model (ADR 0075): in CI as a test too
+        from newsroom_agents.embeddings import FakeEmbedder, open_embedder
         from newsroom_core.recall_eval import load_cases as recall_cases
         from newsroom_core.recall_eval import run_recall, summary
 
+        # The embedding model set (a live run), else the fixed fake, as CI runs it (ADR 0076)
+        embedder = open_embedder() or FakeEmbedder(64)
         folder = EVALS_ROOT / "recall"
-        report = run_recall(recall_cases(folder), folder)
+        report = run_recall(recall_cases(folder), folder, embedder=embedder)
         print(summary(report))
-        return _finish(report, "no model (code only)")
+        live = not isinstance(embedder, FakeEmbedder)
+        return _finish(report, embedder.model if live else "no model (code only, fake/64)")
     models = open_models()
     if argv == ["desk"]:
         model, report = models.small, run_desk(load_desk_cases(EVALS_ROOT / "desk"), models.small)

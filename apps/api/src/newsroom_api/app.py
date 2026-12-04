@@ -40,6 +40,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, model_validator
 
 from newsroom_agents.connection import check_connection
+from newsroom_agents.embeddings import open_embedder
 from newsroom_agents.models import (
     Model,
     ModelError,
@@ -436,7 +437,7 @@ def create_app(
             if beat not in library.slugs():
                 raise HTTPException(404, f"no beat {beat}")
             names = library.get(beat).index
-        found = Recall(home.engine).search(
+        found = Recall(home.engine, embedder=open_embedder()).search(
             q, datetime.now(UTC), beat=beat, entities=entity or [],
             names=names if not entity else None, limit=limit,
         )  # fmt: skip
