@@ -279,7 +279,9 @@ class Queue:
         if front.author == "human":
             return
         for position, claim in enumerate(front.claims):
-            label = claim.fact
+            # A claim published over a failing check keeps no key: retractable, but it never
+            # closes a fact the verifier did check
+            label = claim.fact if claim.verdict == "pass" else None
             try:
                 self._facts.record(Fact(
                     story_id=story_id, position=position, beat=front.beat, text=claim.text,

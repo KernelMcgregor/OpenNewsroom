@@ -13,6 +13,7 @@ from newsroom_agents.scout import FixtureXSource, Scout
 from newsroom_core.beatpack import load_beat
 from newsroom_core.pipeline import Pipeline
 from newsroom_core.queue import Queue, QueueError
+from newsroom_core.storyfile import StoryFile
 from newsroom_memory.db import create_engine, migrate
 from newsroom_memory.events import EventLog
 from newsroom_memory.evidence import EvidenceStore
@@ -216,6 +217,22 @@ def test_a_newer_story_citing_old_background_still_supersedes(home) -> None:  # 
     assert newer.valid_at == datetime(2026, 11, 30, tzinfo=UTC) and newer.expired_at is None
     assert ledger.of_stories([first])[(first, 0)].superseded_by == newer.id
     assert [f.value for f in ledger.current(entity=VOTE)] == ["March 19"]
+
+
+def test_a_claim_that_failed_its_check_never_closes_a_fact(home) -> None:  # type: ignore[no-untyped-def]
+    """Review: a claim a person published over a failing check is kept without its key, so it
+    can be retracted but never closes what the verifier did check."""
+    from newsroom_memory.claims import FactLedger
+
+    engine, _ = home
+    story_id, queue = _labelled_story(home, [DATE, RESULT, SAID])
+    story = queue.story(story_id)
+    claims = [c.model_copy(update={"verdict": "fail"}) if i == 0 else c
+              for i, c in enumerate(story.frontmatter.claims)]  # fmt: skip
+    failed = StoryFile(story.frontmatter.model_copy(update={"claims": claims}), story.body)
+    queue._remember(story_id, failed, LATER)
+    kept = FactLedger(engine).of_stories([story_id])[(story_id, 0)]
+    assert (kept.kind, kept.entity, kept.attribute_key, kept.value) == ("fact", None, None, None)
 
 
 def test_a_persons_own_story_records_no_facts(home) -> None:  # type: ignore[no-untyped-def]
