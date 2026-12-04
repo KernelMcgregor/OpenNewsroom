@@ -140,6 +140,7 @@ class Recall:
         by default, the history on request)."""
         if now.tzinfo is None:
             raise ValueError("pass a time with a time zone (UTC), not a naive datetime")
+        self.last_note = None  # this search's, never an earlier one's
         wanted = list(dict.fromkeys(entities))
         if not wanted and names is not None:  # only when the caller didn't say
             wanted = list(dict.fromkeys(m.entity_id for m in names.find_mentions(query)))
