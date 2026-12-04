@@ -241,7 +241,20 @@
             "pattern": "^(data:[a-z0-9_]+/\\S+|ev_[A-Za-z0-9]+|q_[0-9a-f]{16})$"
           },
           "uniqueItems": true
-        }
+        },
+        "fact": {"$ref": "#/$defs/ClaimFact"}
+      }
+    },
+    "ClaimFact": {
+      "description": "What the claim says about the world, labelled once it passed verification (ADR 0074): kept as a dated fact when the story goes out. The value is the claim's own words; an entity is one the story names.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": {"enum": ["fact", "attributed", "opinion"], "description": "fact: about the world; attributed: what someone said; opinion: a view"},
+        "entity": {"anyOf": [{"$ref": "#/$defs/EntityId"}, {"type": "null"}]},
+        "attribute": {"type": ["string", "null"], "pattern": "^[a-z][a-z0-9_]{0,39}$", "description": "Which of the entity's attributes: date, record, title, result"},
+        "value": {"type": ["string", "null"], "maxLength": 200, "description": "What it says that attribute is, in the claim's own words"}
       }
     },
     "ChannelState": {

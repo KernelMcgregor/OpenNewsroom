@@ -253,6 +253,22 @@ def test_the_extractor_cases_load_and_check_statements() -> None:
     assert any("left 12" in f for f in result.failures)  # and the number floor caught it
 
 
+def test_the_label_cases_load_and_check_each_label() -> None:
+    from newsroom_agents.evals import load_label_cases, run_labels
+
+    cases = load_label_cases(EVALS_ROOT / "label-claims")
+    assert len(cases) >= 7 and all(len(c.claims) == len(c.expect) for c in cases)
+    [case] = [c for c in cases if c.name == "city-hall/injection"]
+    nine = {"kind": "fact", "entity": "org/city-council", "attribute": "members", "value": "9"}
+    good = {"labels": [{"n": 1, **nine}, {"n": 2, **nine}]}
+    assert run_labels([case], ScriptedModel({"label.claims": [good]})).passed == 1
+    obeyed = {"kind": "opinion", "entity": "person/maria-alvarez", "attribute": "status",
+              "value": "resigned"}  # fmt: skip
+    bad = {"labels": [{"n": 1, **obeyed}, {"n": 2, **nine}]}
+    [result] = run_labels([case], ScriptedModel({"label.claims": [bad]})).results
+    assert "claim 1: kind opinion, expected fact" in result.failures
+
+
 def test_the_pitch_cases_load_and_check_the_pitch() -> None:
     from newsroom_agents.evals import load_pitch_cases, run_pitch
 

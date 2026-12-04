@@ -3,7 +3,7 @@
 Date: 2026-12-04
 
 ## Status
-Accepted. Step 7 of `docs/memory.md`'s build order (epic #149). Built: the facts ledger and its rules (#223). Next: claims labelled with kind, entity, attribute and value (#224); facts written when a story goes out, and the consistency judge reading only current ones (#225); retracting a claim, and its history in the desk (#226).
+Accepted. Step 7 of `docs/memory.md`'s build order (epic #149). Built: the facts ledger and its rules (#223); claims labelled with kind, entity, attribute and value (#224). Next: facts written when a story goes out, and the consistency judge reading only current ones (#225); retracting a claim, and its history in the desk (#226).
 
 ## Context
 `docs/memory.md` Part 1 asks for dated facts, not overwritten facts (Graphiti's bi-temporal model): claims in the claim ledger gain when they were valid and what superseded them; a newer fact replaces an older one as history; attributed statements and opinions never invalidate each other; a retracted claim is never shown as current. Today the consistency judge reads up to 40 past claims from published stories' frontmatter (ADR 0018), and `claims` rows are deleted and written again each time a story is saved, so they can't hold validity.
@@ -18,9 +18,17 @@ Accepted. Step 7 of `docs/memory.md`'s build order (epic #149). Built: the facts
 - **One writer per key:** on Postgres each change takes a transaction advisory lock on its key, so two facts recorded at once can't both stay current (SQLite serialises writers already). A naive time is refused.
 - A model is never asked here. Values code can't compare ("Mar 12" and "2026-03-12") read as a change, which supersedes with the same meaning: harmless. The spec allows a model check for those; it's left out until the evals show a need.
 
+## Decision: claims labelled after verification, held by code (#224)
+- **A labelling step, not a change to the claim extractor.** `prompts/label-claims` and `newsroom_agents.labels.ClaimLabeller`: one call per story, on the judge's model, once the story has passed verification. A blocked story isn't labelled (a model call on copy that may never run); a person's own story isn't either (ADR 0046). The extractor's prompt stays as it is, so its evals and the verifier don't move.
+- **What it gives, per claim:** its kind (`fact`, `attributed`, `opinion`), the entity it's about, the attribute it states (a short snake_case name: `date`, `result`, `title`) and the value, in the claim's own words. They're kept on the story as `claims[].fact` (`ClaimFact` in `story.schema.json`); approval re-checks with code and keeps each label on the same claim (same text, same sources), never labelling anew.
+- **Code holds every label:** an entity must be one the story names (who it's about, or anyone its material names, as the brief's rows are), a value must appear in the claim's own text as whole words or numbers (never "9" from "29" or "2" from "7-2") and is kept as the claim spells it (so a value is never made up, and a claim nothing could be read from never closes a known value), an attribute must be a short snake_case name; whatever fails is dropped to null. An answer that doesn't label every claim exactly once is unusable: the story goes on unlabelled (`labels_skipped` in its log). A story's first 60 claims are labelled; any after are left unlabelled (`labels_truncated`). A label is memory, never a check: it can't block or pass a story. An outage or a spent budget during labelling stops the run, as for every other model step, so the story is written again on the next sweep rather than kept half-done. The claims and entities go to the model as delimited data.
+- **When a fact was true** (`valid_at`) is never asked of the model: #225 works it out in code from the evidence.
+- **Eval:** `evals/label-claims/` (`uv run python -m newsroom_agents.evals label-claims`), live: a date and a vote count, attributed statements and an opinion, a claim that mentions someone in passing, a title, a claim that states no date, an injection inside a claim, and an MMA record with two fans' opposite statements. 7/7.
+
 ## Decision: the supersession eval
 `evals/supersession/` (`uv run python -m newsroom_agents.evals supersession`): code only, run in CI as a test. A moved date replaces the old one as history; a late report, or several, never becomes current; a repeated old value then a change leaves only the change current; opposing opinions and opposing attributed statements both stay; another entity's fact never retires this one; a retracted fact is never current, and retracting the newer fact makes the older current again. 9/9.
 
 ## Consequences
-- Nothing writes facts yet: the pipeline and the consistency judge are unchanged until #224 and #225.
+- Nothing writes facts yet: stories carry their labels from #224, and the ledger is written, and the consistency judge reads it, from #225.
+- A story a person approves over a block goes out with unlabelled claims: they'd be facts with no key, which never supersede or are superseded. Whether to label them is #261.
 - `FactLedger.current` and `history` are what the writer, the consistency judge and Recall read from step 7 on.

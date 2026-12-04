@@ -30,6 +30,7 @@ from newsroom_agents.fingerprint import build_fingerprint
 from newsroom_agents.fingerprint import score as fingerprint_score
 from newsroom_agents.humanize import Humanizer, draft_copy, voice_copy
 from newsroom_agents.judge import VoiceJudge, VoiceScore, WritingJudge
+from newsroom_agents.labels import ClaimLabeller
 from newsroom_agents.models import Model, ModelError, open_models
 from newsroom_agents.outline import Outliner
 from newsroom_agents.perspectives import Perspectivist
@@ -1088,6 +1089,57 @@ def _evidence(raw: list[dict[str, Any]]) -> list[StoredEvidence]:
     return evidence
 
 
+@dataclass(frozen=True)
+class LabelCase:
+    name: str
+    claims: list[str]
+    entities: list[tuple[str, str]]
+    # One per claim: the keys given are checked. kind and entity exactly, value as the claim
+    # says it (null: no value may be given), attribute one of a list of plain names, and
+    # attribute_not names it must not be given (one the claim doesn't state).
+    expect: list[dict[str, Any]]
+
+
+def load_label_cases(folder: Path) -> list[LabelCase]:
+    cases = []
+    for path in sorted(folder.rglob("*.yaml")):
+        raw = yaml.safe_load(path.read_text("utf-8"))
+        name = path.relative_to(folder).with_suffix("").as_posix()
+        entities = [(str(i), str(n)) for i, n in raw["entities"]]
+        cases.append(LabelCase(name, [str(c) for c in raw["claims"]], entities, raw["expect"]))
+    return cases
+
+
+def run_labels(cases: list[LabelCase], model: Model, folder: Path | None = None) -> Report:
+    """The claim labeller's cases (ADR 0074): each claim's kind, entity, attribute and value."""
+    prompt = load_prompt("label-claims")
+    results = []
+    for case in cases:
+        try:
+            labels = ClaimLabeller(model, prompt).label(case.claims, case.entities)
+        except ModelError as exc:
+            results.append(CaseResult(case.name, False, [f"error: {exc}"]))
+            continue
+        failures = []
+        for n, (got, want) in enumerate(zip(labels, case.expect, strict=True), 1):
+            for key in ("kind", "entity"):
+                if key in want and getattr(got, key) != want[key]:
+                    failures.append(f"claim {n}: {key} {getattr(got, key)}, expected {want[key]}")
+            if "value" in want:
+                expected = None if want["value"] is None else str(want["value"]).casefold()
+                if (got.value.casefold() if got.value else None) != expected:
+                    failures.append(f"claim {n}: value {got.value}, expected {want['value']}")
+            if got.attribute is not None and got.attribute in want.get("attribute_not", []):
+                failures.append(f"claim {n}: attribute {got.attribute}, which it doesn't state")
+            if "attribute" in want and got.attribute not in want["attribute"]:
+                failures.append(f"claim {n}: attribute {got.attribute}, expected one of "
+                                f"{want['attribute']}")  # fmt: skip
+        output = {"labels": [asdict(lab) for lab in labels]}
+        results.append(CaseResult(case.name, not failures, failures, output))
+    folder = folder or EVALS_ROOT / "label-claims"
+    return Report("label-claims", prompt.version, _cases_version(folder), results)
+
+
 def _coverage(raw: list[dict[str, Any]]) -> list[Coverage]:
     return [Coverage(c["id"], c["headline"], str(c["published"])) for c in raw]
 
@@ -1101,11 +1153,12 @@ def main(argv: list[str]) -> int:
               ["consistency"], ["pitch"], ["probe"], ["notes"], ["outline"],
               ["humanize"], ["voices"], ["judge-voice"], ["voice-draft"],
               ["perspectives"], ["dictionary"], ["db-claims"], ["research-gaps"],
-              ["schema-drift"], ["supersession"])  # fmt: skip
+              ["schema-drift"], ["supersession"], ["label-claims"])  # fmt: skip
     if argv not in agents:
         usage = ("desk|writer [--no-judge]|judge|claims|extract|consistency|pitch|probe|notes"
                  "|outline|humanize|voices|judge-voice|voice-draft|perspectives"
-                 "|dictionary|db-claims|research-gaps|schema-drift|supersession")  # fmt: skip
+                 "|dictionary|db-claims|research-gaps|schema-drift|supersession"
+                 "|label-claims")  # fmt: skip
         print(f"usage: python -m newsroom_agents.evals {usage}", file=sys.stderr)
         return 2
     if argv == ["schema-drift"]:
@@ -1150,6 +1203,9 @@ def main(argv: list[str]) -> int:
     elif argv == ["extract"]:
         model, report = models.strong, run_extract(load_extract_cases(EVALS_ROOT / "extract"),
                                                    models.strong)  # fmt: skip
+    elif argv == ["label-claims"]:  # on the judge's model in a run (ADR 0074)
+        model, report = models.strong, run_labels(
+            load_label_cases(EVALS_ROOT / "label-claims"), models.strong)  # fmt: skip
     elif argv == ["db-claims"]:
         # Claims against a real database need a newsroom home: the eval lives in core, imported
         # only here (as the probe's is).

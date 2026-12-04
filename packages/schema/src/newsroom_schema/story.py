@@ -47,20 +47,26 @@ class Source(BaseModel):
     trust: Literal["high", "medium", "low"]
 
 
-class Claim(BaseModel):
+class ClaimFact(BaseModel):
+    """
+    What the claim says about the world, labelled once it passed verification (ADR 0074): kept as a dated fact when the story goes out. The value is the claim's own words; an entity is one the story names.
+    """
+
     model_config = ConfigDict(
         extra="forbid",
     )
-    text: Annotated[str, Field(min_length=1)]
-    verdict: Literal["pass", "fail", "needs_review"]
-    via: list[
-        Annotated[
-            str,
-            StringConstraints(pattern=r"^(data:[a-z0-9_]+/\S+|ev_[A-Za-z0-9]+|q_[0-9a-f]{16})$"),
-        ]
-    ]
+    kind: Literal["fact", "attributed", "opinion"]
     """
-    What supports the claim: fact-source rows (data:<table>/<key>), evidence ids, and/or database answers (q_ ids, ADR 0071). At least one for an agent's story; none for a person's, whose claims nothing has checked (ADR 0046).
+    fact: about the world; attributed: what someone said; opinion: a view
+    """
+    entity: Annotated[str, StringConstraints(pattern=r"^[a-z]+/[a-z0-9][a-z0-9-]*$")] | None = None
+    attribute: Annotated[str | None, Field(pattern="^[a-z][a-z0-9_]{0,39}$")] = None
+    """
+    Which of the entity's attributes: date, record, title, result
+    """
+    value: Annotated[str | None, Field(max_length=200)] = None
+    """
+    What it says that attribute is, in the claim's own words
     """
 
 
@@ -108,6 +114,24 @@ class Review(BaseModel):
     """
     Why a person must approve, even if the outcome is pass.
     """
+
+
+class Claim(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    text: Annotated[str, Field(min_length=1)]
+    verdict: Literal["pass", "fail", "needs_review"]
+    via: list[
+        Annotated[
+            str,
+            StringConstraints(pattern=r"^(data:[a-z0-9_]+/\S+|ev_[A-Za-z0-9]+|q_[0-9a-f]{16})$"),
+        ]
+    ]
+    """
+    What supports the claim: fact-source rows (data:<table>/<key>), evidence ids, and/or database answers (q_ ids, ADR 0071). At least one for an agent's story; none for a person's, whose claims nothing has checked (ADR 0046).
+    """
+    fact: ClaimFact | None = None
 
 
 class Story(BaseModel):

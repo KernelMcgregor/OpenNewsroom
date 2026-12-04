@@ -1682,3 +1682,77 @@ def test_an_answer_research_found_that_cant_be_read_again_is_left_out(setup) -> 
                                            for a in given}  # fmt: skip
     with pytest.raises(ValueError, match=Q):
         pipeline.write_ready(waiting.story_id, NOW.replace(hour=20))
+
+
+def _labelled(setup, labels: Any):  # type: ignore[no-untyped-def]
+    """A clean story through a pipeline with a labeller (ADR 0074)."""
+    pack, engine, _ = setup
+    assert pack.sources.x_fixture
+    x = FixtureXSource(pack.root / pack.sources.x_fixture)
+    [candidate] = (Scout(pack.sources, pack.index, _hall(engine), x=x)
+                   .sweep(datetime(2026, 11, 24, tzinfo=UTC), NOW).candidates)  # fmt: skip
+    model = ScriptedModel({"desk.decide": [PITCH], "writer.write": [STORY],
+                           "label.claims": labels})  # fmt: skip
+    from newsroom_agents.labels import ClaimLabeller
+    from newsroom_agents.prompts import load_prompt
+
+    pipeline = Pipeline.open(pack, engine, model, model)
+    pipeline.labeller = ClaimLabeller(model, load_prompt("label-claims"))
+    return pipeline.process(candidate, NOW), engine, candidate
+
+
+def test_a_verified_storys_claims_are_labelled_as_facts(setup) -> None:  # type: ignore[no-untyped-def]
+    """Each claim keeps its kind, entity, attribute and value (ADR 0074), held by code: an
+    entity the story doesn't name and a value its claim doesn't say are dropped."""
+
+    offered: set[str] = set()
+
+    def answer(task: ModelTask) -> dict[str, Any]:
+        entities = {e["id"] for e in json.loads(task.data[1].text)}
+        offered.update(entities)
+        return {"labels": [
+            {"n": 1, "kind": "fact", "entity": sorted(entities)[0], "attribute": "date",
+             "value": "March 12"},
+            {"n": 2, "kind": "fact", "entity": "person/not-in-this-story", "attribute": "result",
+             "value": "8-1"},
+            {"n": 3, "kind": "attributed", "entity": None, "attribute": None,
+             "value": None}]}  # fmt: skip
+
+    result, engine, candidate = _labelled(setup, answer)
+    assert result.action == "queued"
+    claims = stored(engine, result.story_id).frontmatter.claims
+    first, second, third = (c.fact for c in claims)
+    assert first is not None and first.kind == "fact" and first.value == "March 12"
+    assert first.entity in candidate.entities and first.attribute == "date"
+    assert second is not None and second.entity is None and second.value is None
+    assert third is not None and third.kind == "attributed"
+    # Everyone the story names is offered, not only who it's about (review: a title of someone
+    # named in passing is a fact about them)
+    assert offered == set(candidate.entities) | set(candidate.named) and candidate.named
+
+
+def test_an_unusable_labelling_leaves_the_story_queued_unlabelled(setup) -> None:  # type: ignore[no-untyped-def]
+    result, engine, _ = _labelled(setup, [{"labels": [
+        {"n": 1, "kind": "fact", "entity": None, "attribute": None, "value": None}]}])  # fmt: skip
+    assert result.action == "queued"
+    assert all(c.fact is None for c in stored(engine, result.story_id).frontmatter.claims)
+    statuses = [e.status for e in EventLog(engine).history(result.story_id or "")]
+    assert "labels_skipped" in statuses
+
+
+def test_a_blocked_story_is_never_labelled(setup) -> None:  # type: ignore[no-untyped-def]
+    pack, engine, _ = setup
+    model = ScriptedModel({"desk.decide": [PITCH], "writer.write": [FABRICATED],
+                           "writer.revise": [FABRICATED, FABRICATED]})  # fmt: skip
+    from newsroom_agents.labels import ClaimLabeller
+    from newsroom_agents.prompts import load_prompt
+
+    assert pack.sources.x_fixture
+    x = FixtureXSource(pack.root / pack.sources.x_fixture)
+    [candidate] = (Scout(pack.sources, pack.index, _hall(engine), x=x)
+                   .sweep(datetime(2026, 11, 24, tzinfo=UTC), NOW).candidates)  # fmt: skip
+    pipeline = Pipeline.open(pack, engine, model, model)
+    pipeline.labeller = ClaimLabeller(model, load_prompt("label-claims"))
+    result = pipeline.process(candidate, NOW)
+    assert result.action == "blocked"
+    assert not [t for t in model.tasks if t.name == "label.claims"]
