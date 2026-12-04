@@ -154,7 +154,7 @@ uv run python packages/schema/scripts/generate.py   # regenerate models after a 
 (cd packages/memory && uv run alembic revision --autogenerate -m "...")  # new DB migration
 ```
 
-Optional Postgres + pgvector leg (CI runs it on every PR):
+Optional Postgres + pgvector leg (CI runs it on every PR that can affect the engine):
 
 ```bash
 docker compose up -d
@@ -171,7 +171,7 @@ pnpm typecheck
 pnpm test        # Vitest
 ```
 
-CI (`.github/workflows/ci.yml`) runs all of the above on every PR and on `main`.
+CI (`.github/workflows/ci.yml`) runs all of the above on `main`, and on a PR each job its changes can affect: Python unless only docs, READMEs or web files changed; TypeScript and Playwright for the web app, `packages/ui`, `packages/schema` and JS tooling (issue #274).
 
 ## Conventions
 

@@ -43,7 +43,7 @@ newsroom/
 | Contracts | JSON Schema in `packages/schema`, generating Pydantic models and TypeScript types | The UI and engine can't drift apart |
 | Lint and format | Ruff + mypy (Python), Biome or ESLint + Prettier (TS) | Fast and strict |
 | Tests | pytest, Vitest, Playwright for UI flows | Unit, integration, end to end |
-| CI | GitHub Actions running lint, types, tests and evals on every PR | Nothing merges red |
+| CI | GitHub Actions running lint, types, tests and code-only evals: on `main`, and on a PR each job its changes can affect (`ci.yml`'s `changes` job) | Nothing merges red |
 | Releases | Changesets + conventional commits | Clean changelogs for an open-source audience |
 | Local run | `uv sync`, then the `newsroom` CLI on SQLite + sqlite-vec; `docker compose up` for Postgres + pgvector is optional | No Docker or database server needed to contribute |
 
