@@ -29,7 +29,7 @@ from newsroom_agents.web_search import WebSearch
 from newsroom_core.beatpack import BeatPack
 from newsroom_core.home import Home
 from newsroom_core.ids import new_story_id
-from newsroom_core.pipeline import Pipeline, Result
+from newsroom_core.pipeline import Pipeline, Result, is_lead
 from newsroom_core.queries import wire_database
 from newsroom_memory.assignments import Assignment, AssignmentStore
 from newsroom_memory.evidence import EvidenceItem, EvidenceStore, StoredEvidence, Trust
@@ -174,7 +174,7 @@ def _remembered(
     for passage in found:
         e = store.get(passage.ref)
         if (e is None or passage.informs_only or e.fetched_at is None or e.fetched_at >= now
-                or e.item.kind == "search_result" or e.item.trust == "low"):  # fmt: skip
+                or is_lead(e)):  # fmt: skip
             continue
         named = any(f in ("entities", "keyword+entity") for f in passage.found_by)
         if named or len(words & content_words(f"{e.item.title or ''} {e.item.text}")) >= need:

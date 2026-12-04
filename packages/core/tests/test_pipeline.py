@@ -1755,10 +1755,23 @@ def test_a_waiting_story_keeps_what_memory_gave_it(setup) -> None:  # type: igno
     research = ResearchStore(setup[1]).get(waiting.story_id)
     assert research is not None and research.plan is not None
     assert research.plan["remembered"] == [kept["vote"]]
+    # A plan naming an item kept after the story was (never one research chose) can't bring it
+    later = _kept(
+        setup[1],
+        "https://outlet.example/later",
+        "article",
+        "high",
+        "Each member vote on the transit budget, kept later.",
+        then=NOW.replace(hour=19),
+    )
+    plan = {**research.plan, "remembered": [kept["vote"], later]}
+    ResearchStore(setup[1]).save(waiting.story_id or "", NOW, notes=research.notes,
+                                 outline=research.outline, plan=plan)  # fmt: skip
     pipeline.write_ready(waiting.story_id, NOW.replace(hour=20))
     write = next(t for t in model.tasks if t.name == "writer.write")
     block = next(b.text for b in write.data if b.id == kept["vote"])
     assert "from our memory" in block
+    assert all(b.id != later for b in write.data)
 
 
 def test_a_waiting_story_keeps_what_research_found_and_reads_it_again_to_write(setup) -> None:  # type: ignore[no-untyped-def]

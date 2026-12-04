@@ -360,11 +360,11 @@ class Pipeline:
             decision = DeskDecision(plan["action"], plan["reason"], plan["story_type"],
                                     plan["angle"], plan.get("follows"),
                                     candidate.evidence_ids)  # fmt: skip
-            # What research chose from memory, as this beat rates it now: one it has made a lead
-            # since is no longer material (when it was kept was settled when it was chosen)
+            # What research chose from memory: kept before the story was, and as this beat
+            # rates it now (one it has made a lead since is no longer material)
             remembered = [e for e in map(self.store.get, plan.get("remembered", ()))
                           if e is not None and e.id not in candidate.evidence_ids
-                          and not _lead(e)]  # fmt: skip
+                          and _from_memory(e, created)]  # fmt: skip
             notes = ResearchNotes.from_json(research.notes) if research.notes else None
             stored_outline = Outline.from_json(research.outline) if research.outline else None
         except (KeyError, TypeError) as exc:
@@ -1391,10 +1391,10 @@ ABOUT_CHARS = 600
 def _from_memory(e: StoredEvidence, before: datetime) -> bool:
     """May this be material from memory (ADR 0077)? Kept before the story (fetched before
     `before`), and never a lead."""
-    return e.fetched_at is not None and e.fetched_at < before and not _lead(e)
+    return e.fetched_at is not None and e.fetched_at < before and not is_lead(e)
 
 
-def _lead(e: StoredEvidence) -> bool:
+def is_lead(e: StoredEvidence) -> bool:
     """A web search result or a low-trust post, as the beat rates it (which is how a
     beat-bound store reads another beat's item it never rated): never material from memory."""
     return e.item.kind == "search_result" or e.item.trust == "low"
