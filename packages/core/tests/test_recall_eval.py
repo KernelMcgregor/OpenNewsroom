@@ -20,7 +20,9 @@ def _holds(url: str) -> None:
     planted = next(r for r in report.results if r.name == "planted-one-source-item-naming-both")
     assert planted.output["scores"]["both"]["recall@10"] == 1.0
     assert planted.output["scores"]["keyword"]["recall@10"] == 0.0  # hard: keyword alone misses
-    # Keyword and entity links together rank better than keyword alone
+    # Keyword and entity links together rank better than keyword alone: by 0.1 of mean MRR,
+    # about one gold item moved up a rank in every other case (0.31 today), so a weakened
+    # entity path or fusion fails here before the cases do
     mrr = {mode: sum(r.output["scores"][mode]["mrr"] for r in report.results) / len(report.results)
            for mode in ("keyword", "both")}  # fmt: skip
     assert mrr["both"] >= mrr["keyword"] + 0.1, mrr

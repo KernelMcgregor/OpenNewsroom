@@ -110,6 +110,9 @@ def _case(recall: Recall, names: EntityIndex, case: dict[str, Any]) -> CaseResul
                 failures.append(f"{mode} alone: recall@10 {at10}, at most {bounds['max']}: "
                                 "the case is too easy to show what the rest adds")  # fmt: skip
         both = {p.ref: p for p in runs["both"]}
+        labelled = [*(case.get("informs_only") or []), *(case.get("counts") or [])]
+        failures += [f"{r} not in the first {TOP}: its label can't be checked"
+                     for r in labelled if r not in both]  # fmt: skip
         failures += [f"{r} counts as corroboration here: it may only inform"
                      for r in case.get("informs_only") or [] if r in both
                      and not both[r].informs_only]  # fmt: skip
@@ -146,7 +149,12 @@ def summary(report: Report) -> str:
 
 
 def _day(when: Any) -> datetime | None:
-    return datetime(when.year, when.month, when.day, tzinfo=UTC) if isinstance(when, date) else None
+    """A YAML date (as_of: 2026-11-24), or none at all; anything else is a corpus mistake."""
+    if when is None:
+        return None
+    if not isinstance(when, date):
+        raise ValueError(f"as_of {when!r} isn't a date (write it as 2026-11-24)")
+    return datetime(when.year, when.month, when.day, tzinfo=UTC)
 
 
 def _item(raw: dict[str, Any]) -> MemoryItem:
