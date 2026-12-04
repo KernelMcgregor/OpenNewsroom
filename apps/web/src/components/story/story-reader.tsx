@@ -158,8 +158,11 @@ function SourceRow({ source }: { source: Source }) {
 export function StoryReader({
   detail,
   outlineEdit,
+  onChanged,
 }: {
   detail: StoryDetail;
+  /** Read the story again: a retraction can change other claims' history too. */
+  onChanged?: () => void;
   /** For a story waiting to be written: its outline, editable before Write article. */
   outlineEdit?: OutlineEdit;
 }) {
@@ -281,7 +284,7 @@ export function StoryReader({
             </div>
           ) : null}
           <ul aria-label="Claims" className="flex flex-col">
-            {claims.map((claim, position) => (
+            {claims.map((claim) => (
               <li
                 key={`${claim.text}-${claim.via.join()}`}
                 className="hairline flex flex-col gap-1 py-3"
@@ -304,12 +307,15 @@ export function StoryReader({
                     label="How the database checked it"
                   />
                 </div>
-                <ClaimFacts
-                  storyId={summary.id}
-                  position={position}
-                  fact={detail.facts?.find((f) => f.position === position)}
-                  canRetract={retractable}
-                />
+                {claim.position === undefined ? null : (
+                  <ClaimFacts
+                    storyId={summary.id}
+                    position={claim.position}
+                    fact={detail.facts?.find((f) => f.position === claim.position)}
+                    canRetract={retractable}
+                    onChanged={onChanged}
+                  />
+                )}
               </li>
             ))}
           </ul>

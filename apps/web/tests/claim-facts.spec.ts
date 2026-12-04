@@ -69,3 +69,32 @@ test("a claim's place in memory reads on a phone", async ({ page }) => {
   await expect(claim(page, "moves to March 12")).toContainText("Superseded");
   await shoot(page, "story-facts-phone");
 });
+
+test("a retraction whose who and why weren't recorded still says retracted", async ({ page }) => {
+  await mockApi(page);
+  const { API } = await import("./mock-api");
+  const { DETAILS } = await import("./fixtures/queue");
+  const detail = DETAILS[PUBLISHED.id];
+  const lost = detail?.facts?.map((f) =>
+    f.position === 1 ? { ...f, state: "retracted" as const, retracted: null } : f,
+  );
+  await page.route(`${API}/stories/${PUBLISHED.id}`, (route) =>
+    route.fulfill({ json: { ...detail, facts: lost } }),
+  );
+  await page.goto(`/story?id=${PUBLISHED.id}#checks`);
+  const vote = claim(page, "Budget and Finance Committee");
+  await expect(vote).toContainText("Retracted · who and why weren't recorded");
+  await expect(vote.getByRole("button", { name: "Retract" })).toHaveCount(0);
+});
+
+test("cancelling a retraction forgets the reason", async ({ page }) => {
+  const posted = await mockApi(page);
+  await page.goto(`/story?id=${PUBLISHED.id}#checks`);
+  const vote = claim(page, "Budget and Finance Committee");
+  await vote.getByRole("button", { name: "Retract" }).click();
+  await page.getByLabel("Why retract it").fill("half a thought");
+  await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+  await vote.getByRole("button", { name: "Retract" }).click();
+  await expect(page.getByLabel("Why retract it")).toHaveValue("");
+  expect(posted).toEqual([]);
+});

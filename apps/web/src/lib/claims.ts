@@ -12,6 +12,8 @@ export interface Claim {
   text: string;
   verdict: Verdict;
   via: string[];
+  /** Its place in the story's claims, from 0, malformed ones counted: what the API calls it. */
+  position?: number;
 }
 
 export interface Part {
@@ -39,14 +41,15 @@ export function worst(verdicts: Verdict[]): Verdict | null {
 }
 
 export function claimsOf(story: Record<string, unknown>): Claim[] {
-  const raw = Array.isArray(story.claims) ? story.claims : [];
-  return raw.filter(
-    (c): c is Claim =>
-      typeof c === "object" &&
-      c !== null &&
-      typeof (c as Claim).text === "string" &&
-      VERDICTS.has((c as Claim).verdict) &&
-      Array.isArray((c as Claim).via),
+  const raw: unknown[] = Array.isArray(story.claims) ? story.claims : [];
+  return raw.flatMap((c, position) =>
+    typeof c === "object" &&
+    c !== null &&
+    typeof (c as Claim).text === "string" &&
+    VERDICTS.has((c as Claim).verdict) &&
+    Array.isArray((c as Claim).via)
+      ? [{ ...(c as Claim), position }]
+      : [],
   );
 }
 

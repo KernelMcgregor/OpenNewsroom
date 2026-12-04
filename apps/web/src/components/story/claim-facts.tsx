@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -42,14 +42,20 @@ export function ClaimFacts({
   position,
   fact,
   canRetract,
+  onChanged,
 }: {
   storyId: string;
   position: number;
   fact: ClaimFactState | undefined;
   /** An agent's story that went out: its claims can be retracted, recorded or not yet. */
   canRetract: boolean;
+  /** Read the story again: a retraction can change other claims' history too. */
+  onChanged?: () => void;
 }) {
-  const [shown, setShown] = useState(fact);
+  // What the retract answered, shown until the story's own read catches up
+  const [answered, setAnswered] = useState<ClaimFactState | null>(null);
+  const shown = fact?.state === "retracted" ? fact : (answered ?? fact);
+  const historyId = useId();
   const [asking, setAsking] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -58,9 +64,11 @@ export function ClaimFacts({
   async function retract() {
     setBusy(true);
     try {
-      setShown(await retractClaim(storyId, position, reason.trim()));
+      setAnswered(await retractClaim(storyId, position, reason.trim()));
       setAsking(false);
+      setReason("");
       toast("Retracted. It's history now, never current.");
+      onChanged?.();
     } catch (failure) {
       toast.error(asApiError(failure).message);
     } finally {
@@ -107,8 +115,9 @@ export function ClaimFacts({
             <button
               type="button"
               aria-expanded={open}
+              aria-controls={historyId}
               onClick={() => setOpen(!open)}
-              className="text-caption text-pane-accent-text underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none"
+              className="rounded-sm text-caption underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring text-pane-accent-text"
             >
               {open ? "Hide history" : `History (${history.length})`}
             </button>
@@ -118,7 +127,7 @@ export function ClaimFacts({
               type="button"
               onClick={() => setAsking(true)}
               disabled={busy}
-              className="text-caption text-muted-foreground underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none"
+              className="rounded-sm text-caption underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring text-muted-foreground"
             >
               Retract
             </button>
@@ -126,7 +135,7 @@ export function ClaimFacts({
         </div>
       ) : null}
       {open ? (
-        <ol aria-label="Other reports on this" className="flex flex-col gap-1 pt-1">
+        <ol id={historyId} aria-label="Other reports on this" className="flex flex-col gap-1 pt-1">
           {history.map((ref) => (
             <li
               key={`${ref.story_id}-${ref.position}`}
@@ -152,7 +161,14 @@ export function ClaimFacts({
           ))}
         </ol>
       ) : null}
-      <Dialog open={asking} onOpenChange={setAsking}>
+      <Dialog
+        open={asking}
+        onOpenChange={(next) => {
+          if (busy) return; // never closed mid-request
+          setAsking(next);
+          if (!next) setReason("");
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Retract this claim?</DialogTitle>
@@ -169,7 +185,15 @@ export function ClaimFacts({
             onChange={(event) => setReason(event.target.value)}
           />
           <DialogFooter>
-            <Button onClick={() => setAsking(false)}>Cancel</Button>
+            <Button
+              disabled={busy}
+              onClick={() => {
+                setAsking(false);
+                setReason("");
+              }}
+            >
+              Cancel
+            </Button>
             <Button
               variant="destructive"
               disabled={busy || reason.trim() === ""}
