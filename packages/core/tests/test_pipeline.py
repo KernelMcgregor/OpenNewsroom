@@ -1820,7 +1820,8 @@ def test_a_story_from_before_the_facts_ledger_keeps_all_its_claims(setup) -> Non
 
 def test_a_retracted_claim_never_reaches_the_writer(setup) -> None:  # type: ignore[no-untyped-def]
     """Adversarial: the writer sees our past coverage (the story a follow-up follows first),
-    never a claim we retracted: today it gets our headlines and dates, never claims."""
+    never a claim we retracted: today it gets our headlines and dates, never claims. The safety
+    case for #234, which gives the writer current claims: keep it passing."""
     from newsroom_agents.writer import Brief, brief_material
     from newsroom_memory.claims import FactLedger
 

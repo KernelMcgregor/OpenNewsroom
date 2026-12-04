@@ -164,22 +164,58 @@ def test_a_story_that_goes_live_records_its_claims_as_dated_facts(home) -> None:
     assert len(ledger.of_stories([story_id])) == 3
 
 
-def test_a_newer_story_on_the_same_key_supersedes_the_older_fact(home) -> None:  # type: ignore[no-untyped-def]
+def test_a_newer_story_citing_old_background_still_supersedes(home) -> None:  # type: ignore[no-untyped-def]
+    """Review blocker: two stories through the queue. The newer says the vote moved again and
+    cites an old agenda beside today's news: it's today's news (its newest evidence), so it
+    closes the older date, never stored as a late report that leaves the stale date current."""
+    from newsroom_core.ids import new_story_id
     from newsroom_memory.claims import FactLedger
+    from newsroom_memory.evidence import EvidenceItem
 
     engine, _ = home
     first, queue = _labelled_story(home, [DATE, RESULT, SAID])
-    queue.approve(first, load_beat(CITY_HALL), LATER, by="editor")
-    old = FactLedger(engine).of_stories([first])[(first, 0)]
-    # A later story says the vote moved again: recorded straight into the ledger, as the
-    # queue would, with a later valid_at
-    from dataclasses import replace
-
-    moved = FactLedger(engine).record(replace(old, id=None, story_id="st_later", value="March 19",
-                                              text="The vote moves to March 19",
-                                              valid_at=LATER, created_at=None), LATER)  # fmt: skip
-    closed = FactLedger(engine).of_stories([first])[(first, 0)]
-    assert closed.superseded_by == moved.id and closed.invalid_at == LATER
+    pack = load_beat(CITY_HALL)
+    queue.approve(first, pack, LATER, by="editor")
+    store = EvidenceStore(engine, beat="city-hall")
+    nov1, nov30 = datetime(2026, 11, 1, tzinfo=UTC), datetime(2026, 11, 30, tzinfo=UTC)
+    old = store.add(
+        EvidenceItem(
+            "https://city.example/agenda-nov-1",
+            "document",
+            "high",
+            "Agenda: the transit budget vote.",
+            published_at=nov1,
+        ),
+        LATER,
+    )
+    news = store.add(EvidenceItem("https://city.example/vote-moves", "article", "high",
+                                  "The full council vote moves to March 19.", published_at=nov30),
+                     LATER)  # fmt: skip
+    row = StoryLedger(engine).get(first)
+    assert row is not None
+    front = row.frontmatter.model_dump(mode="json", exclude_none=True)
+    moved = {
+        "text": "The full council vote moves to March 19",
+        "verdict": "pass",
+        "via": [old, news],
+        "fact": {**{k: v for k, v in DATE.items() if k != "n"}, "value": "March 19"},
+    }
+    second = new_story_id(datetime(2026, 12, 1, tzinfo=UTC))
+    sources = [{"id": e, "url": u, "kind": k, "trust": "high"} for e, u, k in (
+        (old, "https://city.example/agenda-nov-1", "document"),
+        (news, "https://city.example/vote-moves", "article"))]  # fmt: skip
+    front |= {"id": second, "status": "queued", "claims": [moved], "sources": sources,
+              "created": "2026-12-01T09:00:00Z"}  # fmt: skip
+    front.pop("channels", None)
+    StoryLedger(engine).save(row.frontmatter.model_validate(front),
+                             row.body.replace("March 12", "March 19"))  # fmt: skip
+    queue.approve(second, pack, datetime(2026, 12, 1, 10, tzinfo=UTC), by="editor",
+                  despite_problems=True)  # fmt: skip
+    ledger = FactLedger(engine)
+    newer = ledger.of_stories([second])[(second, 0)]
+    assert newer.valid_at == datetime(2026, 11, 30, tzinfo=UTC) and newer.expired_at is None
+    assert ledger.of_stories([first])[(first, 0)].superseded_by == newer.id
+    assert [f.value for f in ledger.current(entity=VOTE)] == ["March 19"]
 
 
 def test_a_persons_own_story_records_no_facts(home) -> None:  # type: ignore[no-untyped-def]

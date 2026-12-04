@@ -270,16 +270,17 @@ class Queue:
     def _remember(self, story_id: str, story: StoryFile, now: datetime) -> None:
         """A story that went out: each claim kept in the facts ledger (ADR 0074), with its label
         from when it was written, so a newer fact on the same key closes the older one. When it
-        was true is the earliest evidence it cites, or when the story was written (data), in
-        code, never the model's. Only what agents wrote and the verifier checked: a person's
-        claims never count as checked facts (ADR 0046). Kept once, so a retry adds nothing; a
-        failure here is logged and never undoes a publish that happened."""
+        was true is worked out in code, never by the model (`_said_at`). Only what agents wrote
+        and the verifier checked: a person's claims never count as checked facts (ADR 0046).
+        Kept once, so a retry adds nothing; a claim that fails is logged and the rest are still
+        kept; nothing here undoes a publish that happened. A claim left out has no fact, so the
+        consistency judge still reads it: the safe way round."""
         front = story.frontmatter
         if front.author == "human":
             return
-        try:
-            for position, claim in enumerate(front.claims):
-                label = claim.fact
+        for position, claim in enumerate(front.claims):
+            label = claim.fact
+            try:
                 self._facts.record(Fact(
                     story_id=story_id, position=position, beat=front.beat, text=claim.text,
                     kind=label.kind if label else "fact",
@@ -289,14 +290,20 @@ class Queue:
                     valid_at=self._said_at(claim.via, front.created, now),
                     evidence=tuple(claim.via),
                 ), now)  # fmt: skip
-        except Exception as exc:  # memory, never the publish: the page is live already
-            self._events.record(story_id, "facts_failed", now, error=str(exc)[:300])
+            except Exception as exc:  # memory, never the publish: the page is live already
+                self._events.record(story_id, "facts_failed", now, position=position,
+                                    error=str(exc)[:300])  # fmt: skip
 
     def _said_at(self, via: list[str], written: datetime, now: datetime) -> datetime:
-        """When a claim was true from: the earliest of its evidence, never after now."""
+        """When a claim was true from: its newest evidence, when it became known, never after
+        now; when the story was written, for a claim on the beat's data alone. The newest, not
+        the oldest: a story citing old background beside today's news is today's news, never a
+        late report. A publish time is the source's own metadata, untrusted: one set far back
+        can make only a claim resting wholly on it look old, and one in the future reads as
+        now."""
         times = [e.item.published_at for e in map(self._store.get, via)
                  if e is not None and e.item.published_at is not None]  # fmt: skip
-        return min(min(times) if times else _aware(written), now)
+        return min(max(times) if times else written, now)
 
     def export(self, story_id: str) -> Path:
         """Write a live story's markdown copy again (after an `export_failed`, say)."""
@@ -427,10 +434,6 @@ def _claims(check: Verification, story: StoryFile) -> list[dict[str, Any]]:
             claim["fact"] = fact.model_dump(mode="json")
         out.append(claim)
     return out
-
-
-def _aware(moment: datetime) -> datetime:
-    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
 def _utc(moment: datetime) -> datetime:
