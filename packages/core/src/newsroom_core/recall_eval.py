@@ -15,19 +15,21 @@ from pathlib import Path
 from typing import Any
 
 import yaml
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Engine
 
+from newsroom_agents.embeddings import Embedder, FakeEmbedder
 from newsroom_agents.evals import CaseResult, Report
 from newsroom_core.beatpack import load_beat
 from newsroom_core.db_claims_eval import load_cases
 from newsroom_memory import entities as entities_module
 from newsroom_memory import items as items_module
 from newsroom_memory import recall as recall_module
-from newsroom_memory.db import downgrade, migrate
+from newsroom_memory.db import create_engine, downgrade, migrate
 from newsroom_memory.entities import EntityIndex
 from newsroom_memory.items import MemoryIndex, MemoryItem
 from newsroom_memory.recall import Recall
 from newsroom_memory.tables import beat_evidence, evidence
+from newsroom_memory.vectors import VectorStore
 from newsroom_schema.entities import Entity
 
 __all__ = ["MODES", "load_cases", "run_recall", "summary"]
@@ -35,22 +37,31 @@ __all__ = ["MODES", "load_cases", "run_recall", "summary"]
 NOW = datetime(2026, 12, 4, tzinfo=UTC)
 BEAT = "city-hall"
 CITY_HALL = Path(__file__).parents[4] / "beats" / "examples" / "city-hall"
-MODES = ("entities", "keyword", "both")
+MODES = ("entities", "keyword", "both", "meaning", "all")
+FAKE = FakeEmbedder(64)  # fixed and offline (ADR 0076): CI never calls a model
 TOP = 10
 
 
-def run_recall(cases: list[dict[str, Any]], folder: Path, url: str = "sqlite://") -> Report:
-    """On a fresh database (SQLite in memory; Postgres in the -m postgres test)."""
+def run_recall(
+    cases: list[dict[str, Any]],
+    folder: Path,
+    url: str = "sqlite://",
+    embedder: Embedder = FAKE,
+) -> Report:
+    """On a fresh database (SQLite in memory; Postgres in the -m postgres test). `embedder`
+    makes the meaning modes: the fixed fake in CI (hashed words: it can't show paraphrases), a
+    real model in a live run."""
     engine = create_engine(url)
     downgrade(engine)
     migrate(engine)
     try:
         corpus = yaml.safe_load((folder / "corpus.yaml").read_text("utf-8"))
         _load(engine, corpus)
+        _embed(engine, embedder)
         extra = [Entity.model_validate(e) for e in corpus.get("entities", [])]
         names = EntityIndex([*load_beat(CITY_HALL).entities, *extra])
-        recall = Recall(engine)
-        results = [_case(recall, names, c) for c in cases]
+        recall, meaning = Recall(engine), Recall(engine, embedder=embedder)
+        results = [_case(engine, embedder, recall, meaning, names, c) for c in cases]
     finally:
         downgrade(engine)
         engine.dispose()
@@ -81,7 +92,29 @@ def _load(engine: Engine, corpus: dict[str, Any]) -> None:
         index.put(_item(raw), NOW)
 
 
-def _case(recall: Recall, names: EntityIndex, case: dict[str, Any]) -> CaseResult:
+def _embed(engine: Engine, embedder: Embedder) -> None:
+    """The corpus's used items, embedded, as a sweep would."""
+    store = VectorStore(engine)
+    for item in store.pending(embedder.model, limit=10_000):
+        store.save(item.item_id, embedder.model, embedder.embed(item.chunks), item.text_hash,
+                   NOW)  # fmt: skip
+
+
+def _nearest(engine: Engine, embedder: Embedder, query: str) -> list[str]:
+    """Meaning alone: the used items nearest the query, by their refs."""
+    near = VectorStore(engine).nearest(embedder.embed([query])[0], embedder.model, limit=TOP)
+    stored = {s.id: s.item.ref for s in MemoryIndex(engine).load([i for i, _ in near])}
+    return [stored[i] for i, _ in near if i in stored]
+
+
+def _case(
+    engine: Engine,
+    embedder: Embedder,
+    recall: Recall,
+    meaning: Recall,
+    names: EntityIndex,
+    case: dict[str, Any],
+) -> CaseResult:
     try:
         query, gold = str(case["query"]), list(case["gold"])
         if case.get("names"):  # resolved from the query, as Recall resolves them
@@ -95,13 +128,18 @@ def _case(recall: Recall, names: EntityIndex, case: dict[str, Any]) -> CaseResul
             "both": recall.search(query, NOW, beat=BEAT, limit=TOP,
                                   entities=[] if case.get("names") else named,
                                   names=names if case.get("names") else None),
+            "all": meaning.search(query, NOW, beat=BEAT, limit=TOP,
+                                  entities=[] if case.get("names") else named,
+                                  names=names if case.get("names") else None),
         }  # fmt: skip
         found = {mode: [p.ref for p in results] for mode, results in runs.items()}
+        found["meaning"] = _nearest(engine, embedder, query)
         scores = {mode: _score(refs, gold) for mode, refs in found.items()}
         failures = []
-        missed = [g for g in gold if g not in found["both"]]
-        if missed:
-            failures.append(f"not in the first {TOP}: {', '.join(missed)}")
+        for mode in ("both", "all"):  # meaning joining never pushes gold out
+            missed = [g for g in gold if g not in found[mode]]
+            if missed:
+                failures.append(f"{mode}: not in the first {TOP}: {', '.join(missed)}")
         for mode, bounds in (case.get("modes") or {}).items():
             at10 = scores[mode]["recall@10"]
             if "min" in bounds and at10 < bounds["min"]:

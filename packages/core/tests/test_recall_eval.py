@@ -26,6 +26,9 @@ def _holds(url: str) -> None:
     mrr = {mode: sum(r.output["scores"][mode]["mrr"] for r in report.results) / len(report.results)
            for mode in ("keyword", "both")}  # fmt: skip
     assert mrr["both"] >= mrr["keyword"] + 0.1, mrr
+    # Meaning joining (the fake: hashed words) may reorder a little, never by much
+    mixed = sum(r.output["scores"]["all"]["mrr"] for r in report.results) / len(report.results)
+    assert mixed >= mrr["both"] - 0.1, (mixed, mrr)
     assert "recall@10" in summary(report)
 
 

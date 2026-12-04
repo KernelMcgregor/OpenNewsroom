@@ -10,7 +10,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from newsroom_agents.embeddings import open_embedder
+from newsroom_agents.embeddings import QUERY_TIMEOUT_S, open_embedder
 from newsroom_agents.models import ModelError, Models, open_models
 from newsroom_agents.probe import REASONS, Prober, Reaction
 from newsroom_agents.scout import FixtureXSource
@@ -1271,10 +1271,13 @@ def _memory_search(args: argparse.Namespace) -> int:
             if pack is None:
                 return 3
             names = pack.index
-        found = Recall(home.engine).search(
+        recall = Recall(home.engine, embedder=open_embedder(timeout=QUERY_TIMEOUT_S))
+        found = recall.search(
             args.query, datetime.now(UTC), beat=args.beat, entities=args.entity,
             names=names if not args.entity else None, limit=args.limit,
         )  # fmt: skip
+        if recall.last_note:
+            print(recall.last_note, file=sys.stderr)
     finally:
         home.engine.dispose()
     if not found:

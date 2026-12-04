@@ -23,21 +23,37 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 from sqlalchemy import Engine, or_, select
 
 from newsroom_memory.entities import EntityIndex
 from newsroom_memory.items import ItemKind, MemoryIndex, StoredItem, query_words
 from newsroom_memory.tables import beat_evidence, facts
+from newsroom_memory.vectors import VectorStore
 
 RRF_K = 60  # Cormack et al. 2009
-FoundBy = Literal["keyword", "entities", "keyword+entity"]  # each list Recall searches
+FoundBy = Literal["keyword", "entities", "keyword+entity", "meaning"]  # each list it searches
+
+
+class QueryEmbedder(Protocol):
+    """What Recall needs of an embedder (newsroom_agents.embeddings.Embedder is one)."""
+
+    @property
+    def model(self) -> str: ...
+
+    def embed(self, texts: list[str]) -> list[list[float]]: ...
+
+
 # How much trust weighs, as a factor on the fused score: our own work (no trust label) counts as
 # trusted; a low-trust source still comes back, a little lower
 TRUST_WEIGHT = {"high": 1.0, "medium": 0.95, "low": 0.85, None: 1.0}
 SNIPPET_CHARS = 600
 _WIDE = 50  # each list's depth before merging
+# How near in meaning an item must be (cosine distance; 0 is the same direction, 1 unrelated)
+# to count: the nearest of nothing in common is still "nearest", never a result
+MAX_DISTANCE = 0.6
+MEANING_WEIGHT = 0.5
 _ENTITY_DEPTH = 500  # the entity-link list's: ids only, cheap
 UNDATED_RECENCY = 0.85
 
@@ -82,7 +98,21 @@ def fuse(
 
 
 class Recall:
-    def __init__(self, engine: Engine) -> None:
+    """With `embedder` (ADR 0076), meaning joins the search: the query embedded, and the items
+    nearest it under that model (within `max_distance`) a fourth ranked list. Without one, or
+    when it fails, keyword and entity links work as ever (`last_note` says why meaning was left
+    out, by the error's type only)."""
+
+    def __init__(
+        self,
+        engine: Engine,
+        embedder: QueryEmbedder | None = None,
+        max_distance: float = MAX_DISTANCE,
+    ) -> None:
+        self._embedder = embedder
+        self._max_distance = max_distance
+        self._vectors = VectorStore(engine)
+        self.last_note: str | None = None
         self._engine = engine
         self._index = MemoryIndex(engine)
 
@@ -110,6 +140,7 @@ class Recall:
         by default, the history on request)."""
         if now.tzinfo is None:
             raise ValueError("pass a time with a time zone (UTC), not a naive datetime")
+        self.last_note = None  # this search's, never an earlier one's
         wanted = list(dict.fromkeys(entities))
         if not wanted and names is not None:  # only when the caller didn't say
             wanted = list(dict.fromkeys(m.entity_id for m in names.find_mentions(query)))
@@ -130,9 +161,15 @@ class Recall:
                 wanted, limit=max(_ENTITY_DEPTH, limit), **scope)]  # fmt: skip
             lists["keyword+entity"] = [h.id for h in self._index.keyword(
                 query, entities=wanted, limit=depth, **scope)]  # fmt: skip
+        meaning = self._meaning(query, depth, beats, kinds, since, until, include_history)
+        if meaning is not None:
+            lists["meaning"] = meaning
         # Naming every one of two or more entities is the strongest sign there is (an AND of
         # them): that list counts double
-        weights = [2.0 if name == "entities" and len(wanted) > 1 else 1.0 for name in lists]
+        # Meaning finds paraphrases but also the merely related: it adds candidates at half weight,
+        # never outvoting what the words and the names agree on
+        weights = [2.0 if name == "entities" and len(wanted) > 1
+                   else MEANING_WEIGHT if name == "meaning" else 1.0 for name in lists]  # fmt: skip
         fused = fuse(list(lists.values()), weights)
         labelled = {s.id: s for s in self._index.load(list(fused), with_text=False)}
         # Replaced facts were left out inside each list; asked for, they're marked as history
@@ -160,6 +197,31 @@ class Recall:
             informs_only=_informs_only(s, beat, own),
             history=s.item.kind == "fact" and s.item.ref in closed, score=score,
         ) for score, s, own, trust in scored]  # fmt: skip
+
+    def _meaning(
+        self,
+        query: str,
+        depth: int,
+        beats: Sequence[str] | None,
+        kinds: Sequence[ItemKind] | None,
+        since: datetime | None,
+        until: datetime | None,
+        include_history: bool,
+    ) -> list[int] | None:
+        """The items nearest the query in meaning, or None when there's no embedder or it
+        failed (said in last_note): never a reason for the rest of the search to fail."""
+        if self._embedder is None or not query.strip():
+            return None
+        try:
+            [vector] = self._embedder.embed([query])
+            found = self._vectors.nearest(vector, self._embedder.model, limit=depth,
+                                          beats=beats, kinds=kinds, since=since, until=until,
+                                          current_only=not include_history)  # fmt: skip
+        except Exception as exc:  # a provider down, a refusal, no sqlite-vec: keyword still works
+            # Its type only: a provider's message can quote a key or a URL with one in it
+            self.last_note = f"meaning search left out this time ({type(exc).__name__})"
+            return None
+        return [item for item, distance in found if distance <= self._max_distance]
 
     def _ratings(self, beat: str | None, refs: list[str]) -> dict[str, str]:
         """The asking beat's own rating of each item it has rated."""

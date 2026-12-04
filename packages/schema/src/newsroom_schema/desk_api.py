@@ -937,7 +937,10 @@ class MemoryPassage(BaseModel):
     cited: bool
     story_id: str | None
     entities: list[str]
-    found_by: list[Literal["keyword", "entities", "keyword+entity"]]
+    found_by: list[Literal["keyword", "entities", "keyword+entity", "meaning"]]
+    """
+    Which searches found it; meaning only when an embedding model is set (ADR 0076)
+    """
     informs_only: bool
     """
     Never counts as corroboration for the asking beat (ADR 0073)

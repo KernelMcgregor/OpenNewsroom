@@ -1030,7 +1030,10 @@ claim_kind: (string | null)
 cited: boolean
 story_id: (string | null)
 entities: string[]
-found_by: ("keyword" | "entities" | "keyword+entity")[]
+/**
+ * Which searches found it; meaning only when an embedding model is set (ADR 0076)
+ */
+found_by: ("keyword" | "entities" | "keyword+entity" | "meaning")[]
 /**
  * Never counts as corroboration for the asking beat (ADR 0073)
  */

@@ -106,12 +106,16 @@ def _field(entry: Any, name: str) -> Any:
     return entry[name] if isinstance(entry, Mapping) else getattr(entry, name)
 
 
-def open_embedder(env: Mapping[str, str] | None = None) -> Embedder | None:
-    """The embedder the user set (NEWSROOM_EMBEDDING_MODEL), or None: meaning search is off."""
+QUERY_TIMEOUT_S = 5.0  # a search waits this long for its query's vector, then goes without
+
+
+def open_embedder(env: Mapping[str, str] | None = None, timeout: float = 60.0) -> Embedder | None:
+    """The embedder the user set (NEWSROOM_EMBEDDING_MODEL), or None: meaning search is off.
+    `timeout`: a sweep's 60 seconds, or QUERY_TIMEOUT_S for a search a person waits on."""
     env = os.environ if env is None else env
     model = env.get("NEWSROOM_EMBEDDING_MODEL", "").strip()
     if not model:
         return None
     if re.fullmatch(r"fake/[1-9]\d*", model):
         return FakeEmbedder(int(model.split("/")[1]))
-    return LiteLLMEmbedder(model)
+    return LiteLLMEmbedder(model, timeout=timeout)

@@ -1,6 +1,7 @@
 """`newsroom queue`: list, show, approve, reject, against a newsroom home folder."""
 
 import importlib.util
+import os
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -509,6 +510,7 @@ def test_memory_search_prints_each_passage_with_its_labels(
     what only informs; no beat, everything only informs."""
     root, story_id = queue_one(tmp_path, {"desk.decide": [C.PITCH], "writer.write": [C.STORY]})
     common = ["--home", str(root), "--beats-dir", str(REPO / "beats")]
+    os.environ.pop("NEWSROOM_EMBEDDING_MODEL", None)  # never a real model here
     code, out = cli(["memory", "search", "transit budget", "--beat", "city-hall", *common], capsys)
     assert code == 0 and story_id in out and "story" in out and "city-hall" in out
     assert C.STORY["headline"] in out
@@ -588,3 +590,22 @@ def test_an_offline_run_never_embeds(
     engine = open_home(root).engine
     assert VectorStore(engine).models() == {}
     engine.dispose()
+
+
+def test_memory_search_with_an_embedding_model_finds_by_meaning_too(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ADR 0076: the CLI embeds with the model set, and its search finds by meaning too."""
+    from newsroom_agents.embeddings import FakeEmbedder
+    from newsroom_memory.recall import Recall
+
+    root, story_id = queue_one(tmp_path, {"desk.decide": [C.PITCH], "writer.write": [C.STORY]})
+    monkeypatch.setenv("NEWSROOM_EMBEDDING_MODEL", "fake/16")
+    assert cli(["memory", "embed", "--home", str(root)], capsys)[0] == 0
+    near = C.STORY["body"]  # the story's own words: as near in meaning as it gets
+    engine = open_home(root).engine
+    found = Recall(engine, embedder=FakeEmbedder(16)).search(near, NOW, beat=None)
+    engine.dispose()
+    assert any(p.ref == story_id and "meaning" in p.found_by for p in found)
+    code, out = cli(["memory", "search", near[:400], "--home", str(root)], capsys)
+    assert code == 0 and story_id in out
