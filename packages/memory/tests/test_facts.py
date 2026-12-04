@@ -5,6 +5,7 @@ supersede anything; a retracted fact is never current."""
 
 import itertools
 from datetime import UTC, datetime
+from typing import Any
 
 import pytest
 from sqlalchemy import Engine
@@ -205,3 +206,24 @@ def test_a_storys_facts_are_found_by_claim(ledger: FactLedger) -> None:
     assert set(found) == {("st_a", 0), ("st_b", 0)}
     assert found[("st_a", 0)].id == old.id and found[("st_a", 0)].expired_at == NOW
     assert ledger.of_stories([]) == {}
+
+
+def test_a_claim_recorded_by_another_writer_meanwhile_is_returned(
+    ledger: FactLedger, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review: a retract racing a publish in another process both find no row and insert; the
+    second gets the first's row (the same claim) or a refusal (a different one), never a crash."""
+    first = ledger.record(fact("March 12", "2027-03-12", DAY1, story="st_race", position=0), NOW)
+    looked = FactLedger._existing
+    calls: list[int] = []
+
+    def missed_it(self: FactLedger, conn: Any, new: Fact) -> Any:
+        """The first look finds nothing, as if the other writer's insert came just after."""
+        calls.append(1)
+        return None if len(calls) % 2 == 1 else looked(self, conn, new)
+
+    monkeypatch.setattr(FactLedger, "_existing", missed_it)
+    again = ledger.record(fact("March 12", "2027-03-12", DAY1, story="st_race", position=0), NOW)
+    assert again.id == first.id
+    with pytest.raises(ValueError, match="recorded already"):
+        ledger.record(fact("March 19", "2027-03-19", DAY1, story="st_race", position=0), NOW)

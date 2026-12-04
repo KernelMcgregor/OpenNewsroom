@@ -34,6 +34,7 @@ from newsroom_core.connections import (
     read_only_role_sql,
     where,
 )
+from newsroom_core.fact_history import claim_states
 from newsroom_core.home import DEFAULT_HOME, Home, home_root, open_home
 from newsroom_core.probe.examples import DryRun
 from newsroom_core.probe.generate import ProfileError, save_profile
@@ -199,6 +200,14 @@ def main(argv: list[str] | None = None) -> int:
     reject = queue_commands.add_parser("reject", help="reject a story (its evidence is freed)")
     reject.add_argument("story_id")
     reject.add_argument("--reason", required=True)
+    retract = queue_commands.add_parser(
+        "retract",
+        help="retract a claim of a story that went out: never current again, kept as "
+        "history (ADR 0074); the story's copy isn't changed",
+    )
+    retract.add_argument("story_id")
+    retract.add_argument("claim", type=int, help="the claim's number, as `queue show` lists them")
+    retract.add_argument("--reason", required=True)
     clear = queue_commands.add_parser(
         "clear-channel", help="forget a failed channel so the next approval posts to it again"
     )
@@ -216,10 +225,10 @@ def main(argv: list[str] | None = None) -> int:
     drafted.add_argument("--dek", default=None)
     drafted.add_argument("--body-file", type=Path, required=True, help="the story, in markdown")
     drafted.add_argument("--by", default=getpass.getuser(), help="who wrote it (default: you)")
-    for sub in (listing, show, written, drafted, approve, reject, clear, export):
+    for sub in (listing, show, written, drafted, approve, reject, retract, clear, export):
         _home_option(sub)
         _beats_dir_option(sub)
-    for sub in (approve, reject, clear):
+    for sub in (approve, reject, retract, clear):
         sub.add_argument("--by", default=getpass.getuser(), help="who is deciding (default: you)")
 
     voices = commands.add_parser("voices", help="the voice presets a beat can start from")
@@ -1225,6 +1234,31 @@ _LABELS = {"supported": "supported", "contradicted": "contradicted",
            "unasked": "not asked: over the cap"}  # fmt: skip
 
 
+def _render_facts(engine: Any, story_id: str, front_claims: list[Any]) -> str:
+    """Each claim as the facts ledger holds it (ADR 0074), counted from 1: current, superseded
+    (by what) or retracted (by whom, why). Claims are model output and reasons free text:
+    printed as plain text (control characters: #265)."""
+    states = claim_states(engine, story_id)
+    if not states:
+        return ""
+    lines = ["facts:"]
+    for s in states:
+        key = f" [{s.entity} {s.attribute}: {s.value}]" if s.entity and s.attribute else ""
+        if s.retracted is not None:
+            state = f"retracted by {s.retracted.by} ({s.retracted.reason})"
+        elif s.state == "retracted":  # its log entry was never written
+            state = "retracted (who and why weren't recorded)"
+        elif s.superseded_by is not None:
+            by = s.superseded_by
+            state = f"superseded by {by.story_id} ({by.value}, {by.valid_at:%Y-%m-%d})"
+        else:
+            state = s.state
+        text = front_claims[s.position].text if s.position < len(front_claims) else ""
+        short = text if len(text) <= 80 else text[:77] + "..."
+        lines.append(f"  claim {s.position + 1}: {state}{key}: {short}")
+    return "\n".join(lines) + "\n"
+
+
 def _render_data(steps: list[Step]) -> str:
     """Showing the work (ADR 0071): each claim checked against the beat's databases, each
     outline need asked of them and the verifier's own reading of each answer a claim cites,
@@ -1335,6 +1369,7 @@ def run_queue(args: argparse.Namespace) -> int:
                 steps = []
             if steps:
                 print(_render_data(steps), end="")
+            print(_render_facts(home.engine, args.story_id, shown.frontmatter.claims), end="")
             print("history:")
             for event in EventLog(home.engine).history(args.story_id):
                 print(f"  {event.at:%Y-%m-%d %H:%M}  {event.status}")
@@ -1376,6 +1411,16 @@ def run_queue(args: argparse.Namespace) -> int:
             return 0
         if args.queue_command == "export":
             print(queue.export(args.story_id))
+            return 0
+        if args.queue_command == "retract":
+            count = len(queue.story(args.story_id).frontmatter.claims)
+            if not 1 <= args.claim <= count:
+                print(f"{args.story_id} has no claim {args.claim} (it has {count}, counted "
+                      "from 1)", file=sys.stderr)  # fmt: skip
+                return 1
+            queue.retract(args.story_id, args.claim - 1, now, by=args.by, reason=args.reason)
+            print(f"{args.story_id}: claim {args.claim} retracted ({args.reason}); it's history "
+                  "now, never current")  # fmt: skip
             return 0
         if args.queue_command == "reject":
             queue.reject(args.story_id, now, by=args.by, reason=args.reason)

@@ -278,23 +278,65 @@ class Queue:
         front = story.frontmatter
         if front.author == "human":
             return
-        for position, claim in enumerate(front.claims):
-            # A claim published over a failing check keeps no key: retractable, but it never
-            # closes a fact the verifier did check
-            label = claim.fact if claim.verdict == "pass" else None
+        for position in range(len(front.claims)):
             try:
-                self._facts.record(Fact(
-                    story_id=story_id, position=position, beat=front.beat, text=claim.text,
-                    kind=label.kind if label else "fact",
-                    entity=label.entity if label else None,
-                    attribute_key=label.attribute if label else None,
-                    value=label.value if label else None,
-                    valid_at=self._said_at(claim.via, front.created, now),
-                    evidence=tuple(claim.via),
-                ), now)  # fmt: skip
+                self._facts.record(self._fact(story_id, story, position, now), now)
             except Exception as exc:  # memory, never the publish: the page is live already
                 self._events.record(story_id, "facts_failed", now, position=position,
                                     error=str(exc)[:300])  # fmt: skip
+
+    def retract(self, story_id: str, position: int, now: datetime, by: str, reason: str) -> Fact:
+        """Retract one claim of a story that went out (docs/memory.md, Corrections in memory;
+        ADR 0074): never current again, so it never reaches the consistency judge or the writer
+        as something to agree with, and what it alone had closed is current again. A claim with
+        no fact yet (its story went out before the ledger) is recorded first. The story's copy
+        isn't changed: correcting what was published is the corrections workflow. Recording,
+        retracting and logging who and why are separate writes: a claim recorded first is
+        current for a moment, and a log that fails leaves the retraction without its reason."""
+        now = _utc(now)
+        story = self.story(story_id)
+        front = story.frontmatter
+        if not _went_live(front):
+            raise QueueError(f"{story_id} is {front.status}: only a claim of a story that went "
+                             "out can be retracted (reject a queued story instead)")  # fmt: skip
+        if front.author == "human":
+            raise QueueError(f"{story_id} was written by a person: its claims never count as "
+                             "checked facts, so there's nothing to retract (ADR 0046)")  # fmt: skip
+        if not 0 <= position < len(front.claims):
+            raise QueueError(f"{story_id} has no claim at position {position} (it has "
+                             f"{len(front.claims)})")  # fmt: skip
+        kept = self._facts.of_stories([story_id]).get((story_id, position))
+        if kept is None:
+            try:
+                kept = self._facts.record(self._fact(story_id, story, position, now), now)
+            except ValueError as exc:  # recorded already, differently, by another writer
+                raise QueueError(f"{story_id}: {exc}") from exc
+        if kept.text != front.claims[position].text:  # never retract another claim's fact
+            raise QueueError(f"{story_id}: the fact kept for claim {position} isn't that claim")
+        assert kept.id is not None
+        if not self._facts.retract(kept.id, now):
+            raise QueueError(f"{story_id} claim {position} is already retracted")
+        self._events.record(story_id, "claim_retracted", now, position=position, by=by,
+                            reason=reason, text=kept.text)  # fmt: skip
+        retracted = self._facts.get(kept.id)
+        assert retracted is not None
+        return retracted
+
+    def _fact(self, story_id: str, story: StoryFile, position: int, now: datetime) -> Fact:
+        """A claim of a story that went out, as a fact. A claim published over a failing check
+        keeps no key: retractable, but it never closes a fact the verifier did check."""
+        front = story.frontmatter
+        claim = front.claims[position]
+        label = claim.fact if claim.verdict == "pass" else None
+        return Fact(
+            story_id=story_id, position=position, beat=front.beat, text=claim.text,
+            kind=label.kind if label else "fact",
+            entity=label.entity if label else None,
+            attribute_key=label.attribute if label else None,
+            value=label.value if label else None,
+            valid_at=self._said_at(claim.via, front.created, now),
+            evidence=tuple(claim.via),
+        )  # fmt: skip
 
     def _said_at(self, via: list[str], written: datetime, now: datetime) -> datetime:
         """When a claim was true from: its newest evidence, when it became known, never after
@@ -412,6 +454,12 @@ def _with_stored(check: Verification, story: StoryFile) -> Verification:
         return replace(check, claims=claims, human_reasons=human)
     problems = tuple(dict.fromkeys((*front.review.problems, *check.problems)))
     return replace(check, outcome="block", claims=claims, problems=problems, human_reasons=human)
+
+
+def _went_live(front: Any) -> bool:
+    """Published, or approved with a channel that went out."""
+    return front.status == "published" or (front.status == "approved" and any(
+        c.status == "published" for c in (front.channels or {}).values()))  # fmt: skip
 
 
 def _review(check: Verification) -> dict[str, Any]:

@@ -3,7 +3,7 @@
 Date: 2026-12-04
 
 ## Status
-Accepted. Step 7 of `docs/memory.md`'s build order (epic #149). Built: the facts ledger and its rules (#223); claims labelled with kind, entity, attribute and value (#224); facts written when a story goes out, and the consistency judge reading only current ones (#225). Next: retracting a claim, and its history in the desk (#226).
+Accepted. Step 7 of `docs/memory.md`'s build order (epic #149). Built: the facts ledger and its rules (#223); claims labelled with kind, entity, attribute and value (#224); facts written when a story goes out, and the consistency judge reading only current ones (#225); retracting a claim from the CLI and API, and each claim's state on the story (#226, part 1). Next: the desk shows it (#226, part 2).
 
 ## Context
 `docs/memory.md` Part 1 asks for dated facts, not overwritten facts (Graphiti's bi-temporal model): claims in the claim ledger gain when they were valid and what superseded them; a newer fact replaces an older one as history; attributed statements and opinions never invalidate each other; a retracted claim is never shown as current. Today the consistency judge reads up to 40 past claims from published stories' frontmatter (ADR 0018), and `claims` rows are deleted and written again each time a story is saved, so they can't hold validity.
@@ -32,6 +32,12 @@ Accepted. Step 7 of `docs/memory.md`'s build order (epic #149). Built: the facts
 - **The consistency judge** still reads our published stories on the candidate's entities (ADR 0018), but drops any claim the ledger has closed or retracted. A story from before the ledger has no facts, so all its claims still count; no backfill, since it has no labels.
 - **The writer** gets our past coverage as headlines and dates only, never claims, so a retracted claim can't reach it; a test holds this, and step 10 (#234) must keep it when the writer gets current claims.
 - **Safety cases** are tests in CI: a retracted claim, and a superseded one, never reach the consistency judge; a retracted claim never reaches the writer. The consistency prompt doesn't change; its eval run is attached (7/7 before and after).
+
+## Decision: retracting a claim, and each claim's state (#226)
+- **`Queue.retract(story, position, by, reason)`**: only a claim of a story that went out and an agent wrote (a person's never counts as a checked fact, ADR 0046; a queued one is rejected instead). A claim with no fact yet (its story went out before the ledger, or failed to record) is recorded first, then retracted. Retracting twice is refused, and so is a fact whose text isn't that claim's. The event log keeps `claim_retracted` with who, why and the claim's text; recording, retracting and that log are separate writes, so a failed log leaves a retraction without its reason. Two processes recording the same claim at once (a retract racing a publish) can't both insert: the second reads the first's row, held to the same rule.
+- **The story's copy isn't changed.** Retracting tells memory the claim is wrong: never current, never offered to the consistency judge or the writer. Fixing what was published (a correction note) is the corrections workflow (spec, Corrections workflow), not this.
+- **Each claim's state** (`newsroom_core.fact_history.claim_states`): current, superseded (by which story and value) or retracted (by whom, why), with the other facts on its entity and attribute. A claim with no fact is left out.
+- **Where:** `newsroom queue retract STORY N --reason …` (N counted from 1, as `queue show`'s new facts section lists them); `POST /api/stories/{id}/claims/{position}/retract` (position from 0) and `StoryDetail.facts`.
 
 ## Decision: the supersession eval
 `evals/supersession/` (`uv run python -m newsroom_agents.evals supersession`): code only, run in CI as a test. A moved date replaces the old one as history; a late report, or several, never becomes current; a repeated old value then a change leaves only the change current; opposing opinions and opposing attributed statements both stay; another entity's fact never retires this one; a retracted fact is never current, and retracting the newer fact makes the older current again. 9/9.

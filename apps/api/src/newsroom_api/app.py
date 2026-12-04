@@ -29,9 +29,10 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import Path as InPath
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
@@ -69,6 +70,7 @@ from newsroom_core.connections import (
     where,
 )
 from newsroom_core.connections import DatabaseCheck as ShownCheck
+from newsroom_core.fact_history import ClaimState, claim_states
 from newsroom_core.home import Home
 from newsroom_core.needs import needs
 from newsroom_core.pipeline import quote_warnings
@@ -113,6 +115,7 @@ from newsroom_schema.desk_api import (
     BeatSources,
     BeatVoice,
     ChangesReviewed,
+    ClaimFactState,
     ClaudeCodeStatus,
     ConnectionAttach,
     ConnectionCheck,
@@ -138,6 +141,8 @@ from newsroom_schema.desk_api import (
     DictionaryPage,
     Event,
     ExampleChange,
+    FactRef,
+    FactRetraction,
     HandDraft,
     HandWritten,
     MeaningChange,
@@ -152,6 +157,7 @@ from newsroom_schema.desk_api import (
     RecheckSwitch,
     Rejection,
     Research,
+    RetractRequest,
     SettingField,
     SettingGroup,
     SettingOption,
@@ -440,6 +446,7 @@ def create_app(
             events=trace,
             research=_research(research, store, story_id),
             data=_data(home, row, events.history(story_id)),
+            facts=[_fact_state(s) for s in claim_states(home.engine, story_id)],
             suggestions=[
                 Suggestion(
                     id=w.id,
@@ -467,6 +474,27 @@ def create_app(
                 raise HTTPException(409, str(exc)) from exc
         return Approval(published=done.published, failed=done.failed, skipped=done.skipped,
                         errors=done.errors)  # fmt: skip
+
+    @app.post("/api/stories/{story_id}/claims/{position}/retract")
+    def retract(
+        story_id: str, position: Annotated[int, InPath(ge=0)], request: RetractRequest
+    ) -> ClaimFactState:
+        """Retract a claim of a story that went out (ADR 0074): never current again, kept as
+        history. The story's copy isn't changed."""
+        if ledger.get(story_id) is None:
+            raise HTTPException(404, f"no story {story_id}")
+        with one_at_a_time:
+            try:
+                queue().retract(story_id, position, datetime.now(UTC), by=editor,
+                                reason=request.reason)  # fmt: skip
+            except ACTION_ERRORS as exc:
+                raise HTTPException(409, str(exc)) from exc
+        state = next((s for s in claim_states(home.engine, story_id) if s.position == position),
+                     None)  # fmt: skip
+        if state is None:  # retracted, but its state can't be read back: say so, plainly
+            raise HTTPException(500, f"{story_id} claim {position} was retracted, but its "
+                                "state couldn't be read back: reload the story")  # fmt: skip
+        return _fact_state(state)
 
     @app.post("/api/stories/{story_id}/reject")
     def reject(story_id: str, request: RejectRequest) -> Rejection:
@@ -1477,6 +1505,26 @@ def _summary(row: StoredStory, writing: bool = False) -> StorySummary:
         writing=writing,
         author=front.author or "agent",
     )
+
+
+def _fact_state(state: ClaimState) -> ClaimFactState:
+    """A claim as the facts ledger holds it, for the story page (ADR 0074)."""
+
+    def ref(fact: Any) -> FactRef:
+        return FactRef(story_id=fact.story_id, position=fact.position, kind=fact.kind,
+                       text=fact.text,
+                       value=fact.value, valid_at=fact.valid_at,
+                       state=fact.state)  # fmt: skip
+
+    gone = state.retracted
+    return ClaimFactState(
+        position=state.position, kind=state.kind, entity=state.entity, attribute=state.attribute,
+        value=state.value, valid_at=state.valid_at, state=state.state,
+        superseded_by=ref(state.superseded_by) if state.superseded_by else None,
+        retracted=FactRetraction(at=gone.at, by=gone.by, reason=gone.reason)
+        if gone else None,
+        history=[ref(f) for f in state.history],
+    )  # fmt: skip
 
 
 def _stamp(moment: datetime | None) -> str | None:
