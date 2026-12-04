@@ -3,7 +3,7 @@
 Date: 2026-12-04
 
 ## Status
-Accepted. Step 7 of `docs/memory.md`'s build order (epic #149). Built: the facts ledger and its rules (#223); claims labelled with kind, entity, attribute and value (#224). Next: facts written when a story goes out, and the consistency judge reading only current ones (#225); retracting a claim, and its history in the desk (#226).
+Accepted. Step 7 of `docs/memory.md`'s build order (epic #149). Built: the facts ledger and its rules (#223); claims labelled with kind, entity, attribute and value (#224); facts written when a story goes out, and the consistency judge reading only current ones (#225). Next: retracting a claim, and its history in the desk (#226).
 
 ## Context
 `docs/memory.md` Part 1 asks for dated facts, not overwritten facts (Graphiti's bi-temporal model): claims in the claim ledger gain when they were valid and what superseded them; a newer fact replaces an older one as history; attributed statements and opinions never invalidate each other; a retracted claim is never shown as current. Today the consistency judge reads up to 40 past claims from published stories' frontmatter (ADR 0018), and `claims` rows are deleted and written again each time a story is saved, so they can't hold validity.
@@ -25,10 +25,17 @@ Accepted. Step 7 of `docs/memory.md`'s build order (epic #149). Built: the facts
 - **When a fact was true** (`valid_at`) is never asked of the model: #225 works it out in code from the evidence.
 - **Eval:** `evals/label-claims/` (`uv run python -m newsroom_agents.evals label-claims`), live: a date and a vote count, attributed statements and an opinion, a claim that mentions someone in passing, a title, a claim that states no date, an injection inside a claim, and an MMA record with two fans' opposite statements. 7/7.
 
+## Decision: facts recorded when a story goes out; the consistency judge reads current ones (#225)
+- **When:** the queue records a story's claims once a channel has published it (a person's approval or the publish gate's; ADR 0022), each with the label it was written with. An unlabelled claim, or one a person published over a failing check, is kept as a fact with no key, so it never supersedes or is superseded, and can still be retracted. Kept once per claim, so a retry adds nothing. A claim that fails is logged (`facts_failed`, with its position) and the rest are still kept; nothing undoes a publish that happened. A claim left out has no fact, so the consistency judge still reads it: the safe way round.
+- **When it was true (`valid_at`)**, in code: the newest publish time of the evidence the claim cites, when it became known, never after now; a claim citing only the beat's data or database answers was true when the story was written. The newest, not the oldest: a story citing old background beside today's news is today's news, never a late report that would leave the stale fact current (review blocker). A publish time is the source's own metadata, untrusted: one set far back makes only a claim resting wholly on that source look old (a late report, as it claims to be), and one in the future reads as now.
+- **Only what agents wrote and the verifier checked:** a person's own story records no facts, as its claims never count for the consistency judge (ADR 0046).
+- **The consistency judge** still reads our published stories on the candidate's entities (ADR 0018), but drops any claim the ledger has closed or retracted. A story from before the ledger has no facts, so all its claims still count; no backfill, since it has no labels.
+- **The writer** gets our past coverage as headlines and dates only, never claims, so a retracted claim can't reach it; a test holds this, and step 10 (#234) must keep it when the writer gets current claims.
+- **Safety cases** are tests in CI: a retracted claim, and a superseded one, never reach the consistency judge; a retracted claim never reaches the writer. The consistency prompt doesn't change; its eval run is attached (7/7 before and after).
+
 ## Decision: the supersession eval
 `evals/supersession/` (`uv run python -m newsroom_agents.evals supersession`): code only, run in CI as a test. A moved date replaces the old one as history; a late report, or several, never becomes current; a repeated old value then a change leaves only the change current; opposing opinions and opposing attributed statements both stay; another entity's fact never retires this one; a retracted fact is never current, and retracting the newer fact makes the older current again. 9/9.
 
 ## Consequences
-- Nothing writes facts yet: stories carry their labels from #224, and the ledger is written, and the consistency judge reads it, from #225.
 - A story a person approves over a block goes out with unlabelled claims: they'd be facts with no key, which never supersede or are superseded. Whether to label them is #261.
 - `FactLedger.current` and `history` are what the writer, the consistency judge and Recall read from step 7 on.

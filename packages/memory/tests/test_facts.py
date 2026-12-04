@@ -195,3 +195,13 @@ def test_an_entity_and_key_in_another_spelling_are_the_same(ledger: FactLedger) 
     assert ledger.get(old.id or 0).superseded_by == new.id  # type: ignore[union-attr]
     assert [f.id for f in ledger.current(entity="EVENT/a-vs-b")] == [new.id]
     assert len(ledger.history("Event/A-vs-B", "Fight Date")) == 2
+
+
+def test_a_storys_facts_are_found_by_claim(ledger: FactLedger) -> None:
+    """What the consistency judge asks (ADR 0074): which of a story's claims are still current."""
+    old = ledger.record(fact("March 5", "2027-03-05", DAY1, story="st_a", position=0), NOW)
+    ledger.record(fact("March 12", "2027-03-12", DAY2, story="st_b", position=0), NOW)
+    found = ledger.of_stories(["st_a", "st_b", "st_none"])
+    assert set(found) == {("st_a", 0), ("st_b", 0)}
+    assert found[("st_a", 0)].id == old.id and found[("st_a", 0)].expired_at == NOW
+    assert ledger.of_stories([]) == {}

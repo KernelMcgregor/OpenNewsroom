@@ -58,6 +58,7 @@ from newsroom_connectors import FactSource, open_fact_source
 from newsroom_core.beatpack import BeatPack
 from newsroom_core.ids import new_story_id
 from newsroom_core.storyfile import StoryFile, validate_story
+from newsroom_memory.claims import FactLedger
 from newsroom_memory.events import EventLog
 from newsroom_memory.evidence import EvidenceStore, StoredEvidence
 from newsroom_memory.ledger import LedgerError, StoredStory, StoryLedger
@@ -115,6 +116,7 @@ class Pipeline:
         database: Callable[[str, datetime], DbCheck | None] | None = None,
         find: Callable[[str, datetime], Found | None] | None = None,
         labeller: ClaimLabeller | None = None,
+        dated: FactLedger | None = None,
     ) -> None:
         self.pack, self.facts, self.store, self.ledger = pack, facts, store, ledger
         self.events, self.desk, self.writer, self.verifier = events, desk, writer, verifier
@@ -141,6 +143,9 @@ class Pipeline:
         self.find = find
         # Labels a verified story's claims as dated facts (ADR 0074); None without a judge
         self.labeller = labeller
+        # What we've said, dated (ADR 0074): a superseded or retracted claim is never past
+        # coverage a new story must agree with
+        self.dated = dated
 
     @classmethod
     def open(
@@ -200,6 +205,7 @@ class Pipeline:
                 else None
             ),
             labeller=ClaimLabeller(judge, load_prompt("label-claims")) if judge else None,
+            dated=FactLedger(engine),
         )
 
     def process(
@@ -930,12 +936,19 @@ class Pipeline:
             if s and _went_out(s.frontmatter) and s.frontmatter.author != "human"
         ]
         stories.sort(key=lambda s: s.frontmatter.created, reverse=True)
+        stories = stories[:MAX_PAST_STORIES]
+        # A claim the facts ledger has closed (a newer fact replaced it) or we retracted is
+        # history, never something to agree with (ADR 0074); a story from before the ledger
+        # has no facts, so all its claims still count.
+        facts = self.dated.of_stories([s.frontmatter.id for s in stories]) if self.dated else {}
         past = []
-        for story in stories[:MAX_PAST_STORIES]:
+        for story in stories:
             f = story.frontmatter
             header = f"our story {f.id}, {f.created.date().isoformat()}: {f.headline}"
             past += [Passage(f"{f.id}#{i}", header, c.text, f.created)
-                     for i, c in enumerate(f.claims)]  # fmt: skip
+                     for i, c in enumerate(f.claims)
+                     if (fact := facts.get((f.id, i))) is None
+                     or (fact.expired_at is None and not fact.retracted)]  # fmt: skip
         return past[:MAX_PAST_CLAIMS]
 
     def _coverage(
