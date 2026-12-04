@@ -18,6 +18,9 @@ from typing import Any, Protocol
 from newsroom_agents.models import ModelError, ModelUnavailable
 
 _WORD = re.compile(r"[^\W_]+")
+# LiteLLM's errors for a request that was wrong (too long, no such model), not a provider down
+_REFUSED = frozenset({"BadRequestError", "NotFoundError", "ContextWindowExceededError",
+                      "UnprocessableEntityError", "AuthenticationError"})  # fmt: skip
 
 
 class Embedder(Protocol):
@@ -69,6 +72,8 @@ class LiteLLMEmbedder:
             try:
                 response = litellm.embedding(model=self.model, input=part)
             except Exception as exc:  # provider errors come in many types
+                if type(exc).__name__ in _REFUSED:  # what was asked was wrong: never "retry"
+                    raise ModelError(f"embed: {self.model}: {exc}") from exc
                 raise ModelUnavailable(f"embed: {self.model}: {exc}") from exc
             out += _in_order(response, len(part), self.model)
         return out
@@ -96,6 +101,6 @@ def open_embedder(env: Mapping[str, str] | None = None) -> Embedder | None:
     model = env.get("NEWSROOM_EMBEDDING_MODEL", "").strip()
     if not model:
         return None
-    if re.fullmatch(r"fake/\d+", model):
+    if re.fullmatch(r"fake/[1-9]\d*", model):
         return FakeEmbedder(int(model.split("/")[1]))
     return LiteLLMEmbedder(model)

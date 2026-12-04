@@ -15,7 +15,7 @@ Accepted. Step 9 of `docs/memory.md`'s build order (epic #151). Built: the vecto
 
 ## Decision: the vector store and the embedders (#231, part 1)
 - **`memory_vectors`** (migration 0026): one row per chunk of an item, with its model, size, a hash of the text embedded, and when.
-  - The vector is each backend's own column: a float32 blob on SQLite, a dimensionless pgvector `vector` on Postgres (the migration enables the extension). Alembic's comparison skips it (`db.KEYWORD_INDEX`).
+  - The vector is each backend's own column: a float32 blob on SQLite, a dimensionless pgvector `vector` on Postgres (the migration enables the extension). Alembic's comparison skips it (`db.BACKEND_OWN`).
   - Deleting an item deletes its vectors.
 - **Search** (`VectorStore.nearest`) is an exact scan by cosine distance within one model's vectors of one size, with Recall's own filters (beat, kind, date, current facts only). It only covers what's still used, and an item is as near as its nearest chunk. An approximate index needs a fixed size per model; at a newsroom's archive size a scan is fast enough, and the index can come when an archive needs it.
 - **What's embedded** (`VectorStore.pending`): stories, research notes, outlines, perspective questions, and evidence a story cited. Never uncited evidence (keyword and entity only) or a fact (keyword only, as `docs/memory.md`'s table says).
@@ -27,6 +27,14 @@ Accepted. Step 9 of `docs/memory.md`'s build order (epic #151). Built: the vecto
   - `FakeEmbedder(dims)` (`fake/N`) hashes words into slots: fixed, offline, for tests and the recall eval in CI.
   - `open_embedder` reads `NEWSROOM_EMBEDDING_MODEL`; unset means off.
 
+- **Postgres needs pgvector,** as the hosted stack always has (CLAUDE.md, ADR 0002). The migration uses the extension if it's there and tries to make it if not. A role that can't make it stops with a plain message (ask the database's owner to run `CREATE EXTENSION vector`), never a stack trace. SQLite loads sqlite-vec on every connection where the Python allows it; where it can't, vectors say so plainly when they're used, and keyword and entity recall work as ever.
+- **What can't be compared is never kept:** a vector with a NaN, or of zeros, is refused; blank text makes no chunks and never waits; a query with no direction finds nothing.
+- **A model whose size changes under the same name** (a local model updated under its tag, or a size option changed) has its old vectors replaced: all its items wait again, never blocked.
+- **The tail of a very long cited page,** past 20 chunks (about 24,000 characters), isn't embedded: it stays findable by keyword and entity.
+- **A request that was wrong** (too long, no such model, a bad key) is an error. Only a provider that can't be reached is "unavailable", which callers may retry later.
+
 ## Consequences
 - Nothing embeds yet: part 2 runs it after each sweep, never on the publish path.
+- During a switch to a new model, an item not yet re-embedded is found by keyword and entity only, until it's re-embedded. Running another model against the live database (a trial) replaces the vectors it embeds: try models on a copy. The recall eval uses its own database.
+- `pending` reads every used item's text to see what changed; a stored hash on the item would avoid that (#276).
 - Meaning search joins Recall's fusion in #232.

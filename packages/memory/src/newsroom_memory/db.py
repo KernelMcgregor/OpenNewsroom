@@ -1,5 +1,6 @@
 """Connect to the ledger database and run its migrations (ADR 0002: SQLite by default)."""
 
+import contextlib
 import os
 import sqlite3
 from collections.abc import Callable
@@ -20,14 +21,14 @@ DEFAULT_URL = "sqlite:///newsroom.db"
 # tables.py: the keyword index (ADR 0075: SQLite's FTS5 table and its shadow tables, Postgres's
 # generated tsvector column and its GIN index) and the vectors' column (ADR 0076). Left out
 # when comparing tables.py with the database.
-KEYWORD_INDEX = ("search", "ix_memory_items_search", "embedding")  # and memory_fts, memory_fts_*
+BACKEND_OWN = ("search", "ix_memory_items_search", "embedding")  # and memory_fts, memory_fts_*
 
 
 def not_keyword_index(obj: Any, name: str | None, type_: str, reflected: bool,
                       compare_to: Any) -> bool:  # fmt: skip
     """Alembic's include_object: everything but the keyword index's own objects."""
     name = name or ""
-    return not (name in KEYWORD_INDEX or name == "memory_fts" or name.startswith("memory_fts_"))
+    return not (name in BACKEND_OWN or name == "memory_fts" or name.startswith("memory_fts_"))
 
 
 def database_url(url: str | None = None) -> str:
@@ -37,6 +38,18 @@ def database_url(url: str | None = None) -> str:
         if url.startswith(prefix):
             return "postgresql+psycopg://" + url.removeprefix(prefix)
     return url
+
+
+def _know_vector_type() -> None:
+    """Reflection names pgvector's column type (it's ours, made in migration 0026), so reading
+    the schema back never warns about a type it doesn't know."""
+    from sqlalchemy.dialects.postgresql.base import ischema_names
+    from sqlalchemy.types import NullType
+
+    ischema_names.setdefault("vector", NullType)
+
+
+_know_vector_type()
 
 
 def create_engine(url: str | None = None) -> Engine:
@@ -62,9 +75,11 @@ def _load_sqlite_vec(dbapi_connection: Any) -> None:
 
         dbapi_connection.enable_load_extension(True)
         sqlite_vec.load(dbapi_connection)
-        dbapi_connection.enable_load_extension(False)
     except (AttributeError, ImportError, sqlite3.OperationalError):
         pass
+    finally:  # never left on: SQL's own load_extension() stays out of reach
+        with contextlib.suppress(AttributeError, sqlite3.OperationalError):
+            dbapi_connection.enable_load_extension(False)
 
 
 def migrate(engine: Engine, revision: str = "head") -> None:

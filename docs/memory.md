@@ -42,7 +42,7 @@ As of 2026-12-01, before milestone 1. Since then, database connections, schema d
 - **Research notes, outlines and perspective questions** are stored per story (ADRs 0041, 0042, 0061), but nothing searches them later.
 - **Evidence store:** every fetched page and post, once per URL, whole text up to 100k characters.
 - **Fact source:** a read-only CSV connector configured in the beat pack (ADR 0005).
-- **Not built:** embeddings, keyword index, chunking, document sources, database connectors, schema descriptions, a beat settings page.
+- **Not built (when this was written):** embeddings, keyword index, chunking, document sources, database connectors, schema descriptions, a beat settings page. Since built: the keyword index and Recall (ADR 0075), the vector store with chunking (ADR 0076), database connections and their meanings (ADRs 0068 to 0071), beat settings (ADR 0067).
 
 ## Research basis
 

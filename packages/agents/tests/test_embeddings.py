@@ -68,3 +68,19 @@ def test_off_unless_a_model_is_set() -> None:
     assert isinstance(chosen, LiteLLMEmbedder) and chosen.model == "openai/text-embedding-3-small"
     fake = open_embedder({"NEWSROOM_EMBEDDING_MODEL": "fake/32"})
     assert isinstance(fake, FakeEmbedder) and fake.model == "fake/32"
+
+
+def test_a_request_that_was_wrong_is_an_error_never_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class BadRequestError(Exception):
+        pass
+
+    def refused(model: str, input: list[str]) -> Any:
+        raise BadRequestError("input too long")
+
+    monkeypatch.setitem(sys.modules, "litellm", SimpleNamespace(embedding=refused))
+    with pytest.raises(ModelError) as caught:
+        LiteLLMEmbedder("ollama/x").embed(["a"])
+    assert not isinstance(caught.value, ModelUnavailable)
+    assert open_embedder({"NEWSROOM_EMBEDDING_MODEL": "fake/0"}).__class__ is LiteLLMEmbedder

@@ -116,16 +116,70 @@ def test_text_is_cut_into_overlapping_chunks() -> None:
     assert parts[0].split()[-1] in parts[1]  # they overlap: nothing is cut off at a seam
 
 
-def test_a_vector_of_the_wrong_size_or_a_naive_time_is_refused(
-    store: VectorStore, engine: Engine
-) -> None:
+def test_mixed_sizes_zeros_or_a_naive_time_are_refused(store: VectorStore, engine: Engine) -> None:
     item = put(engine, "st_1", "x")
-    store.save(put(engine, "st_2", "y"), "fake/3", [unit(1, 0, 0)], "h", NOW)
-    with pytest.raises(ValueError, match="size"):  # a model's vectors are all one size
-        store.save(item, "fake/3", [[1.0, 0.0]], "h", NOW)
-    with pytest.raises(ValueError, match="size"):
+    with pytest.raises(ValueError, match="size"):  # one item's vectors are all one size
         store.save(item, "fake/3", [unit(1, 0, 0), [1.0, 0.0]], "h", NOW)
     with pytest.raises(ValueError, match="time zone"):
         store.save(item, "fake/3", [unit(1, 0, 0)], "h", datetime(2026, 1, 1))
     with pytest.raises(ValueError, match="zeros"):
         store.save(item, "fake/3", [[0.0, 0.0, 0.0]], "h", NOW)
+
+
+def test_a_nan_vector_is_refused_and_a_query_with_no_direction_finds_nothing(
+    store: VectorStore, engine: Engine
+) -> None:
+    """Review: one bad vector must never break every search for its model."""
+    item = put(engine, "st_1", "x")
+    with pytest.raises(ValueError, match="NaN"):
+        store.save(item, "fake/3", [[math.nan, 1.0, 0.0]], "h", NOW)
+    store.save(item, "fake/3", [unit(1, 0, 0)], "h", NOW)
+    assert store.nearest([0.0, 0.0, 0.0], "fake/3") == []
+    assert store.nearest([], "fake/3") == []
+
+
+def test_blank_text_never_waits(store: VectorStore, engine: Engine) -> None:
+    """Review: an item with nothing to embed would block the queue's front for good."""
+    put(engine, "st_blank", "   ")
+    real = put(engine, "st_real", "the rematch")
+    assert [p.item_id for p in store.pending("fake/3")] == [real]
+    assert chunks("", "") == [] and chunks("  \n ", "") == []
+
+
+def test_the_same_model_at_a_new_size_re_embeds(store: VectorStore, engine: Engine) -> None:
+    """Review: a model updated under its own name: its old vectors give way, never block."""
+    first = put(engine, "st_1", "x")
+    second = put(engine, "st_2", "y")
+    store.save(first, "ollama/m", [unit(1, 0, 0)], "h", NOW)
+    store.save(second, "ollama/m", [unit(1, 0)], "h", NOW)  # the new size
+    assert [i for i, _ in store.nearest(unit(1, 0), "ollama/m")] == [second]
+    assert first in {p.item_id for p in store.pending("ollama/m")}
+
+
+def test_pending_stops_at_its_limit(store: VectorStore, engine: Engine) -> None:
+    for n in range(5):
+        put(engine, f"st_{n}", f"story {n}")
+    assert len(store.pending("fake/3", limit=2)) == 2
+
+
+def test_chunks_without_spaces_and_past_the_cap() -> None:
+    from newsroom_memory.vectors import CHUNK_CHARS
+
+    solid = chunks("x" * 3000, "")
+    assert len(solid) == 3 and all(len(p) <= CHUNK_CHARS for p in solid)
+    huge = chunks(" ".join(["word"] * 50_000), "")
+    assert len(huge) == MAX_CHUNKS  # the tail past the cap isn't embedded
+
+
+def test_without_sqlite_vec_it_says_so_plainly(tmp_path: object) -> None:
+    from pathlib import Path
+
+    import sqlalchemy
+
+    engine = sqlalchemy.create_engine(f"sqlite:///{Path(str(tmp_path)) / 'plain.db'}")
+    migrate(engine)  # no extension loaded: a Python that can't load them
+    item = MemoryIndex(engine).put(MemoryItem(kind="story", ref="st_1", beat="mma", title="",
+                                              text="x", as_of=NOW), NOW)  # fmt: skip
+    with pytest.raises(RuntimeError, match="sqlite-vec"):
+        VectorStore(engine).save(item, "fake/3", [unit(1, 0, 0)], "h", NOW)
+    engine.dispose()

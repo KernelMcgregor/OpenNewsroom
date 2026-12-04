@@ -14,6 +14,7 @@ needs it. Nothing here calls a model: the embedder is the caller's.
 """
 
 import hashlib
+import math
 import struct
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -22,14 +23,15 @@ from typing import Any
 
 from sqlalchemy import DateTime, Engine, bindparam, delete, select, text
 
-from newsroom_memory.items import ItemKind, _current, _filters
+from newsroom_memory.items import ItemKind, current_facts_sql, filters_sql
 from newsroom_memory.tables import memory_items, memory_vectors
 
 CHUNK_CHARS = 1200
 OVERLAP_CHARS = 200
 MAX_CHUNKS = 20
 EMBEDDED_KINDS: tuple[ItemKind, ...] = ("story", "notes", "outline", "question")
-_USED = "(m.kind IN ('story', 'notes', 'outline', 'question') OR (m.kind = 'evidence' AND m.cited))"
+_USED = (f"(m.kind IN ({', '.join(repr(k) for k in EMBEDDED_KINDS)}) "
+         "OR (m.kind = 'evidence' AND m.cited))")  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -45,7 +47,9 @@ class Pending:
 def chunks(body: str, title: str = "") -> list[str]:
     """The text to embed, cut into chunks of at most CHUNK_CHARS that overlap by about
     OVERLAP_CHARS, on spaces where it can; the title leads the first. At most MAX_CHUNKS."""
-    whole = f"{title}\n\n{body}" if title else body
+    whole = (f"{title}\n\n{body}" if title else body).strip()
+    if not whole:
+        return []  # nothing to embed
     if len(whole) <= CHUNK_CHARS:
         return [whole]
     parts: list[str] = []
@@ -63,6 +67,15 @@ def chunks(body: str, title: str = "") -> list[str]:
     return [p for p in parts if p]
 
 
+def _usable(vectors: Sequence[Sequence[float]]) -> None:
+    """Every vector finite and with a direction: a NaN or a vector of zeros can't be compared."""
+    for vector in vectors:
+        if not all(math.isfinite(x) for x in vector):
+            raise ValueError("a vector with a NaN or an infinity can't be compared")
+        if not any(vector):
+            raise ValueError("a vector of zeros has no direction: nothing to compare it by")
+
+
 def text_hash(body: str, title: str = "") -> str:
     return hashlib.sha256(f"{title}\n\n{body}".encode()).hexdigest()[:16]
 
@@ -71,6 +84,7 @@ class VectorStore:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
         self._postgres = engine.dialect.name == "postgresql"
+        self._checked = False
 
     def pending(self, model: str, limit: int = 100) -> list[Pending]:
         """What was used and waits for this model: never embedded by it, or embedded from text
@@ -87,9 +101,9 @@ class VectorStore:
                                 .where(used).order_by(memory_items.c.id))  # fmt: skip
             for row in rows:
                 current = text_hash(row.text, row.title)
-                if embedded.get(row.id) != current:
-                    waiting.append(Pending(row.id, row.kind, chunks(row.text, row.title),
-                                           current))  # fmt: skip
+                parts = chunks(row.text, row.title)
+                if parts and embedded.get(row.id) != current:  # blank text: nothing to embed
+                    waiting.append(Pending(row.id, row.kind, parts, current))
                     if len(waiting) >= limit:
                         break
         return waiting
@@ -109,15 +123,16 @@ class VectorStore:
         if len(sizes) != 1 or 0 in sizes:
             raise ValueError("an item's vectors must all be one size, and not empty")
         dims = sizes.pop()
-        if any(not any(v) for v in vectors):
-            raise ValueError("a vector of zeros has no direction: nothing to compare it by")
+        _usable(vectors)
+        self._ready()
         with self._engine.begin() as conn:
             known = conn.execute(select(memory_vectors.c.dims).where(
                 memory_vectors.c.model == model, memory_vectors.c.item_id != item_id
             ).limit(1)).scalar()  # fmt: skip
             if known is not None and known != dims:
-                raise ValueError(f"{model}'s vectors are size {known}, not {dims}: a model's "
-                                 "vectors are all one size")  # fmt: skip
+                # The same name, a new size (a model updated under its tag, or its size
+                # changed): its old vectors are another model's now, and all wait again
+                conn.execute(delete(memory_vectors).where(memory_vectors.c.model == model))
             conn.execute(delete(memory_vectors).where(memory_vectors.c.item_id == item_id))
             cast = "CAST(:embedding AS vector)" if self._postgres else ":embedding"
             insert = text(
@@ -147,15 +162,19 @@ class VectorStore:
         filters."""
         if any(f is not None and not f for f in (beats, kinds)):
             return []
-        where, params = _filters(beats, None, since, until, kinds)
+        if not vector or not all(math.isfinite(x) for x in vector) or not any(vector):
+            return []  # no direction (a query with no words): nothing is near it
+        self._ready()
+        where, params = filters_sql(beats, None, since, until, kinds)
         if current_only:
-            where += " AND " + _current("m")
+            where += " AND " + current_facts_sql("m")
         distance = ("v.embedding <=> CAST(:q AS vector)" if self._postgres
                     else "vec_distance_cosine(v.embedding, :q)")  # fmt: skip
         sql = (f"SELECT v.item_id, MIN({distance}) AS distance FROM memory_vectors v "
                "JOIN memory_items m ON m.id = v.item_id "
                f"WHERE v.model = :model AND v.dims = :dims AND {_USED}{where} "
-               "GROUP BY v.item_id ORDER BY distance, v.item_id LIMIT :limit")  # fmt: skip
+               f"GROUP BY v.item_id HAVING MIN({distance}) IS NOT NULL "
+               "ORDER BY distance, v.item_id LIMIT :limit")  # fmt: skip
         statement = text(sql)
         for name in ("beats", "kinds"):
             if name in params:
@@ -166,6 +185,20 @@ class VectorStore:
         params |= {"q": self._bind(vector), "model": model, "dims": len(vector), "limit": limit}
         with self._engine.connect() as conn:
             return [(int(r.item_id), float(r.distance)) for r in conn.execute(statement, params)]
+
+    def _ready(self) -> None:
+        """sqlite-vec, which SQLite's vectors need, loaded (db.create_engine loads it where the
+        Python allows): said plainly when it isn't."""
+        if self._postgres or self._checked:
+            return
+        try:
+            with self._engine.connect() as conn:
+                conn.execute(text("SELECT vec_version()"))
+        except Exception as exc:
+            raise RuntimeError(
+                "meaning search needs sqlite-vec, which this Python can't load: use a Python "
+                "that can load SQLite extensions (uv's own does; ADR 0002)") from exc  # fmt: skip
+        self._checked = True
 
     def models(self) -> dict[str, int]:
         """How many items each model has vectors for."""
