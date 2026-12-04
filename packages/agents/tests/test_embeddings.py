@@ -105,3 +105,14 @@ def test_a_wrong_model_or_key_is_a_setup_error(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setitem(sys.modules, "litellm", SimpleNamespace(embedding=denied))
     with pytest.raises(EmbedderSetupError):
         LiteLLMEmbedder("openai/x").embed(["a"])
+
+
+def test_a_search_waits_only_a_short_time_for_its_query_vector() -> None:
+    """PR review: the search's own timeout reaches the embedder (a sweep's is 60 s)."""
+    from newsroom_agents.embeddings import QUERY_TIMEOUT_S
+
+    env = {"NEWSROOM_EMBEDDING_MODEL": "ollama/nomic-embed-text"}
+    quick = open_embedder(env, timeout=QUERY_TIMEOUT_S)
+    assert isinstance(quick, LiteLLMEmbedder) and quick.timeout == QUERY_TIMEOUT_S == 5.0
+    sweep = open_embedder(env)
+    assert isinstance(sweep, LiteLLMEmbedder) and sweep.timeout == 60.0

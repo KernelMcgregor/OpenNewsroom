@@ -210,7 +210,6 @@ class Recall:
     ) -> list[int] | None:
         """The items nearest the query in meaning, or None when there's no embedder or it
         failed (said in last_note): never a reason for the rest of the search to fail."""
-        self.last_note = None
         if self._embedder is None or not query.strip():
             return None
         try:
