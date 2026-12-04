@@ -682,6 +682,13 @@ def _backed(
                 and evidence[ref].item.kind != "search_result"
                 and evidence[ref].item.trust != "low"]  # fmt: skip
 
+    def memory_only(claim: ClaimCheck) -> bool:  # supported by memory and nothing else
+        refs = [ref for ref in claim.supported_by if ref in evidence]
+        return (bool(refs) and all(ref in background for ref in refs)
+                and not any(rows.get(ref) is not None for ref in claim.supported_by))  # fmt: skip
+
+    if any(memory_only(c) for c in passing):  # a claim only memory backs: never backed
+        return False
     if count_owners(e for c in passing for e in sources(c)) >= 2:
         return True
     with_sources = [c for c in passing if sources(c)]
@@ -729,9 +736,9 @@ def count_owners(items: Iterable[StoredEvidence]) -> int:
 
 def _well_sourced(cited: list[StoredEvidence], background: frozenset[str] = frozenset()) -> bool:
     """One high-trust source (e.g. an official account), or two independent ones. Evidence
-    from memory (`background`, ADR 0077) is never one of the two: what was said before the
-    story never makes a claim better sourced. A high-trust item stands alone either way."""
-    if any(e.item.trust == "high" for e in cited):
+    from memory (`background`, ADR 0077) is neither: what was said before the story never
+    makes a claim well sourced, so a claim resting on memory alone goes to a person."""
+    if any(e.item.trust == "high" and e.id not in background for e in cited):
         return True
     # A low-trust post is a lead (spec: tweets are leads; ADR 0026): echoing a claim doesn't
     # make it a second source.

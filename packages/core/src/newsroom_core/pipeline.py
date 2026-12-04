@@ -347,10 +347,10 @@ class Pipeline:
                                     plan["angle"], plan.get("follows"),
                                     candidate.evidence_ids)  # fmt: skip
             # As this beat rates it now: one it has made a lead since is no longer material
+            before = max((e.fetched_at for e in evidence if e.fetched_at), default=now)
             remembered = [e for e in map(self.store.get, plan.get("remembered", ()))
                           if e is not None and e.id not in candidate.evidence_ids
-                          and e.item.kind != "search_result"
-                          and e.item.trust != "low"]  # fmt: skip
+                          and _from_memory(e, before)]  # fmt: skip
             notes = ResearchNotes.from_json(research.notes) if research.notes else None
             stored_outline = Outline.from_json(research.outline) if research.outline else None
         except (KeyError, TypeError) as exc:
@@ -857,10 +857,9 @@ class Pipeline:
 
     def _remember(self, need: str, have: set[str], before: datetime, now: datetime) -> list[str]:
         """Evidence this beat kept before the story (fetched before `before`) that answers `need`
-        (ADR 0077), at most REMEMBERED: found by
-        Recall and really about it (near in meaning, or sharing at least SHARED_WORDS of its
-        words, never one common word); never a web search result or a low-trust post (leads,
-        never sources), never another beat's, never what the story already has. `have` grows
+        (ADR 0077), at most REMEMBERED: found by Recall and really about it (near in meaning,
+        or sharing at least SHARED_WORDS of its words, never one common word); never a lead
+        (`_from_memory`), never another beat's, never what the story already has. `have` grows
         with what's found, so two needs never bring the same item twice."""
         if self.recall is None:
             return []
@@ -874,9 +873,7 @@ class Pipeline:
             if passage.ref in have or passage.informs_only:
                 continue
             e = self.store.get(passage.ref)
-            if (e is None or e.fetched_at is None or e.fetched_at >= before
-                    or e.item.kind == "search_result"
-                    or e.item.trust == "low"):  # fmt: skip
+            if e is None or not _from_memory(e, before):
                 continue
             near = "meaning" in passage.found_by
             if not near and len(words & content_words(f"{e.item.title or ''} {e.item.text}")) < (
@@ -1375,6 +1372,14 @@ RELATED_CLAIMS = 10  # related claims through Recall for the consistency judge (
 REMEMBERED = 2  # evidence from memory for one need the databases don't answer (ADR 0077)
 REMEMBERED_DEPTH = 20  # how far down Recall's results a need's evidence is looked for
 ABOUT_CHARS = 600
+
+
+def _from_memory(e: StoredEvidence, before: datetime) -> bool:
+    """May this be material from memory (ADR 0077)? Kept before the story (fetched before
+    `before`), and never a lead as the beat rates it: a web search result or a low-trust post,
+    which is how a beat-bound store reads another beat's item it never rated."""
+    return (e.fetched_at is not None and e.fetched_at < before
+            and e.item.kind != "search_result" and e.item.trust != "low")  # fmt: skip
 
 
 def _about(evidence: list[StoredEvidence]) -> str:
