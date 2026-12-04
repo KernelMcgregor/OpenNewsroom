@@ -259,3 +259,15 @@ def test_no_earlier_headline_hands_on_a_quote_and_nested_quotes_come_out_whole()
     blocks = brief_material(Brief("city-hall", "follow_up", "angle", [], [], [plain, nested], ""))
     assert all("win" not in b.text for b in blocks)
     assert "[a quote]" in blocks[0].text and "[a quote]" in blocks[1].text
+
+
+def test_apostrophes_are_never_taken_for_quotes() -> None:
+    """PR review: possessives stay; only quoted spans come out."""
+    from newsroom_agents.desk import Coverage
+    from newsroom_agents.writer import brief_material
+
+    claim = "The council's vote and the mayor's office agreed (as of 2026-11-10)"
+    followed = Coverage("st_01JD8K3Q5Z7X9V2B4N6M8P0R1T", "Riders' groups win", "2026-11-10",
+                        claims=(claim,))  # fmt: skip
+    [block] = brief_material(Brief("city-hall", "follow_up", "angle", [], [], [followed], ""))
+    assert claim in block.text and "Riders' groups win" in block.text

@@ -38,7 +38,8 @@ Until now the desk's coverage was our stories on the candidate's exact entities 
 - **What the writer gets:** the story a follow-up follows comes with what it reported that's still current, at most eight claims, each with the date it was true as of.
   - Only the story's checked claims (verdict pass), taken claim by claim. One the facts ledger holds (ADR 0074) is kept only while current: never one a newer fact replaced, never a retracted one, never an opinion. It's dated by when it was true, and a statement by when it was said.
   - One the ledger doesn't hold (the story went out before the ledger, or isn't out yet) is dated by when the story was written.
-  - Only this beat's story: a follows id naming another beat's story adds nothing.
+  - Only this beat's story brings its claims: another beat's story is still followed by its headline, as before, with no claims.
+  - The first eight current claims in the story's own order (its lede first): a long story's later claims are left out, by choice, since the lede carries the news.
   - The block is marked "What it reported, each as of its date (background, never a source)".
 - **Never our own quotes:** every span the verifier would read as a quote (any quote marks, across lines, and blockquotes, found by its own `quote_spans`) is taken out of those claims, and out of every earlier story's headline, in code (`[a quote]`) before the writer sees them. Overlapping spans (a quote inside a blockquote) come out whole. A quote is only ever from the evidence it was checked against, and the verifier still blocks any quote that isn't.
 - **The writer prompt** gains one rule: use the dated claims to tell what's new and what changed since, never as a source. No claim may cite our story, and nothing is quoted from it.

@@ -927,16 +927,18 @@ class Pipeline:
 
     def _with_followed(self, coverage: list[Coverage], follows: str | None) -> list[Coverage]:
         """The story a follow-up follows is always in the writer's coverage, first, with what it
-        reported that's still current, each claim dated (ADR 0077, #234). Only this beat's: a
-        related story can't be followed (ADR 0077), so it's never marked nearby here."""
+        reported that's still current, each claim dated (ADR 0077, #234): its claims only when
+        it's this beat's (another beat's story is followed by its headline, as before). A related
+        story can't be followed (ADR 0077), so it's never marked nearby here."""
         if follows is None:
             return coverage
         stored = self.ledger.get(follows)
-        if stored is None or stored.frontmatter.beat != self.pack.beat.beat:
+        if stored is None:
             return coverage
         front = stored.frontmatter
+        mine = front.beat == self.pack.beat.beat
         followed = Coverage(front.id, front.headline, front.created.date().isoformat(),
-                            claims=self._still_current(stored))  # fmt: skip
+                            claims=self._still_current(stored) if mine else ())  # fmt: skip
         return [followed, *(c for c in coverage if c.story_id != follows)]
 
     def _still_current(self, stored: StoredStory) -> tuple[str, ...]:
