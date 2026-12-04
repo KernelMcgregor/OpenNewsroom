@@ -74,18 +74,23 @@ Accepted. Step 8 of `docs/memory.md`'s build order (epic #150). Built: memory it
 - **One memory, filtered by beat:** an item may count as corroboration for the asking beat only if it's that beat's own work, or evidence it rates medium or high itself (what a beat fetches, it rates). Anything else is `informs_only`, including an item no beat holds (ADR 0073).
 
 ## Decision: the recall eval (#229)
-- **`evals/recall/`** (`uv run python -m newsroom_agents.evals recall`) is code only and runs in CI as a test.
-  - `corpus.yaml` holds labelled items on the city-hall example beat, plus a few fictional entities of its own.
+- **`evals/recall/`** (`uv run python -m newsroom_agents.evals recall`) is code only. It runs in CI as a test, on SQLite and (`-m postgres`) on Postgres, since keyword search differs by backend.
+  - `corpus.yaml` holds labelled items on the city-hall example beat, a few fictional entities of its own, generated newer noise, and the beat's own ratings of its sources.
   - `cases/` holds queries, each with the gold items that must come back in the first ten.
 - **What it plants:**
-  - a single-source fan post from two years ago naming both the mayor and a councilmember, under newer noise naming one of them, found by both names and by their aliases;
-  - an exact vote count and a date;
-  - another beat's item on our story;
-  - an entity with no shared words.
-- **Each query runs three ways:** entities only, keyword only, and both, scored by recall@10 and MRR.
-  - A case passes when every gold item is in the first ten with both.
-  - The modes' scores show what each part adds. On the first run, entities only scored recall@10 0.57 and MRR 0.50; keyword 1.00 and 0.61; both 1.00 and 0.83.
-  - Step 9 adds vectors as a fourth way, with a fixed fake embedder in CI.
+  - A single-source fan post from two years ago naming both the mayor and a councilmember. It sits under thirty newer items that share its words and name one of the two, so keyword search alone misses it. It's found by both names, or by their aliases.
+  - An entity with no shared words.
+  - An exact vote count and a date.
+  - Another beat's item on our story.
+  - "The council" against the County Council.
+- **Each query runs three ways:** entities only, keyword only, and both, scored by recall@10 and MRR. A case passes when all of these hold:
+  - every gold item is in the first ten with both;
+  - each mode alone finds or misses what the case says it must (proving the case is hard);
+  - what may only inform does, and what should count does (ADR 0073);
+  - no name is taken for another.
+
+  The test also asks that both together beat keyword alone on mean MRR by at least 0.1. With entity links switched off, three of the eight cases fail. The scores per mode are in `evals/results/recall.jsonl`.
+- **Step 9** adds vectors as a fourth way, with a fixed fake embedder in CI.
 
 ## Consequences
 - Step 9's vectors go beside these rows, embedding only what was used (cited evidence, stories, research), each recording its model and size.

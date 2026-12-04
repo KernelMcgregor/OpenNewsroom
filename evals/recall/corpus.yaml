@@ -5,6 +5,13 @@ entities:
   - {id: person/dev-okafor, name: Dev Okafor, aliases: ["Councilmember Okafor"]}
   - {id: org/riders-union, name: Riders Union, aliases: ["the riders' union"]}
   - {id: org/county-council, name: County Council}
+# Newer noise, generated: items sharing the planted post's words and naming one of its two
+# people, enough that keyword search alone pushes the planted post out of the first ten.
+noise:
+  - {count: 15, ref: ev_noise_mayor, beat: city-hall, from: 2026-10-01, source: City Ledger, trust: medium,
+     entities: [person/maria-alvarez], text: "Mayor Alvarez and Okafor allies clash over item {n} at the budget meeting."}
+  - {count: 15, ref: ev_noise_okafor, beat: city-hall, from: 2026-09-01, source: City Ledger, trust: medium,
+     entities: [person/dev-okafor], text: "Okafor on budget meeting item {n}: Alvarez office to respond."}
 items:
   # The planted one: a single-source fan post from two years ago naming both the mayor and
   # Okafor. It must come back when both are named, under newer noise naming one of them.
@@ -12,7 +19,7 @@ items:
      trust: low, sourcing: 1, entities: [person/maria-alvarez, person/dev-okafor],
      text: "Okafor says the mayor froze him out of budget meetings after the vote. Nobody else has confirmed it."}
   # Newer noise: the mayor on the transit budget
-  - {ref: ev_mayor_1, kind: evidence, beat: city-hall, as_of: 2026-11-24, source: "@MayorAlvarez", trust: high,
+  - {ref: ev_mayor_1, kind: evidence, beat: city-hall, rated: high, as_of: 2026-11-24, source: "@MayorAlvarez", trust: high,
      entities: [person/maria-alvarez, event/transit-budget-vote], text: "We're not done yet on the transit budget."}
   - {ref: ev_mayor_2, kind: evidence, beat: city-hall, as_of: 2026-11-20, source: "@MayorAlvarez", trust: high,
      entities: [person/maria-alvarez], text: "Proud of our parks crews this week."}
@@ -33,10 +40,10 @@ items:
      entities: [org/city-council, event/transit-budget-vote, event/transit-budget-council-vote, person/maria-alvarez],
      title: "Council vote on transit budget moves to March 12",
      text: "The full council vote on the transit budget moves to March 12. The plan cleared committee 7-2 on Nov. 17."}
-  - {ref: ev_council_post, kind: evidence, beat: city-hall, as_of: 2026-11-24, source: "@CityCouncil", trust: high,
+  - {ref: ev_council_post, kind: evidence, beat: city-hall, rated: high, as_of: 2026-11-24, source: "@CityCouncil", trust: high,
      cited: true, story_id: st_vote, entities: [org/city-council, event/transit-budget-council-vote],
      text: "The full council vote on the transit budget moves to March 12."}
-  - {ref: ev_vote_record, kind: evidence, beat: city-hall, as_of: 2026-11-17, source: City Clerk, trust: high,
+  - {ref: ev_vote_record, kind: evidence, beat: city-hall, rated: high, as_of: 2026-11-17, source: City Clerk, trust: high,
      entities: [event/transit-budget-vote], text: "Budget and Finance Committee: transit budget, ayes 7, noes 2."}
   - {ref: notes_vote, kind: notes, beat: city-hall, as_of: 2026-11-24, story_id: st_vote,
      entities: [event/transit-budget-vote], title: Research notes,

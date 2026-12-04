@@ -1,28 +1,31 @@
 """The recall eval (docs/memory.md, Evals; ADR 0075): gold lists of what must come back for each
 query on the example beat, among them a single-source post from two years ago that must surface
 when both its entities are named. Each query is run three ways (entities only, keyword only,
-both) and scored by recall@10 and MRR, so what each part of Recall adds stays visible; a case
-passes when every gold item is in the first ten, both ways together. Code only, no model: it
-runs in CI as a test too.
+both) and scored by recall@10 and MRR, so what each part of Recall adds stays visible. A case
+passes when every gold item is in the first ten, both ways together, and each mode alone finds
+(or, to prove the case hard, misses) what the case says; when what may only inform does, and
+what should count does; and when no name is taken for another. Code only, no model: it runs in
+CI as a test, on SQLite and (-m postgres) on Postgres.
 """
 
 import hashlib
 from collections.abc import Sequence
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import yaml
-from sqlalchemy import create_engine
+from sqlalchemy import Engine, create_engine
 
 from newsroom_agents.evals import CaseResult, Report
 from newsroom_core.beatpack import load_beat
 from newsroom_core.db_claims_eval import load_cases
 from newsroom_memory import recall as recall_module
-from newsroom_memory.db import migrate
+from newsroom_memory.db import downgrade, migrate
 from newsroom_memory.entities import EntityIndex
 from newsroom_memory.items import MemoryIndex, MemoryItem
 from newsroom_memory.recall import Recall
+from newsroom_memory.tables import beat_evidence, evidence
 from newsroom_schema.entities import Entity
 
 __all__ = ["MODES", "load_cases", "run_recall", "summary"]
@@ -34,29 +37,55 @@ MODES = ("entities", "keyword", "both")
 TOP = 10
 
 
-def run_recall(cases: list[dict[str, Any]], folder: Path) -> Report:
-    engine = create_engine("sqlite://")
+def run_recall(cases: list[dict[str, Any]], folder: Path, url: str = "sqlite://") -> Report:
+    """On a fresh database (SQLite in memory; Postgres in the -m postgres test)."""
+    engine = create_engine(url)
+    downgrade(engine)
     migrate(engine)
     try:
         corpus = yaml.safe_load((folder / "corpus.yaml").read_text("utf-8"))
-        index = MemoryIndex(engine)
-        for raw in corpus["items"]:
-            index.put(_item(raw), NOW)
+        _load(engine, corpus)
         extra = [Entity.model_validate(e) for e in corpus.get("entities", [])]
         names = EntityIndex([*load_beat(CITY_HALL).entities, *extra])
         recall = Recall(engine)
         results = [_case(recall, names, c) for c in cases]
     finally:
+        downgrade(engine)
         engine.dispose()
     return Report("recall", "code", cases_version(folder), results)
+
+
+def _load(engine: Engine, corpus: dict[str, Any]) -> None:
+    """The corpus into memory, the noise generated; evidence the beat rates gets its rating
+    (and the evidence row a rating hangs on)."""
+    raws = list(corpus["items"])
+    for spec in corpus.get("noise", []):
+        start = _day(spec["from"])
+        assert start is not None
+        for n in range(int(spec["count"])):
+            raws.append({**spec, "ref": f"{spec['ref']}_{n}", "kind": "evidence",
+                         "as_of": (start + timedelta(days=n)).date(),
+                         "text": str(spec["text"]).format(n=n)})  # fmt: skip
+    index = MemoryIndex(engine)
+    with engine.begin() as conn:
+        for raw in raws:
+            if raw.get("rated"):
+                conn.execute(evidence.insert().values(
+                    id=raw["ref"], url=f"https://eval.example/{raw['ref']}", kind="article",
+                    trust=raw["rated"], raw_text=raw["text"]))  # fmt: skip
+                conn.execute(beat_evidence.insert().values(
+                    beat=BEAT, evidence_id=raw["ref"], trust=raw["rated"]))  # fmt: skip
+    for raw in raws:
+        index.put(_item(raw), NOW)
 
 
 def _case(recall: Recall, names: EntityIndex, case: dict[str, Any]) -> CaseResult:
     try:
         query, gold = str(case["query"]), list(case["gold"])
-        named = (list(case.get("entities") or [])
-                 or [m.entity_id for m in names.find_mentions(query)] if case.get("names")
-                 else list(case.get("entities") or []))  # fmt: skip
+        if case.get("names"):  # resolved from the query, as Recall resolves them
+            named = list(dict.fromkeys(m.entity_id for m in names.find_mentions(query)))
+        else:
+            named = list(case.get("entities") or [])
         runs = {
             "entities": recall.search("", NOW, beat=BEAT, entities=named, limit=TOP)
             if named else [],
@@ -65,10 +94,30 @@ def _case(recall: Recall, names: EntityIndex, case: dict[str, Any]) -> CaseResul
                                   entities=[] if case.get("names") else named,
                                   names=names if case.get("names") else None),
         }  # fmt: skip
-        scores = {mode: _score([p.ref for p in found], gold) for mode, found in runs.items()}
-        missed = [g for g in gold if g not in [p.ref for p in runs["both"]]]
-        failures = [f"not in the first {TOP}: {', '.join(missed)}"] if missed else []
-        output = {"scores": scores, "found": {m: [p.ref for p in f] for m, f in runs.items()}}
+        found = {mode: [p.ref for p in results] for mode, results in runs.items()}
+        scores = {mode: _score(refs, gold) for mode, refs in found.items()}
+        failures = []
+        missed = [g for g in gold if g not in found["both"]]
+        if missed:
+            failures.append(f"not in the first {TOP}: {', '.join(missed)}")
+        for mode, bounds in (case.get("modes") or {}).items():
+            at10 = scores[mode]["recall@10"]
+            if "min" in bounds and at10 < bounds["min"]:
+                failures.append(f"{mode} alone: recall@10 {at10}, at least {bounds['min']}")
+            if "max" in bounds and at10 > bounds["max"]:
+                failures.append(f"{mode} alone: recall@10 {at10}, at most {bounds['max']}: "
+                                "the case is too easy to show what the rest adds")  # fmt: skip
+        both = {p.ref: p for p in runs["both"]}
+        failures += [f"{r} counts as corroboration here: it may only inform"
+                     for r in case.get("informs_only") or [] if r in both
+                     and not both[r].informs_only]  # fmt: skip
+        failures += [f"{r} only informs: it should count for {BEAT}"
+                     for r in case.get("counts") or []
+                     if r in both and both[r].informs_only]  # fmt: skip
+        failures += [f"{r} found by entity links: a name was taken for another"
+                     for r in case.get("not_by_entities") or []
+                     if r in both and "entities" in both[r].found_by]  # fmt: skip
+        output = {"scores": scores, "found": found}
         return CaseResult(str(case["name"]), not failures, failures, output)
     except Exception as exc:  # a failed case fails; the eval goes on
         return CaseResult(str(case.get("name", "?")), False, [f"error: {exc}"])
@@ -94,10 +143,12 @@ def summary(report: Report) -> str:
     return "\n".join(lines)
 
 
+def _day(when: Any) -> datetime | None:
+    return datetime(when.year, when.month, when.day, tzinfo=UTC) if isinstance(when, date) else None
+
+
 def _item(raw: dict[str, Any]) -> MemoryItem:
-    when = raw.get("as_of")
-    as_of = (datetime(when.year, when.month, when.day, tzinfo=UTC)
-             if isinstance(when, date) else None)  # fmt: skip
+    as_of = _day(raw.get("as_of"))
     return MemoryItem(
         kind=raw["kind"], ref=raw["ref"], beat=raw.get("beat"), title=raw.get("title", ""),
         text=raw["text"], as_of=as_of, source=raw.get("source"), trust=raw.get("trust"),
