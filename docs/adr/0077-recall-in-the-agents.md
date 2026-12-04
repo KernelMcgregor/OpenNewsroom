@@ -3,7 +3,7 @@
 Date: 2026-12-04
 
 ## Status
-Accepted. Step 10 of `docs/memory.md`'s build order (epic #152). Built: related stories in the desk's coverage (#233); the followed story's dated claims for the writer (#234). Next: related claims through Recall for the consistency judge (#235); then the outline-gap step across memory and the database (#153), and assignments searching memory first (#154).
+Accepted. Step 10 of `docs/memory.md`'s build order (epic #152). Built: related stories in the desk's coverage (#233); the followed story's dated claims for the writer (#234); related claims through Recall for the consistency judge (#235). Next: the outline-gap step across memory and the database (#153), and assignments searching memory first (#154).
 
 ## Context
 `docs/memory.md` Part 2, Who gets what:
@@ -44,6 +44,15 @@ Until now the desk's coverage was our stories on the candidate's exact entities 
 - **Never our own quotes:** every span the verifier would read as a quote (any quote marks, across lines, and blockquotes, found by its own `quote_spans`) is taken out of those claims, and out of every earlier story's headline, in code (`[a quote]`) before the writer sees them. Overlapping spans (a quote inside a blockquote) come out whole. A quote is only ever from the evidence it was checked against, and the verifier still blocks any quote that isn't.
 - **The writer prompt** gains one rule: use the dated claims to tell what's new and what changed since, never as a source. No claim may cite our story, and nothing is quoted from it.
 - **Eval:** a new writer case, `follow-up-dated-claims`. The followed story said the vote was March 5 and carried a quote. The new evidence says March 12. The draft must lead with March 12, cite the evidence, and never carry that quote. The writer's schema never lets a claim cite one of our stories anyway (a coverage id isn't material), and `via_excludes` checks it again. Writer eval: 7/7 before (prompt ac46b665abac), 8/8 after (b34cb9bb994a), in `evals/results/writer.jsonl`.
+
+## Decision: related claims for the consistency judge (#235)
+- **Context:** `docs/memory.md`: "Consistency judge: uses recall, so it sees related claims even when they name different entities, and never sees superseded or retracted ones as current." Until now its past claims were our published stories on the candidate's exact entities (ADR 0018), filtered by the facts ledger (ADR 0074).
+- **What it sees now:** those same-entity claims, plus up to ten related claims through Recall.
+  - These are facts we published, found with the candidate's own words, even when they name other entities, from any beat: anything we published is what we said.
+  - Current only: Recall leaves out a fact a newer one replaced, and a retracted one isn't in memory at all. Each is checked again against the ledger.
+  - Only from stories that went out and that an agent wrote: a person's claims never count as checked (ADR 0046).
+  - Each claim is passed once, by the same `story#position` id. Room is kept for related claims within the cap of 40, so same-entity claims can't crowd them out.
+- **The judge's prompt** doesn't change. Consistency eval: 7/7 (prompt cd656a7f3dbb), in `evals/results/consistency.jsonl`.
 
 ## Consequences
 - With no embedding model, related stories are found by keyword alone, which already catches the same news worded alike.

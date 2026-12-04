@@ -566,7 +566,8 @@ class Pipeline:
         assert decision.story_type  # checked by the callers; for mypy
         log = self.events.record
         given = [r.via for r in brief.records]  # what the writer saw, for the verifier
-        past = self._published_claims(candidate.entities)  # what we've said before (ADR 0018)
+        # What we've said before (ADR 0018): on these entities, and related through memory
+        past = self._published_claims(candidate.entities, _about(material), now)
         draft = self.writer.write(brief)
         log(story_id, "drafted", now, headline=draft.headline)
         if self.editor is not None:  # the editor pass: one round of fixes to flagged sentences
@@ -962,9 +963,13 @@ class Pipeline:
                 kept.append(f"{fact.text} ({when} {fact.valid_at.date().isoformat()})")
         return tuple(kept[:FOLLOWED_CLAIMS])
 
-    def _published_claims(self, entities: tuple[str, ...]) -> list[Passage]:
-        """The claims of our stories on these entities that went out, newest first:
-        what a new story must not contradict without saying so (ADR 0018)."""
+    def _published_claims(
+        self, entities: tuple[str, ...], about: str = "", now: datetime | None = None
+    ) -> list[Passage]:
+        """The claims of our stories on these entities that went out, newest first: what a new
+        story must not contradict without saying so (ADR 0018). With `about` (the candidate's
+        words), up to RELATED_CLAIMS more through Recall (ADR 0077): current facts we published,
+        even naming other entities, from any beat. Room is kept for them."""
         ids = dict.fromkeys(sid for e in entities for sid in self.ledger.stories_for_entity(e))
         # Only what agents wrote and the verifier checked: a person's claims never count as
         # checked facts (ADR 0046).
@@ -987,7 +992,34 @@ class Pipeline:
                      for i, c in enumerate(f.claims)
                      if (fact := facts.get((f.id, i))) is None
                      or (fact.expired_at is None and not fact.retracted)]  # fmt: skip
-        return past[:MAX_PAST_CLAIMS]
+        related = self._related_claims(about, {p.id for p in past}, now)
+        return past[: MAX_PAST_CLAIMS - len(related)] + related
+
+    def _related_claims(self, about: str, known: set[str], now: datetime | None) -> list[Passage]:
+        """Facts we published that Recall finds for `about`: current only (never one a newer
+        fact replaced; a retracted one isn't in memory), from stories that went out and that an
+        agent wrote (a person's claims never count as checked, ADR 0046), each once."""
+        if self.recall is None or self.dated is None or not about.strip():
+            return []
+        found = self.recall.search(about, now or datetime.now(UTC), beat=self.pack.beat.beat,
+                                   kinds=["fact"], limit=RELATED_CLAIMS * 2)  # fmt: skip
+        related: list[Passage] = []
+        for passage in found:
+            fact = self.dated.get(int(passage.ref)) if passage.ref.isdigit() else None
+            if fact is None or fact.retracted or fact.expired_at is not None:
+                continue
+            pid = f"{fact.story_id}#{fact.position}"
+            story = self.ledger.get(fact.story_id) if pid not in known else None
+            if story is None or not _went_out(story.frontmatter) or (
+                    story.frontmatter.author == "human"):  # fmt: skip
+                continue
+            f = story.frontmatter
+            header = f"our story {f.id}, {f.created.date().isoformat()}: {f.headline}"
+            related.append(Passage(pid, header, fact.text, f.created))
+            known.add(pid)
+            if len(related) >= RELATED_CLAIMS:
+                break
+        return related
 
     def _coverage(
         self, entities: tuple[str, ...], about: str = "", now: datetime | None = None
@@ -1271,6 +1303,7 @@ def _candidate_key(candidate: Candidate) -> str:
 RELATED = 5  # related stories the desk sees beside those on the same entities (ADR 0077)
 SHARED_WORDS = 3  # words a related story shares with the candidate, or near in meaning
 FOLLOWED_CLAIMS = 8  # the followed story's current claims the writer gets (ADR 0077)
+RELATED_CLAIMS = 10  # related claims through Recall for the consistency judge (ADR 0077)
 ABOUT_CHARS = 600
 
 
