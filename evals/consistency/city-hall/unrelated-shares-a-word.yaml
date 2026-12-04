@@ -1,0 +1,6 @@
+# ADR 0077 (#235): memory found a past claim that shares a word ("vote") but is about another
+# matter. It must be silent: it neither supports nor contradicts, so it never flags a story.
+claim: The parks board voted to extend pool hours through September.
+passages:
+  - {id: "st_01JC2X7H4K9M3N5P8Q1R6S2T4V#0", header: "our story st_01JC2X7H4K9M3N5P8Q1R6S2T4V, 2026-11-17: Transit budget clears committee 7-2", text: "The Budget and Finance Committee vote on the transit budget was 7-2."}
+expect: {"st_01JC2X7H4K9M3N5P8Q1R6S2T4V#0": [silent]}

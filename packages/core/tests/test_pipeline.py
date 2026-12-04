@@ -1979,3 +1979,71 @@ def test_the_followed_claims_merge_claim_by_claim(setup, monkeypatch) -> None:  
     pipeline.pack = changed(pipeline.pack, beat=other)
     [theirs] = pipeline._with_followed([], story_id)  # another beat's: its headline, no claims
     assert theirs.story_id == story_id and theirs.claims == ()
+
+
+def test_the_consistency_judge_sees_related_claims_never_history(setup) -> None:  # type: ignore[no-untyped-def]
+    """ADR 0077 (#235): claims we published on other entities, found through Recall, reach the
+    consistency judge; a retracted or superseded one never does (docs/memory.md, Corrections in
+    memory)."""
+    from newsroom_core.queue import Queue
+    from newsroom_memory.claims import FactLedger
+
+    first, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    pack, _, stories = setup
+    story_id = first.story_id or ""
+    Queue(engine, stories, stories.parent / "site").approve(story_id, pack, NOW, by="editor")
+    pipeline = Pipeline.open(pack, engine, ScriptedModel({}), ScriptedModel({}))
+    about = "the full council vote on the transit budget moves to March 12"
+    past = pipeline._published_claims(("event/some-other-vote",), about, NOW)
+    assert f"{story_id}#0" in {p.id for p in past}  # the claim its words match
+    assert all(p.header.startswith(f"our story {story_id}") for p in past)
+    # Retracted: never again (superseded facts are left out by Recall itself: test_recall)
+    ledger = FactLedger(engine)
+    wrong = ledger.of_stories([story_id])[(story_id, 0)]
+    assert wrong.id is not None and ledger.retract(wrong.id, NOW)
+    left = {p.id for p in pipeline._published_claims(("event/some-other-vote",), about, NOW)}
+    assert f"{story_id}#0" not in left
+    # Same entities, as before: retracted never; the related list never repeats one
+    same = [p.id for p in pipeline._published_claims(("event/transit-budget-vote",), about, NOW)]
+    assert len(same) == len(set(same)) and f"{story_id}#0" not in same
+
+
+def test_a_persons_story_never_reaches_the_judge_through_memory(setup) -> None:  # type: ignore[no-untyped-def]
+    """ADR 0046: a person's claims never count as checked, found by Recall or not."""
+    from newsroom_memory.claims import Fact, FactLedger
+
+    first, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    pack, _, _ = setup
+    story_id = first.story_id or ""
+    row = StoryLedger(engine).get(story_id)
+    assert row is not None
+    live = row.frontmatter.model_copy(update={"status": "published", "author": "human"})
+    StoryLedger(engine).save(live, row.body)
+    FactLedger(engine).record(Fact(story_id, 0, "city-hall", "The vote moves to March 12",
+                                   "fact", None, None, None, NOW), NOW)  # fmt: skip
+    pipeline = Pipeline.open(pack, engine, ScriptedModel({}), ScriptedModel({}))
+    about = "the vote moves to March 12"
+    assert pipeline.recall is not None
+    found = pipeline.recall.search(about, NOW, beat="city-hall", kinds=["fact"])
+    assert found  # memory finds it: only the author rule keeps it from the judge
+    assert pipeline._published_claims(("event/some-other-vote",), about, NOW) == []
+
+
+def test_related_claims_need_real_overlap_and_only_fill_spare_room(setup, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """Review blocker: one common word never brings a claim to the judge; related claims only
+    take room the claims on the same entities leave."""
+    import newsroom_core.pipeline as pipeline_module
+    from newsroom_core.queue import Queue
+
+    first, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    pack, _, stories = setup
+    story_id = first.story_id or ""
+    Queue(engine, stories, stories.parent / "site").approve(story_id, pack, NOW, by="editor")
+    pipeline = Pipeline.open(pack, engine, ScriptedModel({}), ScriptedModel({}))
+    assert pipeline._published_claims(("event/some-other-vote",), "a council picnic", NOW) == []
+    about = "the full council vote on the transit budget moves to March 12"
+    monkeypatch.setattr(pipeline_module, "MAX_PAST_CLAIMS", 0)  # no room left at all
+    assert pipeline._published_claims(("event/some-other-vote",), about, NOW) == []
+    monkeypatch.setattr(pipeline_module, "MAX_PAST_CLAIMS", 1)  # room for one
+    assert [p.id for p in pipeline._published_claims(("event/some-other-vote",), about, NOW)] == [
+        f"{story_id}#0"]  # fmt: skip
