@@ -57,25 +57,35 @@ class Pitcher:
     def __init__(self, model: Model, prompt: Prompt) -> None:
         self._model, self._prompt = model, prompt
 
-    def pitch(self, beat: str, topic: str, evidence: list[StoredEvidence]) -> Pitch:
+    def pitch(
+        self,
+        beat: str,
+        topic: str,
+        evidence: list[StoredEvidence],
+        remembered: frozenset[str] = frozenset(),
+    ) -> Pitch:
+        """`remembered`: ids among `evidence` the beat kept before (ADR 0077), what we already
+        have, labelled so."""
         if not evidence:
             return Pitch((), (), "weak", "The research found nothing on this topic.")
         task = ModelTask(
             name="pitch.assignment",
             system=self._prompt.system,
             request=self._prompt.fill(beat=beat, topic=" ".join(topic.split())),
-            data=tuple(Untrusted(e.id, _describe(e)) for e in evidence),
+            data=tuple(Untrusted(e.id, _describe(e, e.id in remembered)) for e in evidence),
             schema=_schema([e.id for e in evidence]),
         )
         out = self._model.complete(task).output
         return Pitch.from_json(out)
 
 
-def _describe(e: StoredEvidence) -> str:
+def _describe(e: StoredEvidence, remembered: bool = False) -> str:
     item = e.item
     when = item.published_at.date().isoformat() if item.published_at else "undated"
+    memory = ", from our memory" if remembered else ""
     return (
-        f"[{item.kind}, {item.trust} trust, from {item.source or 'unknown'}, {when}]\n{item.text}"
+        f"[{item.kind}, {item.trust} trust, from {item.source or 'unknown'}, {when}{memory}]\n"
+        f"{item.text}"
     )
 
 

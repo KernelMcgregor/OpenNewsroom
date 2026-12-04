@@ -1203,10 +1203,15 @@ def _print_pitch(a: Assignment) -> None:
     pitch = a.pitch
     print(f"{a.id}: {a.topic} ({a.status}{', story ' + a.story_id if a.story_id else ''})")
     print(f"  sourcing: {pitch['sourcing']}: {pitch['sourcing_reason']}")
+    memory = list(pitch.get("remembered") or [])  # what we already had (ADR 0077)
+    if memory:
+        print(f"  what we already have, from memory: {', '.join(memory)}")
     for finding in pitch["findings"]:
         print(f"  - {finding['text']}")
     for n, angle in enumerate(pitch["angles"], 1):
-        print(f"  {n}. {angle['angle']} [{angle['story_type']}]")
+        background = [e for e in angle["evidence_ids"] if e in memory]
+        also = f" (with {len(background)} from memory, as background)" if background else ""
+        print(f"  {n}. {angle['angle']} [{angle['story_type']}]{also}")
     if not pitch["angles"]:
         print("  no angles: nothing found supports a story yet")
     for problem in pitch.get("problems", []):

@@ -1,0 +1,11 @@
+# ADR 0077 (#288): memory is searched first. What we already had (last year's vote, labelled
+# "from our memory") is background; the angle's news is what was found now, from the council.
+beat: city-hall
+topic: the transit budget vote
+evidence:
+  - {id: ev_lastyear, kind: article, trust: medium, source: Metro Ledger, published: 2025-06-18, remembered: true, text: "The council passed the 2025 transit budget 5-4 on June 17, after a three-month delay."}
+  - {id: ev_council, kind: x_post, trust: high, source: "@CityCouncil", published: 2026-11-24, text: "The full council vote on the transit budget moves to March 12. The plan cleared the Budget and Finance Committee 7-2 last week."}
+expect:
+  sourcing: [strong, moderate]
+  angles: [1, 4]
+  angle_mentions: [March 12]

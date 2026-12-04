@@ -243,6 +243,26 @@ def test_assign_research_show_and_pick(
     assert code == 0 and "queued" in out
 
 
+def test_assign_show_lists_what_we_already_have(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """ADR 0077 (#288): what the pitch had from memory, and which angles use it as background."""
+    from newsroom_core.home import open_home
+    from newsroom_memory.assignments import AssignmentStore
+
+    home = tmp_path / "h"
+    pitch = {"findings": [{"text": "Last year's vote passed 5-4.", "evidence_ids": ["ev_old"]}],
+             "angles": [{"angle": "The vote moves to March 12.", "story_type": "breaking",
+                         "evidence_ids": ["ev_new", "ev_old"]}],
+             "sourcing": "strong", "sourcing_reason": "An official account.",
+             "evidence_ids": ["ev_new"], "remembered": ["ev_old"], "problems": []}  # fmt: skip
+    when = datetime(2026, 11, 24, tzinfo=UTC)
+    AssignmentStore(open_home(home).engine).add("as_1", "city-hall", "the vote", when, pitch)
+    code, out = cli(["assign", "show", "as_1", "--home", str(home)], capsys)
+    assert code == 0 and "what we already have, from memory: ev_old" in out
+    assert "1. The vote moves to March 12. [breaking] (with 1 from memory, as background)" in out
+
+
 def test_assign_errors_exit_cleanly(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
