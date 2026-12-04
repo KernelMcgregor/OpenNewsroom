@@ -18,13 +18,14 @@ DEFAULT_URL = "sqlite:///newsroom.db"
 # The keyword index each backend keeps beside memory_items (ADR 0075), made in the migration and
 # not in tables.py: SQLite's FTS5 table and its shadow tables, Postgres's generated tsvector
 # column and its GIN index. Left out when comparing tables.py with the database.
-KEYWORD_INDEX = ("memory_fts", "search", "ix_memory_items_search")
+KEYWORD_INDEX = ("search", "ix_memory_items_search")  # and memory_fts, memory_fts_*
 
 
 def not_keyword_index(obj: Any, name: str | None, type_: str, reflected: bool,
                       compare_to: Any) -> bool:  # fmt: skip
     """Alembic's include_object: everything but the keyword index's own objects."""
-    return not (name or "").startswith(KEYWORD_INDEX)
+    name = name or ""
+    return not (name in KEYWORD_INDEX or name == "memory_fts" or name.startswith("memory_fts_"))
 
 
 def database_url(url: str | None = None) -> str:

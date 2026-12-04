@@ -39,6 +39,7 @@ ItemKind = Literal["story", "notes", "outline", "question", "evidence", "fact"]
 MAX_QUERY_WORDS = 32
 # The evidence store's own cap: far under Postgres's 1MB a tsvector may hold
 MAX_TEXT_CHARS = 100_000
+MAX_TITLE_CHARS = 1_000
 # Too common to look for: Postgres's english stop words, left out of every query on both
 # backends alike, so both find the same items (FTS5 would match them)
 _COMMON = frozenset({
@@ -105,7 +106,8 @@ class MemoryIndex:
         _aware(now, *([new.as_of] if new.as_of else []))
         dialect = postgresql if self._engine.dialect.name == "postgresql" else sqlite
         values = {
-            "kind": new.kind, "ref": new.ref, "beat": new.beat, "title": new.title,
+            "kind": new.kind, "ref": new.ref, "beat": new.beat,
+            "title": new.title[:MAX_TITLE_CHARS],
             "text": new.text[:MAX_TEXT_CHARS], "as_of": _utc(new.as_of), "stored_at": _utc(now),
             "source": new.source, "trust": new.trust, "sourcing": new.sourcing,
             "claim_kind": new.claim_kind, "cited": new.cited, "story_id": new.story_id,

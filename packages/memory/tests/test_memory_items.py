@@ -116,9 +116,13 @@ def test_another_beat_never_takes_an_item_over(index: MemoryIndex) -> None:
     beat of origin and that beat's labels (ADR 0073)."""
     first = index.put(item("ev_5", "a post", beat="mma", trust="high", source="@a", sourcing=2,
                            cited=True), NOW)  # fmt: skip
-    index.put(item("ev_5", "a post", beat="boxing", trust="low", source="@b", sourcing=1), NOW)
+    index.put(item("ev_5", "a post, refetched", beat="boxing", trust="low", source="@b",
+                   sourcing=1, entities=("person/b",), as_of=TWO_YEARS_AGO), NOW)  # fmt: skip
     got = index.get(first)
     assert got is not None
+    # What another beat's put does change: the text, its date, its entities
+    assert (got.item.text, got.item.as_of, got.item.entities) == (
+        "a post, refetched", TWO_YEARS_AGO, ("person/b",))  # fmt: skip
     assert (got.item.beat, got.item.trust, got.item.source, got.item.sourcing) == (
         "mma", "high", "@a", 2)  # fmt: skip
     assert got.item.cited  # once used, always used

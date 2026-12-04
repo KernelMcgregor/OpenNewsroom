@@ -38,7 +38,7 @@ Accepted. Step 8 of `docs/memory.md`'s build order (epic #150). Built: memory it
   - A test fails if the SQLite triggers go missing.
   - A later migration that rebuilds `memory_items` on SQLite (batch mode) must make the triggers again and rebuild the index.
 - **A query is only ever words:** its letters and digits, lower-cased, without Postgres's 127 english stop words (left out of the query on both backends alike), at most 32, joined by OR (quoted words on FTS5, `|` on Postgres). So a query can't fail or steer the search, and the two backends find the same items. Scores are each engine's own; only ranks leave the index.
-- **Text** past 100,000 characters (the evidence store's own cap) isn't kept, far under Postgres's 1MB tsvector limit. Query words are lower-cased, never case-folded (neither index folds "ß" to "ss").
+- **Text** past 100,000 characters (and a title past 1,000) (the evidence store's own cap) isn't kept, far under Postgres's 1MB tsvector limit. Query words are lower-cased, never case-folded (neither index folds "ß" to "ss").
 - **Times** are kept as aware UTC, as everywhere; filters on as-of bind as the table's own type on both backends. An undated item never passes a date filter.
 
 ## Consequences
