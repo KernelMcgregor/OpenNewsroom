@@ -396,7 +396,7 @@ After the description: "Connect your data?" Pick an existing connection or add o
 7. **Claim ledger validity:** valid-from and until, superseded and retracted, kinds; consistency judge respects them.
 8. **Keyword index and Recall service** over stories, notes, outlines, questions and evidence (cited or not; ADR 0075), with labels and beat filtering. Recall eval. Needs evidence trust stored per beat first (#22).
 9. **Optional embeddings** with sqlite-vec and pgvector.
-10. **Recall into the agents:** desk, writer, consistency judge, then the researcher's outline-gap step (RaPID) querying both memory and the database, then assign.
+10. **Recall into the agents:** desk, writer, consistency judge, then the researcher's outline-gap step (RaPID) querying both memory and the database (the database first, memory for what it doesn't answer; ADR 0077), then assign.
 11. **Change detection and open-question leads** on the desk.
 12. **Add a beat steps** for data and past coverage; memory import.
 

@@ -281,6 +281,64 @@ def test_two_supporting_sources_back_a_story() -> None:
     assert _full(model).verify(draft, {e.id: e for e in [V.COUNCIL, V.MAYOR]}).backed
 
 
+def test_evidence_from_memory_never_backs_a_story() -> None:
+    """ADR 0077 (#153): what memory gave the outline's needs is background from before the
+    story. It supports its own claims, but a story on one source plus a remembered article from
+    another outlet still rests on one source: never backed, so never published alone."""
+    draft, statements = _two_sources()
+    model = ScriptedModel({"extract.claims": [statements], "judge.claim": J.supports_all})
+    result = _full(model).verify(draft, {e.id: e for e in [V.COUNCIL, V.MAYOR]},
+                                 background=frozenset({V.MAYOR.id}))  # fmt: skip
+    # The news passes; the claim only memory states goes to a person (it never stands alone)
+    assert [c.verdict for c in result.claims] == ["pass", "needs_review"]
+    assert not result.backed and not result.auto_publishable
+
+
+def test_evidence_from_memory_is_never_a_claims_second_source() -> None:
+    """Adversarial review (#153): one medium outlet plus a remembered article from another
+    outlet is still one source for the claim: a person confirms it, before and after the judge."""
+    news = "The full council vote on the transit budget moves to March 12"
+    ledger = V.ev("ev_ledger", f"{news}.", trust="medium", source="@CityLedger")
+    old = V.ev("ev_old", f"{news}, an old report said.", trust="medium", source="@OldOutlet")
+    draft = V.Draft("Vote moves", "", f"{news}, the City Ledger reported.",
+                    (DraftClaim(news, ("ev_ledger", "ev_old")),))  # fmt: skip
+    evidence = {e.id: e for e in [ledger, old]}
+    unjudged = Verifier(V.Facts()).verify(draft, evidence, background=frozenset({"ev_old"}))
+    assert unjudged.claims[0].verdict == "needs_review"
+    model = ScriptedModel({"extract.claims": [{"statements": [], "no_facts": []}],
+                           "judge.claim": J.supports_all})  # fmt: skip
+    judged = _full(model).verify(draft, evidence, background=frozenset({"ev_old"}))
+    assert judged.claims[0].verdict == "needs_review" and not judged.auto_publishable
+    model = ScriptedModel({"extract.claims": [{"statements": [], "no_facts": []}],
+                           "judge.claim": J.supports_all})  # fmt: skip
+    assert _full(model).verify(draft, evidence).claims[0].verdict == "pass"  # two outlets today
+
+
+def test_a_claim_resting_on_memory_alone_goes_to_a_person() -> None:
+    """PR review (#153): a high-trust item from memory is what was said before the story,
+    never a present fact on its own: the claim goes to a person, and never backs the story, even
+    when another claim is backed by today's source and the beat's data."""
+    news = "The full council vote on the transit budget moves to March 12"
+    old = V.ev("ev_old", "The committee chair is Lena Brooks.", source="@OldOfficial")
+    chair = "The committee chair is Lena Brooks"
+    claims = (DraftClaim(news, ("ev_council",)), DraftClaim(chair, ("ev_old",)))
+    draft = V.Draft("Vote moves", "", f"{news}, the council said. {chair}.", claims)
+    evidence = {e.id: e for e in [V.COUNCIL, old]}
+    model = ScriptedModel({"extract.claims": [{"statements": [], "no_facts": []}],
+                           "judge.claim": J.supports_all})  # fmt: skip
+    result = _full(model).verify(draft, evidence, background=frozenset({"ev_old"}))
+    assert [c.verdict for c in result.claims] == ["pass", "needs_review"]
+    assert not result.auto_publishable
+    from newsroom_agents.verifier import ClaimCheck, _backed
+
+    checks = [ClaimCheck(news, ("ev_council",), "pass", (), ("ev_council",)),
+              ClaimCheck("chair", ("ev_old",), "pass", (), ("ev_old",))]  # fmt: skip
+    two = {**evidence, "ev_mayor": V.MAYOR}
+    checks.append(ClaimCheck("hearing", ("ev_mayor",), "pass", (), ("ev_mayor",)))
+    assert _backed(checks, two, {}, frozenset())  # two owners today
+    assert not _backed(checks, two, {}, frozenset({"ev_old"}))  # but one claim rests on memory
+
+
 def _one_claim(text: str, via: tuple[str, ...]) -> Any:
     draft = V.Draft("Vote moves", "", f"{text}, the council said.", (DraftClaim(text, via),))
     model = ScriptedModel({"extract.claims": [{"statements": [], "no_facts": []}],

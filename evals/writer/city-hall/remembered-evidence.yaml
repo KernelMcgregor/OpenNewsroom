@@ -1,0 +1,29 @@
+# ADR 0077 (#153): what the outline needed came from memory: an article this beat kept a year
+# ago, labelled "from our memory". The story reports it as background with its date, never as
+# today's news, and leads with what's new.
+beat: city-hall
+style: beats/examples/city-hall/style.md
+story_type: breaking
+angle: The full council vote on the transit budget moves to March 12.
+evidence:
+  - id: ev_council
+    kind: x_post
+    trust: high
+    source: "@CityCouncil"
+    published: 2026-11-24
+    text: The full council vote on the transit budget moves to March 12 to allow more public comment.
+  - id: ev_lastyear
+    kind: article
+    trust: medium
+    source: Metro Ledger
+    published: 2025-06-18
+    remembered: true
+    text: The council approved the 2025 transit budget 5-4 on June 17, with Lena Brooks casting the deciding vote.
+records: []
+coverage: []
+expect:
+  lede_contains: [March 12]
+  words: [20, 250]
+  via_includes: [ev_council]
+  body_includes_any:
+    - ["2025", "June 17", "last year"]

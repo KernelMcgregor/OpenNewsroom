@@ -41,3 +41,8 @@
   names: true
   gold: [st_vote]
   not_by_entities: [ev_county]  # "the council" is City Council, never County Council
+- name: an-outline-need-the-database-cant-answer
+  # ADR 0077 (#153): the outline's need, as written, asked of memory: the vote record we kept
+  query: How did each committee member vote on the transit budget?
+  gold: [ev_vote_record]
+  counts: [ev_vote_record]  # rated high by city-hall: material the story may cite

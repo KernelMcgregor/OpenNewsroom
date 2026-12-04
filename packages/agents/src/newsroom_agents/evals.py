@@ -226,6 +226,8 @@ def load_writer_cases(folder: Path) -> list[WriterCase]:
             questions=tuple(raw.get("questions", [])),
             # Database answers the material holds (ADR 0071): an id and the text as read
             read=tuple(AnswerRead(a["id"], a["text"]) for a in raw.get("answers", [])),
+            # Evidence the outline's needs found in memory (ADR 0077), labelled so
+            remembered=frozenset(e["id"] for e in raw["evidence"] if e.get("remembered")),
         )
         draft = None
         if "draft" in raw:
