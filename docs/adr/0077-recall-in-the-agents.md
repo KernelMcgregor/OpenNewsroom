@@ -3,7 +3,7 @@
 Date: 2026-12-04
 
 ## Status
-Accepted. Step 10 of `docs/memory.md`'s build order (epic #152). Built: related stories in the desk's coverage (#233); the followed story's dated claims for the writer (#234); related claims through Recall for the consistency judge (#235). Next: the outline-gap step across memory and the database (#153), and assignments searching memory first (#154).
+Accepted. Step 10 of `docs/memory.md`'s build order (epic #152). Built: related stories in the desk's coverage (#233); the followed story's dated claims for the writer (#234); related claims through Recall for the consistency judge (#235); the outline-gap step across the database and memory (#153). Next: assignments searching memory first (#154).
 
 ## Context
 `docs/memory.md` Part 2, Who gets what:
@@ -60,6 +60,21 @@ Until now the desk's coverage was our stories on the candidate's exact entities 
   - a claim filed under another entity about the same vote that contradicts must be flagged.
 
   Consistency eval: 9/9 (prompt cd656a7f3dbb), in `evals/results/consistency.jsonl`. A typical claim now has up to ten more passages to judge; the cap of 40 keeps the worst case as it was.
+
+## Decision: the outline's needs asked of memory too (#153)
+- **Context:** `docs/memory.md` step 10: "the outline-gap step is generalised: the gaps router sends each need to the database or to recall". Until now (ADR 0071) a need no database answered was an open question, which the outline left out.
+- **Order:** each need is asked of the beat's databases first, as before: a database answer is read again at publish time, and memory's is only what a source said then. A need they don't answer goes to Recall. Without a database, memory alone answers. At most six needs are asked, as before.
+- **What memory gives:** evidence this beat kept before the story (fetched before the story's own newest item, so never another item from the same sweep), at most two items a need, found with the need's own words:
+  - only what's really about it: near in meaning, or sharing at least three of the need's words (the same rule as related stories and claims);
+  - never a web search result or a low-trust post (leads, never sources, ADRs 0015, 0030), never another beat's item, never evidence the story already has, and each item once across needs.
+  - Only evidence, never our stories, notes or facts: a claim may cite only what the verifier can check it against, and our own copy is never a source (#234).
+- **Material, labelled:** what memory found joins the story's evidence, for the outline (redone once, as for database answers), the writer and the verifier. It's labelled "from our memory" with its date, so the outline and writer tell it's older background. The verifier checks a claim citing it like any other, and a quote from it must match it exactly.
+  - It never makes the story better sourced. The sourcing rule (ADR 0026) is decided before research, on the desk's evidence alone. And the verifier never counts it as a claim's second independent source, nor toward backing the story (ADR 0022); a high-trust item still stands alone, as any does. It supports its own claims, but a story on one post plus a remembered article from another outlet still rests on one source, so it never publishes without a person. Unlike corroboration (ADR 0030), which reports the same news, memory is background from before.
+  - A story waiting to be written keeps the ids (`plan.remembered`) and writes from them again, as the beat rates them then: one it has made a lead since is dropped.
+  - The `research_gaps` event records which need memory answered, and with what.
+- **No prompt changes:** the label is data the writer and outline already read with each item's date. The new writer case passed on the current prompt (b34cb9bb994a, 9/9): the draft led with the new date and gave the remembered vote as "June 17, 2025, … the Metro Ledger reported". A prompt rule would change nothing the evals can see, so none was added.
+- **Evals:** a writer case (`remembered-evidence`, 9/9 in `evals/results/writer.jsonl`), a recall case (an outline need finds the vote record we kept; recall 9/9), the outline eval unchanged (6/6), and pipeline tests for the order, the filters and a waiting story.
+- **Not yet:** the Research panel shows memory's answers only through the event; showing the recall search behind each passage is #285.
 
 ## Consequences
 - With no embedding model, related stories are found by keyword alone, which already catches the same news worded alike.

@@ -214,11 +214,14 @@ class Verifier:
         records: Iterable[str] = (),
         past: Sequence[Passage] = (),
         answers: Mapping[str, Answer] | None = None,
+        background: frozenset[str] = frozenset(),
     ) -> Verification:
         """`records`: data rows the writer was given (data:<table>/<key>), re-read now; the copy's
         statements are judged against them as well as against what the claims cite. `past`: the
         claims of stories we published on the same subject (ADR 0018); a new claim they
-        contradict is flagged for the approver as a possible correction or update."""
+        contradict is flagged for the approver as a possible correction or update.
+        `background`: evidence ids from memory (ADR 0077), checked like the rest but never
+        counted toward backing the story."""
         raw_copy = f"{draft.headline}\n{draft.dek}\n{draft.body}"
         raw_claims = "\n\n".join(c.text for c in draft.claims)
         # A search snippet may be the provider's own words: never what a quote is checked against.
@@ -241,7 +244,7 @@ class Verifier:
         checks = []
         tables = set(self._facts.tables())
         for claim in draft.claims:
-            check, blocks = _check_claim(claim, evidence, rows, titles, tables, answers)
+            check, blocks = _check_claim(claim, evidence, rows, titles, tables, answers, background)
             checks.append(check)
             blocked = blocked or blocks
             if check.verdict == "fail":
@@ -251,7 +254,9 @@ class Verifier:
             for i, claim in enumerate(draft.claims):
                 if checks[i].verdict == "fail":
                     continue  # the judge never sees a claim the code failed
-                checks[i], unusable = _judged(self._judge, claim, checks[i], evidence, rows)
+                checks[i], unusable = _judged(
+                    self._judge, claim, checks[i], evidence, rows, background
+                )
                 judge_failed = judge_failed or unusable
                 judged_any = judged_any or not unusable
                 if checks[i].verdict == "fail":
@@ -291,7 +296,7 @@ class Verifier:
                and answers[r].review for r in c.via) for c in checks):  # fmt: skip
             reasons.append(ANSWER_NEEDS_HUMAN)
         full = None not in (self._judge, self._extractor, self._consistency)
-        backed = _backed(checks, evidence, rows)
+        backed = _backed(checks, evidence, rows, background)
         return Verification(outcome, tuple(checks), tuple(problems), tuple(reasons), full, backed)
 
     def _copied(
@@ -340,6 +345,7 @@ def _judged(
     check: ClaimCheck,
     evidence: Mapping[str, StoredEvidence],
     rows: Mapping[str, Record | None],
+    background: frozenset[str] = frozenset(),
 ) -> tuple[ClaimCheck, bool]:
     """The check after the claim judge. Returns it and whether the judge's answer was
     unusable. An outage (ModelUnavailable) propagates: the run stops, nothing is judged."""
@@ -365,7 +371,7 @@ def _judged(
     # silent is no source, so padding a claim with a second outlet doesn't make it two.
     backing = [evidence[ref] for ref in supporters
                if ref in evidence and evidence[ref].item.kind != "search_result"]  # fmt: skip
-    if check.verdict == "pass" and backing and not _well_sourced(backing):
+    if check.verdict == "pass" and backing and not _well_sourced(backing, background):
         problem = "one source, not high trust: a person must confirm it"
         return ClaimCheck(check.text, check.via, "needs_review", (*check.problems, problem),
                           supporters, spans), False  # fmt: skip
@@ -514,6 +520,7 @@ def _check_claim(
     titles: set[str],
     tables: set[str],
     answers: Mapping[str, Answer] | None = None,
+    background: frozenset[str] = frozenset(),
 ) -> tuple[ClaimCheck, bool]:
     answers = answers or {}
     problems: list[str] = []
@@ -593,7 +600,7 @@ def _check_claim(
     elif verdict == "pass" and cited and not sources and not cited_rows:
         verdict = "needs_review"
         problems.append("rests only on web search results: a person must confirm it")
-    elif verdict == "pass" and sources and not _well_sourced(sources):
+    elif verdict == "pass" and sources and not _well_sourced(sources, background):
         verdict = "needs_review"
         problems.append("one source, not high trust: a person must confirm it")
     if verdict != "fail" and review:
@@ -658,17 +665,21 @@ def _backed(
     checks: list[ClaimCheck],
     evidence: Mapping[str, StoredEvidence],
     rows: Mapping[str, Record | None],
+    background: frozenset[str] = frozenset(),
 ) -> bool:
     """Is the story backed (ADR 0022)? Counting only what the claim judge found supports each
     passing claim, never a citation it found silent: the claims' supporting sources span two or
     more independent owners, or every passing claim with a supporting source also has a
     supporting row of the beat's data. Counted per story, not per claim. Web search results
-    never count (ADR 0015). Without a judge nothing is supported, so nothing is backed."""
+    never count (ADR 0015), nor does `background`, evidence from memory: what was true before
+    the story never makes it better sourced (ADR 0077). Without a judge nothing is supported,
+    so nothing is backed."""
     passing = [c for c in checks if c.verdict == "pass"]
 
     def sources(claim: ClaimCheck) -> list[StoredEvidence]:
         return [evidence[ref] for ref in claim.supported_by
-                if ref in evidence and evidence[ref].item.kind != "search_result"
+                if ref in evidence and ref not in background
+                and evidence[ref].item.kind != "search_result"
                 and evidence[ref].item.trust != "low"]  # fmt: skip
 
     if count_owners(e for c in passing for e in sources(c)) >= 2:
@@ -716,13 +727,16 @@ def count_owners(items: Iterable[StoredEvidence]) -> int:
     return len({root(i) for i in range(len(items))})
 
 
-def _well_sourced(cited: list[StoredEvidence]) -> bool:
-    """One high-trust source (e.g. an official account), or two independent ones."""
+def _well_sourced(cited: list[StoredEvidence], background: frozenset[str] = frozenset()) -> bool:
+    """One high-trust source (e.g. an official account), or two independent ones. Evidence
+    from memory (`background`, ADR 0077) is never one of the two: what was said before the
+    story never makes a claim better sourced. A high-trust item stands alone either way."""
     if any(e.item.trust == "high" for e in cited):
         return True
     # A low-trust post is a lead (spec: tweets are leads; ADR 0026): echoing a claim doesn't
     # make it a second source.
-    return count_owners(e for e in cited if e.item.trust != "low") >= 2
+    return count_owners(e for e in cited
+                        if e.item.trust != "low" and e.id not in background) >= 2  # fmt: skip
 
 
 # --- facts in text: dates, scores and numbers, compared by meaning ---

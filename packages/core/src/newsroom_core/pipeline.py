@@ -301,10 +301,13 @@ class Pipeline:
         if outline is not None:
             brief, outline = self._fill_gaps(story_id, now, brief, outline)
             brief = replace(brief, outline=outline.render())
+            material = brief.evidence  # with what memory gave the outline's needs
         if not self._auto_write():
             plan = _plan(candidate, decision, thread, thin, corroborated, corroboration_tried)
             if brief.answers:  # what research found in the database: the questions, never rows
                 plan["answers"] = [a.model_dump(mode="json") for a in brief.answers]
+            if brief.remembered:  # and in memory: the evidence ids
+                plan["remembered"] = sorted(brief.remembered)
             return self._wait_to_write(story_id, now, candidate, decision, material, thread,
                                        thin, notes, outline, plan)  # fmt: skip
         return self._draft_and_check(story_id, now, now, candidate, decision, brief, material,
@@ -343,6 +346,11 @@ class Pipeline:
             decision = DeskDecision(plan["action"], plan["reason"], plan["story_type"],
                                     plan["angle"], plan.get("follows"),
                                     candidate.evidence_ids)  # fmt: skip
+            # As this beat rates it now: one it has made a lead since is no longer material
+            remembered = [e for e in map(self.store.get, plan.get("remembered", ()))
+                          if e is not None and e.id not in candidate.evidence_ids
+                          and e.item.kind != "search_result"
+                          and e.item.trust != "low"]  # fmt: skip
             notes = ResearchNotes.from_json(research.notes) if research.notes else None
             stored_outline = Outline.from_json(research.outline) if research.outline else None
         except (KeyError, TypeError) as exc:
@@ -350,7 +358,9 @@ class Pipeline:
         coverage = [c for c in self._coverage(candidate.entities)[0] if c.story_id != story_id]
         coverage = self._with_followed(coverage, decision.follows)
         thin, thread = bool(plan.get("thin")), plan.get("thread")
-        brief = self._brief(candidate, decision, evidence, coverage, thin)
+        evidence = [*evidence, *remembered]  # what memory gave the outline's needs, as then
+        brief = replace(self._brief(candidate, decision, evidence, coverage, thin),
+                        remembered=frozenset(e.id for e in remembered))  # fmt: skip
         brief = self._found_again(brief, plan.get("answers", ()), now)
         chosen = Outline.from_json(outline) if outline is not None else stored_outline
         if chosen is not None:
@@ -577,7 +587,9 @@ class Pipeline:
         draft, brief = self._against_data(story_id, now, brief, draft, checked)
         by_id = {e.id: e for e in material}
         read = self._answers(brief, now)
-        verification = _bound(self.verifier.verify(draft, by_id, given, past, read), checked)
+        verification = _bound(
+            self.verifier.verify(draft, by_id, given, past, read, brief.remembered), checked
+        )
         for _ in range(MAX_REVISIONS):
             if verification.outcome != "fixable":
                 break
@@ -586,7 +598,9 @@ class Pipeline:
             log(story_id, "revised", now, headline=draft.headline)
             draft, brief = self._against_data(story_id, now, brief, draft, checked)
             read = self._answers(brief, now)
-            verification = _bound(self.verifier.verify(draft, by_id, given, past, read), checked)
+            verification = _bound(
+                self.verifier.verify(draft, by_id, given, past, read, brief.remembered), checked
+            )
         blocked = verification.outcome != "pass"
         labels: list[Label] = []
         if not blocked:
@@ -806,30 +820,73 @@ class Pipeline:
     def _fill_gaps(
         self, story_id: str, now: datetime, brief: Brief, outline: Outline
     ) -> tuple[Brief, Outline]:
-        """The research step between the outline and the writing (docs/memory.md Part 2; ADR
-        0071): what the outline's points still need is asked of the beat's databases; what
-        answers becomes material, and the outline is redone with it, once. A need nothing
-        answers is an open question, which the outline leaves out. Without a database, or with
-        nothing needed, the outline stands as it is."""
+        """The research step between the outline and the writing (docs/memory.md Part 2; ADRs
+        0071, 0077): what the outline's points still need is asked of the beat's databases,
+        then, unanswered, of memory; what answers becomes material, and the outline is redone
+        with it, once. A need nothing answers is an open question, which the outline leaves
+        out. Without a database or memory, or with nothing needed, the outline stands."""
         find = self.find
-        if find is None or not needs_of(outline):
+        if (find is None and self.recall is None) or not needs_of(outline):
             return brief, outline
-        gaps = fill(outline, lambda need: find(need, now))
+        have = {e.id for e in brief.evidence}
+        # Kept before the story: fetched before its own newest item (this sweep's fetch)
+        before = max((e.fetched_at for e in brief.evidence if e.fetched_at), default=now)
+        gaps = fill(outline, (lambda need: find(need, now)) if find is not None else None,
+                    lambda need: self._remember(need, have, before, now))  # fmt: skip
         self.events.record(story_id, "research_gaps", now, asked=list(gaps.asked),
                            found=[{"need": f.question, "answer": f.answer.id, "sql": f.sql,
                                    "tries": list(f.tries)} for f in gaps.found],
+                           remembered=[{"need": need, "evidence": list(ids)}
+                                       for need, ids in gaps.remembered],
                            open=list(gaps.open), unasked=list(gaps.unasked))  # fmt: skip
-        if not gaps.found:
+        if not gaps.found and not gaps.remembered:
             return brief, outline
         answers = {a.id: a for a in brief.answers} | {f.answer.id: f.answer for f in gaps.found}
         read = {r.id: r for r in brief.read} | {
             f.answer.id: AnswerRead(f.answer.id, f.shown) for f in gaps.found
         }
+        ids = dict.fromkeys(i for _, kept in gaps.remembered for i in kept)
+        recalled = [e for e in map(self.store.get, ids) if e is not None]
         opened = tuple(f"{need} (open)" for need in gaps.open)
         richer = replace(brief, answers=tuple(answers.values()), read=tuple(read.values()),
+                         evidence=[*brief.evidence, *recalled],
+                         remembered=brief.remembered | {e.id for e in recalled},
                          questions=brief.questions + opened)  # fmt: skip
         redone = self._outline(story_id, now, richer)
         return richer, redone if redone is not None else outline
+
+    def _remember(self, need: str, have: set[str], before: datetime, now: datetime) -> list[str]:
+        """Evidence this beat kept before the story (fetched before `before`) that answers `need`
+        (ADR 0077), at most REMEMBERED: found by
+        Recall and really about it (near in meaning, or sharing at least SHARED_WORDS of its
+        words, never one common word); never a web search result or a low-trust post (leads,
+        never sources), never another beat's, never what the story already has. `have` grows
+        with what's found, so two needs never bring the same item twice."""
+        if self.recall is None:
+            return []
+        beat = self.pack.beat.beat
+        # Deep enough to get past what the story has and the leads left out below
+        found = self.recall.search(need, now, beat=beat, beats=[beat], kinds=["evidence"],
+                                   limit=REMEMBERED_DEPTH + len(have))  # fmt: skip
+        words = content_words(need)
+        kept: list[str] = []
+        for passage in found:
+            if passage.ref in have or passage.informs_only:
+                continue
+            e = self.store.get(passage.ref)
+            if (e is None or e.fetched_at is None or e.fetched_at >= before
+                    or e.item.kind == "search_result"
+                    or e.item.trust == "low"):  # fmt: skip
+                continue
+            near = "meaning" in passage.found_by
+            if not near and len(words & content_words(f"{e.item.title or ''} {e.item.text}")) < (
+                    SHARED_WORDS):  # fmt: skip
+                continue
+            kept.append(e.id)
+            have.add(e.id)
+            if len(kept) >= REMEMBERED:
+                break
+        return kept
 
     def _notes(self, story_id: str, now: datetime, brief: Brief) -> ResearchNotes | None:
         """The story's research notes (ADR 0041). They're for a person to read, never worth a
@@ -1315,6 +1372,8 @@ RELATED = 5  # related stories the desk sees beside those on the same entities (
 SHARED_WORDS = 3  # words a related story shares with the candidate, or near in meaning
 FOLLOWED_CLAIMS = 8  # the followed story's current claims the writer gets (ADR 0077)
 RELATED_CLAIMS = 10  # related claims through Recall for the consistency judge (ADR 0077)
+REMEMBERED = 2  # evidence from memory for one need the databases don't answer (ADR 0077)
+REMEMBERED_DEPTH = 20  # how far down Recall's results a need's evidence is looked for
 ABOUT_CHARS = 600
 
 

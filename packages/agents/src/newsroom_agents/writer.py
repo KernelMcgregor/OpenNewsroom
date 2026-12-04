@@ -54,6 +54,9 @@ class Brief:
     # Those answers' rows as read, for the writer to correct a claim from (ADR 0071); never
     # stored with the story, read again from the database each time
     read: tuple[AnswerRead, ...] = ()
+    # Evidence the outline's needs found in memory (ADR 0077): ids among `evidence`, kept before
+    # this story by this beat, labelled so, cited and checked like the rest
+    remembered: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -168,19 +171,22 @@ def house_style(style: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", house)
 
 
-def evidence_block(e: StoredEvidence) -> Untrusted:
-    """One piece of evidence as an untrusted data block: what it is, how trusted, then its text."""
+def evidence_block(e: StoredEvidence, remembered: bool = False) -> Untrusted:
+    """One piece of evidence as an untrusted data block: what it is, how trusted, then its text.
+    `remembered`: found in our memory, not with this story (ADR 0077), and said so."""
+    memory = ", from our memory" if remembered else ""
     return Untrusted(
         e.id,
         f"[{e.item.kind}, {e.item.trust} trust, from {e.item.source or 'unknown'}, "
-        f"{e.item.published_at.date() if e.item.published_at else 'undated'}]\n{e.item.text}",
+        f"{e.item.published_at.date() if e.item.published_at else 'undated'}{memory}]\n"
+        f"{e.item.text}",
     )
 
 
 def brief_material(brief: Brief) -> tuple[Untrusted, ...]:
     """The brief's evidence, records, database answers and coverage as untrusted data blocks,
     one per id."""
-    evidence = [evidence_block(e) for e in brief.evidence]
+    evidence = [evidence_block(e, e.id in brief.remembered) for e in brief.evidence]
     records = [
         Untrusted(r.via, "\n".join(f"{k}: {v}" for k, v in r.fields.items() if v))
         for r in brief.records

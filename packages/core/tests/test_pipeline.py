@@ -1640,6 +1640,93 @@ def test_a_need_nothing_answers_leaves_the_outline_as_it_was(setup) -> None:  # 
     assert gaps.note["open"] == ["How did each member vote on the transit budget?"]
 
 
+def _kept(
+    engine: Any,
+    url: str,
+    kind: str,
+    trust: str,
+    text: str,
+    then: datetime | None = None,
+    beat: str = "city-hall",
+) -> str:
+    """Evidence a beat kept a year before the story: in memory, never the candidate's."""
+    from newsroom_memory.evidence import EvidenceItem
+
+    then = then or NOW.replace(year=2025)
+    item = EvidenceItem(url, kind, trust, text, "outlet.example", "Earlier", then)  # type: ignore[arg-type]
+    return EvidenceStore(engine, beat=beat).add(item, then)
+
+
+def _memory(engine: Any) -> dict[str, str]:
+    return {
+        "vote": _kept(engine, "https://outlet.example/2025/vote", "article", "medium",
+                      "Each member's vote on the transit budget: Lena Brooks yes, Omar Hale "
+                      "no."),
+        "loose": _kept(engine, "https://outlet.example/2025/parks", "article", "medium",
+                       "The parks budget grew by a tenth."),  # one common word only
+        "low": _kept(engine, "https://x.com/anon/status/1", "x_post", "low",
+                     "Every member vote on the transit budget was rigged, says anon."),
+        "hit": _kept(engine, "https://search.example/r", "search_result", "medium",
+                     "How each member voted on the transit budget, a search snippet."),
+        "other": _kept(engine, "https://transit.example/vote", "article", "high",
+                       "Each member vote on the transit budget, as the transit desk saw it.",
+                       beat="transit"),  # another beat's: city-hall never rated it
+        "today": _kept(engine, "https://outlet.example/today", "article", "high",
+                       "Each member vote on the transit budget, out this sweep.",
+                       then=NOW),  # fetched with the story: not memory
+    }  # fmt: skip
+
+
+def test_what_the_database_cant_answer_is_found_in_memory_and_labelled_so(setup) -> None:  # type: ignore[no-untyped-def]
+    """ADR 0077 (#153): a need no database answers is asked of memory. Evidence this beat
+    kept that's really about it becomes material, labelled "from our memory", for the
+    outline redone and the writer, and the verifier checks claims against it like any other
+    evidence. Never a lead (low trust, a search result), never one common word."""
+    kept = _memory(setup[1])
+    redone = {**OUTLINE, "points": [*POINTS, {"text": "Brooks voted yes.", "via": [kept["vote"]]}]}
+    answers = {"desk.decide": [PITCH], "research.notes": [NOTES], "outline": [NEEDY, redone],
+               "writer.write": [STORY]}  # fmt: skip
+    _, result, model = _gapped(setup, answers, lambda need, now: None)
+    first, again = [t for t in model.tasks if t.name == "outline"]
+    assert all(b.id != kept["vote"] for b in first.data)
+    block = next(b.text for b in again.data if b.id == kept["vote"])
+    assert "from our memory" in block and "2025-11-24" in block and "Lena Brooks yes" in block
+    for other in ("loose", "low", "hit", "other", "today"):
+        assert all(b.id != kept[other] for b in again.data)
+    write = next(t for t in model.tasks if t.name == "writer.write")
+    assert any(b.id == kept["vote"] for b in write.data)
+    gaps = next(e for e in EventLog(setup[1]).history(result.story_id)
+                if e.status == "research_gaps")  # fmt: skip
+    assert gaps.note["remembered"] == [{"need": NEED, "evidence": [kept["vote"]]}]
+    assert gaps.note["open"] == []
+
+
+def test_without_a_database_memory_still_answers_the_outlines_needs(setup) -> None:  # type: ignore[no-untyped-def]
+    kept = _memory(setup[1])
+    answers = {"desk.decide": [PITCH], "research.notes": [NOTES], "outline": [NEEDY, OUTLINE],
+               "writer.write": [STORY]}  # fmt: skip
+    _, _, model = _gapped(setup, answers, None)
+    assert len([t for t in model.tasks if t.name == "outline"]) == 2  # redone with memory
+    write = next(t for t in model.tasks if t.name == "writer.write")
+    assert any(b.id == kept["vote"] for b in write.data)
+
+
+def test_a_waiting_story_keeps_what_memory_gave_it(setup) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_memory.research import ResearchStore
+
+    kept = _memory(setup[1])
+    answers = {"desk.decide": [PITCH], "research.notes": [NOTES], "outline": [NEEDY, OUTLINE],
+               "writer.write": [STORY]}  # fmt: skip
+    pipeline, waiting, model = _gapped(setup, answers, lambda need, now: None, auto=False)
+    research = ResearchStore(setup[1]).get(waiting.story_id)
+    assert research is not None and research.plan is not None
+    assert research.plan["remembered"] == [kept["vote"]]
+    pipeline.write_ready(waiting.story_id, NOW.replace(hour=20))
+    write = next(t for t in model.tasks if t.name == "writer.write")
+    block = next(b.text for b in write.data if b.id == kept["vote"])
+    assert "from our memory" in block
+
+
 def test_a_waiting_story_keeps_what_research_found_and_reads_it_again_to_write(setup) -> None:  # type: ignore[no-untyped-def]
     from newsroom_agents.verifier import Answer
     from newsroom_memory.research import ResearchStore
