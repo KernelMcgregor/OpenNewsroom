@@ -217,11 +217,17 @@ class Pipeline:
         )
 
     def process(
-        self, candidate: Candidate, now: datetime, decision: DeskDecision | None = None
+        self,
+        candidate: Candidate,
+        now: datetime,
+        decision: DeskDecision | None = None,
+        remembered: tuple[str, ...] = (),
     ) -> Result:
         """One candidate through the pipeline. `decision` is a person's (an assignment's angle,
         ADR 0023): it replaces the desk, and everything after (threads, the sourcing rule, the
-        writer, the editor, the verifier, the queue) runs as for any story."""
+        writer, the editor, the verifier, the queue) runs as for any story. `remembered`: the
+        evidence ids an assignment's pitch had from memory (ADR 0077), material as background,
+        never the candidate's own, so never a source for the sourcing rule or the verifier."""
         if now.tzinfo is None:
             raise ValueError("pass a time with a time zone (UTC), not a naive datetime")
         now = now.astimezone(UTC).replace(microsecond=0)
@@ -266,7 +272,8 @@ class Pipeline:
         try:
             return self._write_and_check(story_id, now, candidate, decision, evidence, coverage,
                                          thread, thin, added, tried,
-                                         tuple(p.question for p in found))  # fmt: skip
+                                         tuple(p.question for p in found),
+                                         remembered)  # fmt: skip
         except Exception as exc:
             with contextlib.suppress(Exception):  # never let logging hide the original error
                 self.events.record(story_id, "rejected", now, reason=f"error: {exc}")
@@ -285,13 +292,20 @@ class Pipeline:
         corroborated: frozenset[str] = frozenset(),
         corroboration_tried: bool = False,
         questions: tuple[str, ...] = (),
+        remembered: tuple[str, ...] = (),
     ) -> Result:
         assert decision.story_type and decision.angle  # checked by the caller; for mypy
         material = [e for e in evidence if e.id in decision.evidence_ids]
+        own = {e.id for e in material}
+        recalled = [e for e in map(self.store.get, dict.fromkeys(remembered))
+                    if e is not None and e.id not in own and _from_memory(e, now)]  # fmt: skip
+        material += recalled  # background from memory (ADR 0077), as the outline's needs get it
         brief = replace(self._brief(candidate, decision, material, coverage, thin),
-                        questions=questions)  # fmt: skip
+                        questions=questions,
+                        remembered=frozenset(e.id for e in recalled))  # fmt: skip
         self.events.record(story_id, "researched", now, evidence=[e.id for e in material],
-                           records=[r.via for r in brief.records])  # fmt: skip
+                           records=[r.via for r in brief.records],
+                           remembered=sorted(brief.remembered))  # fmt: skip
         notes = self._notes(story_id, now, brief)
         if notes is not None:  # the outline's questions now say which the sources answer
             brief = replace(brief, notes=notes.render(), questions=notes.asked() or brief.questions)
@@ -346,11 +360,11 @@ class Pipeline:
             decision = DeskDecision(plan["action"], plan["reason"], plan["story_type"],
                                     plan["angle"], plan.get("follows"),
                                     candidate.evidence_ids)  # fmt: skip
-            # As this beat rates it now: one it has made a lead since is no longer material
-            before = max((e.fetched_at for e in evidence if e.fetched_at), default=now)
+            # What research chose from memory, as this beat rates it now: one it has made a lead
+            # since is no longer material (when it was kept was settled when it was chosen)
             remembered = [e for e in map(self.store.get, plan.get("remembered", ()))
                           if e is not None and e.id not in candidate.evidence_ids
-                          and _from_memory(e, before)]  # fmt: skip
+                          and not _lead(e)]  # fmt: skip
             notes = ResearchNotes.from_json(research.notes) if research.notes else None
             stored_outline = Outline.from_json(research.outline) if research.outline else None
         except (KeyError, TypeError) as exc:
@@ -1376,10 +1390,14 @@ ABOUT_CHARS = 600
 
 def _from_memory(e: StoredEvidence, before: datetime) -> bool:
     """May this be material from memory (ADR 0077)? Kept before the story (fetched before
-    `before`), and never a lead as the beat rates it: a web search result or a low-trust post,
-    which is how a beat-bound store reads another beat's item it never rated."""
-    return (e.fetched_at is not None and e.fetched_at < before
-            and e.item.kind != "search_result" and e.item.trust != "low")  # fmt: skip
+    `before`), and never a lead."""
+    return e.fetched_at is not None and e.fetched_at < before and not _lead(e)
+
+
+def _lead(e: StoredEvidence) -> bool:
+    """A web search result or a low-trust post, as the beat rates it (which is how a
+    beat-bound store reads another beat's item it never rated): never material from memory."""
+    return e.item.kind == "search_result" or e.item.trust == "low"
 
 
 def _about(evidence: list[StoredEvidence]) -> str:

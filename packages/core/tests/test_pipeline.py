@@ -1711,6 +1711,40 @@ def test_without_a_database_memory_still_answers_the_outlines_needs(setup) -> No
     assert any(b.id == kept["vote"] for b in write.data)
 
 
+def test_an_assignments_memory_is_background_never_a_source_for_the_sourcing_rule(setup) -> None:  # type: ignore[no-untyped-def]
+    """ADR 0077 (#288): what an assignment's pitch had from memory goes in as background. One
+    medium-trust outlet plus a high-trust item from memory is still a lead: memory never makes
+    the material better sourced."""
+    from newsroom_agents.desk import DeskDecision
+    from newsroom_agents.scout import Candidate
+
+    base, engine, _ = setup
+    official = _kept(
+        engine,
+        "https://clerk.example/2025/vote",
+        "document",
+        "high",
+        "The council voted on the transit budget.",
+    )  # high trust, but from memory
+    outlet = _store(
+        engine,
+        "https://news.example/vote",
+        "article",
+        "medium",
+        "news.example",
+        "The full council vote on the transit budget moves to March 12.",
+    )
+    # Not an event: no data row on the subject either, so only the sources decide
+    candidate = Candidate(("org/city-council",), (outlet,), NOW, NOW, "medium")
+    decision = DeskDecision(
+        "pitch", "assigned", "breaking", "The vote moves to March 12.", None, (outlet,)
+    )
+    model = ScriptedModel({})
+    pipeline = Pipeline.open(base, engine, model, model)
+    result = pipeline.process(candidate, NOW, decision=decision, remembered=(official,))
+    assert result.action == "skipped" and "a lead" in result.reason
+
+
 def test_a_waiting_story_keeps_what_memory_gave_it(setup) -> None:  # type: ignore[no-untyped-def]
     from newsroom_memory.research import ResearchStore
 

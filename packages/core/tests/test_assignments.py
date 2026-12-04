@@ -143,3 +143,180 @@ def test_a_failing_source_is_skipped_and_noted(tmp_path: Path) -> None:
                           x=Down(), web=Web())  # fmt: skip
     assert any("503" in p for p in assignment.pitch["problems"])
     assert len(model.tasks) == 1  # the web result was still pitched
+
+
+# --- memory first (docs/memory.md, Who gets what: Assign; ADR 0023, ADR 0077; #288) ---
+
+
+def _kept(
+    home: Any,
+    url: str,
+    kind: str,
+    trust: str,
+    text: str,
+    beat: str = "city-hall",
+    then: datetime | None = None,
+    entities: tuple[str, ...] = (),
+) -> str:
+    """Evidence a beat kept a year before the assignment (or at `then`)."""
+    from newsroom_memory.evidence import EvidenceItem, EvidenceStore
+
+    then = then or NOW.replace(year=2025)
+    item = EvidenceItem(url, kind, trust, text, "Metro Ledger", "Earlier", then)  # type: ignore[arg-type]
+    return EvidenceStore(home.engine, beat=beat).add(item, then, entities)
+
+
+def _memory(home: Any) -> dict[str, str]:
+    return {
+        "vote": _kept(home, "https://metroledger.example/2025/vote", "article", "medium",
+                      "The council passed last year's transit budget vote 5-4 in June."),
+        "loose": _kept(home, "https://metroledger.example/2025/parks", "article", "medium",
+                       "The parks budget grew by a tenth."),  # one of the topic's words only
+        "low": _kept(home, "https://x.com/anon/status/9", "x_post", "low",
+                     "The transit budget vote is rigged, says anon."),  # a lead
+        "other": _kept(home, "https://transitdesk.example/vote", "article", "high",
+                       "The transit budget vote, as the transit desk saw it.",
+                       beat="transit"),  # another beat's: city-hall never rated it
+        "now": _kept(home, "https://metroledger.example/now", "article", "high",
+                     "The transit budget vote, kept this very moment.",
+                     then=NOW),  # kept at the assignment's own time: not memory
+    }  # fmt: skip
+
+
+def remembering(memory: dict[str, str], cite: tuple[str, ...]) -> Any:
+    def answer(task: ModelTask) -> dict[str, Any]:
+        today = [evidence_id(COUNCIL_URL), evidence_id(MAYOR_URL)]
+        return {"findings": [{"text": "Last year's vote passed 5-4.",
+                              "evidence_ids": [memory["vote"]]}],
+                "angles": [{"angle": "The council vote on the transit budget moves to March 12.",
+                            "story_type": "breaking",
+                            "evidence_ids": [*(today if "council" in cite else []),
+                                             *([memory["vote"]] if "vote" in cite else [])]}],
+                "sourcing": "strong", "sourcing_reason": "An official account."}  # fmt: skip
+
+    return answer
+
+
+def test_memory_is_searched_first_and_shown_as_what_we_already_have(tmp_path: Path) -> None:
+    home = open_home(tmp_path / "home")
+    memory = _memory(home)
+    model = ScriptedModel({"pitch.assignment": remembering(memory, ("council", "vote"))})
+    assignment = research(load_beat(CITY_HALL), home, "the transit budget vote", NOW,
+                          Models(model, model), x=TopicX(), web=None)  # fmt: skip
+    [task] = model.tasks
+    blocks = {d.id: d.text for d in task.data}
+    assert "from our memory" in blocks[memory["vote"]] and "2025-11-24" in blocks[memory["vote"]]
+    for never in ("loose", "low", "other", "now"):  # loose, a lead, another beat's, not before
+        assert memory[never] not in blocks
+    assert "from our memory" not in blocks[evidence_id(COUNCIL_URL)]  # found today
+    assert assignment.pitch["remembered"] == [memory["vote"]]
+    assert memory["vote"] not in assignment.pitch["evidence_ids"]
+
+
+def test_memory_alone_is_still_pitched(tmp_path: Path) -> None:
+    class Quiet:
+        def search(self, topic: str, since: datetime) -> list[XPost]:
+            return []
+
+    home = open_home(tmp_path / "home")
+    memory = _memory(home)
+    model = ScriptedModel({"pitch.assignment": lambda task: {
+        "findings": [{"text": "Last year's vote passed 5-4.", "evidence_ids": [memory["vote"]]}],
+        "angles": [], "sourcing": "weak",
+        "sourcing_reason": "Only what we already had."}})  # fmt: skip
+    assignment = research(load_beat(CITY_HALL), home, "the transit budget vote", NOW,
+                          Models(model, model), x=Quiet(), web=None)  # fmt: skip
+    assert len(model.tasks) == 1 and assignment.pitch["remembered"] == [memory["vote"]]
+
+
+def test_a_picked_angle_takes_memory_as_background_never_as_its_sources(tmp_path: Path) -> None:
+    home = open_home(tmp_path / "home")
+    pack = load_beat(CITY_HALL)
+    memory = _memory(home)
+    model = ScriptedModel({"pitch.assignment": remembering(memory, ("council", "vote")),
+                           "writer.write": [C.STORY]})  # fmt: skip
+    assignment = research(pack, home, "the transit budget vote", NOW, Models(model, model),
+                          x=TopicX(), web=None)  # fmt: skip
+    result = write(pack, home, assignment.id, 1, NOW, Models(model, model))
+    assert result.action == "queued"
+    write_task = next(t for t in model.tasks if t.name == "writer.write")
+    assert "from our memory" in next(b.text for b in write_task.data if b.id == memory["vote"])
+    planned = next(e for e in C.EventLog(home.engine).history(result.story_id or "")
+                   if e.status == "researched")  # fmt: skip
+    assert memory["vote"] in planned.note["evidence"]  # material, as background
+
+
+def test_an_angle_only_memory_supports_is_refused(tmp_path: Path) -> None:
+    home = open_home(tmp_path / "home")
+    pack = load_beat(CITY_HALL)
+    memory = _memory(home)
+    model = ScriptedModel({"pitch.assignment": remembering(memory, ("vote",))})
+    assignment = research(pack, home, "the transit budget vote", NOW, Models(model, model),
+                          x=TopicX(), web=None)  # fmt: skip
+    with pytest.raises(AssignmentError, match="only on what we already had"):
+        write(pack, home, assignment.id, 1, NOW, Models(model, model))
+
+
+def test_an_item_on_an_entity_the_topic_names_is_remembered(tmp_path: Path) -> None:
+    """The topic's names are resolved through the beat's aliases: "the mayor" finds what we
+    kept on Maria Alvarez, though it shares none of the topic's words."""
+    home = open_home(tmp_path / "home")
+    parks = _kept(
+        home,
+        "https://metroledger.example/2025/parks-director",
+        "article",
+        "medium",
+        "Alvarez names a new parks director.",
+        entities=("person/maria-alvarez",),
+    )
+    model = ScriptedModel(
+        {
+            "pitch.assignment": lambda task: {
+                "findings": [],
+                "angles": [],
+                "sourcing": "weak",
+                "sourcing_reason": "Old news.",
+            }
+        }
+    )
+    assignment = research(load_beat(CITY_HALL), home, "what the mayor did", NOW,
+                          Models(model, model), x=None, web=None)  # fmt: skip
+    assert assignment.pitch["remembered"] == [parks]
+
+
+def test_a_waiting_assignment_story_keeps_its_memory_to_write_from(tmp_path: Path) -> None:
+    """Review (#288): with auto-write off, Write article writes from the memory research chose,
+    even when the angle's own post was kept long before it (an X post found again keeps the
+    time it was first fetched)."""
+    from dataclasses import replace
+
+    from newsroom_core.pipeline import Pipeline
+    from newsroom_memory.evidence import EvidenceItem, EvidenceStore
+    from newsroom_schema.beat import Writing
+
+    home = open_home(tmp_path / "home")
+    base = load_beat(CITY_HALL)
+    pack = replace(base, beat=base.beat.model_copy(update={"writing": Writing(auto_write=False)}))
+    early = datetime(2025, 1, 1, tzinfo=UTC)
+    store = EvidenceStore(home.engine, beat="city-hall")
+    for url, handle, text in ((COUNCIL_URL, "@CityCouncil", "The full council vote on the "
+                               "transit budget moves to March 12."),
+                              (MAYOR_URL, "@MayorAlvarez", "We're not done yet.")):  # fmt: skip
+        store.add(EvidenceItem(url, "x_post", "high", text, handle, None, early), early)
+    memory = _memory(home)  # kept after those posts were first fetched
+    council = evidence_id(COUNCIL_URL)
+    points = [
+        {"text": "The new date.", "via": [council]},
+        {"text": "Last year it passed 5-4.", "via": [memory["vote"]]},
+    ]
+    outline = {"lede": "The vote moves to March 12.", "points": points}
+    model = ScriptedModel({"pitch.assignment": remembering(memory, ("council", "vote")),
+                           "outline": [outline], "writer.write": [C.STORY]})  # fmt: skip
+    assignment = research(pack, home, "the transit budget vote", NOW, Models(model, model),
+                          x=TopicX(), web=None)  # fmt: skip
+    waiting = write(pack, home, assignment.id, 1, NOW, Models(model, model))
+    assert waiting.action == "ready"
+    pipeline = Pipeline.open(pack, home.engine, model, model, notes=model, outline=model)
+    pipeline.write_ready(waiting.story_id or "", NOW.replace(hour=20))
+    write_task = next(t for t in model.tasks if t.name == "writer.write")
+    assert "from our memory" in next(b.text for b in write_task.data if b.id == memory["vote"])

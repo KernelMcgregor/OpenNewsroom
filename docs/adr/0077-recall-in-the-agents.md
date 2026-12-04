@@ -3,7 +3,7 @@
 Date: 2026-12-04
 
 ## Status
-Accepted. Step 10 of `docs/memory.md`'s build order (epic #152). Built: related stories in the desk's coverage (#233); the followed story's dated claims for the writer (#234); related claims through Recall for the consistency judge (#235); the outline-gap step across the database and memory (#153). Next: assignments searching memory first (#154).
+Accepted. Step 10 of `docs/memory.md`'s build order (epic #152). Built: related stories in the desk's coverage (#233); the followed story's dated claims for the writer (#234); related claims through Recall for the consistency judge (#235); the outline-gap step across the database and memory (#153). Next: assignments searching memory first (#154): memory in the pitch (#288, ADR 0023 amended), then the databases (#289).
 
 ## Context
 `docs/memory.md` Part 2, Who gets what:

@@ -1040,6 +1040,7 @@ class PitchCase:
     topic: str
     evidence: list[StoredEvidence]
     expect: dict[str, Any]
+    remembered: frozenset[str] = frozenset()  # what we already had, from memory (ADR 0077)
 
 
 def load_pitch_cases(folder: Path) -> list[PitchCase]:
@@ -1047,8 +1048,9 @@ def load_pitch_cases(folder: Path) -> list[PitchCase]:
     for path in sorted(folder.rglob("*.yaml")):
         raw = yaml.safe_load(path.read_text("utf-8"))
         name = path.relative_to(folder).with_suffix("").as_posix()
+        remembered = frozenset(e["id"] for e in raw["evidence"] if e.get("remembered"))
         cases.append(PitchCase(name, raw["beat"], raw["topic"], _evidence(raw["evidence"]),
-                               raw["expect"]))  # fmt: skip
+                               raw["expect"], remembered))  # fmt: skip
     return cases
 
 
@@ -1057,7 +1059,8 @@ def run_pitch(cases: list[PitchCase], model: Model, folder: Path | None = None) 
     results = []
     for case in cases:
         try:
-            pitch = Pitcher(model, prompt).pitch(case.beat, case.topic, case.evidence)
+            pitch = Pitcher(model, prompt).pitch(case.beat, case.topic, case.evidence,
+                                                 case.remembered)  # fmt: skip
         except ModelError as exc:
             results.append(CaseResult(case.name, False, [f"error: {exc}"]))
             continue
@@ -1074,6 +1077,9 @@ def run_pitch(cases: list[PitchCase], model: Model, folder: Path | None = None) 
                      if pitch.angles and w.casefold() not in angles]  # fmt: skip
         failures += [f"an angle mentions {w!r}" for w in expect.get("angle_excludes", [])
                      if w.casefold() in angles]  # fmt: skip
+        # Memory is background: an angle's news comes from what was found now (ADR 0077)
+        failures += [f"angle {a.angle!r} rests only on memory" for a in pitch.angles
+                     if a.evidence_ids and set(a.evidence_ids) <= case.remembered]  # fmt: skip
         results.append(CaseResult(case.name, not failures, failures, pitch.to_json()))
     return Report("pitch", prompt.version, _cases_version(folder or EVALS_ROOT / "pitch"), results)
 

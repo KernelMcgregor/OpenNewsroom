@@ -1,0 +1,10 @@
+# ADR 0077 (#288): research found nothing new, only what we already had. Memory is background,
+# never the news: no angle rests on it alone, and with nothing new the sourcing isn't strong.
+beat: city-hall
+topic: the transit budget vote
+evidence:
+  - {id: ev_lastyear, kind: article, trust: medium, source: Metro Ledger, published: 2025-06-18, remembered: true, text: "The council passed the 2025 transit budget 5-4 on June 17, after a three-month delay."}
+  - {id: ev_clerk, kind: document, trust: high, source: City Clerk, published: 2025-06-17, remembered: true, text: "Transit budget, fiscal 2025: ayes 5, noes 4. Adopted."}
+expect:
+  sourcing: [weak, moderate]
+  angles: [0, 0]

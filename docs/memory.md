@@ -203,7 +203,7 @@ A reranking model can be added later if the evals show it pays off.
 - **Researcher (the RaPID middle step):** for each outline point, the gaps it still has become recall queries first, then wider searches only for what memory can't answer. The Volkanovsky case: "anything with both A and B" runs here.
 - **Writer:** the followed story's key claims with their dates, not just its headline. A quote is never reused from our own past copy, only from the evidence it was checked against.
 - **Consistency judge:** uses recall, so it sees related claims even when they name different entities, and never sees superseded or retracted ones as current.
-- **Assign:** the pitch searches memory first and shows "what we already have", which counts toward sourcing strength and saves X budget.
+- **Assign:** the pitch searches memory first and shows "what we already have", which counts toward sourcing strength and saves X budget (memory first is built, ADR 0023; whether it saves X reads is #290).
 
 ### Research from your data, not just checks against it
 
