@@ -71,7 +71,8 @@ test("worst ranks fail over needs_review over pass", () => {
 });
 
 test("claimsOf reads the story frontmatter's claims, skipping anything malformed", () => {
-  const story = { claims: [claims[0], { text: 3 }, { text: "x", verdict: "maybe", via: [] }] };
-  expect(claimsOf(story)).toEqual([claims[0]]);
+  const story = { claims: [{ text: 3 }, claims[0], { text: "x", verdict: "maybe", via: [] }] };
+  // Each keeps its place in the story, the malformed ones counted: what the API calls it
+  expect(claimsOf(story)).toEqual([{ ...claims[0], position: 1 }]);
   expect(claimsOf({})).toEqual([]);
 });

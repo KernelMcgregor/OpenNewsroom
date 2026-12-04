@@ -93,6 +93,7 @@ function Story() {
         {detail.state === "ready" && detail.value ? (
           <StoryReader
             detail={detail.value}
+            onChanged={() => setPoll((n) => n + 1)}
             outlineEdit={
               story && isWaiting(story) && detail.value.research?.outline
                 ? {

@@ -14,6 +14,7 @@ import { isWaiting, statusOf, typeName, when } from "@/lib/desk";
 import { safeHref } from "@/lib/links";
 import { cn } from "@/lib/utils";
 import { DataBox } from "./claim-box";
+import { ClaimFacts } from "./claim-facts";
 import { DataWork } from "./data-work";
 import { asked, type OutlineEdit, ResearchPanel } from "./research-panel";
 import { Suggested } from "./suggestions";
@@ -157,8 +158,11 @@ function SourceRow({ source }: { source: Source }) {
 export function StoryReader({
   detail,
   outlineEdit,
+  onChanged,
 }: {
   detail: StoryDetail;
+  /** Read the story again: a retraction can change other claims' history too. */
+  onChanged?: () => void;
   /** For a story waiting to be written: its outline, editable before Write article. */
   outlineEdit?: OutlineEdit;
 }) {
@@ -169,6 +173,7 @@ export function StoryReader({
   const status = statusOf(summary);
   const beatName = useBeatName();
   const waiting = isWaiting(summary);
+  const retractable = summary.author !== "human" && wentOut(summary.status, detail.story);
   return (
     <div className="grid grid-cols-1 gap-x-10 lg:grid-cols-12">
       <article className="lg:col-span-8">
@@ -302,6 +307,15 @@ export function StoryReader({
                     label="How the database checked it"
                   />
                 </div>
+                {claim.position === undefined ? null : (
+                  <ClaimFacts
+                    storyId={summary.id}
+                    position={claim.position}
+                    fact={detail.facts?.find((f) => f.position === claim.position)}
+                    canRetract={retractable}
+                    onChanged={onChanged}
+                  />
+                )}
               </li>
             ))}
           </ul>
@@ -316,6 +330,13 @@ export function StoryReader({
       </aside>
     </div>
   );
+}
+
+/** Published, or approved with a channel that went out: its claims are on the record. */
+function wentOut(status: string, story: Record<string, unknown>): boolean {
+  if (status === "published") return true;
+  const channels = (story.channels ?? {}) as Record<string, { status?: string }>;
+  return status === "approved" && Object.values(channels).some((c) => c?.status === "published");
 }
 
 export function StoryReaderSkeleton() {
