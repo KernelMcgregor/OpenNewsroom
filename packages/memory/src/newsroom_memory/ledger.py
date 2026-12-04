@@ -12,12 +12,14 @@ story never going back to draft, say) is the pipeline's state machine, not the l
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import UTC
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import Connection, Engine, Table, delete, insert, select, update
 from sqlalchemy.dialects import postgresql, sqlite
 
+from newsroom_memory.indexing import index_story, recite
+from newsroom_memory.items import remove, remove_story_items
 from newsroom_memory.tables import (
     beat_evidence,
     claims,
@@ -100,16 +102,28 @@ class StoryLedger:
                 .values(id=story.id, **values)
                 .on_conflict_do_update(index_elements=["id"], set_=values)
             )
+            cited = story_sources.c
+            had = list(conn.execute(select(cited.evidence_id)
+                                    .where(cited.story_id == story.id)).scalars())  # fmt: skip
             for table in (story_entities, story_sources, claims, story_related):
                 conn.execute(delete(table).where(table.c.story_id == story.id))
             _insert_links(conn, story)
+            index_story(conn, story, body, datetime.now(UTC))  # in memory, as kept (ADR 0075)
+            recite(conn, had)  # a source it no longer cites goes back to how it was
 
     def delete(self, story_id: str) -> None:
         """Remove a story and its link rows (to undo a save that couldn't complete)."""
         with self._engine.begin() as conn:
+            used = story_sources.c
+            cited = list(conn.execute(select(used.evidence_id)
+                                      .where(used.story_id == story_id)).scalars())  # fmt: skip
             for table in (story_entities, story_sources, claims, story_related, story_research):
                 conn.execute(delete(table).where(table.c.story_id == story_id))
             conn.execute(delete(stories).where(stories.c.id == story_id))
+            for kind in ("story", "notes", "outline"):
+                remove(conn, kind, story_id)
+            remove_story_items(conn, "question", story_id)
+            recite(conn, cited)  # its sources, as they were before it
 
     def get(self, story_id: str) -> StoredStory | None:
         with self._engine.connect() as conn:

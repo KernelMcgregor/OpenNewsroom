@@ -477,3 +477,26 @@ def test_a_retraction_whose_log_was_lost_still_says_retracted(
     engine.dispose()
     code, out = cli(["queue", "show", story_id, *common], capsys)
     assert code == 0 and "claim 1: retracted (who and why weren't recorded)" in out
+
+
+def test_memory_reindex_builds_the_index_again(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`newsroom memory reindex` (ADR 0075): everything stored, indexed again."""
+    from sqlalchemy import delete
+
+    from newsroom_memory.items import MemoryIndex
+    from newsroom_memory.tables import memory_item_entities, memory_items
+
+    root, story_id = queue_one(tmp_path, {"desk.decide": [C.PITCH], "writer.write": [C.STORY]})
+    engine = open_home(root).engine
+    assert MemoryIndex(engine).find("story", story_id) is not None  # indexed as it was saved
+    with engine.begin() as conn:
+        conn.execute(delete(memory_item_entities))
+        conn.execute(delete(memory_items))
+    engine.dispose()
+    code, out = cli(["memory", "reindex", "--home", str(root)], capsys)
+    assert code == 0 and "1 story" in out and "evidence" in out
+    engine = open_home(root).engine
+    assert MemoryIndex(engine).find("story", story_id) is not None
+    engine.dispose()

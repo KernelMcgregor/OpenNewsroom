@@ -9,6 +9,7 @@ from typing import Any
 
 from sqlalchemy import Engine, delete, insert, select
 
+from newsroom_memory.indexing import index_research
 from newsroom_memory.tables import story_research
 
 
@@ -45,6 +46,7 @@ class ResearchStore:
                     created=at.astimezone(UTC),
                 )
             )
+            index_research(conn, story_id, notes, outline, at, at)  # in memory (ADR 0075)
 
     def get(self, story_id: str) -> Research | None:
         with self._engine.connect() as conn:

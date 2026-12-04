@@ -20,6 +20,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 from sqlalchemy import (
+    Connection,
     DateTime,
     Engine,
     bindparam,
@@ -97,60 +98,15 @@ class MemoryIndex:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
 
-    def put(self, new: MemoryItem, now: datetime) -> int:
-        """Keep an item, or replace what's kept for the same kind and id (its text, labels and
-        entities): the index follows. Its beat of origin, once set, stays, and so do that
-        beat's source, trust and sourcing when another beat puts it; once cited, it stays
-        cited, and linked to its first story; an as-of or claim kind is never cleared; when it
-        was first kept stays. Text past MAX_TEXT_CHARS isn't kept."""
-        _aware(now, *([new.as_of] if new.as_of else []))
-        dialect = postgresql if self._engine.dialect.name == "postgresql" else sqlite
-        values = {
-            "kind": new.kind, "ref": new.ref, "beat": new.beat,
-            "title": new.title[:MAX_TITLE_CHARS],
-            "text": new.text[:MAX_TEXT_CHARS], "as_of": _utc(new.as_of), "stored_at": _utc(now),
-            "source": new.source, "trust": new.trust, "sourcing": new.sourcing,
-            "claim_kind": new.claim_kind, "cited": new.cited, "story_id": new.story_id,
-        }  # fmt: skip
-        insert = dialect.insert(memory_items).values(**values)
-        changed: dict[str, Any] = {k: v for k, v in values.items()
-                                   if k not in ("kind", "ref", "stored_at")}  # fmt: skip
-        # Its beat of origin stays, and with it that beat's labels: another beat putting the
-        # same item (evidence is shared by URL) never takes it over (ADR 0073)
-        mine = or_(memory_items.c.beat.is_(None), memory_items.c.beat == insert.excluded.beat)
-        changed["beat"] = func.coalesce(memory_items.c.beat, insert.excluded.beat)
-        for label in ("source", "trust", "sourcing"):
-            changed[label] = case((mine, insert.excluded[label]), else_=memory_items.c[label])
-        # Once used, always used: a later fetch never makes it uncited, nor unlinks the story
-        # that used it, nor forgets when it was said or what kind of claim it is
-        changed["cited"] = or_(memory_items.c.cited, insert.excluded.cited)
-        changed["story_id"] = func.coalesce(memory_items.c.story_id, insert.excluded.story_id)
-        for kept in ("as_of", "claim_kind"):
-            changed[kept] = func.coalesce(insert.excluded[kept], memory_items.c[kept])
+    def put(self, new: MemoryItem, now: datetime, merge_entities: bool = False) -> int:
+        """Keep an item, or replace what's kept for the same kind and id: see `put`."""
         with self._engine.begin() as conn:
-            item_id = conn.execute(
-                insert.on_conflict_do_update(index_elements=["kind", "ref"], set_=changed)
-                .returning(memory_items.c.id)
-            ).scalar_one()  # fmt: skip
-            conn.execute(delete(memory_item_entities)
-                         .where(memory_item_entities.c.item_id == item_id))  # fmt: skip
-            entities = sorted(set(new.entities))
-            if entities:
-                conn.execute(memory_item_entities.insert(),
-                             [{"item_id": item_id, "entity": e} for e in entities])  # fmt: skip
-        return int(item_id)
+            return put(conn, new, now, merge_entities)
 
     def remove(self, kind: ItemKind, ref: str) -> bool:
         """Forget an item (a rejected story, say). Whether there was one."""
         with self._engine.begin() as conn:
-            found = conn.execute(select(memory_items.c.id).where(
-                memory_items.c.kind == kind, memory_items.c.ref == ref)).scalar()  # fmt: skip
-            if found is None:
-                return False
-            conn.execute(delete(memory_item_entities)
-                         .where(memory_item_entities.c.item_id == found))  # fmt: skip
-            conn.execute(delete(memory_items).where(memory_items.c.id == found))
-        return True
+            return remove(conn, kind, ref)
 
     def get(self, item_id: int) -> StoredItem | None:
         found = self._load([item_id])
@@ -240,6 +196,103 @@ class MemoryIndex:
                     memory_item_entities.c.item_id.in_(list(ids)))):  # fmt: skip
                 named.setdefault(link.item_id, []).append(link.entity)
         return [_stored(items[i], tuple(sorted(named.get(i, [])))) for i in ids if i in items]
+
+
+def put(conn: Connection, new: MemoryItem, now: datetime, merge_entities: bool = False) -> int:
+    """Keep an item, or replace what's kept for the same kind and id (its text, labels and
+    entities), in the caller's transaction: the index follows. Its beat of origin, once set,
+    stays, and so do that beat's source, trust and sourcing when another beat puts it; once
+    cited, it stays cited, and linked to its first story; an as-of or claim kind is never
+    cleared; when it was first kept stays. `merge_entities` adds to what it names rather than
+    replacing it (evidence: each story citing it, each beat fetching it, adds its own). Text
+    past MAX_TEXT_CHARS isn't kept. Nothing is written when nothing would change: a re-save on
+    a hot path (a story moving queued to published, a URL fetched again) costs one read."""
+    _aware(now, *([new.as_of] if new.as_of else []))
+    unchanged = _unchanged(conn, new, merge_entities)
+    if unchanged is not None:
+        return unchanged
+    dialect = postgresql if conn.dialect.name == "postgresql" else sqlite
+    values = {
+        "kind": new.kind, "ref": new.ref, "beat": new.beat,
+        "title": new.title[:MAX_TITLE_CHARS],
+        "text": new.text[:MAX_TEXT_CHARS], "as_of": _utc(new.as_of), "stored_at": _utc(now),
+        "source": new.source, "trust": new.trust, "sourcing": new.sourcing,
+        "claim_kind": new.claim_kind, "cited": new.cited, "story_id": new.story_id,
+    }  # fmt: skip
+    insert = dialect.insert(memory_items).values(**values)
+    changed: dict[str, Any] = {k: v for k, v in values.items()
+                               if k not in ("kind", "ref", "stored_at")}  # fmt: skip
+    # Its beat of origin stays, and with it that beat's labels: another beat putting the same
+    # item (evidence is shared by URL) never takes it over (ADR 0073)
+    mine = or_(memory_items.c.beat.is_(None), memory_items.c.beat == insert.excluded.beat)
+    changed["beat"] = func.coalesce(memory_items.c.beat, insert.excluded.beat)
+    for label in ("source", "trust", "sourcing"):
+        changed[label] = case((mine, insert.excluded[label]), else_=memory_items.c[label])
+    # Once used, always used: a later fetch never makes it uncited, nor unlinks the story that
+    # used it, nor forgets when it was said or what kind of claim it is
+    changed["cited"] = or_(memory_items.c.cited, insert.excluded.cited)
+    changed["story_id"] = func.coalesce(memory_items.c.story_id, insert.excluded.story_id)
+    for kept in ("as_of", "claim_kind"):
+        changed[kept] = func.coalesce(insert.excluded[kept], memory_items.c[kept])
+    item_id = int(conn.execute(
+        insert.on_conflict_do_update(index_elements=["kind", "ref"], set_=changed)
+        .returning(memory_items.c.id)
+    ).scalar_one())  # fmt: skip
+    link = memory_item_entities.c
+    named = set(new.entities)
+    if merge_entities:
+        named |= set(conn.execute(select(link.entity).where(link.item_id == item_id)).scalars())
+    conn.execute(delete(memory_item_entities).where(link.item_id == item_id))
+    if named:
+        conn.execute(memory_item_entities.insert(),
+                     [{"item_id": item_id, "entity": e} for e in sorted(named)])  # fmt: skip
+    return item_id
+
+
+def _unchanged(conn: Connection, new: MemoryItem, merge_entities: bool) -> int | None:
+    """The stored item's id when putting `new` would change nothing (by `put`'s own rules)."""
+    old = conn.execute(select(memory_items).where(
+        memory_items.c.kind == new.kind, memory_items.c.ref == new.ref)).first()  # fmt: skip
+    if old is None:
+        return None
+    link = memory_item_entities.c
+    named = set(conn.execute(select(link.entity).where(link.item_id == old.id)).scalars())
+    mine = old.beat is None or old.beat == new.beat
+    after = {
+        "beat": old.beat or new.beat,
+        "title": new.title[:MAX_TITLE_CHARS], "text": new.text[:MAX_TEXT_CHARS],
+        "source": new.source if mine else old.source,
+        "trust": new.trust if mine else old.trust,
+        "sourcing": new.sourcing if mine else old.sourcing,
+        "cited": bool(old.cited) or new.cited, "story_id": old.story_id or new.story_id,
+        "as_of": _utc(new.as_of) if new.as_of else _from_db(old.as_of),
+        "claim_kind": new.claim_kind or old.claim_kind,
+        "entities": named | set(new.entities) if merge_entities else set(new.entities),
+    }  # fmt: skip
+    before = {k: getattr(old, k) for k in after if k not in ("entities", "as_of", "cited")}
+    before |= {"entities": named, "as_of": _from_db(old.as_of), "cited": bool(old.cited)}
+    return int(old.id) if after == before else None
+
+
+def remove(conn: Connection, kind: ItemKind, ref: str) -> bool:
+    """Forget an item, in the caller's transaction. Whether there was one."""
+    found = conn.execute(select(memory_items.c.id).where(
+        memory_items.c.kind == kind, memory_items.c.ref == ref)).scalar()  # fmt: skip
+    if found is None:
+        return False
+    conn.execute(delete(memory_item_entities).where(memory_item_entities.c.item_id == found))
+    conn.execute(delete(memory_items).where(memory_items.c.id == found))
+    return True
+
+
+def remove_story_items(conn: Connection, kind: ItemKind, story_id: str) -> None:
+    """Forget every item of this kind belonging to a story (its questions, before new ones)."""
+    ids = list(conn.execute(select(memory_items.c.id).where(
+        memory_items.c.kind == kind, memory_items.c.story_id == story_id)).scalars())  # fmt: skip
+    if ids:
+        conn.execute(delete(memory_item_entities)
+                     .where(memory_item_entities.c.item_id.in_(ids)))  # fmt: skip
+        conn.execute(delete(memory_items).where(memory_items.c.id.in_(ids)))
 
 
 def _words(query: str) -> list[str]:

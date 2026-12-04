@@ -145,7 +145,7 @@ Keep the newsroom's own work forever. It's small text and it's the most valuable
 
 | Kept | Embedded | Why |
 | --- | --- | --- |
-| Stories (all statuses except discarded drafts) | yes | Coverage, dedupe, follow-ups |
+| Stories with copy (all statuses except rejected ones, the discarded drafts; ADR 0075) | yes | Coverage, dedupe, follow-ups |
 | Research notes, outlines, perspective questions | yes | Research memory, even with auto-write off |
 | Evidence a story or note cited | yes, in chunks | The 2025 single-source post lives here |
 | Verified claims, with verdict and support | keyword only | Consistency, "as we reported", change detection |
