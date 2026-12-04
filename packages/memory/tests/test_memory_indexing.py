@@ -136,3 +136,107 @@ def test_reindex_rebuilds_everything_from_what_is_stored(
     assert used is not None and used.item.cited  # the story cites it
     fetched = index.find("evidence", evidence_id(COUNCIL))
     assert fetched is not None and not fetched.item.cited  # fetched, never cited
+
+
+def test_a_rejected_or_deleted_storys_sources_are_no_longer_cited(
+    index: MemoryIndex, engine: Engine, make_story: Callable[..., tuple[Story, str]]
+) -> None:
+    """Review: cited is worked out from the stories still citing an item."""
+    story, body = make_story()
+    ledger = StoryLedger(engine)
+    ledger.save(story, body)
+    ledger.save(story.model_copy(update={"status": "rejected"}), body)
+    source = index.find("evidence", "ev_123")
+    assert source is not None and not source.item.cited and source.item.story_id is None
+    other, _ = make_story(id="st_01JD8K3Q5Z7X9V2B4N6M8P0R2A", status="queued")
+    ledger.save(other, body)
+    ledger.delete(other.id)  # the pipeline's undo
+    again = index.find("evidence", "ev_123")
+    assert again is not None and not again.item.cited and again.item.story_id is None
+    assert index.find("story", other.id) is None
+
+
+def test_deleting_a_story_forgets_it_and_its_research(
+    index: MemoryIndex, engine: Engine, make_story: Callable[..., tuple[Story, str]]
+) -> None:
+    story, body = make_story()
+    ledger = StoryLedger(engine)
+    ledger.save(story, body)
+    ResearchStore(engine).save(story.id, T, notes=NOTES, outline=OUTLINE)
+    ledger.delete(story.id)
+    for kind in ("story", "notes", "outline"):
+        assert index.find(kind, story.id) is None
+    assert [h for h in index.keyword("why vote move") if h.item.kind == "question"] == []
+
+
+def test_a_story_with_no_copy_isnt_kept_and_one_that_loses_it_leaves(
+    index: MemoryIndex, engine: Engine, make_story: Callable[..., tuple[Story, str]]
+) -> None:
+    story, body = make_story(status="queued")
+    ledger = StoryLedger(engine)
+    waiting = story.model_copy(update={"status": "ready_to_write"})
+    ledger.save(waiting, "\n")
+    assert index.find("story", story.id) is None
+    ledger.save(story, body)
+    assert index.find("story", story.id) is not None
+    ledger.save(waiting, "\n")  # a write that failed: it waits again
+    assert index.find("story", story.id) is None
+
+
+def test_a_resaved_story_names_only_its_entities_now(
+    index: MemoryIndex, engine: Engine, make_story: Callable[..., tuple[Story, str]]
+) -> None:
+    story, body = make_story()
+    ledger = StoryLedger(engine)
+    ledger.save(story, body)
+    ledger.save(story.model_copy(update={"entities": story.entities[:1]}), body)
+    kept = index.find("story", story.id)
+    assert kept is not None and kept.item.entities == tuple(sorted(story.entities[:1]))
+
+
+def test_a_persons_own_story_is_kept_too(
+    index: MemoryIndex, engine: Engine, make_story: Callable[..., tuple[Story, str]]
+) -> None:
+    """memory.md: all statuses but discarded drafts; ADR 0046 keeps a person's claims out of
+    the checks, not their story out of memory."""
+    story, body = make_story(status="queued", author="human")
+    claims = [c.model_copy(update={"via": [], "verdict": "needs_review"}) for c in story.claims]
+    StoryLedger(engine).save(story.model_copy(update={"claims": claims}), body)
+    assert index.find("story", story.id) is not None
+
+
+def test_a_save_whose_indexing_fails_keeps_nothing(
+    index: MemoryIndex, engine: Engine, make_story: Callable[..., tuple[Story, str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:  # fmt: skip
+    """The ADR's claim: in the same transaction, so a failed index rolls the save back."""
+    import newsroom_memory.ledger as ledger_module
+
+    def broken(*args: object, **kwargs: object) -> None:
+        raise RuntimeError("the index is broken")
+
+    monkeypatch.setattr(ledger_module, "index_story", broken)
+    story, body = make_story()
+    with pytest.raises(RuntimeError, match="index is broken"):
+        StoryLedger(engine).save(story, body)
+    assert StoryLedger(engine).get(story.id) is None
+
+
+def test_reindex_twice_and_after_a_reject_agrees_with_live_indexing(
+    index: MemoryIndex, engine: Engine, make_story: Callable[..., tuple[Story, str]]
+) -> None:
+    story, body = make_story()
+    ledger = StoryLedger(engine)
+    ledger.save(story, body)
+    ledger.save(story.model_copy(update={"status": "rejected"}), body)
+    live = index.find("evidence", "ev_123")
+    assert live is not None
+    with engine.begin() as conn:
+        conn.execute(delete(memory_item_entities))
+        conn.execute(delete(memory_items))
+    reindex(engine, T, batch=1)
+    first = index.find("evidence", "ev_123")
+    assert first is not None and not first.item.cited  # kept, as live indexing kept it
+    reindex(engine, T, batch=1)
+    second = index.find("evidence", "ev_123")
+    assert second == first

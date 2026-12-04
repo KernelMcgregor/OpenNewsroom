@@ -1183,8 +1183,8 @@ def run_memory(args: argparse.Namespace) -> int:
     home = open_home(args.home)
     counts = reindex(home.engine, datetime.now(UTC))
     home.engine.dispose()
-    print(f"indexed {counts['story']} {'story' if counts['story'] == 1 else 'stories'}, "
-          f"research for {counts['research']}, {counts['evidence']} evidence items, "
+    print(f"went over {counts['story']} {'story' if counts['story'] == 1 else 'stories'}, "
+          f"research for {counts['research']}, {counts['evidence']} evidence items and "
           f"{counts['fact']} facts")  # fmt: skip
     return 0
 

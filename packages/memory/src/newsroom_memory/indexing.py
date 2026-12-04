@@ -3,8 +3,9 @@ same transaction as the save that keeps it, so nothing kept goes unindexed; and 
 which builds the index again from what's stored (after an upgrade, or to repair it).
 
 - A story with copy is kept (a rejected one, a discarded draft, leaves the index; one waiting to
-  be written has no copy yet). Its sources are evidence it used: cited, linked to it, naming
-  its entities.
+  be written has no copy yet). Its sources are evidence it used: cited, linked to the first
+  story still citing them, naming its entities. Cited is worked out from the stories that
+  still cite an item, so a rejected or undone story leaves its sources as they were before.
 - Research notes, the outline and each perspective question, with their story's beat and
   entities. Saving research again replaces them.
 - Every fetched item, cited or not, with what it names when the caller knows (the scout's
@@ -16,13 +17,14 @@ from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import Connection, Engine, select
+from sqlalchemy import Connection, Engine, select, update
 
 from newsroom_memory.items import MemoryItem, put, remove, remove_story_items
 from newsroom_memory.tables import (
     beat_evidence,
     evidence,
     facts,
+    memory_items,
     stories,
     story_entities,
     story_research,
@@ -44,10 +46,25 @@ def index_story(conn: Connection, front: Any, body: str, now: datetime) -> None:
             sourcing=len({s.id for s in front.sources}), story_id=front.id,
             entities=tuple(front.entities),
         ), now)  # fmt: skip
-    if front.status == "rejected":
-        return
-    for source in front.sources:
-        index_evidence(conn, source.id, front.beat, now, front.entities, cited_by=front.id)
+    sources = sorted({s.id for s in front.sources})  # one order: two saves never deadlock
+    if front.status != "rejected":
+        for source in sources:
+            index_evidence(conn, source, front.beat, now, front.entities, cited_by=front.id)
+    recite(conn, sources)
+
+
+def recite(conn: Connection, evidence_ids: Iterable[str]) -> None:
+    """Whether each item is cited, and by which story first, from the stories that still cite
+    it (none rejected): so a rejected or deleted story's sources go back to how they were."""
+    for evidence_id in sorted(set(evidence_ids)):
+        first = conn.execute(
+            select(stories.c.id).join(story_sources, story_sources.c.story_id == stories.c.id)
+            .where(story_sources.c.evidence_id == evidence_id, stories.c.status != "rejected")
+            .order_by(stories.c.created, stories.c.id).limit(1)
+        ).scalar()  # fmt: skip
+        conn.execute(update(memory_items).where(
+            memory_items.c.kind == "evidence", memory_items.c.ref == evidence_id,
+        ).values(cited=first is not None, story_id=first))  # fmt: skip
 
 
 def index_evidence(
@@ -59,7 +76,9 @@ def index_evidence(
     cited_by: str | None = None,
 ) -> None:
     """A fetched item as stored (its first version), with this beat's trust in it and what it
-    names: added to what it named before. `cited_by`: the story that used it."""
+    names: added to what it named before. `cited_by`: the story that used it. A placeholder a
+    story made before anything was fetched is kept with no text: findable by entity, and filled
+    in when it's fetched."""
     row = conn.execute(select(evidence).where(evidence.c.id == evidence_id)).first()
     if row is None:
         return
@@ -123,32 +142,55 @@ def index_fact(conn: Connection, fact_row: Any, now: datetime) -> None:
     ), now)  # fmt: skip
 
 
-def reindex(engine: Engine, now: datetime) -> dict[str, int]:
-    """Build the index again from what's stored: every story, its research, every fetched item
-    and every fact. Safe to run again: each is kept once, and what an item named before (the
-    scout's mentions) is kept too. How many of each kind it went over."""
+def reindex(engine: Engine, now: datetime, batch: int = 200) -> dict[str, int]:
+    """Build the index again from what's stored: every fetched item, every story (oldest first,
+    so each source links to the first story citing it), its research and every fact. A batch at
+    a time, so a running newsroom isn't locked out for the whole of it. Safe to run again: each
+    is kept once, and what an item named before (the scout's mentions) and its beat of origin
+    are kept too. On an emptied index the beat of origin of an item two beats fetched is a best
+    guess: which fetched it first isn't stored. How many of each it went over."""
     from newsroom_schema import Story, upgrade_story
 
-    counts = {"story": 0, "research": 0, "evidence": 0, "fact": 0}
-    with engine.begin() as conn:
-        for row in conn.execute(select(stories.c.frontmatter, stories.c.body)).all():
-            front = Story.model_validate(upgrade_story(row.frontmatter))
-            index_story(conn, front, row.body or "", now)
-            counts["story"] += 1
-        for row in conn.execute(select(story_research)).all():
-            index_research(conn, row.story_id, row.notes, row.outline, row.created, now)
-            counts["research"] += 1
-        cited = {r.evidence_id for r in conn.execute(select(story_sources.c.evidence_id))}
-        for row in conn.execute(select(evidence.c.id)).all():
-            if row.id not in cited:  # a cited one was indexed with its story above
-                beats = sorted(conn.execute(select(beat_evidence.c.beat).where(
-                    beat_evidence.c.evidence_id == row.id)).scalars())  # fmt: skip
-                index_evidence(conn, row.id, beats[0] if beats else None, now)
-            counts["evidence"] += 1
-        for row in conn.execute(select(facts)).all():
-            index_fact(conn, row, now)
-            counts["fact"] += 1
-    return counts
+    with engine.connect() as conn:
+        evidence_ids = list(conn.execute(select(evidence.c.id).order_by(evidence.c.id)).scalars())
+        story_ids = list(conn.execute(
+            select(stories.c.id).order_by(stories.c.created, stories.c.id)).scalars())  # fmt: skip
+        researched = story_research.c.story_id
+        research_ids = list(conn.execute(select(researched).order_by(researched)).scalars())
+        fact_ids = list(conn.execute(select(facts.c.id).order_by(facts.c.id)).scalars())
+
+    def each(ids: list[Any], step: Any) -> None:
+        for start in range(0, len(ids), batch):
+            with engine.begin() as conn:
+                for one in ids[start : start + batch]:
+                    step(conn, one)
+
+    def one_evidence(conn: Connection, evidence_id: str) -> None:
+        beats = sorted(conn.execute(select(beat_evidence.c.beat).where(
+            beat_evidence.c.evidence_id == evidence_id)).scalars())  # fmt: skip
+        index_evidence(conn, evidence_id, beats[0] if beats else None, now)
+
+    def one_story(conn: Connection, story_id: str) -> None:
+        row = conn.execute(select(stories.c.frontmatter, stories.c.body)
+                           .where(stories.c.id == story_id)).one()  # fmt: skip
+        front = Story.model_validate(upgrade_story(row.frontmatter))
+        index_story(conn, front, row.body or "", now)
+
+    def one_research(conn: Connection, story_id: str) -> None:
+        row = conn.execute(select(story_research)
+                           .where(story_research.c.story_id == story_id)).one()  # fmt: skip
+        index_research(conn, story_id, row.notes, row.outline, row.created, now)
+
+    def one_fact(conn: Connection, fact_id: int) -> None:
+        index_fact(conn, conn.execute(select(facts).where(facts.c.id == fact_id)).one(), now)
+
+    each(evidence_ids, one_evidence)
+    each(story_ids, one_story)
+    each(research_ids, one_research)
+    each(fact_ids, one_fact)
+    each(evidence_ids, lambda conn, ev: recite(conn, [ev]))
+    return {"story": len(story_ids), "research": len(research_ids),
+            "evidence": len(evidence_ids), "fact": len(fact_ids)}  # fmt: skip
 
 
 def _list(value: Any) -> Sequence[dict[str, Any]]:

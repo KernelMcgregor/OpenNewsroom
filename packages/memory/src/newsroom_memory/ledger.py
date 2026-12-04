@@ -18,7 +18,7 @@ from typing import Any
 from sqlalchemy import Connection, Engine, Table, delete, insert, select, update
 from sqlalchemy.dialects import postgresql, sqlite
 
-from newsroom_memory.indexing import index_story
+from newsroom_memory.indexing import index_story, recite
 from newsroom_memory.items import remove, remove_story_items
 from newsroom_memory.tables import (
     beat_evidence,
@@ -110,12 +110,16 @@ class StoryLedger:
     def delete(self, story_id: str) -> None:
         """Remove a story and its link rows (to undo a save that couldn't complete)."""
         with self._engine.begin() as conn:
+            used = story_sources.c
+            cited = list(conn.execute(select(used.evidence_id)
+                                      .where(used.story_id == story_id)).scalars())  # fmt: skip
             for table in (story_entities, story_sources, claims, story_related, story_research):
                 conn.execute(delete(table).where(table.c.story_id == story_id))
             conn.execute(delete(stories).where(stories.c.id == story_id))
             for kind in ("story", "notes", "outline"):
                 remove(conn, kind, story_id)
             remove_story_items(conn, "question", story_id)
+            recite(conn, cited)  # its sources, as they were before it
 
     def get(self, story_id: str) -> StoredStory | None:
         with self._engine.connect() as conn:

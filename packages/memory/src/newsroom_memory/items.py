@@ -205,8 +205,12 @@ def put(conn: Connection, new: MemoryItem, now: datetime, merge_entities: bool =
     cited, it stays cited, and linked to its first story; an as-of or claim kind is never
     cleared; when it was first kept stays. `merge_entities` adds to what it names rather than
     replacing it (evidence: each story citing it, each beat fetching it, adds its own). Text
-    past MAX_TEXT_CHARS isn't kept."""
+    past MAX_TEXT_CHARS isn't kept. Nothing is written when nothing would change: a re-save on
+    a hot path (a story moving queued to published, a URL fetched again) costs one read."""
     _aware(now, *([new.as_of] if new.as_of else []))
+    unchanged = _unchanged(conn, new, merge_entities)
+    if unchanged is not None:
+        return unchanged
     dialect = postgresql if conn.dialect.name == "postgresql" else sqlite
     values = {
         "kind": new.kind, "ref": new.ref, "beat": new.beat,
@@ -243,6 +247,31 @@ def put(conn: Connection, new: MemoryItem, now: datetime, merge_entities: bool =
         conn.execute(memory_item_entities.insert(),
                      [{"item_id": item_id, "entity": e} for e in sorted(named)])  # fmt: skip
     return item_id
+
+
+def _unchanged(conn: Connection, new: MemoryItem, merge_entities: bool) -> int | None:
+    """The stored item's id when putting `new` would change nothing (by `put`'s own rules)."""
+    old = conn.execute(select(memory_items).where(
+        memory_items.c.kind == new.kind, memory_items.c.ref == new.ref)).first()  # fmt: skip
+    if old is None:
+        return None
+    link = memory_item_entities.c
+    named = set(conn.execute(select(link.entity).where(link.item_id == old.id)).scalars())
+    mine = old.beat is None or old.beat == new.beat
+    after = {
+        "beat": old.beat or new.beat,
+        "title": new.title[:MAX_TITLE_CHARS], "text": new.text[:MAX_TEXT_CHARS],
+        "source": new.source if mine else old.source,
+        "trust": new.trust if mine else old.trust,
+        "sourcing": new.sourcing if mine else old.sourcing,
+        "cited": bool(old.cited) or new.cited, "story_id": old.story_id or new.story_id,
+        "as_of": _utc(new.as_of) if new.as_of else _from_db(old.as_of),
+        "claim_kind": new.claim_kind or old.claim_kind,
+        "entities": named | set(new.entities) if merge_entities else set(new.entities),
+    }  # fmt: skip
+    before = {k: getattr(old, k) for k in after if k not in ("entities", "as_of", "cited")}
+    before |= {"entities": named, "as_of": _from_db(old.as_of), "cited": bool(old.cited)}
+    return int(old.id) if after == before else None
 
 
 def remove(conn: Connection, kind: ItemKind, ref: str) -> bool:
