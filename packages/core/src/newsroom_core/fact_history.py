@@ -18,6 +18,7 @@ State = Literal["current", "superseded", "retracted"]
 class FactRef:
     story_id: str
     position: int
+    kind: Kind  # an attributed statement or opinion on the key is shown, never closes it
     text: str  # model output from a story: show as plain text
     value: str | None
     valid_at: datetime
@@ -81,5 +82,5 @@ def _state(fact: Fact) -> State:
 
 
 def _ref(fact: Fact) -> FactRef:
-    return FactRef(fact.story_id, fact.position, fact.text, fact.value, fact.valid_at,
-                   _state(fact))  # fmt: skip
+    return FactRef(fact.story_id, fact.position, fact.kind, fact.text, fact.value,
+                   fact.valid_at, _state(fact))  # fmt: skip

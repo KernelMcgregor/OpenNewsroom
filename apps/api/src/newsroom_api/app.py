@@ -29,9 +29,10 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import Path as InPath
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
@@ -475,7 +476,9 @@ def create_app(
                         errors=done.errors)  # fmt: skip
 
     @app.post("/api/stories/{story_id}/claims/{position}/retract")
-    def retract(story_id: str, position: int, request: RetractRequest) -> ClaimFactState:
+    def retract(
+        story_id: str, position: Annotated[int, InPath(ge=0)], request: RetractRequest
+    ) -> ClaimFactState:
         """Retract a claim of a story that went out (ADR 0074): never current again, kept as
         history. The story's copy isn't changed."""
         if ledger.get(story_id) is None:
@@ -1504,7 +1507,8 @@ def _fact_state(state: ClaimState) -> ClaimFactState:
     """A claim as the facts ledger holds it, for the story page (ADR 0074)."""
 
     def ref(fact: Any) -> FactRef:
-        return FactRef(story_id=fact.story_id, position=fact.position, text=fact.text,
+        return FactRef(story_id=fact.story_id, position=fact.position, kind=fact.kind,
+                       text=fact.text,
                        value=fact.value, valid_at=fact.valid_at,
                        state=fact.state)  # fmt: skip
 

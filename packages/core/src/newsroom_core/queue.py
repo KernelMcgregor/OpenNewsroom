@@ -290,7 +290,9 @@ class Queue:
         ADR 0074): never current again, so it never reaches the consistency judge or the writer
         as something to agree with, and what it alone had closed is current again. A claim with
         no fact yet (its story went out before the ledger) is recorded first. The story's copy
-        isn't changed: correcting what was published is the corrections workflow."""
+        isn't changed: correcting what was published is the corrections workflow. Recording,
+        retracting and logging who and why are separate writes: a claim recorded first is
+        current for a moment, and a log that fails leaves the retraction without its reason."""
         now = _utc(now)
         story = self.story(story_id)
         front = story.frontmatter
@@ -301,11 +303,13 @@ class Queue:
             raise QueueError(f"{story_id} was written by a person: its claims never count as "
                              "checked facts, so there's nothing to retract (ADR 0046)")  # fmt: skip
         if not 0 <= position < len(front.claims):
-            raise QueueError(f"{story_id} has no claim {position} (it has "
-                             f"{len(front.claims)}, counted from 0)")  # fmt: skip
+            raise QueueError(f"{story_id} has no claim at position {position} (it has "
+                             f"{len(front.claims)})")  # fmt: skip
         kept = self._facts.of_stories([story_id]).get((story_id, position))
         if kept is None:
             kept = self._facts.record(self._fact(story_id, story, position, now), now)
+        if kept.text != front.claims[position].text:  # never retract another claim's fact
+            raise QueueError(f"{story_id}: the fact kept for claim {position} isn't that claim")
         assert kept.id is not None
         if not self._facts.retract(kept.id, now):
             raise QueueError(f"{story_id} claim {position} is already retracted")

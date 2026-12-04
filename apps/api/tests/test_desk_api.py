@@ -545,5 +545,7 @@ def test_a_claim_that_went_out_can_be_retracted_and_shows_as_history(client: Tes
     assert client.post(retract, json={"reason": "again"}).status_code == 409
     bad = f"/api/stories/{story_id}/claims/9/retract"
     assert client.post(bad, json={"reason": "x"}).status_code == 409
+    negative = f"/api/stories/{story_id}/claims/-1/retract"
+    assert client.post(negative, json={"reason": "x"}).status_code == 422
     assert client.post("/api/stories/st_nope/claims/0/retract",
                        json={"reason": "x"}).status_code == 404  # fmt: skip

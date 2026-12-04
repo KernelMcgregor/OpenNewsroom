@@ -24,6 +24,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal
 
 from sqlalchemy import Connection, Engine, Row, and_, func, select, text, update
+from sqlalchemy.dialects import postgresql, sqlite
 
 from newsroom_memory.tables import facts
 
@@ -63,28 +64,35 @@ class FactLedger:
         if (new.id is not None or new.retracted or new.invalid_at or new.expired_at
                 or new.superseded_by is not None or new.created_at):  # fmt: skip
             raise ValueError("a new fact can't say it's stored, closed or retracted already")
+        dialect = postgresql if self._engine.dialect.name == "postgresql" else sqlite
         with self._engine.begin() as conn:
             self._lock(conn, new)
-            same_claim = and_(facts.c.story_id == new.story_id, facts.c.position == new.position)
-            existing = conn.execute(select(facts).where(same_claim)).first()
+            existing = self._existing(conn, new)
             if existing is not None:
-                if (existing.text, existing.kind, existing.entity, existing.attribute_key,
-                        existing.value) != (
-                        new.text, new.kind, new.entity, new.attribute_key, new.value):  # fmt: skip
-                    raise ValueError(f"{new.story_id} claim {new.position} is recorded already, "
-                                     "differently: retract it to correct it")  # fmt: skip
-                return _fact(existing)
-            new_id = conn.execute(facts.insert().values(
+                return _same(existing, new)
+            # Another writer may record the same claim between the look and the insert (a
+            # retract racing a publish in another process): the insert then does nothing, and
+            # its row is read and held to the same rule
+            new_id = conn.execute(dialect.insert(facts).values(
                 story_id=new.story_id, position=new.position, beat=new.beat, text=new.text,
                 kind=new.kind, entity=new.entity, attribute_key=new.attribute_key,
                 value=new.value, valid_at=new.valid_at.astimezone(UTC),
                 created_at=now.astimezone(UTC), retracted=False, evidence=list(new.evidence),
-            ).returning(facts.c.id)).scalar_one()  # fmt: skip
+            ).on_conflict_do_nothing(index_elements=["story_id", "position"])
+             .returning(facts.c.id)).scalar_one_or_none()  # fmt: skip
+            if new_id is None:
+                raced = self._existing(conn, new)
+                assert raced is not None
+                return _same(raced, new)
             if _supersedes(new):
                 _settle(conn, new.entity, new.attribute_key, now)
         kept = self.get(int(new_id))
         assert kept is not None
         return kept
+
+    def _existing(self, conn: Connection, new: Fact) -> Row[Any] | None:
+        same_claim = and_(facts.c.story_id == new.story_id, facts.c.position == new.position)
+        return conn.execute(select(facts).where(same_claim)).first()
 
     def retract(self, fact_id: int, now: datetime) -> bool:
         """Mark a fact retracted: never current again, and it closes nothing: what it alone
@@ -190,6 +198,16 @@ def _settle(conn: Connection, entity: str | None, key: str | None, now: datetime
                 invalid_at=closer.valid_at, superseded_by=closer.id,
                 expired_at=row.expired_at or now.astimezone(UTC)))  # fmt: skip
         later, later_closer = row, closer
+
+
+def _same(existing: Row[Any], new: Fact) -> Fact:
+    """A story's claim recorded already: the same again returns it, anything else is refused."""
+    if (existing.text, existing.kind, existing.entity, existing.attribute_key,
+            existing.value) != (new.text, new.kind, new.entity, new.attribute_key,
+                                new.value):  # fmt: skip
+        raise ValueError(f"{new.story_id} claim {new.position} is recorded already, "
+                         "differently: retract it to correct it")  # fmt: skip
+    return _fact(existing)
 
 
 def _aware(*moments: datetime) -> None:

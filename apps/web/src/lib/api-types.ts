@@ -239,6 +239,10 @@ export interface FactRef {
 story_id: string
 position: number
 /**
+ * An attributed statement or opinion on the same key never closes a fact
+ */
+kind: ("fact" | "attributed" | "opinion")
+/**
  * Model output: show as plain text
  */
 text: string

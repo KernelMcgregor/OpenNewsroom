@@ -1234,7 +1234,7 @@ _LABELS = {"supported": "supported", "contradicted": "contradicted",
            "unasked": "not asked: over the cap"}  # fmt: skip
 
 
-def _render_facts(engine: Any, story_id: str) -> str:
+def _render_facts(engine: Any, story_id: str, front_claims: list[Any]) -> str:
     """Each claim as the facts ledger holds it (ADR 0074), counted from 1: current, superseded
     (by what) or retracted (by whom, why). Claims are model output: printed as plain text."""
     states = claim_states(engine, story_id)
@@ -1250,7 +1250,9 @@ def _render_facts(engine: Any, story_id: str) -> str:
             state = f"superseded by {by.story_id} ({by.value}, {by.valid_at:%Y-%m-%d})"
         else:
             state = s.state
-        lines.append(f"  claim {s.position + 1}: {state}{key}")
+        text = front_claims[s.position].text if s.position < len(front_claims) else ""
+        short = text if len(text) <= 80 else text[:77] + "..."
+        lines.append(f"  claim {s.position + 1}: {state}{key}: {short}")
     return "\n".join(lines) + "\n"
 
 
@@ -1364,7 +1366,7 @@ def run_queue(args: argparse.Namespace) -> int:
                 steps = []
             if steps:
                 print(_render_data(steps), end="")
-            print(_render_facts(home.engine, args.story_id), end="")
+            print(_render_facts(home.engine, args.story_id, shown.frontmatter.claims), end="")
             print("history:")
             for event in EventLog(home.engine).history(args.story_id):
                 print(f"  {event.at:%Y-%m-%d %H:%M}  {event.status}")

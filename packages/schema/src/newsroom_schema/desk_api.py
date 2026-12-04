@@ -867,6 +867,10 @@ class FactRef(BaseModel):
     )
     story_id: str
     position: Annotated[int, Field(ge=0)]
+    kind: Literal["fact", "attributed", "opinion"]
+    """
+    An attributed statement or opinion on the same key never closes a fact
+    """
     text: str
     """
     Model output: show as plain text

@@ -959,7 +959,7 @@ def test_a_claim_that_went_out_can_be_retracted_once(home) -> None:  # type: ign
     assert fact.retracted and FactLedger(engine).current(entity=VOTE) == []
     with pytest.raises(QueueError, match="already"):
         queue.retract(story_id, 0, LATER, by="editor", reason="again")
-    with pytest.raises(QueueError, match="no claim 9"):
+    with pytest.raises(QueueError, match="no claim at position 9"):
         queue.retract(story_id, 9, LATER, by="editor", reason="x")
     [event] = [e for e in EventLog(engine).history(story_id) if e.status == "claim_retracted"]
     assert event.note["position"] == 0 and event.note["by"] == "editor"
@@ -1020,3 +1020,95 @@ def test_each_claims_state_and_its_keys_history(home) -> None:  # type: ignore[n
     assert (states[1].retracted.by, states[1].retracted.reason) == ("editor", "miscounted")
     assert states[2].state == "current" and states[2].history == []
     assert claim_states(engine, "st_unknown") == []
+
+
+def _set_approved(engine: Any, story_id: str, live: bool) -> None:
+    """Approved by hand: with a channel that went out, or none."""
+    row = StoryLedger(engine).get(story_id)
+    assert row is not None
+    data = row.frontmatter.model_dump(mode="json", exclude_none=True) | {"status": "approved"}
+    data.pop("channels", None)
+    if live:
+        data["channels"] = {"site_markdown": {"status": "published"}}
+    StoryLedger(engine).save(row.frontmatter.model_validate(data), row.body)
+
+
+def test_only_an_approved_story_with_a_live_channel_has_claims_to_retract(home) -> None:  # type: ignore[no-untyped-def]
+    engine, _ = home
+    story_id, queue = _labelled_story(home, [DATE, RESULT, SAID])
+    _set_approved(engine, story_id, live=False)
+    with pytest.raises(QueueError, match="went out"):
+        queue.retract(story_id, 0, LATER, by="editor", reason="x")
+    _set_approved(engine, story_id, live=True)
+    assert queue.retract(story_id, 0, LATER, by="editor", reason="x").retracted
+    [event] = [e for e in EventLog(engine).history(story_id) if e.status == "claim_retracted"]
+    assert event.note["text"] == STORY["claims"][0]["text"]
+
+
+def test_a_superseded_claim_retracted_stays_history(home) -> None:  # type: ignore[no-untyped-def]
+    """Through the queue: retract a superseded claim and it stays history, its newer fact
+    current; retract the newer one too and nothing on the key is current."""
+    from dataclasses import replace
+
+    from newsroom_core.fact_history import claim_states
+    from newsroom_memory.claims import FactLedger
+
+    engine, _ = home
+    older_id, queue = _labelled_story(home, [DATE, RESULT, SAID])
+    queue.approve(older_id, load_beat(CITY_HALL), LATER, by="editor")
+    ledger = FactLedger(engine)
+    older = ledger.of_stories([older_id])[(older_id, 0)]
+    newer = ledger.record(replace(older, id=None, story_id="st_newer", text="Now March 19",
+                                  value="March 19", valid_at=datetime(2026, 11, 30, tzinfo=UTC),
+                                  created_at=None), LATER)  # fmt: skip
+    queue.retract(older_id, 0, LATER, by="editor", reason="it was wrong all along")
+    [state] = [s for s in claim_states(engine, older_id) if s.position == 0]
+    assert state.state == "retracted" and state.superseded_by is None
+    assert [f.id for f in ledger.current(entity=VOTE)] == [newer.id]
+    assert newer.id is not None and ledger.retract(newer.id, LATER)  # the newer one, wrong too
+    assert ledger.current(entity=VOTE) == []  # the older stays retracted: nothing's current
+
+
+def test_a_claim_published_over_a_failing_check_is_retracted_without_settling(home) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_memory.claims import FactLedger
+
+    engine, _ = home
+    story_id, queue = _labelled_story(home, [DATE, RESULT, SAID])
+    queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    story = queue.story(story_id)
+    claims = [c.model_copy(update={"verdict": "fail"}) if i == 0 else c
+              for i, c in enumerate(story.frontmatter.claims)]  # fmt: skip
+    StoryLedger(engine).save(story.frontmatter.model_copy(update={"claims": claims}), story.body)
+    ledger = FactLedger(engine)
+    keyed = ledger.of_stories([story_id])[(story_id, 0)]  # recorded keyed, when it passed
+    assert keyed.entity == VOTE
+    assert queue.retract(story_id, 0, LATER, by="editor", reason="x").retracted
+
+
+@pytest.mark.postgres
+def test_retracting_a_claim_on_postgres(tmp_path: Path) -> None:
+    """CLAUDE.md: one schema, two backends. Record-then-retract and retract on Postgres."""
+    import os
+
+    from newsroom_memory.claims import FactLedger
+    from newsroom_memory.db import downgrade
+
+    url = os.environ.get("TEST_DATABASE_URL", "")
+    assert url, "TEST_DATABASE_URL must point at a throwaway Postgres + pgvector database"
+    engine = create_engine(url)
+    downgrade(engine)
+    migrate(engine)
+    try:
+        home = (engine, tmp_path)
+        story_id, queue = _labelled_story(home, [DATE, RESULT, SAID])
+        monkey = pytest.MonkeyPatch()
+        monkey.setattr(Queue, "_remember", lambda *a, **k: None)  # went out before the ledger
+        queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+        monkey.undo()
+        assert queue.retract(story_id, 0, LATER, by="editor", reason="wrong").retracted
+        assert FactLedger(engine).current(entity=VOTE) == []
+        with pytest.raises(QueueError, match="already"):
+            queue.retract(story_id, 0, LATER, by="editor", reason="again")
+    finally:
+        downgrade(engine)
+        engine.dispose()
