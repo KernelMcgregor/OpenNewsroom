@@ -74,6 +74,7 @@ ClaimFactState?: ClaimFactState
 FactRef?: FactRef
 FactRetraction?: FactRetraction
 RetractRequest?: RetractRequest
+MemoryPassage?: MemoryPassage
 SuggestionSettled?: SuggestionSettled
 RecheckSwitch?: RecheckSwitch
 DatabaseCheck?: DatabaseCheck
@@ -995,6 +996,49 @@ suggestion?: (number | null)
  */
 export interface RetractRequest {
 reason: string
+}
+/**
+ * GET /api/memory/search: one passage from memory with its labels (ADR 0075). title and snippet are stored text, model output or scraped: show as plain text
+ */
+export interface MemoryPassage {
+kind: ("story" | "notes" | "outline" | "question" | "evidence" | "fact")
+/**
+ * The kept thing's own id: a story, an evidence item, a fact
+ */
+ref: string
+/**
+ * Beat of origin
+ */
+beat: (string | null)
+title: string
+snippet: string
+/**
+ * When it was said or true
+ */
+as_of: (string | null)
+stored_at: string
+source: (string | null)
+/**
+ * The asking beat's own rating when it has one, else its beat of origin's
+ */
+trust: (string | null)
+/**
+ * Sources behind it when kept
+ */
+sourcing: (number | null)
+claim_kind: (string | null)
+cited: boolean
+story_id: (string | null)
+entities: string[]
+found_by: ("keyword" | "entities" | "keyword+entity")[]
+/**
+ * Never counts as corroboration for the asking beat (ADR 0073)
+ */
+informs_only: boolean
+/**
+ * A fact a newer one replaced
+ */
+history: boolean
 }
 /**
  * POST /api/suggestions/{id}/settle: done (the person wrote the correction or follow-up) or dismissed

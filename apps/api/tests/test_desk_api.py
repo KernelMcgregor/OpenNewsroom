@@ -569,3 +569,25 @@ def test_a_claim_that_cant_be_recorded_to_retract_is_a_409(
     monkeypatch.setattr(FactLedger, "record", refused)
     done = client.post(f"/api/stories/{story_id}/claims/0/retract", json={"reason": "x"})
     assert done.status_code == 409 and "recorded already" in done.json()["detail"]
+
+
+def test_memory_search_returns_passages_with_their_labels(client: TestClient) -> None:
+    """GET /api/memory/search (ADR 0075)."""
+    story_id = _only(client)["id"]
+    found = client.get("/api/memory/search", params={"q": "transit budget", "beat": "city-hall"})
+    assert found.status_code == 200
+    passages = found.json()
+    story = next(p for p in passages if p["ref"] == story_id)
+    assert story["kind"] == "story" and story["beat"] == "city-hall"
+    assert not story["informs_only"] and "keyword" in story["found_by"]
+    named = client.get("/api/memory/search", params={"q": "the mayor", "beat": "city-hall"})
+    assert any("person/maria-alvarez" in p["entities"] for p in named.json())
+    anyone = client.get("/api/memory/search", params={"q": "transit budget"}).json()
+    assert anyone and all(p["informs_only"] for p in anyone)
+    alvarez = {"q": "", "beat": "city-hall", "entity": "person/maria-alvarez"}
+    entity = client.get("/api/memory/search", params=alvarez)
+    assert entity.status_code == 200 and entity.json()
+    assert client.get("/api/memory/search", params={"q": "x", "beat": "nope"}).status_code == 404
+    assert client.get("/api/memory/search", params={"q": "x", "limit": 500}).status_code == 422
+    assert client.get("/api/memory/search", params={"q": ""}).json() == []  # nothing asked
+    assert client.get("/api/memory/search", params={"q": "x" * 501}).status_code == 422

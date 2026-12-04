@@ -500,3 +500,50 @@ def test_memory_reindex_builds_the_index_again(
     engine = open_home(root).engine
     assert MemoryIndex(engine).find("story", story_id) is not None
     engine.dispose()
+
+
+def test_memory_search_prints_each_passage_with_its_labels(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`newsroom memory search` (ADR 0075): the beat's aliases resolve names; its trust decides
+    what only informs; no beat, everything only informs."""
+    root, story_id = queue_one(tmp_path, {"desk.decide": [C.PITCH], "writer.write": [C.STORY]})
+    common = ["--home", str(root), "--beats-dir", str(REPO / "beats")]
+    code, out = cli(["memory", "search", "transit budget", "--beat", "city-hall", *common], capsys)
+    assert code == 0 and story_id in out and "story" in out and "city-hall" in out
+    assert C.STORY["headline"] in out
+    code, out = cli(["memory", "search", "the mayor", "--beat", "city-hall", *common], capsys)
+    assert code == 0 and "person/maria-alvarez" in out  # "the mayor" is her, by alias
+    code, out = cli(["memory", "search", "transit budget", *common], capsys)
+    assert code == 0 and "only informs" in out  # no asking beat: nothing counts
+    code, out = cli(["memory", "search", "nothing like this anywhere", *common], capsys)
+    assert code == 0 and "nothing in memory" in out
+    code, out = cli(["memory", "search", "x", "--beat", "no-such-beat", *common], capsys)
+    assert code == 3
+
+
+def test_memory_search_limits_entities_and_plain_text(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from newsroom_memory.items import MemoryIndex, MemoryItem
+
+    root, _ = queue_one(tmp_path, {"desk.decide": [C.PITCH], "writer.write": [C.STORY]})
+    common = ["--home", str(root), "--beats-dir", str(REPO / "beats")]
+    for limit in ("0", "101"):
+        code, _out = cli(["memory", "search", "x", "--limit", limit, *common], capsys)
+        assert code == 2
+    code, out = cli(["memory", "search", "", *common], capsys)
+    assert code == 0 and "nothing in memory" in out
+    code, out = cli(["memory", "search", "", "--entity", "person/maria-alvarez", "--beat",
+                     "city-hall", *common], capsys)  # fmt: skip
+    assert code == 0 and "person/maria-alvarez" in out
+    folder = str(REPO / "beats" / "examples" / "city-hall")
+    code, _out = cli(["memory", "search", "x", "--beat", folder, *common], capsys)
+    assert code == 3  # the newsroom's beat by name, never a folder
+    engine = open_home(root).engine
+    MemoryIndex(engine).put(MemoryItem(kind="evidence", ref="ev_esc", beat="city-hall",
+                                       title="\x1b[31mred", text="sneaky \x1b[2J text"),
+                            NOW)  # fmt: skip
+    engine.dispose()
+    code, out = cli(["memory", "search", "sneaky", "--beat", "city-hall", *common], capsys)
+    assert code == 0 and "\x1b" not in out and "sneaky" in out

@@ -3,7 +3,7 @@
 Date: 2026-12-04
 
 ## Status
-Accepted. Step 8 of `docs/memory.md`'s build order (epic #150). Built: memory items with their labels and the keyword index, indexed as things are saved, and `newsroom memory reindex` (#227). Recall (#228); the recall eval in CI (#229). Next: `newsroom memory search` and its API (#230).
+Accepted. Step 8 of `docs/memory.md`'s build order (epic #150). Built: memory items with their labels and the keyword index, indexed as things are saved, and `newsroom memory reindex` (#227). Recall (#228); the recall eval in CI (#229); `newsroom memory search` and its API (#230). Step 8 is done.
 
 ## Context
 `docs/memory.md` Part 1 keeps the newsroom's own work forever and makes every fetched item findable by keyword and entity, each with a label (as of, source and trust, sourcing strength, kind, beat of origin). Part 2 asks for one Recall service with no model call: filter by entities and dates, search by keyword, meaning and entity links, merge with reciprocal rank fusion, weight by recency and trust. Until now nothing searched: FTS5 and pgvector appeared only in smoke tests, and the stories, research, evidence and facts each live in their own tables.
@@ -91,6 +91,12 @@ Accepted. Step 8 of `docs/memory.md`'s build order (epic #150). Built: memory it
 
   The test also asks that both together beat keyword alone on mean MRR by at least 0.1. With entity links switched off, three of the eight cases fail. The scores per mode are in `evals/results/recall.jsonl`.
 - **Step 9** adds vectors as a fourth way, with a fixed fake embedder in CI.
+
+## Decision: searching memory (#230)
+- **`newsroom memory search "<query>" [--beat] [--entity …] [--limit]`** and **`GET /api/memory/search?q=&beat=&entity=&limit=`** (`MemoryPassage` in `desk_api.schema.json`). Each passage comes back with its labels: kind and id, beat of origin, as of, source and trust, sourcing, claim kind, cited, entities, whether it only informs, history, and its snippet.
+  - The CLI prints model output and scraped text through its plain-text helper, so no control character reaches the terminal.
+  - The API's text is for showing as plain text.
+- **`--beat` / `beat=`** is the asking beat. Its aliases resolve names in the query (unless entities are given), and its trust decides what only informs. Without one, everything only informs, as Recall fails safe. An unknown beat is an error (exit 3, or 404). The limit is 1 to 100.
 
 ## Consequences
 - Step 9's vectors go beside these rows, embedding only what was used (cited evidence, stories, research), each recording its model and size.

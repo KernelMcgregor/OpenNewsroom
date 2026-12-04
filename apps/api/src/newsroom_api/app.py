@@ -31,7 +31,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi import Path as InPath
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -98,6 +98,7 @@ from newsroom_memory.events import EventLog
 from newsroom_memory.evidence import EvidenceStore
 from newsroom_memory.ledger import StoredStory, StoryLedger
 from newsroom_memory.probes import ProbeStore
+from newsroom_memory.recall import Recall
 from newsroom_memory.research import ResearchStore
 from newsroom_memory.suggestions import Suggestions
 from newsroom_schema.beat_profile import Settings as BeatSettings
@@ -146,6 +147,7 @@ from newsroom_schema.desk_api import (
     HandDraft,
     HandWritten,
     MeaningChange,
+    MemoryPassage,
     Need,
     Probe,
     ProbeAnswered,
@@ -418,6 +420,33 @@ def create_app(
         return [Voice(slug=v.slug, name=v.name, summary=v.summary,
                       point_of_view=v.fields.point_of_view, opinion=v.fields.opinion,
                       example=v.example, version=v.version) for v in list_voices()]  # fmt: skip
+
+    @app.get("/api/memory/search")
+    def memory_search(
+        q: Annotated[str, Query(max_length=500)] = "",
+        beat: str | None = None,
+        entity: Annotated[list[str] | None, Query(max_length=20)] = None,
+        limit: Annotated[int, Query(ge=1, le=100)] = 10,
+    ) -> list[MemoryPassage]:
+        """What memory has on a question, each passage with its labels (ADR 0075). `beat`: the
+        asking beat, whose aliases resolve names and whose trust decides what only informs;
+        without one, everything only informs."""
+        names = None
+        if beat is not None:
+            if beat not in library.slugs():
+                raise HTTPException(404, f"no beat {beat}")
+            names = library.get(beat).index
+        found = Recall(home.engine).search(
+            q, datetime.now(UTC), beat=beat, entities=entity or [],
+            names=names if not entity else None, limit=limit,
+        )  # fmt: skip
+        return [MemoryPassage(
+            kind=p.kind, ref=p.ref, beat=p.beat, title=p.title, snippet=p.snippet,
+            as_of=p.as_of, stored_at=p.stored_at, source=p.source, trust=p.trust,
+            sourcing=p.sourcing, claim_kind=p.claim_kind, cited=p.cited, story_id=p.story_id,
+            entities=list(p.entities), found_by=list(p.found_by),
+            informs_only=p.informs_only, history=p.history,
+        ) for p in found]  # fmt: skip
 
     @app.get("/api/stories/{story_id}")
     def story(story_id: str) -> StoryDetail:
