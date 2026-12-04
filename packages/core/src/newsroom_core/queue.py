@@ -307,7 +307,10 @@ class Queue:
                              f"{len(front.claims)})")  # fmt: skip
         kept = self._facts.of_stories([story_id]).get((story_id, position))
         if kept is None:
-            kept = self._facts.record(self._fact(story_id, story, position, now), now)
+            try:
+                kept = self._facts.record(self._fact(story_id, story, position, now), now)
+            except ValueError as exc:  # recorded already, differently, by another writer
+                raise QueueError(f"{story_id}: {exc}") from exc
         if kept.text != front.claims[position].text:  # never retract another claim's fact
             raise QueueError(f"{story_id}: the fact kept for claim {position} isn't that claim")
         assert kept.id is not None

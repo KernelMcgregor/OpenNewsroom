@@ -549,3 +549,23 @@ def test_a_claim_that_went_out_can_be_retracted_and_shows_as_history(client: Tes
     assert client.post(negative, json={"reason": "x"}).status_code == 422
     assert client.post("/api/stories/st_nope/claims/0/retract",
                        json={"reason": "x"}).status_code == 404  # fmt: skip
+
+
+def test_a_claim_that_cant_be_recorded_to_retract_is_a_409(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review: recording a pre-ledger claim first can be refused (recorded already, differently):
+    a 409 with why, never a 500."""
+    from newsroom_core.queue import Queue
+    from newsroom_memory.claims import FactLedger
+
+    story_id = _only(client)["id"]
+    monkeypatch.setattr(Queue, "_remember", lambda *a, **k: None)  # went out before the ledger
+    assert client.post(f"/api/stories/{story_id}/approve", json={}).is_success
+
+    def refused(*args: Any, **kwargs: Any) -> Any:
+        raise ValueError("claim 0 is recorded already, differently")
+
+    monkeypatch.setattr(FactLedger, "record", refused)
+    done = client.post(f"/api/stories/{story_id}/claims/0/retract", json={"reason": "x"})
+    assert done.status_code == 409 and "recorded already" in done.json()["detail"]
