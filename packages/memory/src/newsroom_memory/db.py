@@ -15,6 +15,18 @@ from sqlalchemy import Engine, event
 DEFAULT_URL = "sqlite:///newsroom.db"
 
 
+# The keyword index each backend keeps beside memory_items (ADR 0075), made in the migration and
+# not in tables.py: SQLite's FTS5 table and its shadow tables, Postgres's generated tsvector
+# column and its GIN index. Left out when comparing tables.py with the database.
+KEYWORD_INDEX = ("memory_fts", "search", "ix_memory_items_search")
+
+
+def not_keyword_index(obj: Any, name: str | None, type_: str, reflected: bool,
+                      compare_to: Any) -> bool:  # fmt: skip
+    """Alembic's include_object: everything but the keyword index's own objects."""
+    return not (name or "").startswith(KEYWORD_INDEX)
+
+
 def database_url(url: str | None = None) -> str:
     """The given URL, else DATABASE_URL, else a local SQLite file. Postgres uses psycopg 3."""
     url = url or os.environ.get("DATABASE_URL") or DEFAULT_URL

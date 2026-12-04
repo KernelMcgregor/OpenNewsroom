@@ -1,0 +1,261 @@
+"""Memory items and the keyword index (docs/memory.md Part 1, What gets kept, Every item carries
+a label; ADR 0075).
+
+Everything the newsroom keeps, once each (by kind and its own id): a story, its research notes,
+outline and questions, evidence, a dated fact. Each with its labels: when it was said or true
+and when we kept it, its source and that beat's trust in it, how many independent sources were
+behind it, whether it's a fact, an attributed statement or an opinion, its beat of origin and
+its entities. Text is cheap: everything is kept and findable by keyword and entity, cited or
+not (embeddings, later, only for what was used).
+
+Keyword search is SQLite's FTS5 (BM25) or Postgres's full-text search (ts_rank_cd), the index
+made in migration 0025. A query is only ever words: its letters and digits, joined by OR,
+never the engine's own syntax, so a query can't fail or steer the search. No model call.
+"""
+
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any, Literal
+
+from sqlalchemy import DateTime, Engine, bindparam, delete, select, text
+from sqlalchemy.dialects import postgresql, sqlite
+
+from newsroom_memory.tables import memory_item_entities, memory_items
+
+ItemKind = Literal["story", "notes", "outline", "question", "evidence", "fact"]
+MAX_QUERY_WORDS = 32
+# Too common to look for: left out on both backends alike (Postgres drops them, FTS5 wouldn't)
+_COMMON = frozenset({
+    "a", "an", "and", "are", "as", "at", "be", "but", "by", "for", "from", "has", "have", "he",
+    "her", "his", "i", "in", "is", "it", "its", "of", "on", "or", "she", "that", "the", "their",
+    "they", "this", "to", "was", "were", "will", "with",
+})  # fmt: skip
+_WORD = re.compile(r"[^\W_]+")
+
+
+@dataclass(frozen=True)
+class MemoryItem:
+    kind: ItemKind
+    ref: str  # the kept thing's own id: st_…, ev_…, a fact's id
+    beat: str | None  # beat of origin
+    title: str
+    text: str
+    as_of: datetime | None = None  # when it was said or true
+    source: str | None = None  # the account or outlet
+    trust: str | None = None  # its beat's trust in it when kept
+    sourcing: int | None = None  # independent sources behind it when kept ("one source")
+    claim_kind: str | None = None  # fact | attributed | opinion
+    cited: bool = False  # a story or note used it
+    story_id: str | None = None  # the story it belongs to
+    entities: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class StoredItem:
+    id: int
+    item: MemoryItem
+    stored_at: datetime
+
+
+@dataclass(frozen=True)
+class Hit:
+    """A keyword match: best first. `score` is the backend's own, comparable only within one
+    search; Recall merges by rank, never by score."""
+
+    item: MemoryItem
+    id: int
+    score: float
+
+
+class MemoryIndex:
+    def __init__(self, engine: Engine) -> None:
+        self._engine = engine
+
+    def put(self, new: MemoryItem, now: datetime) -> int:
+        """Keep an item, or replace what's kept for the same kind and id (its text, labels and
+        entities): the index follows. Its beat of origin, once set, stays."""
+        _aware(now, *([new.as_of] if new.as_of else []))
+        dialect = postgresql if self._engine.dialect.name == "postgresql" else sqlite
+        values = {
+            "kind": new.kind, "ref": new.ref, "beat": new.beat, "title": new.title,
+            "text": new.text, "as_of": _utc(new.as_of), "stored_at": _utc(now),
+            "source": new.source, "trust": new.trust, "sourcing": new.sourcing,
+            "claim_kind": new.claim_kind, "cited": new.cited, "story_id": new.story_id,
+        }  # fmt: skip
+        insert = dialect.insert(memory_items).values(**values)
+        changed: dict[str, Any] = {k: v for k, v in values.items()
+                                   if k not in ("kind", "ref", "stored_at")}  # fmt: skip
+        changed["beat"] = memory_items.c.beat if new.beat is None else new.beat
+        with self._engine.begin() as conn:
+            item_id = conn.execute(
+                insert.on_conflict_do_update(index_elements=["kind", "ref"], set_=changed)
+                .returning(memory_items.c.id)
+            ).scalar_one()  # fmt: skip
+            conn.execute(delete(memory_item_entities)
+                         .where(memory_item_entities.c.item_id == item_id))  # fmt: skip
+            entities = sorted(set(new.entities))
+            if entities:
+                conn.execute(memory_item_entities.insert(),
+                             [{"item_id": item_id, "entity": e} for e in entities])  # fmt: skip
+        return int(item_id)
+
+    def remove(self, kind: ItemKind, ref: str) -> bool:
+        """Forget an item (a rejected story, say). Whether there was one."""
+        with self._engine.begin() as conn:
+            found = conn.execute(select(memory_items.c.id).where(
+                memory_items.c.kind == kind, memory_items.c.ref == ref)).scalar()  # fmt: skip
+            if found is None:
+                return False
+            conn.execute(delete(memory_item_entities)
+                         .where(memory_item_entities.c.item_id == found))  # fmt: skip
+            conn.execute(delete(memory_items).where(memory_items.c.id == found))
+        return True
+
+    def get(self, item_id: int) -> StoredItem | None:
+        found = self._load([item_id])
+        return found[0] if found else None
+
+    def find(self, kind: ItemKind, ref: str) -> StoredItem | None:
+        with self._engine.connect() as conn:
+            found = conn.execute(select(memory_items.c.id).where(
+                memory_items.c.kind == kind, memory_items.c.ref == ref)).scalar()  # fmt: skip
+        return self.get(int(found)) if found is not None else None
+
+    def keyword(
+        self,
+        query: str,
+        beats: Sequence[str] | None = None,
+        entities: Sequence[str] | None = None,
+        since: datetime | None = None,
+        until: datetime | None = None,
+        limit: int = 50,
+    ) -> list[Hit]:
+        """Items matching any of the query's words, best first: more of them, rarer ones and in
+        the title count for more. Filters: beat of origin, any of these entities, when it was
+        said or true (an undated item passes no date filter)."""
+        words = _words(query)
+        if not words:
+            return []
+        where, params = _filters(beats, entities, since, until)
+        params["limit"] = limit
+        if self._engine.dialect.name == "postgresql":
+            params["q"] = " | ".join(words)
+            sql = ("SELECT m.id, ts_rank_cd(m.search, q) AS score "
+                   "FROM memory_items m, to_tsquery('english', :q) q "
+                   f"WHERE m.search @@ q{where} "
+                   "ORDER BY score DESC, m.id LIMIT :limit")  # fmt: skip
+        else:
+            params["q"] = " OR ".join(f'"{w}"' for w in words)  # words only: nothing to escape
+            sql = ("SELECT m.id, -bm25(memory_fts, 2.0, 1.0) AS score FROM memory_fts "
+                   "JOIN memory_items m ON m.id = memory_fts.rowid "
+                   f"WHERE memory_fts MATCH :q{where} "
+                   "ORDER BY score DESC, m.id LIMIT :limit")  # fmt: skip
+        statement = text(sql)
+        for name in ("beats", "entities"):
+            if name in params:
+                statement = statement.bindparams(bindparam(name, expanding=True))
+        for name in ("since", "until"):  # stored as the table stores them, on both backends
+            if name in params:
+                statement = statement.bindparams(bindparam(name, type_=DateTime(timezone=True)))
+        with self._engine.connect() as conn:
+            rows = conn.execute(statement, params).all()
+        loaded = {s.id: s for s in self._load([r.id for r in rows])}
+        return [Hit(loaded[r.id].item, r.id, float(r.score)) for r in rows if r.id in loaded]
+
+    def with_entities(
+        self, entities: Sequence[str], beats: Sequence[str] | None = None, limit: int = 50
+    ) -> list[StoredItem]:
+        """Items that name every one of these entities, newest first (as of, then kept): the
+        entity links of "anything with both A and B", keyword or not."""
+        wanted = sorted(set(entities))
+        if not wanted:
+            return []
+        link = memory_item_entities.c
+        having_all = (select(link.item_id).where(link.entity.in_(wanted))
+                      .group_by(link.item_id)
+                      .having(text(f"count(DISTINCT entity) = {len(wanted)}")))  # fmt: skip
+        query = select(memory_items.c.id).where(memory_items.c.id.in_(having_all))
+        if beats is not None:
+            query = query.where(memory_items.c.beat.in_(list(beats)))
+        query = query.order_by(memory_items.c.as_of.desc().nulls_last(),
+                               memory_items.c.stored_at.desc(),
+                               memory_items.c.id.desc()).limit(limit)  # fmt: skip
+        with self._engine.connect() as conn:
+            ids = [int(r.id) for r in conn.execute(query)]
+        loaded = {s.id: s for s in self._load(ids)}
+        return [loaded[i] for i in ids if i in loaded]
+
+    def _load(self, ids: Sequence[int]) -> list[StoredItem]:
+        if not ids:
+            return []
+        with self._engine.connect() as conn:
+            rows = conn.execute(select(memory_items).where(memory_items.c.id.in_(list(ids))))
+            items = {r.id: r for r in rows}
+            named: dict[int, list[str]] = {}
+            for link in conn.execute(select(memory_item_entities).where(
+                    memory_item_entities.c.item_id.in_(list(ids)))):  # fmt: skip
+                named.setdefault(link.item_id, []).append(link.entity)
+        return [_stored(items[i], tuple(sorted(named.get(i, [])))) for i in ids if i in items]
+
+
+def _words(query: str) -> list[str]:
+    """The query's words, lower case, without the most common ones: letters and digits only,
+    so nothing in a query is ever the engine's syntax."""
+    words = [w for w in _WORD.findall(query.casefold()) if w not in _COMMON]
+    return list(dict.fromkeys(words))[:MAX_QUERY_WORDS]
+
+
+def _filters(
+    beats: Sequence[str] | None,
+    entities: Sequence[str] | None,
+    since: datetime | None,
+    until: datetime | None,
+) -> tuple[str, dict[str, Any]]:
+    where, params = "", dict[str, Any]()
+    if beats is not None:
+        where += " AND m.beat IN :beats"
+        params["beats"] = list(beats) or [""]
+    if entities is not None:
+        where += (" AND EXISTS (SELECT 1 FROM memory_item_entities e "
+                  "WHERE e.item_id = m.id AND e.entity IN :entities)")  # fmt: skip
+        params["entities"] = list(entities) or [""]
+    if since is not None:
+        _aware(since)
+        where += " AND m.as_of >= :since"
+        params["since"] = _utc(since)
+    if until is not None:
+        _aware(until)
+        where += " AND m.as_of < :until"
+        params["until"] = _utc(until)
+    return where, params
+
+
+def _stored(r: Any, entities: tuple[str, ...]) -> StoredItem:
+    item = MemoryItem(
+        kind=r.kind, ref=r.ref, beat=r.beat, title=r.title, text=r.text,
+        as_of=_from_db(r.as_of), source=r.source, trust=r.trust, sourcing=r.sourcing,
+        claim_kind=r.claim_kind, cited=bool(r.cited), story_id=r.story_id, entities=entities,
+    )  # fmt: skip
+    stored = _from_db(r.stored_at)
+    assert stored is not None
+    return StoredItem(int(r.id), item, stored)
+
+
+def _aware(*moments: datetime) -> None:
+    if any(m.tzinfo is None for m in moments):
+        raise ValueError("pass times with a time zone (UTC), not naive datetimes")
+
+
+def _utc(moment: datetime | None) -> datetime | None:
+    return moment.astimezone(UTC) if moment is not None else None
+
+
+def _from_db(moment: datetime | str | None) -> datetime | None:
+    """SQLite hands back naive datetimes (UTC here), or text from raw SQL."""
+    if moment is None:
+        return None
+    if isinstance(moment, str):
+        moment = datetime.fromisoformat(moment)
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)

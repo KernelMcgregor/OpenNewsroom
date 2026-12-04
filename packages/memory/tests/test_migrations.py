@@ -7,7 +7,7 @@ from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from sqlalchemy import Engine, inspect
 
-from newsroom_memory.db import create_engine, downgrade, migrate
+from newsroom_memory.db import create_engine, downgrade, migrate, not_keyword_index
 from newsroom_memory.tables import metadata
 
 LEDGER_TABLES = {
@@ -28,7 +28,8 @@ def test_upgrade_matches_the_table_definitions(engine: Engine) -> None:
     migrate(engine)
     assert set(inspect(engine).get_table_names()) >= LEDGER_TABLES
     with engine.connect() as conn:
-        assert compare_metadata(MigrationContext.configure(conn), metadata) == []
+        context = MigrationContext.configure(conn, opts={"include_object": not_keyword_index})
+        assert compare_metadata(context, metadata) == []
 
 
 def test_downgrade_removes_every_ledger_table(engine: Engine) -> None:
