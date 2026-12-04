@@ -943,3 +943,80 @@ def test_each_beat_reads_its_own_trust_in_a_shared_source(home) -> None:  # type
     EvidenceStore(engine, beat="city-hall").add(
         replace(post, url="https://x.com/CityCouncil/status/2"), NOW)  # fmt: skip
     assert pipeline.store.get(other).item.trust == "high"  # type: ignore[union-attr]
+
+
+def test_a_claim_that_went_out_can_be_retracted_once(home) -> None:  # type: ignore[no-untyped-def]
+    """docs/memory.md, Corrections in memory: a retracted claim is never current again, and
+    who retracted it and why stay on the story's record."""
+    from newsroom_memory.claims import FactLedger
+
+    engine, _ = home
+    story_id, queue = _labelled_story(home, [DATE, RESULT, SAID])
+    with pytest.raises(QueueError, match="went out"):  # queued: nothing said yet
+        queue.retract(story_id, 0, LATER, by="editor", reason="wrong date")
+    queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    fact = queue.retract(story_id, 0, LATER, by="editor", reason="wrong date")
+    assert fact.retracted and FactLedger(engine).current(entity=VOTE) == []
+    with pytest.raises(QueueError, match="already"):
+        queue.retract(story_id, 0, LATER, by="editor", reason="again")
+    with pytest.raises(QueueError, match="no claim 9"):
+        queue.retract(story_id, 9, LATER, by="editor", reason="x")
+    [event] = [e for e in EventLog(engine).history(story_id) if e.status == "claim_retracted"]
+    assert event.note["position"] == 0 and event.note["by"] == "editor"
+    assert event.note["reason"] == "wrong date"
+    assert queue.story(story_id).frontmatter.status == "published"  # the copy is unchanged
+
+
+def test_a_claim_from_before_the_facts_ledger_is_recorded_then_retracted(home) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_memory.claims import FactLedger
+
+    engine, _ = home
+    story_id, queue = _labelled_story(home, [DATE, RESULT, SAID])
+    monkey = pytest.MonkeyPatch()
+    monkey.setattr(Queue, "_remember", lambda *a, **k: None)  # went out before the ledger
+    queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    monkey.undo()
+    assert FactLedger(engine).of_stories([story_id]) == {}
+    fact = queue.retract(story_id, 1, LATER, by="editor", reason="miscounted")
+    assert fact.retracted and fact.position == 1
+    assert set(FactLedger(engine).of_stories([story_id])) == {(story_id, 1)}
+
+
+def test_a_persons_story_has_no_facts_to_retract(home) -> None:  # type: ignore[no-untyped-def]
+    engine, _ = home
+    story_id, queue = _labelled_story(home, [DATE, RESULT, SAID])
+    row = StoryLedger(engine).get(story_id)
+    assert row is not None
+    StoryLedger(engine).save(row.frontmatter.model_copy(update={"author": "human"}), row.body)
+    queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    with pytest.raises(QueueError, match="written by a person"):
+        queue.retract(story_id, 0, LATER, by="editor", reason="x")
+
+
+def test_each_claims_state_and_its_keys_history(home) -> None:  # type: ignore[no-untyped-def]
+    """What the story page shows (ADR 0074): each claim current, superseded (by what) or
+    retracted (by whom, why), with the other facts on its key."""
+    from dataclasses import replace
+
+    from newsroom_core.fact_history import claim_states
+    from newsroom_memory.claims import FactLedger
+
+    engine, _ = home
+    story_id, queue = _labelled_story(home, [DATE, RESULT, SAID])
+    queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    ledger = FactLedger(engine)
+    date = ledger.of_stories([story_id])[(story_id, 0)]
+    newer = ledger.record(replace(date, id=None, story_id="st_newer", text="Now March 19",
+                                  value="March 19", valid_at=datetime(2026, 11, 30, tzinfo=UTC),
+                                  created_at=None), LATER)  # fmt: skip
+    queue.retract(story_id, 1, LATER, by="editor", reason="miscounted")
+    states = {s.position: s for s in claim_states(engine, story_id)}
+    assert states[0].state == "superseded" and states[0].superseded_by is not None
+    assert states[0].superseded_by.story_id == "st_newer"
+    assert [(h.story_id, h.value, h.state) for h in states[0].history] == [
+        ("st_newer", "March 19", "current")]  # fmt: skip
+    assert newer.id is not None
+    assert states[1].state == "retracted" and states[1].retracted is not None
+    assert (states[1].retracted.by, states[1].retracted.reason) == ("editor", "miscounted")
+    assert states[2].state == "current" and states[2].history == []
+    assert claim_states(engine, "st_unknown") == []

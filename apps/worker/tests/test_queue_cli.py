@@ -438,3 +438,25 @@ def test_show_prints_the_meanings_of_what_an_answer_read() -> None:
     assert "column meanings, as they stand now:" in out
     assert "votes.result: how the vote came out (confirmed)" in out
     assert "votes.held_on: no meaning yet" in out
+
+
+def test_retract_a_claim_and_see_it_as_history(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`queue retract <story> <claim>` (ADR 0074): counted from 1, as `queue show` lists them."""
+    root, story_id = queue_one(tmp_path, {"desk.decide": [C.PITCH], "writer.write": [C.STORY]})
+    common = ["--home", str(root), "--beats-dir", str(REPO / "beats")]
+    code, out = cli(["queue", "retract", story_id, "1", "--reason", "wrong", *common], capsys)
+    assert code == 1 and "went out" in out  # queued: nothing said yet
+    cli(["queue", "approve", story_id, "--by", "editor", *common], capsys)
+    code, out = cli(["queue", "show", story_id, *common], capsys)
+    assert code == 0 and "facts:" in out and "claim 2: current" in out
+    code, out = cli(["queue", "retract", story_id, "2", "--reason", "miscounted", "--by", "ed",
+                     *common], capsys)  # fmt: skip
+    assert code == 0 and "claim 2 retracted" in out
+    code, out = cli(["queue", "show", story_id, *common], capsys)
+    assert "claim 2: retracted by ed (miscounted)" in out
+    code, out = cli(["queue", "retract", story_id, "2", "--reason", "x", *common], capsys)
+    assert code == 1 and "already retracted" in out
+    code, out = cli(["queue", "retract", story_id, "0", "--reason", "x", *common], capsys)
+    assert code == 1 and "no claim 0" in out

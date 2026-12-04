@@ -138,7 +138,7 @@ uv run newsroom beat import beats/examples/city-hall   # a newsroom starts with 
 uv run newsroom run city-hall --once --offline   # one sweep: scout, desk, writer, verifier, queue
 X_BEARER_TOKEN=... uv run newsroom run city-hall --once   # live X, inside the beat's read budget
 uv run newsroom run city-hall    # keep sweeping on the beat's schedule + fast lane (Ctrl-C stops)
-uv run newsroom queue list       # stories waiting for a person (also: show, approve, reject)
+uv run newsroom queue list       # stories waiting for a person (also: show, approve, reject, retract STORY N --reason …: a claim that went out, never current again; ADR 0074)
 uv run newsroom settings list    # saved settings, secrets masked (also: set KEY [VALUE], unset KEY; the desk's Settings page; ADR 0037)
 uv run newsroom connect add mma --sqlite ./mma.db   # a database, read-only (also: --postgres --host --database --user, password asked hidden; test, list, remove, schema, check, usage, sampling, exclude, include [--all], column, sample [--show], attach NAME BEAT [--table T] [--schema S], detach, describe (the model drafts meanings), meanings [--import FILE], meaning NAME TARGET --meaning …, confirm, suggestion; ADR 0068, 0069, 0070)
 uv run newsroom voices list      # the voice presets a beat can start from (ADR 0051)

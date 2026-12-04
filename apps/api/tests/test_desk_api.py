@@ -523,3 +523,27 @@ def test_an_odd_stored_question_is_left_out_not_the_panel(tmp_path: Path) -> Non
     research = client.get(f"/api/stories/{story_id}").json()["research"]
     assert research is not None and research["outline"] is not None
     assert research["notes"]["questions"] == [{"question": "When is the vote?", "answered": True}]
+
+
+def test_a_claim_that_went_out_can_be_retracted_and_shows_as_history(client: TestClient) -> None:
+    """ADR 0074: POST .../claims/{position}/retract, and each claim's state on the story."""
+    story_id = _only(client)["id"]
+    retract = f"/api/stories/{story_id}/claims/1/retract"
+    assert client.post(retract, json={"reason": "wrong"}).status_code == 409  # queued
+    assert client.get(f"/api/stories/{story_id}").json()["facts"] == []
+    assert client.post(f"/api/stories/{story_id}/approve", json={}).is_success
+    facts = client.get(f"/api/stories/{story_id}").json()["facts"]
+    assert [f["state"] for f in facts] == ["current"] * 3
+    assert client.post(retract, json={"reason": ""}).status_code == 422
+    done = client.post(retract, json={"reason": "miscounted"})
+    assert done.status_code == 200 and done.json()["state"] == "retracted"
+    assert done.json()["retracted"]["by"] == "editor (web)"
+    detail = client.get(f"/api/stories/{story_id}").json()
+    assert [f["state"] for f in detail["facts"]] == ["current", "retracted", "current"]
+    assert detail["facts"][1]["retracted"]["reason"] == "miscounted"
+    assert detail["events"][-1]["status"] == "claim_retracted"
+    assert client.post(retract, json={"reason": "again"}).status_code == 409
+    bad = f"/api/stories/{story_id}/claims/9/retract"
+    assert client.post(bad, json={"reason": "x"}).status_code == 409
+    assert client.post("/api/stories/st_nope/claims/0/retract",
+                       json={"reason": "x"}).status_code == 404  # fmt: skip

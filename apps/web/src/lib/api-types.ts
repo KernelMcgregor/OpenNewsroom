@@ -70,6 +70,10 @@ StructureChange?: StructureChange
 ChangesReviewed?: ChangesReviewed
 Need?: Need
 Suggestion?: Suggestion
+ClaimFactState?: ClaimFactState
+FactRef?: FactRef
+FactRetraction?: FactRetraction
+RetractRequest?: RetractRequest
 SuggestionSettled?: SuggestionSettled
 RecheckSwitch?: RecheckSwitch
 DatabaseCheck?: DatabaseCheck
@@ -159,6 +163,10 @@ export interface StoryDetail {
  */
 suggestions?: Suggestion[]
 /**
+ * Each claim kept in the facts ledger once the story went out (ADR 0074), by its position: current, superseded or retracted, with the other facts on its key. A claim never recorded is left out
+ */
+facts?: ClaimFactState[]
+/**
  * Showing the work (ADR 0071): each claim checked against the beat's databases, each outline need asked of them, and the verifier's own reading of each answer a claim cites, in order, with what ran, the rows logged for its answer and what each verdict rests on
  */
 data: DataStep[]
@@ -193,6 +201,55 @@ connection: string
 query: string
 found: string
 detail: string
+}
+/**
+ * A claim of a story as the facts ledger holds it (ADR 0074)
+ */
+export interface ClaimFactState {
+/**
+ * The claim's place in the story's claims, from 0
+ */
+position: number
+kind: ("fact" | "attributed" | "opinion")
+entity: (string | null)
+attribute: (string | null)
+/**
+ * Model output in the claim's own words: show as plain text
+ */
+value: (string | null)
+/**
+ * When it was true from
+ */
+valid_at: string
+state: ("current" | "superseded" | "retracted")
+/**
+ * The newer fact that replaced it
+ */
+superseded_by: (FactRef | null)
+retracted: (FactRetraction | null)
+/**
+ * The other facts on its entity and attribute, oldest first
+ */
+history: FactRef[]
+}
+/**
+ * Another fact on the same entity and attribute
+ */
+export interface FactRef {
+story_id: string
+position: number
+/**
+ * Model output: show as plain text
+ */
+text: string
+value: (string | null)
+valid_at: string
+state: ("current" | "superseded" | "retracted")
+}
+export interface FactRetraction {
+at: string
+by: string
+reason: string
 }
 export interface DataStep {
 /**
@@ -928,6 +985,12 @@ connection?: (string | null)
  * A suggestion's id, to settle it
  */
 suggestion?: (number | null)
+}
+/**
+ * POST /api/stories/{id}/claims/{position}/retract: why (ADR 0074). The story's copy isn't changed
+ */
+export interface RetractRequest {
+reason: string
 }
 /**
  * POST /api/suggestions/{id}/settle: done (the person wrote the correction or follow-up) or dismissed

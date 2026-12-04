@@ -857,6 +857,45 @@ class Suggestion(BaseModel):
     detail: str
 
 
+class FactRef(BaseModel):
+    """
+    Another fact on the same entity and attribute
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    story_id: str
+    position: Annotated[int, Field(ge=0)]
+    text: str
+    """
+    Model output: show as plain text
+    """
+    value: str | None
+    valid_at: AwareDatetime
+    state: Literal["current", "superseded", "retracted"]
+
+
+class FactRetraction(BaseModel):
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    at: AwareDatetime
+    by: str
+    reason: str
+
+
+class RetractRequest(BaseModel):
+    """
+    POST /api/stories/{id}/claims/{position}/retract: why (ADR 0074). The story's copy isn't changed
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    reason: Annotated[str, Field(max_length=500, min_length=1)]
+
+
 class SuggestionSettled(BaseModel):
     """
     POST /api/suggestions/{id}/settle: done (the person wrote the correction or follow-up) or dismissed
@@ -1384,6 +1423,41 @@ class Probe(BaseModel):
     """
 
 
+class ClaimFactState(BaseModel):
+    """
+    A claim of a story as the facts ledger holds it (ADR 0074)
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    position: Annotated[int, Field(ge=0)]
+    """
+    The claim's place in the story's claims, from 0
+    """
+    kind: Literal["fact", "attributed", "opinion"]
+    entity: str | None
+    attribute: str | None
+    value: str | None
+    """
+    Model output in the claim's own words: show as plain text
+    """
+    valid_at: AwareDatetime
+    """
+    When it was true from
+    """
+    state: Literal["current", "superseded", "retracted"]
+    superseded_by: FactRef | None
+    """
+    The newer fact that replaced it
+    """
+    retracted: FactRetraction | None
+    history: list[FactRef]
+    """
+    The other facts on its entity and attribute, oldest first
+    """
+
+
 class Dictionary(BaseModel):
     """
     A connection's data dictionary (ADR 0070): a copy of dictionary.schema.json, so the web app's types come from this contract; a test fails if the two drift.
@@ -1512,6 +1586,10 @@ class StoryDetail(BaseModel):
     suggestions: list[Suggestion] | None = None
     """
     What the nightly re-check suggests for it, waiting for a person (ADR 0072)
+    """
+    facts: list[ClaimFactState] | None = None
+    """
+    Each claim kept in the facts ledger once the story went out (ADR 0074), by its position: current, superseded or retracted, with the other facts on its key. A claim never recorded is left out
     """
     data: list[DataStep]
     """
