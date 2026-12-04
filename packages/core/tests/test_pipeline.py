@@ -1756,3 +1756,83 @@ def test_a_blocked_story_is_never_labelled(setup) -> None:  # type: ignore[no-un
     result = pipeline.process(candidate, NOW)
     assert result.action == "blocked"
     assert not [t for t in model.tasks if t.name == "label.claims"]
+
+
+def _published(setup, labels: list[dict[str, Any]] | None = None):  # type: ignore[no-untyped-def]
+    """A clean story approved and live, its claims recorded as facts (ADR 0074)."""
+    from newsroom_core.queue import Queue
+
+    pack, engine, root = setup
+    result, _, _ = _labelled(setup, [{"labels": labels or [
+        {"n": n, "kind": "fact", "entity": None, "attribute": None, "value": None}
+        for n in (1, 2, 3)]}])  # fmt: skip
+    Queue(engine, root, root / "site").approve(result.story_id, pack, NOW, by="editor")
+    return result.story_id, engine
+
+
+def test_a_retracted_claim_never_reaches_the_consistency_judge(setup) -> None:  # type: ignore[no-untyped-def]
+    """Adversarial (docs/memory.md Part 1, Corrections in memory): a claim we retracted is
+    never offered as what a new story must agree with, so the mistake doesn't spread."""
+    from newsroom_memory.claims import FactLedger
+
+    story_id, engine = _published(setup)
+    pipeline = Pipeline.open(setup[0], engine, ScriptedModel({}), ScriptedModel({}))
+    entities = ("event/transit-budget-vote",)
+    assert len(pipeline._published_claims(entities)) == 3
+    wrong = FactLedger(engine).of_stories([story_id])[(story_id, 1)]
+    assert wrong.id is not None and FactLedger(engine).retract(wrong.id, NOW)
+    past = pipeline._published_claims(entities)
+    assert [p.id for p in past] == [f"{story_id}#0", f"{story_id}#2"]
+    assert all(p.text != STORY["claims"][1]["text"] for p in past)
+
+
+def test_a_superseded_claim_never_reaches_the_consistency_judge(setup) -> None:  # type: ignore[no-untyped-def]
+    """A newer fact on the same key replaced it: the old date is history, so a story saying the
+    new date isn't flagged for contradicting it."""
+    from dataclasses import replace as changed
+
+    from newsroom_memory.claims import FactLedger
+
+    date = {"n": 1, "kind": "fact", "entity": "event/transit-budget-vote", "attribute": "date",
+            "value": "March 12"}  # fmt: skip
+    rest = [{"n": n, "kind": "opinion", "entity": None, "attribute": None, "value": None}
+            for n in (2, 3)]  # fmt: skip
+    story_id, engine = _published(setup, [date, *rest])
+    ledger = FactLedger(engine)
+    old = ledger.of_stories([story_id])[(story_id, 0)]
+    ledger.record(changed(old, id=None, story_id="st_newer", text="The vote moves to March 19",
+                          value="March 19", valid_at=datetime(2026, 11, 30, tzinfo=UTC),
+                          created_at=None), NOW)  # fmt: skip
+    pipeline = Pipeline.open(setup[0], engine, ScriptedModel({}), ScriptedModel({}))
+    past = pipeline._published_claims(("event/transit-budget-vote",))
+    assert f"{story_id}#0" not in [p.id for p in past] and len(past) == 2
+
+
+def test_a_story_from_before_the_facts_ledger_keeps_all_its_claims(setup) -> None:  # type: ignore[no-untyped-def]
+    """No facts recorded (it went out before ADR 0074): every claim still counts."""
+    first, engine, _ = run(setup, {"desk.decide": [PITCH], "writer.write": [STORY]})
+    row = StoryLedger(engine).get(first.story_id or "")
+    assert row is not None
+    StoryLedger(engine).save(row.frontmatter.model_copy(update={"status": "published"}), row.body)
+    pipeline = Pipeline.open(setup[0], engine, ScriptedModel({}), ScriptedModel({}))
+    assert len(pipeline._published_claims(("event/transit-budget-vote",))) == 3
+
+
+def test_a_retracted_claim_never_reaches_the_writer(setup) -> None:  # type: ignore[no-untyped-def]
+    """Adversarial: the writer sees our past coverage (the story a follow-up follows first),
+    never a claim we retracted: today it gets our headlines and dates, never claims."""
+    from newsroom_agents.writer import Brief, brief_material
+    from newsroom_memory.claims import FactLedger
+
+    story_id, engine = _published(setup)
+    ledger = FactLedger(engine)
+    wrong = ledger.of_stories([story_id])[(story_id, 0)]
+    assert wrong.id is not None
+    ledger.retract(wrong.id, NOW)
+    pipeline = Pipeline.open(setup[0], engine, ScriptedModel({}), ScriptedModel({}))
+    coverage = pipeline._with_followed(pipeline._coverage(("event/transit-budget-vote",))[0],
+                                       story_id)  # fmt: skip
+    assert [c.story_id for c in coverage] == [story_id]
+    brief = Brief("city-hall", "breaking", "angle", [], [], coverage, "")
+    ours = [d.text for d in brief_material(brief) if d.id == story_id]
+    assert ours and all(wrong.text not in text for text in ours)

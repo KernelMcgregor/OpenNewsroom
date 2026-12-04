@@ -134,6 +134,14 @@ class FactLedger:
             rows = conn.execute(query.order_by(facts.c.valid_at.desc(), facts.c.id.desc()))
             return [_fact(r) for r in rows]
 
+    def of_stories(self, story_ids: Sequence[str]) -> dict[tuple[str, int], Fact]:
+        """These stories' facts, current or not, by (story, claim position)."""
+        if not story_ids:
+            return {}
+        query = select(facts).where(facts.c.story_id.in_(list(story_ids)))
+        with self._engine.connect() as conn:
+            return {(r.story_id, r.position): _fact(r) for r in conn.execute(query)}
+
     def history(self, entity: str, attribute_key: str) -> list[Fact]:
         """Every fact on one attribute, current or not, oldest first: what was said, and when."""
         query = (

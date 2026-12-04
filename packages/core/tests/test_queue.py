@@ -112,6 +112,105 @@ def test_approval_keeps_each_claims_fact_label(home) -> None:  # type: ignore[no
     assert first.fact is not None and first.fact.value == "March 12"
 
 
+def _labelled_story(home: tuple[Any, Path], labels: list[dict[str, Any]]) -> tuple[str, Queue]:
+    """A clean story with its claims labelled (ADR 0074), queued."""
+    from newsroom_agents.labels import ClaimLabeller
+    from newsroom_agents.prompts import load_prompt
+
+    engine, root = home
+    pack = load_beat(CITY_HALL)
+    assert pack.sources.x_fixture
+    x = FixtureXSource(pack.root / pack.sources.x_fixture)
+    [candidate] = (Scout(pack.sources, pack.index, EvidenceStore(engine, beat="city-hall"), x=x)
+                   .sweep(datetime(2026, 11, 24, tzinfo=UTC), NOW).candidates)  # fmt: skip
+    model = ScriptedModel({"desk.decide": [PITCH], "writer.write": [STORY],
+                           "label.claims": [{"labels": labels}]})  # fmt: skip
+    pipeline = Pipeline.open(pack, engine, model, model)
+    pipeline.labeller = ClaimLabeller(model, load_prompt("label-claims"))
+    story_id = pipeline.process(candidate, NOW).story_id or ""
+    return story_id, Queue(engine, root / "stories", root / "site")
+
+
+VOTE = "event/transit-budget-vote"
+DATE = {"n": 1, "kind": "fact", "entity": VOTE, "attribute": "date", "value": "March 12"}
+RESULT = {"n": 2, "kind": "fact", "entity": None, "attribute": "result", "value": "7-2"}
+SAID = {"n": 3, "kind": "attributed", "entity": "person/maria-alvarez", "attribute": None,
+        "value": None}  # fmt: skip
+
+
+def test_a_story_that_goes_live_records_its_claims_as_dated_facts(home) -> None:  # type: ignore[no-untyped-def]
+    """ADR 0074: each claim kept with its label; when it was true is the earliest evidence it
+    cites, worked out in code; nothing recorded until a channel went live, and never twice."""
+    from newsroom_memory.claims import FactLedger
+
+    engine, _ = home
+    story_id, queue = _labelled_story(home, [DATE, RESULT, SAID])
+    ledger = FactLedger(engine)
+    assert ledger.of_stories([story_id]) == {}  # queued: nothing said yet
+    queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    found = ledger.of_stories([story_id])
+    assert sorted(found) == [(story_id, 0), (story_id, 1), (story_id, 2)]
+    date = found[(story_id, 0)]
+    assert (date.kind, date.entity, date.attribute_key, date.value) == (
+        "fact", VOTE, "date", "March 12")  # fmt: skip
+    council = EvidenceStore(engine).get(date.evidence[0])
+    assert council is not None and date.valid_at == council.item.published_at
+    data_only = found[(story_id, 1)]  # cites only the beat's data: true when it was written
+    assert data_only.valid_at == queue.story(story_id).frontmatter.created
+    assert found[(story_id, 2)].kind == "attributed"
+    assert [f.id for f in ledger.current(entity=VOTE)] == [date.id]
+    # Recording again (a retry of a channel that failed, say) adds nothing
+    queue._remember(story_id, queue.story(story_id), LATER)
+    assert len(ledger.of_stories([story_id])) == 3
+
+
+def test_a_newer_story_on_the_same_key_supersedes_the_older_fact(home) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_memory.claims import FactLedger
+
+    engine, _ = home
+    first, queue = _labelled_story(home, [DATE, RESULT, SAID])
+    queue.approve(first, load_beat(CITY_HALL), LATER, by="editor")
+    old = FactLedger(engine).of_stories([first])[(first, 0)]
+    # A later story says the vote moved again: recorded straight into the ledger, as the
+    # queue would, with a later valid_at
+    from dataclasses import replace
+
+    moved = FactLedger(engine).record(replace(old, id=None, story_id="st_later", value="March 19",
+                                              text="The vote moves to March 19",
+                                              valid_at=LATER, created_at=None), LATER)  # fmt: skip
+    closed = FactLedger(engine).of_stories([first])[(first, 0)]
+    assert closed.superseded_by == moved.id and closed.invalid_at == LATER
+
+
+def test_a_persons_own_story_records_no_facts(home) -> None:  # type: ignore[no-untyped-def]
+    """ADR 0046: a person's claims never count as checked facts."""
+    from newsroom_memory.claims import FactLedger
+
+    engine, _ = home
+    story_id, queue = _labelled_story(home, [DATE, RESULT, SAID])
+    row = StoryLedger(engine).get(story_id)
+    assert row is not None
+    StoryLedger(engine).save(row.frontmatter.model_copy(update={"author": "human"}), row.body)
+    queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    assert FactLedger(engine).of_stories([story_id]) == {}
+
+
+def test_a_failure_recording_facts_never_undoes_the_publish(home, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_memory.claims import FactLedger
+
+    engine, _ = home
+    story_id, queue = _labelled_story(home, [DATE, RESULT, SAID])
+
+    def broken(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("database went away")
+
+    monkeypatch.setattr(FactLedger, "record", broken)
+    queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    assert queue.story(story_id).frontmatter.status == "published"
+    statuses = [e.status for e in EventLog(engine).history(story_id)]
+    assert "facts_failed" in statuses
+
+
 def test_a_published_story_is_exported_as_markdown_and_the_row_stays_the_story(home) -> None:  # type: ignore[no-untyped-def]
     from newsroom_core.storyfile import load_story
 
