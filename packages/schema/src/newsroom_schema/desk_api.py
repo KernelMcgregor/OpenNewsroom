@@ -900,6 +900,54 @@ class RetractRequest(BaseModel):
     reason: Annotated[str, Field(max_length=500, min_length=1)]
 
 
+class MemoryPassage(BaseModel):
+    """
+    GET /api/memory/search: one passage from memory with its labels (ADR 0075). title and snippet are stored text, model output or scraped: show as plain text
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Literal["story", "notes", "outline", "question", "evidence", "fact"]
+    ref: str
+    """
+    The kept thing's own id: a story, an evidence item, a fact
+    """
+    beat: str | None
+    """
+    Beat of origin
+    """
+    title: str
+    snippet: str
+    as_of: AwareDatetime | None
+    """
+    When it was said or true
+    """
+    stored_at: AwareDatetime
+    source: str | None
+    trust: str | None
+    """
+    The asking beat's own rating when it has one, else its beat of origin's
+    """
+    sourcing: int | None
+    """
+    Sources behind it when kept
+    """
+    claim_kind: str | None
+    cited: bool
+    story_id: str | None
+    entities: list[str]
+    found_by: list[Literal["keyword", "entities", "keyword+entity"]]
+    informs_only: bool
+    """
+    Never counts as corroboration for the asking beat (ADR 0073)
+    """
+    history: bool
+    """
+    A fact a newer one replaced
+    """
+
+
 class SuggestionSettled(BaseModel):
     """
     POST /api/suggestions/{id}/settle: done (the person wrote the correction or follow-up) or dismissed

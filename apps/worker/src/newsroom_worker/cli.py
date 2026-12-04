@@ -232,12 +232,28 @@ def main(argv: list[str] | None = None) -> int:
         sub.add_argument("--by", default=getpass.getuser(), help="who is deciding (default: you)")
 
     memory = commands.add_parser("memory", help="the newsroom's memory (ADR 0075)")
-    reindex_command = memory.add_subparsers(dest="memory_command", required=True).add_parser(
+    memory_commands = memory.add_subparsers(dest="memory_command", required=True)
+    reindex_command = memory_commands.add_parser(
         "reindex",
         help="build the keyword index again from every story, note, fetched item "
         "and fact stored (after an upgrade, or to repair it)",
     )
     _home_option(reindex_command)
+    search_command = memory_commands.add_parser(
+        "search", help="what memory has on a question, each passage with its labels"
+    )
+    search_command.add_argument("query")
+    search_command.add_argument(
+        "--beat",
+        default=None,
+        help="the asking beat: its aliases resolve names in the query, "
+        "and its trust decides what only informs (without one, everything only informs)",
+    )
+    search_command.add_argument("--entity", action="append", default=[],
+                                help="an entity id to link on (repeat for several)")  # fmt: skip
+    search_command.add_argument("--limit", type=int, default=10)
+    _home_option(search_command)
+    _beats_dir_option(search_command)
 
     voices = commands.add_parser("voices", help="the voice presets a beat can start from")
     voices.add_subparsers(dest="voices_command", required=True).add_parser(
@@ -1177,9 +1193,12 @@ def _print_pitch(a: Assignment) -> None:
 
 
 def run_memory(args: argparse.Namespace) -> int:
-    """`newsroom memory reindex`: everything stored, indexed again (ADR 0075)."""
+    """`newsroom memory reindex`: everything stored, indexed again; `newsroom memory search`:
+    what memory has on a question (ADR 0075)."""
     from newsroom_memory.indexing import reindex
 
+    if args.memory_command == "search":
+        return _memory_search(args)
     home = open_home(args.home)
     try:
         counts = reindex(home.engine, datetime.now(UTC))
@@ -1188,6 +1207,49 @@ def run_memory(args: argparse.Namespace) -> int:
     print(f"went over {counts['story']} {'story' if counts['story'] == 1 else 'stories'}, "
           f"research for {counts['research']}, {counts['evidence']} evidence items and "
           f"{counts['fact']} facts")  # fmt: skip
+    return 0
+
+
+def _memory_search(args: argparse.Namespace) -> int:
+    from newsroom_memory.recall import Recall
+
+    if not 1 <= args.limit <= 100:
+        print("--limit is 1 to 100", file=sys.stderr)
+        return 2
+    home = open_home(args.home)
+    try:
+        names = None
+        if args.beat is not None:
+            pack = _open_beat(args.beat, home, args.beats_dir)
+            if pack is None:
+                return 3
+            names = pack.index
+        found = Recall(home.engine).search(
+            args.query, datetime.now(UTC), beat=args.beat, entities=args.entity,
+            names=names if not args.entity else None, limit=args.limit,
+        )  # fmt: skip
+    finally:
+        home.engine.dispose()
+    if not found:
+        print("nothing in memory on that")
+        return 0
+    for n, p in enumerate(found, 1):
+        when = f"{p.as_of:%Y-%m-%d}" if p.as_of else "undated"
+        counts = "only informs" if p.informs_only else f"counts for {args.beat}"
+        print(f"{n}. {p.kind} {p.ref} · {p.beat or 'no beat'} · {when} · {counts}"
+              + (" · history" if p.history else ""))  # fmt: skip
+        if p.title:
+            print(f"   {_plain(p.title)}")
+        labels = [f"source {_plain(p.source)}" if p.source else "",
+                  f"trust {p.trust}" if p.trust else "",
+                  f"{p.sourcing} {'source' if p.sourcing == 1 else 'sources'}"
+                  if p.sourcing is not None else "",
+                  p.claim_kind or "", "cited" if p.cited else ""]  # fmt: skip
+        if any(labels):
+            print("   " + ", ".join(label for label in labels if label))
+        if p.entities:
+            print(f"   entities: {', '.join(p.entities)}")
+        print(f"   {_plain(p.snippet)}")
     return 0
 
 
