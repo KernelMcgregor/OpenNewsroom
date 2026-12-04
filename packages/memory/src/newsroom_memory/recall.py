@@ -134,10 +134,9 @@ class Recall:
         weights = [2.0 if name == "entities" and len(wanted) > 1 else 1.0 for name in lists]
         fused = fuse(list(lists.values()), weights)
         labelled = {s.id: s for s in self._index.load(list(fused), with_text=False)}
-        closed = self._closed([s.item.ref for s in labelled.values() if s.item.kind == "fact"])
-        if not include_history:
-            labelled = {i: s for i, s in labelled.items()
-                        if not (s.item.kind == "fact" and s.item.ref in closed)}  # fmt: skip
+        # Replaced facts were left out inside each list; asked for, they're marked as history
+        closed = (self._closed([s.item.ref for s in labelled.values() if s.item.kind == "fact"])
+                  if include_history else set[str]())  # fmt: skip
         ratings = self._ratings(beat, [s.item.ref for s in labelled.values()
                                        if s.item.kind == "evidence"])  # fmt: skip
         scored = []
@@ -186,13 +185,14 @@ class Recall:
 
 def _informs_only(s: StoredItem, beat: str | None, own: str | None) -> bool:
     """Whether it may only inform here, never count as corroboration (ADR 0073). The asking
-    beat's own work, and evidence it fetched or rates medium or high itself, may count; anything
-    else only informs, an item with no beat too. No asking beat: everything only informs (fails
-    safe: a caller that forgets its beat never gets corroboration from memory)."""
+    beat's own work, and evidence it rates medium or high itself (what it fetched, it rated),
+    may count; anything else only informs: a low or unknown rating, no rating, no beat. No
+    asking beat: everything only informs (fails safe: a caller that forgets its beat never gets
+    corroboration from memory)."""
     if beat is None:
         return True
     if s.item.kind == "evidence":
-        return not (own in ("high", "medium") or (s.item.beat == beat and own != "low"))
+        return own not in ("high", "medium")
     return s.item.beat != beat
 
 

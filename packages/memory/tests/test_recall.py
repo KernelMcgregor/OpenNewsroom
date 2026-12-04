@@ -54,7 +54,8 @@ def test_the_old_one_source_item_naming_both_surfaces(recall: Recall, engine: En
     assert "ev_old" in [p.ref for p in found[:10]]
     old = next(p for p in found if p.ref == "ev_old")
     assert (old.source, old.trust, old.sourcing, old.as_of) == ("@fan", "low", 1, TWO_YEARS_AGO)
-    assert "entities" in old.found_by and not old.informs_only
+    assert "entities" in old.found_by
+    assert old.informs_only  # a low-trust, one-source post: a lead, never corroboration
 
 
 def test_keyword_alone_finds_and_recency_and_trust_weigh(recall: Recall, engine: Engine) -> None:

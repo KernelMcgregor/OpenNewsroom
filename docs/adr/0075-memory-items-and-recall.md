@@ -71,7 +71,7 @@ Accepted. Step 8 of `docs/memory.md`'s build order (epic #150). Built: memory it
 - **Passages** come back with their labels: as of, stored at, source, trust (the asking beat's own rating when it has one), sourcing, claim kind, cited, beat, story, entities, and which lists found them. Each also carries a snippet of about 600 characters around the first whole matching word, found in the text itself.
   - Stored text is untrusted evidence: callers pass it on as data.
 - **History:** the current version by default, as `memory.md` asks; replaced facts are left out inside each list, before its depth cut, so the current one is never crowded out by its own history. A fact a newer one replaced comes back only with `include_history=True`, and then marked `history`. A retracted fact is never in memory.
-- **One memory, filtered by beat:** an item may count as corroboration for the asking beat only if it's that beat's own work, or evidence the beat fetched itself (and doesn't rate low), or evidence it rates medium or high. Anything else is `informs_only`, including an item no beat holds (ADR 0073).
+- **One memory, filtered by beat:** an item may count as corroboration for the asking beat only if it's that beat's own work, or evidence it rates medium or high itself (what a beat fetches, it rates). Anything else is `informs_only`, including an item no beat holds (ADR 0073).
 
 ## Consequences
 - Step 9's vectors go beside these rows, embedding only what was used (cited evidence, stories, research), each recording its model and size.
