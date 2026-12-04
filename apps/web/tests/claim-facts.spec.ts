@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
-import { CLEAN, NEWER, PUBLISHED } from "./fixtures/queue";
-import { mockApi, shoot } from "./mock-api";
+import { CLEAN, DETAILS, NEWER, PUBLISHED } from "./fixtures/queue";
+import { API, mockApi, shoot } from "./mock-api";
 
 /** Dated facts in the desk (ADR 0074): a published story's claims show when one was superseded
  * or retracted, with the other reports on it, and a claim can be retracted with a reason. */
@@ -72,8 +72,6 @@ test("a claim's place in memory reads on a phone", async ({ page }) => {
 
 test("a retraction whose who and why weren't recorded still says retracted", async ({ page }) => {
   await mockApi(page);
-  const { API } = await import("./mock-api");
-  const { DETAILS } = await import("./fixtures/queue");
   const detail = DETAILS[PUBLISHED.id];
   const lost = detail?.facts?.map((f) =>
     f.position === 1 ? { ...f, state: "retracted" as const, retracted: null } : f,
@@ -101,8 +99,6 @@ test("cancelling a retraction forgets the reason", async ({ page }) => {
 
 test("a retraction the server refuses says why and reads the story again", async ({ page }) => {
   await mockApi(page);
-  const { API } = await import("./mock-api");
-  const { DETAILS } = await import("./fixtures/queue");
   const detail = DETAILS[PUBLISHED.id];
   let reads = 0;
   await page.route(`${API}/stories/${PUBLISHED.id}`, (route) => {
@@ -120,4 +116,6 @@ test("a retraction the server refuses says why and reads the story again", async
   await expect(page.getByText("claim 1 is already retracted")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect.poll(() => reads).toBeGreaterThan(1);
+  await vote.getByRole("button", { name: "Retract" }).click();
+  await expect(page.getByLabel("Why retract it")).toHaveValue("");
 });
