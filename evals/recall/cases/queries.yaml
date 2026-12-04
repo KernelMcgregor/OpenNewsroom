@@ -1,0 +1,28 @@
+# Each query on the city-hall beat, and what must come back in the first ten (gold). `entities`
+# are what the caller names; with `names: true` they're resolved from the query's own words
+# through the beat's aliases instead.
+- name: planted-one-source-item-naming-both
+  query: Alvarez Okafor
+  entities: [person/maria-alvarez, person/dev-okafor]
+  gold: [ev_2024_feud]
+- name: planted-item-found-from-the-names-alone
+  query: Mayor Alvarez and Councilmember Okafor
+  names: true
+  gold: [ev_2024_feud]
+- name: the-mayor-on-the-transit-budget-through-aliases
+  query: What has the mayor said about the transit budget?
+  names: true
+  gold: [ev_mayor_1, st_vote]
+- name: an-exact-vote-count
+  query: 7-2 committee vote
+  gold: [st_vote, notes_vote]
+- name: a-date
+  query: March 12 council vote
+  gold: [st_vote, ev_council_post]
+- name: another-beats-item-on-our-story
+  query: riders union delay transit budget
+  gold: [ev_transit_union]
+- name: an-entity-with-no-shared-words
+  query: Okafor froze
+  entities: [person/dev-okafor]
+  gold: [ev_2024_feud, ev_okafor_1]

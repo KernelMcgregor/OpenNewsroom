@@ -3,7 +3,7 @@
 Date: 2026-12-04
 
 ## Status
-Accepted. Step 8 of `docs/memory.md`'s build order (epic #150). Built: memory items with their labels and the keyword index, indexed as things are saved, and `newsroom memory reindex` (#227). Recall (#228). Next: the recall eval in CI (#229); `newsroom memory search` and its API (#230).
+Accepted. Step 8 of `docs/memory.md`'s build order (epic #150). Built: memory items with their labels and the keyword index, indexed as things are saved, and `newsroom memory reindex` (#227). Recall (#228); the recall eval in CI (#229). Next: `newsroom memory search` and its API (#230).
 
 ## Context
 `docs/memory.md` Part 1 keeps the newsroom's own work forever and makes every fetched item findable by keyword and entity, each with a label (as of, source and trust, sourcing strength, kind, beat of origin). Part 2 asks for one Recall service with no model call: filter by entities and dates, search by keyword, meaning and entity links, merge with reciprocal rank fusion, weight by recency and trust. Until now nothing searched: FTS5 and pgvector appeared only in smoke tests, and the stories, research, evidence and facts each live in their own tables.
@@ -72,6 +72,20 @@ Accepted. Step 8 of `docs/memory.md`'s build order (epic #150). Built: memory it
   - Stored text is untrusted evidence: callers pass it on as data.
 - **History:** the current version by default, as `memory.md` asks; replaced facts are left out inside each list, before its depth cut, so the current one is never crowded out by its own history. A fact a newer one replaced comes back only with `include_history=True`, and then marked `history`. A retracted fact is never in memory.
 - **One memory, filtered by beat:** an item may count as corroboration for the asking beat only if it's that beat's own work, or evidence it rates medium or high itself (what a beat fetches, it rates). Anything else is `informs_only`, including an item no beat holds (ADR 0073).
+
+## Decision: the recall eval (#229)
+- **`evals/recall/`** (`uv run python -m newsroom_agents.evals recall`) is code only and runs in CI as a test.
+  - `corpus.yaml` holds labelled items on the city-hall example beat, plus a few fictional entities of its own.
+  - `cases/` holds queries, each with the gold items that must come back in the first ten.
+- **What it plants:**
+  - a single-source fan post from two years ago naming both the mayor and a councilmember, under newer noise naming one of them, found by both names and by their aliases;
+  - an exact vote count and a date;
+  - another beat's item on our story;
+  - an entity with no shared words.
+- **Each query runs three ways:** entities only, keyword only, and both, scored by recall@10 and MRR.
+  - A case passes when every gold item is in the first ten with both.
+  - The modes' scores show what each part adds. On the first run, entities only scored recall@10 0.57 and MRR 0.50; keyword 1.00 and 0.61; both 1.00 and 0.83.
+  - Step 9 adds vectors as a fourth way, with a fixed fake embedder in CI.
 
 ## Consequences
 - Step 9's vectors go beside these rows, embedding only what was used (cited evidence, stories, research), each recording its model and size.
