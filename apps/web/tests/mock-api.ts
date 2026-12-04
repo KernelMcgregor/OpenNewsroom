@@ -49,6 +49,28 @@ export async function mockApi(
         });
       }
       if (options.slowActions) await new Promise((done) => setTimeout(done, 1500));
+      const retract = url.pathname.match(/\/claims\/(\d+)\/retract$/);
+      if (retract) {
+        const position = Number(retract[1]);
+        const id = url.pathname.split("/")[3] ?? "";
+        const known = DETAILS[id]?.facts?.find((f) => f.position === position);
+        const { reason } = request.postDataJSON() as { reason: string };
+        return route.fulfill({
+          json: {
+            position,
+            kind: "fact",
+            entity: null,
+            attribute: null,
+            value: null,
+            valid_at: "2026-11-24T14:00:00Z",
+            superseded_by: null,
+            history: [],
+            ...known,
+            state: "retracted",
+            retracted: { at: NOW.toISOString(), by: "editor (web)", reason },
+          },
+        });
+      }
       if (url.pathname.endsWith("/write")) {
         return route.fulfill({ status: 202, json: { status: "writing" } });
       }

@@ -381,3 +381,84 @@ function committeeVote(kind: "checked" | "verified", at: string) {
     },
   ];
 }
+
+/** A published story's claims as the facts ledger holds them (ADR 0074): the date superseded by
+ * a later story, the committee vote current with an earlier report on it, the riders' claim
+ * retracted. */
+export const NEWER = "st_01JD8K3Q5Z7X9V2B4N6M8P0R1J";
+DETAILS[PUBLISHED.id] = {
+  ...CLEAN_DETAIL,
+  summary: PUBLISHED,
+  story: { ...CLEAN_DETAIL.story, status: "published" },
+  events: [{ at: "2026-11-27T08:02:00Z", status: "published", note: {} }],
+  facts: [
+    {
+      position: 0,
+      kind: "fact",
+      entity: "event/transit-budget-vote",
+      attribute: "date",
+      value: "March 12",
+      valid_at: "2026-11-24T14:00:00Z",
+      state: "superseded",
+      superseded_by: {
+        story_id: NEWER,
+        position: 0,
+        kind: "fact",
+        text: "The full council vote moves to March 19",
+        value: "March 19",
+        valid_at: "2026-11-28T09:00:00Z",
+        state: "current",
+      },
+      retracted: null,
+      history: [
+        {
+          story_id: NEWER,
+          position: 0,
+          kind: "fact",
+          text: "The full council vote moves to March 19",
+          value: "March 19",
+          valid_at: "2026-11-28T09:00:00Z",
+          state: "current",
+        },
+      ],
+    },
+    {
+      position: 1,
+      kind: "fact",
+      entity: "event/transit-budget-vote",
+      attribute: "committee_vote",
+      value: "7-2",
+      valid_at: "2026-11-24T16:00:00Z",
+      state: "current",
+      superseded_by: null,
+      retracted: null,
+      history: [
+        {
+          story_id: "st_01JD8K3Q5Z7X9V2B4N6M8P0R1K",
+          position: 2,
+          kind: "attributed",
+          text: "A riders' group said the committee vote was 8-1",
+          value: "8-1",
+          valid_at: "2026-11-20T10:00:00Z",
+          state: "current",
+        },
+      ],
+    },
+    {
+      position: 2,
+      kind: "attributed",
+      entity: null,
+      attribute: null,
+      value: null,
+      valid_at: "2026-11-24T16:00:00Z",
+      state: "retracted",
+      superseded_by: null,
+      retracted: {
+        at: "2026-11-27T15:00:00Z",
+        by: "editor (web)",
+        reason: "The Ledger corrected it",
+      },
+      history: [],
+    },
+  ],
+};

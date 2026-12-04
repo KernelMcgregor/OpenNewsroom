@@ -8,6 +8,7 @@ import type {
   BeatConnectionAccess,
   BeatDetailsPage,
   BeatSettingsPage,
+  ClaimFactState,
   ConnectionAttach,
   ConnectionCheck,
   ConnectionDetail,
@@ -155,6 +156,19 @@ export function saveHandDraft(id: string, draft: HandDraft): Promise<HandWritten
   return call(`/api/stories/${encodeURIComponent(id)}/human-draft`, {
     method: "POST",
     body: JSON.stringify(draft),
+  });
+}
+
+/** Retract a claim of a story that went out (ADR 0074): never current again, kept as history.
+ * `position` counts from 0. The story's copy isn't changed. */
+export function retractClaim(
+  id: string,
+  position: number,
+  reason: string,
+): Promise<ClaimFactState> {
+  return call(`/api/stories/${encodeURIComponent(id)}/claims/${position}/retract`, {
+    method: "POST",
+    body: JSON.stringify({ reason }),
   });
 }
 

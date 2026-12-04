@@ -14,6 +14,7 @@ import { isWaiting, statusOf, typeName, when } from "@/lib/desk";
 import { safeHref } from "@/lib/links";
 import { cn } from "@/lib/utils";
 import { DataBox } from "./claim-box";
+import { ClaimFacts } from "./claim-facts";
 import { DataWork } from "./data-work";
 import { asked, type OutlineEdit, ResearchPanel } from "./research-panel";
 import { Suggested } from "./suggestions";
@@ -169,6 +170,7 @@ export function StoryReader({
   const status = statusOf(summary);
   const beatName = useBeatName();
   const waiting = isWaiting(summary);
+  const retractable = summary.author !== "human" && wentOut(summary.status, detail.story);
   return (
     <div className="grid grid-cols-1 gap-x-10 lg:grid-cols-12">
       <article className="lg:col-span-8">
@@ -279,7 +281,7 @@ export function StoryReader({
             </div>
           ) : null}
           <ul aria-label="Claims" className="flex flex-col">
-            {claims.map((claim) => (
+            {claims.map((claim, position) => (
               <li
                 key={`${claim.text}-${claim.via.join()}`}
                 className="hairline flex flex-col gap-1 py-3"
@@ -302,6 +304,12 @@ export function StoryReader({
                     label="How the database checked it"
                   />
                 </div>
+                <ClaimFacts
+                  storyId={summary.id}
+                  position={position}
+                  fact={detail.facts?.find((f) => f.position === position)}
+                  canRetract={retractable}
+                />
               </li>
             ))}
           </ul>
@@ -316,6 +324,13 @@ export function StoryReader({
       </aside>
     </div>
   );
+}
+
+/** Published, or approved with a channel that went out: its claims are on the record. */
+function wentOut(status: string, story: Record<string, unknown>): boolean {
+  if (status === "published") return true;
+  const channels = (story.channels ?? {}) as Record<string, { status?: string }>;
+  return status === "approved" && Object.values(channels).some((c) => c?.status === "published");
 }
 
 export function StoryReaderSkeleton() {
