@@ -71,3 +71,19 @@ def test_another_sweep_embedding_now_is_left_to_it(home: Home) -> None:
     with _embed_lock(home) as held:
         assert held
         assert embed_due(home, FakeEmbedder(16), NOW) == []  # another sweep has it
+
+
+def test_a_wrong_model_or_key_stops_after_a_few_refusals(home: Home) -> None:
+    """Review: refused from the first, it's the model or its key, not the items."""
+    calls: list[int] = []
+
+    class Wrong:
+        model = "remote/no-such-model"
+
+        def embed(self, texts: Any) -> Any:
+            calls.append(1)
+            raise ModelError("model not found; key sk-secret-1234")
+
+    said = embed_due(home, Wrong(), NOW)
+    assert len(calls) == 3
+    assert any("check the model name and its key" in line for line in said)

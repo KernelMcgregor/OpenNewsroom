@@ -37,8 +37,10 @@ Accepted. Step 9 of `docs/memory.md`'s build order (epic #151). Built: the vecto
 - **`newsroom_core.embedding.embed_due`** embeds what waits for the embedder's model, at most 100 items a sweep, so an archive catches up over a few sweeps and never holds one up.
   - It runs at the very end of `run_once`, after the sweep's stories are queued (and published on their own, where a beat allows), so nothing on the publish path waits on it.
   - It runs under a newsroom-wide lock (`locks/embed.lock`), so two beats' sweeps never embed the same items twice.
-  - A provider that can't be reached stops it until the next sweep. An item the provider refuses is skipped and said, and the rest go on. Neither ever fails the sweep.
-- **The setting:** `NEWSROOM_EMBEDDING_MODEL`, in Settings' Model group (and `newsroom settings set`). It's a LiteLLM model name, checked like the other model names; empty means off. It's read at every sweep, so a new setting applies without a restart.
+  - A provider that can't be reached (or takes more than 60 seconds) stops it until the next sweep. An item the provider refuses is skipped and said, and the rest go on (refused items aren't remembered across sweeps yet: #279). Three refused in a row from the start means the model name or key is wrong, which stops it too.
+  - Errors are said with any key redacted. An unexpected fault is the sweep's error, but never costs it its stories or its record.
+  - `--offline` doesn't stop it: a hosted embedder is still called, as the models are.
+- **The setting:** `NEWSROOM_EMBEDDING_MODEL`, in Settings' Model group (and `newsroom settings set`). It's a LiteLLM model name, checked like the other model names; empty means off. A hosted one needs its provider's key in the environment. A running scheduler reads the saved settings again at every sweep, so a new setting applies without a restart.
 - **`newsroom memory embed [--limit]`** does the same now, under the same lock. It says so when meaning search is off.
 - Spend on a hosted embedding model isn't counted in a beat's daily model budget yet: it's small, at most 100 items a sweep (#278).
 

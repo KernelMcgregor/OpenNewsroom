@@ -733,3 +733,25 @@ def test_no_embedder_embeds_nothing(tmp_path: Path) -> None:
     answers = {"desk.decide": [C.PITCH], "writer.write": [C.STORY]}
     run_once(load_beat(CITY_HALL), home, models(answers), NOW, offline=True)
     assert VectorStore(home.engine).models() == {}
+
+
+def test_a_failing_embedder_never_costs_the_sweep_its_record(tmp_path: Path) -> None:
+    """Review: an embedding fault is said, the sweep is still recorded and its story queued."""
+    from sqlalchemy import func, select
+
+    from newsroom_memory.tables import sweeps
+
+    class Broken:
+        model = "fake/16"
+
+        def embed(self, texts: Any) -> Any:
+            raise RuntimeError("an unexpected fault")
+
+    home = open_home(tmp_path / "home")
+    answers = {"desk.decide": [C.PITCH], "writer.write": [C.STORY]}
+    report = run_once(load_beat(CITY_HALL), home, models(answers), NOW, offline=True,
+                      embedder=Broken())  # fmt: skip
+    assert report.queued == 1
+    assert any(e.startswith("embedding:") for e in report.errors)
+    with home.engine.connect() as conn:  # the sweep is recorded all the same
+        assert conn.execute(select(func.count()).select_from(sweeps)).scalar() == 1

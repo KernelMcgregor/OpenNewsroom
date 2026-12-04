@@ -89,8 +89,8 @@ GROUPS: tuple[Group, ...] = (
                 "API key, e.g. anthropic/claude-sonnet-5."),
         Setting("NEWSROOM_EMBEDDING_MODEL", "Embedding model",
                 "Optional: meaning search in memory, through LiteLLM, e.g. "
-                "ollama/nomic-embed-text or openai/text-embedding-3-small. Empty: off, and "
-                "keyword search works as ever."),
+                "ollama/nomic-embed-text (local) or openai/text-embedding-3-small (needs its key "
+                "in the environment). Empty: off, and keyword search works as ever."),
         Setting("ANTHROPIC_API_KEY", "Anthropic API key",
                 "Only with an API key. Any one provider is enough.", "secret"),
         Setting("OPENAI_API_KEY", "OpenAI API key",

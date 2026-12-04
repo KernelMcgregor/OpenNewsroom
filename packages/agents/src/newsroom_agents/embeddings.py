@@ -62,6 +62,7 @@ class LiteLLMEmbedder:
 
     model: str
     batch: int = 32
+    timeout: float = 60.0  # a hung provider is "unavailable", never a sweep held up
 
     def embed(self, texts: Sequence[str]) -> list[list[float]]:
         try:
@@ -72,7 +73,7 @@ class LiteLLMEmbedder:
         for start in range(0, len(texts), self.batch):
             part = list(texts[start : start + self.batch])
             try:
-                response = litellm.embedding(model=self.model, input=part)
+                response = litellm.embedding(model=self.model, input=part, timeout=self.timeout)
             except Exception as exc:  # provider errors come in many types
                 if _REFUSED & {k.__name__ for k in type(exc).__mro__}:  # wrong, never "retry"
                     raise ModelError(f"embed: {self.model}: {exc}") from exc

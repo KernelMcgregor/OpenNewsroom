@@ -557,7 +557,13 @@ def test_memory_embed_runs_now_or_says_it_is_off(
     monkeypatch.delenv("NEWSROOM_EMBEDDING_MODEL", raising=False)
     code, out = cli(["memory", "embed", "--home", str(root)], capsys)
     assert code == 1 and "meaning search is off" in out
-    monkeypatch.setenv("NEWSROOM_EMBEDDING_MODEL", "fake/16")
+    code, _out = cli(["memory", "embed", "--limit", "0", "--home", str(root)], capsys)
+    assert code == 2
+    # Saved with `newsroom settings set`, never in the environment: the setting is what counts
+    code, _out = cli(["settings", "set", "NEWSROOM_EMBEDDING_MODEL", "fake/16", "--home",
+                      str(root)], capsys)  # fmt: skip
+    assert code == 0
+    monkeypatch.delenv("NEWSROOM_EMBEDDING_MODEL", raising=False)
     code, out = cli(["memory", "embed", "--home", str(root)], capsys)
     assert code == 0 and "embedded" in out and "fake/16" in out
     code, out = cli(["memory", "embed", "--home", str(root)], capsys)

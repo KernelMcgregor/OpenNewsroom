@@ -30,7 +30,8 @@ def test_the_fake_is_fixed_unit_length_and_closer_for_shared_words() -> None:
 def test_litellm_embeds_in_batches_in_order(monkeypatch: pytest.MonkeyPatch) -> None:
     calls: list[list[str]] = []
 
-    def embedding(model: str, input: list[str]) -> Any:
+    def embedding(model: str, input: list[str], timeout: float) -> Any:
+        assert timeout == 60.0  # a hung provider never holds a sweep up
         calls.append(list(input))
         return SimpleNamespace(data=[{"index": i, "embedding": [float(len(t)), 1.0]}
                                      for i, t in reversed(list(enumerate(input)))])  # fmt: skip
@@ -46,14 +47,14 @@ def test_litellm_embeds_in_batches_in_order(monkeypatch: pytest.MonkeyPatch) -> 
 def test_a_provider_failure_is_unavailable_and_a_bad_reply_an_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def down(model: str, input: list[str]) -> Any:
+    def down(model: str, input: list[str], timeout: float) -> Any:
         raise RuntimeError("connection refused")
 
     monkeypatch.setitem(sys.modules, "litellm", SimpleNamespace(embedding=down))
     with pytest.raises(ModelUnavailable, match="connection refused"):
         LiteLLMEmbedder("ollama/x").embed(["a"])
 
-    def short(model: str, input: list[str]) -> Any:
+    def short(model: str, input: list[str], timeout: float) -> Any:
         return SimpleNamespace(data=[])
 
     monkeypatch.setitem(sys.modules, "litellm", SimpleNamespace(embedding=short))
@@ -76,7 +77,7 @@ def test_a_request_that_was_wrong_is_an_error_never_unavailable(
     class BadRequestError(Exception):
         pass
 
-    def refused(model: str, input: list[str]) -> Any:
+    def refused(model: str, input: list[str], timeout: float) -> Any:
         raise BadRequestError("input too long")
 
     monkeypatch.setitem(sys.modules, "litellm", SimpleNamespace(embedding=refused))

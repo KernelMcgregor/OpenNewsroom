@@ -262,7 +262,7 @@ def main(argv: list[str] | None = None) -> int:
         "after their stories are queued)",
     )
     embed_command.add_argument("--limit", type=int, default=100,
-                               help="how many items at most (default 100)")  # fmt: skip
+                               help="how many items at most (1 to 1000, default 100)")  # fmt: skip
     _home_option(embed_command)
 
     voices = commands.add_parser("voices", help="the voice presets a beat can start from")
@@ -1094,6 +1094,7 @@ def _schedule(pack: BeatPack, home: Home, models: Models, offline: bool) -> int:
     queue = _gate_queue(pack, home)
 
     def sweep(pack: BeatPack, home: Home, models: Models, now: datetime, lane: str) -> RunReport:
+        apply_settings(home.root)  # saved since this process started: a new setting applies
         return run_once(
             pack,
             home,
@@ -1103,7 +1104,7 @@ def _schedule(pack: BeatPack, home: Home, models: Models, offline: bool) -> int:
             lane=lane,
             queue=queue,
             embedder=open_embedder(),
-        )  # read each sweep: a new setting applies
+        )
 
     log = lambda line: print(line, flush=True)  # noqa: E731
     scheduler = Scheduler(pack, home, models, sweep=sweep, log=log)
@@ -1235,14 +1236,17 @@ def run_memory(args: argparse.Namespace) -> int:
 def _memory_embed(args: argparse.Namespace) -> int:
     from newsroom_core.embedding import embed_due
 
-    embedder = open_embedder()
-    if embedder is None:
-        print("meaning search is off: set an embedding model, e.g. newsroom settings set "
-              "NEWSROOM_EMBEDDING_MODEL ollama/nomic-embed-text", file=sys.stderr)  # fmt: skip
-        return 1
-    home = open_home(args.home)
+    if not 1 <= args.limit <= 1000:
+        print("--limit is 1 to 1000", file=sys.stderr)
+        return 2
+    home = open_home(args.home)  # first: it brings in the saved settings
     try:
-        said = embed_due(home, embedder, datetime.now(UTC), limit=max(args.limit, 1))
+        embedder = open_embedder()
+        if embedder is None:
+            print("meaning search is off: set an embedding model, e.g. newsroom settings set "
+                  "NEWSROOM_EMBEDDING_MODEL ollama/nomic-embed-text", file=sys.stderr)  # fmt: skip
+            return 1
+        said = embed_due(home, embedder, datetime.now(UTC), limit=args.limit)
     finally:
         home.engine.dispose()
     for line in said or ["nothing waits to be embedded (or a sweep is embedding now)"]:
