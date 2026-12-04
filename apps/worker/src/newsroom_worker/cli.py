@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from newsroom_agents.embeddings import open_embedder
 from newsroom_agents.models import ModelError, Models, open_models
 from newsroom_agents.probe import REASONS, Prober, Reaction
 from newsroom_agents.scout import FixtureXSource
@@ -255,6 +256,14 @@ def main(argv: list[str] | None = None) -> int:
                                 help="how many passages (1 to 100, default 10)")  # fmt: skip
     _home_option(search_command)
     _beats_dir_option(search_command)
+    embed_command = memory_commands.add_parser(
+        "embed",
+        help="embed what was used now, with NEWSROOM_EMBEDDING_MODEL (sweeps do this "
+        "after their stories are queued)",
+    )
+    embed_command.add_argument("--limit", type=int, default=100,
+                               help="how many items at most (1 to 1000, default 100)")  # fmt: skip
+    _home_option(embed_command)
 
     voices = commands.add_parser("voices", help="the voice presets a beat can start from")
     voices.add_subparsers(dest="voices_command", required=True).add_parser(
@@ -1061,7 +1070,8 @@ def run_beat(args: argparse.Namespace) -> int:
         with beat_lock(home, pack.beat.beat):
             since = now - timedelta(hours=args.hours) if args.hours else None
             report = run_once(pack, home, models, now, since=since, offline=args.offline,
-                              queue=_gate_queue(pack, home))  # fmt: skip
+                              queue=_gate_queue(pack, home),
+                              embedder=None if args.offline else open_embedder())  # fmt: skip
     except BeatLocked as exc:
         print(f"{pack.beat.beat}: {exc}", file=sys.stderr)
         return 1
@@ -1084,7 +1094,17 @@ def _schedule(pack: BeatPack, home: Home, models: Models, offline: bool) -> int:
     queue = _gate_queue(pack, home)
 
     def sweep(pack: BeatPack, home: Home, models: Models, now: datetime, lane: str) -> RunReport:
-        return run_once(pack, home, models, now, offline=offline, lane=lane, queue=queue)
+        apply_settings(home.root)  # saved since this process started: a new setting applies
+        return run_once(
+            pack,
+            home,
+            models,
+            now,
+            offline=offline,
+            lane=lane,
+            queue=queue,
+            embedder=None if offline else open_embedder(),  # offline: nothing leaves
+        )
 
     log = lambda line: print(line, flush=True)  # noqa: E731
     scheduler = Scheduler(pack, home, models, sweep=sweep, log=log)
@@ -1200,6 +1220,8 @@ def run_memory(args: argparse.Namespace) -> int:
 
     if args.memory_command == "search":
         return _memory_search(args)
+    if args.memory_command == "embed":
+        return _memory_embed(args)
     home = open_home(args.home)
     try:
         counts = reindex(home.engine, datetime.now(UTC))
@@ -1209,6 +1231,27 @@ def run_memory(args: argparse.Namespace) -> int:
           f"research for {counts['research']}, {counts['evidence']} evidence items and "
           f"{counts['fact']} facts")  # fmt: skip
     return 0
+
+
+def _memory_embed(args: argparse.Namespace) -> int:
+    from newsroom_core.embedding import embed_due
+
+    if not 1 <= args.limit <= 1000:
+        print("--limit is 1 to 1000", file=sys.stderr)
+        return 2
+    home = open_home(args.home)  # first: it brings in the saved settings
+    try:
+        embedder = open_embedder()
+        if embedder is None:
+            print("meaning search is off: set an embedding model, e.g. newsroom settings set "
+                  "NEWSROOM_EMBEDDING_MODEL ollama/nomic-embed-text", file=sys.stderr)  # fmt: skip
+            return 1
+        said = embed_due(home, embedder, datetime.now(UTC), limit=args.limit)
+    finally:
+        home.engine.dispose()
+    for line in said or ["nothing waits to be embedded (or a sweep is embedding now)"]:
+        print(line)
+    return 1 if any(line.startswith("embedding:") for line in said) else 0
 
 
 def _memory_search(args: argparse.Namespace) -> int:

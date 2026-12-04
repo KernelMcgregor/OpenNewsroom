@@ -18,10 +18,15 @@ from typing import Any, Protocol
 from newsroom_agents.models import ModelError, ModelUnavailable
 
 _WORD = re.compile(r"[^\W_]+")
-# LiteLLM's errors for a request that was wrong (too long, no such model), not a provider down
-_REFUSED = frozenset({"BadRequestError", "NotFoundError", "ContextWindowExceededError",
-                      "UnprocessableEntityError", "AuthenticationError",
-                      "PermissionDeniedError"})  # fmt: skip
+# LiteLLM's errors for a setup that's wrong (no such model, a bad key): nothing will embed
+_SETUP = frozenset({"NotFoundError", "AuthenticationError", "PermissionDeniedError"})
+# ... and for one request that was wrong (too long, say): that item, not the rest
+_REFUSED = frozenset({"BadRequestError", "ContextWindowExceededError",
+                      "UnprocessableEntityError"})  # fmt: skip
+
+
+class EmbedderSetupError(ModelError):
+    """The model name, its key or its permissions are wrong: no item will embed until fixed."""
 
 
 class Embedder(Protocol):
@@ -62,6 +67,7 @@ class LiteLLMEmbedder:
 
     model: str
     batch: int = 32
+    timeout: float = 60.0  # a hung provider is "unavailable", never a sweep held up
 
     def embed(self, texts: Sequence[str]) -> list[list[float]]:
         try:
@@ -72,9 +78,12 @@ class LiteLLMEmbedder:
         for start in range(0, len(texts), self.batch):
             part = list(texts[start : start + self.batch])
             try:
-                response = litellm.embedding(model=self.model, input=part)
+                response = litellm.embedding(model=self.model, input=part, timeout=self.timeout)
             except Exception as exc:  # provider errors come in many types
-                if _REFUSED & {k.__name__ for k in type(exc).__mro__}:  # wrong, never "retry"
+                kinds = {k.__name__ for k in type(exc).__mro__}
+                if _SETUP & kinds:
+                    raise EmbedderSetupError(f"embed: {self.model}: {exc}") from exc
+                if _REFUSED & kinds:  # this request was wrong: never "retry later"
                     raise ModelError(f"embed: {self.model}: {exc}") from exc
                 raise ModelUnavailable(f"embed: {self.model}: {exc}") from exc
             out += _in_order(response, len(part), self.model)

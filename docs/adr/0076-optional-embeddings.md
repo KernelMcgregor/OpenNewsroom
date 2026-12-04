@@ -3,7 +3,7 @@
 Date: 2026-12-04
 
 ## Status
-Accepted. Step 9 of `docs/memory.md`'s build order (epic #151). Built: the vector store and the embedders (#231, part 1). Next: embedding after each sweep, the setting and `newsroom memory embed` (#231, part 2); meaning search in Recall, compared in the recall eval (#232).
+Accepted. Step 9 of `docs/memory.md`'s build order (epic #151). Built: the vector store and the embedders, embedding after each sweep, the setting and `newsroom memory embed` (#231). Next: meaning search in Recall, compared in the recall eval (#232).
 
 ## Context
 `docs/memory.md` Part 2 makes embeddings optional: keyword and entity recall always work, including offline and on the Claude Code backend, and meaning search turns on when an embedding model is set. Part 1: keep everything, embed what was used. Each vector records the model and size that made it, so changing models re-embeds rather than mixing. The owner's decision (2026-12-03, #151): embeddings through LiteLLM only, with no bundled model and no new dependency; a local model goes through LiteLLM too.
@@ -32,6 +32,21 @@ Accepted. Step 9 of `docs/memory.md`'s build order (epic #151). Built: the vecto
 - **A model whose size changes under the same name** (a local model updated under its tag, or a size option changed) has its old vectors replaced: all its items wait again, never blocked.
 - **The tail of a very long cited page,** past 20 chunks (about 24,000 characters), isn't embedded: it stays findable by keyword and entity.
 - **A request that was wrong** (too long, no such model, a bad key) is an error. Only a provider that can't be reached is "unavailable", which callers may retry later.
+
+## Decision: embedding after each sweep (#231, part 2)
+- **`newsroom_core.embedding.embed_due`** embeds what waits for the embedder's model, at most 100 items a sweep, so an archive catches up over a few sweeps and never holds one up.
+  - It runs at the very end of `run_once`, after the sweep's stories are queued (and published on their own, where a beat allows), so nothing on the publish path waits on it.
+  - It runs under a newsroom-wide lock (`locks/embed.lock`), so two beats' sweeps never embed the same items twice.
+  - A provider that can't be reached (or takes more than 60 seconds) stops it until the next sweep.
+  - A wrong setup (no such model, a bad key, no permission: LiteLLM's NotFound, Authentication and PermissionDenied errors) stops it too, said as "check the model name and its key".
+  - An item the provider refuses (too long for its context, say) is skipped and said, and the rest go on, however many are refused. Refused items aren't remembered across sweeps yet (#279).
+  - It runs on full sweeps only, never the fast lane. It takes no new item after two minutes (the limit is checked between items, so one more call of up to 60 seconds can run past it), leaving the rest for the next sweep.
+  - Errors are said with any key redacted. An unexpected fault is the sweep's error, recorded by its type only (its text may hold data), and never costs the sweep its stories or its record.
+  - `newsroom run --offline` (the demo and test path) doesn't embed.
+  - **What leaves the machine:** with a hosted embedding model, the text of what was used goes to that provider: stories, research, and cited evidence (scraped text). A local model through LiteLLM (Ollama) keeps it on the machine.
+- **The setting:** `NEWSROOM_EMBEDDING_MODEL`, in Settings' Model group (and `newsroom settings set`). It's a LiteLLM model name, checked like the other model names; empty means off. A hosted one needs its provider's key in the environment. A running scheduler reads the saved settings again at every sweep, so a new setting applies without a restart.
+- **`newsroom memory embed [--limit]`** does the same now, under the same lock. It says so when meaning search is off.
+- Spend on a hosted embedding model isn't counted in a beat's daily model budget yet: it's small, at most 100 items a sweep (#278).
 
 ## Consequences
 - Nothing embeds yet: part 2 runs it after each sweep, never on the publish path.

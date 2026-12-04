@@ -37,6 +37,7 @@ def test_the_groups_are_model_sources_publishing_in_order() -> None:
         "NEWSROOM_MODEL_BACKEND",
         "NEWSROOM_SMALL_MODEL",
         "NEWSROOM_STRONG_MODEL",
+        "NEWSROOM_EMBEDDING_MODEL",
         "ANTHROPIC_API_KEY",
         "OPENAI_API_KEY",
     ]
@@ -115,6 +116,7 @@ def test_quotes_pasted_around_a_value_are_dropped() -> None:
         ({"NEWSROOM_SITE_URL": "javascript:alert(1)"}, "http"),
         ({"NEWSROOM_SMALL_MODEL": "--dangerously-skip-permissions"}, "model name"),
         ({"NEWSROOM_STRONG_MODEL": "sonnet; rm -rf /"}, "model name"),
+        ({"NEWSROOM_EMBEDDING_MODEL": "ollama/x $(id)"}, "model name"),
     ],
 )
 def test_unknown_keys_and_bad_values_are_refused(

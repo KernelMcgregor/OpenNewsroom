@@ -37,11 +37,13 @@ from typing import Any
 from newsroom_agents.articles import ArticleReader
 from newsroom_agents.budget import BudgetedModel, BudgetReached
 from newsroom_agents.corroborate import Corroborator
+from newsroom_agents.embeddings import Embedder
 from newsroom_agents.models import Models, ModelUnavailable
 from newsroom_agents.scout import FixtureXSource, HttpFeedFetcher, Scout, XSource
 from newsroom_agents.web_search import SearchError, TavilySearch
 from newsroom_agents.x_api import XApiSource
 from newsroom_core.beatpack import BeatPack
+from newsroom_core.embedding import embed_due
 from newsroom_core.home import Home
 from newsroom_core.pipeline import HandWritten, Pipeline, Result
 from newsroom_core.queries import check_structures, wire_database
@@ -81,12 +83,15 @@ def run_once(
     x: XSource | None = None,
     lane: str = "full",
     queue: Queue | None = None,
+    embedder: Embedder | None = None,
 ) -> RunReport:
     """One sweep. `since` overrides the X cursor (and the feeds' one-day window); `offline`
     skips RSS and the live X API; `x` replaces the X source. With `queue` and a beat whose
     `approval` is `auto` or `auto_after_checks`, a story that passed every check with no doubt,
     backed by more than one source, publishes on its own through the queue's approval (ADR 0022);
-    anything else waits for a person."""
+    anything else waits for a person. With `embedder`, what memory kept and was used is embedded
+    once the sweep's stories are queued (ADR 0076): never on the publish path. The CLI passes
+    none offline."""
     if now.tzinfo is None:
         raise ValueError("pass a time with a time zone (UTC), not a naive datetime")
     now = now.astimezone(UTC)
@@ -202,6 +207,12 @@ def run_once(
         report.lines += recheck_due(home, now)
     except Exception as exc:  # never the sweep's record: said, and tried again tomorrow
         report.errors.append(f"nightly re-check: {type(exc).__name__}")
+    # Meaning search's vectors, for what was used, last of all (ADR 0076)
+    if embedder is not None and lane == "full":  # the fast lane stays fast
+        try:
+            report.lines += embed_due(home, embedder, now)
+        except Exception as exc:  # never the sweep's record: tried again next sweep
+            report.errors.append(f"embedding: {type(exc).__name__}")  # its text may hold data
     _record(log, pack, lane, now, report, clean)
     return report
 
