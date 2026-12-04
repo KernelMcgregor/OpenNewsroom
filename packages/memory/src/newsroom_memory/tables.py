@@ -142,7 +142,7 @@ facts = Table(
 # What the newsroom keeps, each with its labels (docs/memory.md Part 1; ADR 0075): a story, its
 # research notes, outline and questions, evidence, a dated fact. Searched by keyword through an
 # index each backend keeps on its own (FTS5 on SQLite, a tsvector column on Postgres), made in
-# the migration and never described here: see db.KEYWORD_INDEX.
+# the migration and never described here: see db.BACKEND_OWN.
 memory_items = Table(
     "memory_items",
     metadata,
@@ -168,6 +168,20 @@ memory_item_entities = Table(
     metadata,
     Column("item_id", Integer, ForeignKey("memory_items.id", ondelete="CASCADE"), primary_key=True),
     Column("entity", String, primary_key=True, index=True),
+)
+
+# Vectors for what was used (ADR 0076): each chunk of an item, with the model and size that made
+# it. The vector itself is each backend's own column (a float32 blob for sqlite-vec, a pgvector
+# vector), made in the migration and never described here: see db.BACKEND_OWN.
+memory_vectors = Table(
+    "memory_vectors",
+    metadata,
+    Column("item_id", Integer, ForeignKey("memory_items.id", ondelete="CASCADE"), primary_key=True),
+    Column("chunk", Integer, primary_key=True),
+    Column("model", String, nullable=False, index=True),
+    Column("dims", Integer, nullable=False),
+    Column("text_hash", String, nullable=False),  # what was embedded: changed text re-embeds
+    Column("embedded_at", DateTime(timezone=True), nullable=False),
 )
 
 # related_id has no foreign key: a story may point at one that isn't in this ledger.

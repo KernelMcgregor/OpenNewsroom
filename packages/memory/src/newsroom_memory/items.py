@@ -62,7 +62,8 @@ _WORD = re.compile(r"[^\W_]+")
 
 # Never a fact a newer one replaced (or retracted): filtered inside the search, before any
 # depth cut, so the current version is never crowded out by its own history
-def _current(table: str) -> str:
+def current_facts_sql(table: str) -> str:
+    """SQL keeping out facts a newer one replaced (or retracted), for the given table alias."""
     return (f"NOT ({table}.kind = 'fact' AND EXISTS (SELECT 1 FROM facts f "
             f"WHERE CAST(f.id AS VARCHAR) = {table}.ref AND (f.expired_at IS NOT NULL "
             "OR f.superseded_by IS NOT NULL OR f.retracted)))")  # fmt: skip
@@ -147,9 +148,9 @@ class MemoryIndex:
             return []
         if any(f is not None and not f for f in (beats, entities, kinds)):
             return []  # filtered to nothing
-        where, params = _filters(beats, entities, since, until, kinds)
+        where, params = filters_sql(beats, entities, since, until, kinds)
         if current_only:
-            where += " AND " + _current("m")
+            where += " AND " + current_facts_sql("m")
         params["limit"] = limit
         if self._engine.dialect.name == "postgresql":
             params["q"] = " | ".join(words)
@@ -201,7 +202,7 @@ class MemoryIndex:
         if kinds is not None:
             query = query.where(memory_items.c.kind.in_(list(kinds)))
         if current_only:
-            query = query.where(text(_current("memory_items")))
+            query = query.where(text(current_facts_sql("memory_items")))
         if since is not None:
             _aware(since)
             query = query.where(memory_items.c.as_of >= _utc(since))
@@ -337,7 +338,7 @@ def query_words(query: str) -> list[str]:
     return list(dict.fromkeys(words))[:MAX_QUERY_WORDS]
 
 
-def _filters(
+def filters_sql(
     beats: Sequence[str] | None,
     entities: Sequence[str] | None,
     since: datetime | None,

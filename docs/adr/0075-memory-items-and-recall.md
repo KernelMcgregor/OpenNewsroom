@@ -31,7 +31,7 @@ Accepted. Step 8 of `docs/memory.md`'s build order (epic #150). Built: memory it
   - Stored at is when it was first kept.
 - **What's kept:** everything with copy, cited or not ("keep everything, embed what was used"). A rejected story is a discarded draft and leaves the index. A story waiting to be written has no copy yet.
 - **One interface** (`newsroom_memory.items.MemoryIndex`) offers `put`, `remove`, `get`, `find`, `keyword(query, beats, entities, since, until)` and `with_entities(entities, beats)`. The last returns items naming *every* entity, newest first: "anything with both A and B". No model call.
-- **The keyword index** is each backend's own, made in the migration and not described in `tables.py` (`db.KEYWORD_INDEX`; Alembic's comparison skips it):
+- **The keyword index** is each backend's own, made in the migration and not described in `tables.py` (`db.BACKEND_OWN`; Alembic's comparison skips it):
   - SQLite: an external-content FTS5 table (porter over unicode61, accents kept), kept by three triggers, ranked by BM25 with the title weighted 2 to the text's 1.
   - Postgres: a generated `tsvector` (english) with the title weighted A and the text B, punctuation (`[[:punct:]]`, not a locale-dependent letter class) as spaces, a GIN index, and `ts_rank_cd` with the text at 0.2 of the title. Postgres's ranking has no word rarity, BM25's does, so the order can differ in detail; what's found is the same, and a title match ranks first on both.
   - Accents are kept on both ("José" is never "jose"): stripping them on Postgres needs the `unaccent` extension, a requirement we don't add.
