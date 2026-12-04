@@ -139,6 +139,37 @@ facts = Table(
     UniqueConstraint("story_id", "position", name="uq_facts_story_id_position"),  # once each
 )
 
+# What the newsroom keeps, each with its labels (docs/memory.md Part 1; ADR 0075): a story, its
+# research notes, outline and questions, evidence, a dated fact. Searched by keyword through an
+# index each backend keeps on its own (FTS5 on SQLite, a tsvector column on Postgres), made in
+# the migration and never described here: see db.KEYWORD_INDEX.
+memory_items = Table(
+    "memory_items",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("kind", String, nullable=False),  # story | notes | outline | question | evidence | fact
+    Column("ref", String, nullable=False),  # the kept thing's own id
+    Column("beat", String, nullable=True, index=True),  # beat of origin
+    Column("title", Text, nullable=False),
+    Column("text", Text, nullable=False),
+    Column("as_of", DateTime(timezone=True), nullable=True, index=True),  # when said or true
+    Column("stored_at", DateTime(timezone=True), nullable=False),
+    Column("source", String, nullable=True),  # the account or outlet
+    Column("trust", String, nullable=True),  # its beat's trust in it when kept
+    Column("sourcing", Integer, nullable=True),  # independent sources behind it when kept
+    Column("claim_kind", String, nullable=True),  # fact | attributed | opinion
+    Column("cited", Boolean, nullable=False, default=False),  # a story or note used it
+    Column("story_id", String, nullable=True, index=True),  # the story it belongs to
+    UniqueConstraint("kind", "ref", name="uq_memory_items_kind_ref"),
+)
+
+memory_item_entities = Table(
+    "memory_item_entities",
+    metadata,
+    Column("item_id", Integer, ForeignKey("memory_items.id", ondelete="CASCADE"), primary_key=True),
+    Column("entity", String, primary_key=True, index=True),
+)
+
 # related_id has no foreign key: a story may point at one that isn't in this ledger.
 story_related = Table(
     "story_related",

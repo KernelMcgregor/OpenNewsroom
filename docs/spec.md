@@ -251,6 +251,7 @@ The detailed design, with research memory, recall, database connections with edi
 | Entity index   | Which entities each story and source mentions                                | Exact lookup: "everything we have on Maria Alvarez"    |
 | Evidence store | Every fetched page and post: URL, timestamp, raw text; each beat's own trust in it (ADR 0073) | Quote checks, citations, no refetching                 |
 | Claim ledger   | Each checked claim, its verdict and supporting evidence or data row          | Verification and consistency                           |
+| Memory items   | Each kept story, note, outline, question, evidence item and fact with its labels (as of, source, trust, sourcing, kind, beat), keyword-indexed by FTS5 or Postgres full-text (ADR 0075) | Recall by keyword, entity, beat and date |
 | Embeddings     | Vectors for stories and evidence chunks (pgvector or sqlite-vec)             | Fuzzy recall of related but differently worded stories |
 
 **Retrieval is hybrid, not vector-only.** When a new candidate arrives:

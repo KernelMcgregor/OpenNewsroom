@@ -1,0 +1,46 @@
+# 75. Memory items, the keyword index and Recall
+
+Date: 2026-12-04
+
+## Status
+Accepted. Step 8 of `docs/memory.md`'s build order (epic #150). Built: memory items with their labels and the keyword index (#227, part 1). Next: indexing as things are saved and `newsroom memory reindex` (#227, part 2); the Recall service (#228); the recall eval in CI (#229); `newsroom memory search` and its API (#230).
+
+## Context
+`docs/memory.md` Part 1 keeps the newsroom's own work forever and makes every fetched item findable by keyword and entity, each with a label (as of, source and trust, sourcing strength, kind, beat of origin). Part 2 asks for one Recall service with no model call: filter by entities and dates, search by keyword, meaning and entity links, merge with reciprocal rank fusion, weight by recency and trust. Until now nothing searched: FTS5 and pgvector appeared only in smoke tests, and the stories, research, evidence and facts each live in their own tables.
+
+## Research
+- **SQLite FTS5** (https://www.sqlite.org/fts5.html). An *external content* table (`content='memory_items', content_rowid='id'`) indexes a normal table's columns without a second copy of the text. It must be kept in step by triggers that insert on insert, and write a `'delete'` row then insert on update and delete (§4.4.3). `bm25()` ranks matches (lower is better) and takes a weight per column (§5.1.1). The `porter` tokenizer wraps `unicode61`, which splits on anything that isn't a letter or digit, and stems English (§4.3). Query syntax (phrases, `OR`, `NEAR`, `*`, column filters) is powerful, so a raw user string can raise a syntax error or change the search. Each word must be quoted.
+- **Postgres full-text search** (https://www.postgresql.org/docs/current/textsearch.html):
+  - `to_tsvector('english', …)` stems and drops stop words. A stored generated column (`GENERATED ALWAYS AS (…) STORED`, PG 12+) keeps it in step with no trigger, because the two-argument `to_tsvector` is immutable. A GIN index makes `@@` fast (§12.9). `ts_rank_cd` ranks by cover density (§12.3.3).
+  - `to_tsquery` takes operators (`&`, `|`, `!`, `<->`), so it also needs only plain words. The default parser reads `7-2` as `7` and `-2` (a signed integer), so the text is indexed with punctuation replaced by spaces, as FTS5's tokenizer already does.
+- **Reciprocal rank fusion** (Cormack, Clarke and Büttcher, SIGIR 2009, https://plg.uwaterloo.ca/~gvcormac/cormacksigir09-rrf.pdf). It merges ranked lists by summing `1 / (k + rank)` per list, with `k = 60`. It needs only ranks, never scores, so lists from different engines (BM25, `ts_rank_cd`, entity links, vectors) merge without calibrating them. It beat Condorcet fusion and the individual rankers in their evaluation. Recall (#228) uses it.
+
+## Decision: memory items (#227)
+- **`memory_items`** (migration 0025) holds one row per kept thing, by kind and its own id: a story, its research notes, outline and questions, evidence, or a dated fact. Each row carries its labels:
+  - as of (when said or true) and stored at;
+  - source (account or outlet) and its beat's trust then;
+  - sourcing (independent sources behind it then);
+  - claim kind (fact, attributed, opinion);
+  - cited (a story or note used it);
+  - beat of origin;
+  - the story it belongs to.
+
+  Its entities go in `memory_item_entities`. Putting an item again replaces its text, labels and entities, with three exceptions:
+  - Its beat of origin, once set, stays. So do that beat's source, trust and sourcing when another beat puts the same item: evidence is shared by URL, and a second beat never takes it over (ADR 0073).
+  - Once cited, it stays cited and linked to the first story that used it; an as-of or claim kind is never cleared by a later put.
+  - Stored at is when it was first kept.
+- **What's kept:** everything with copy, cited or not ("keep everything, embed what was used"). A rejected story is a discarded draft and leaves the index. A story waiting to be written has no copy yet.
+- **One interface** (`newsroom_memory.items.MemoryIndex`) offers `put`, `remove`, `get`, `find`, `keyword(query, beats, entities, since, until)` and `with_entities(entities, beats)`. The last returns items naming *every* entity, newest first: "anything with both A and B". No model call.
+- **The keyword index** is each backend's own, made in the migration and not described in `tables.py` (`db.KEYWORD_INDEX`; Alembic's comparison skips it):
+  - SQLite: an external-content FTS5 table (porter over unicode61, accents kept), kept by three triggers, ranked by BM25 with the title weighted 2 to the text's 1.
+  - Postgres: a generated `tsvector` (english) with the title weighted A and the text B, punctuation (`[[:punct:]]`, not a locale-dependent letter class) as spaces, a GIN index, and `ts_rank_cd` with the text at 0.2 of the title. Postgres's ranking has no word rarity, BM25's does, so the order can differ in detail; what's found is the same, and a title match ranks first on both.
+  - Accents are kept on both ("José" is never "jose"): stripping them on Postgres needs the `unaccent` extension, a requirement we don't add.
+  - A test fails if the SQLite triggers go missing.
+  - A later migration that rebuilds `memory_items` on SQLite (batch mode) must make the triggers again and rebuild the index.
+- **A query is only ever words:** its letters and digits, lower-cased, without Postgres's 127 english stop words (left out of the query on both backends alike), at most 32, joined by OR (quoted words on FTS5, `|` on Postgres). So a query can't fail or steer the search, and the two backends find the same items. Scores are each engine's own; only ranks leave the index.
+- **Text** past 100,000 characters (and a title past 1,000) (the evidence store's own cap) isn't kept, far under Postgres's 1MB tsvector limit. Query words are lower-cased, never case-folded (neither index folds "ß" to "ss").
+- **Times** are kept as aware UTC, as everywhere; filters on as-of bind as the table's own type on both backends. An undated item never passes a date filter.
+
+## Consequences
+- Nothing is indexed yet: part 2 indexes as things are saved and backfills.
+- Step 9's vectors go beside these rows, embedding only what was used (cited evidence, stories, research), each recording its model and size.

@@ -394,7 +394,7 @@ After the description: "Connect your data?" Pick an existing connection or add o
 5. **Database in research and checking:** routing, schema linking, SQL writing, judge, the researcher's outline needs answered from the database as evidence the writer uses, query provenance on claims, gate re-check. ClaimDB-style eval. (The CSV connector stays as it is: a beat-level fact source, the lightweight option; CSVs loaded into SQLite can be connected. Decided 2026-12-04, #117.)
 6. **Schema drift handling** in Needs you, and the optional nightly re-check of claims (off by default).
 7. **Claim ledger validity:** valid-from and until, superseded and retracted, kinds; consistency judge respects them.
-8. **Keyword index and Recall service** over stories, notes, outlines, questions and cited evidence, with labels and beat filtering. Recall eval. Needs evidence trust stored per beat first (#22).
+8. **Keyword index and Recall service** over stories, notes, outlines, questions and evidence (cited or not; ADR 0075), with labels and beat filtering. Recall eval. Needs evidence trust stored per beat first (#22).
 9. **Optional embeddings** with sqlite-vec and pgvector.
 10. **Recall into the agents:** desk, writer, consistency judge, then the researcher's outline-gap step (RaPID) querying both memory and the database, then assign.
 11. **Change detection and open-question leads** on the desk.

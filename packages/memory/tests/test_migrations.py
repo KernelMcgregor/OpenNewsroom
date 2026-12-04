@@ -7,7 +7,7 @@ from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from sqlalchemy import Engine, inspect
 
-from newsroom_memory.db import create_engine, downgrade, migrate
+from newsroom_memory.db import create_engine, downgrade, migrate, not_keyword_index
 from newsroom_memory.tables import metadata
 
 LEDGER_TABLES = {
@@ -21,6 +21,8 @@ LEDGER_TABLES = {
     "story_related",
     "beats",
     "probe_sessions",
+    "memory_items",
+    "memory_item_entities",
 }
 
 
@@ -28,13 +30,31 @@ def test_upgrade_matches_the_table_definitions(engine: Engine) -> None:
     migrate(engine)
     assert set(inspect(engine).get_table_names()) >= LEDGER_TABLES
     with engine.connect() as conn:
-        assert compare_metadata(MigrationContext.configure(conn), metadata) == []
+        context = MigrationContext.configure(conn, opts={"include_object": not_keyword_index})
+        assert compare_metadata(context, metadata) == []
 
 
 def test_downgrade_removes_every_ledger_table(engine: Engine) -> None:
     migrate(engine)
     downgrade(engine)
-    assert not LEDGER_TABLES & set(inspect(engine).get_table_names())
+    left = set(inspect(engine).get_table_names())
+    assert not LEDGER_TABLES & left
+    assert not {t for t in left if t.startswith("memory_fts")}  # the keyword index too
+
+
+def test_the_sqlite_keyword_index_is_kept_in_step(tmp_path: Path) -> None:
+    """ADR 0075: a later migration that rebuilds memory_items drops the FTS5 triggers. This
+    fails if one does without making them again, before the index quietly goes stale."""
+    from sqlalchemy import text
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'ledger.db'}")
+    migrate(engine)
+    with engine.begin() as conn:
+        triggers = set(conn.execute(text(
+            "SELECT name FROM sqlite_master WHERE type = 'trigger'")).scalars())  # fmt: skip
+        assert {"memory_fts_insert", "memory_fts_delete", "memory_fts_update"} <= triggers
+        conn.execute(text("INSERT INTO memory_fts(memory_fts) VALUES ('integrity-check')"))
+    engine.dispose()
 
 
 def test_sqlite_runs_in_wal_mode_with_foreign_keys(tmp_path: Path) -> None:
