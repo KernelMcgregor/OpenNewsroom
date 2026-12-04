@@ -3,7 +3,7 @@
 Date: 2026-12-04
 
 ## Status
-Accepted. Step 8 of `docs/memory.md`'s build order (epic #150). Built: memory items with their labels and the keyword index, indexed as things are saved, and `newsroom memory reindex` (#227). Next: the Recall service (#228); the recall eval in CI (#229); `newsroom memory search` and its API (#230).
+Accepted. Step 8 of `docs/memory.md`'s build order (epic #150). Built: memory items with their labels and the keyword index, indexed as things are saved, and `newsroom memory reindex` (#227). Recall (#228). Next: the recall eval in CI (#229); `newsroom memory search` and its API (#230).
 
 ## Context
 `docs/memory.md` Part 1 keeps the newsroom's own work forever and makes every fetched item findable by keyword and entity, each with a label (as of, source and trust, sourcing strength, kind, beat of origin). Part 2 asks for one Recall service with no model call: filter by entities and dates, search by keyword, meaning and entity links, merge with reciprocal rank fusion, weight by recency and trust. Until now nothing searched: FTS5 and pgvector appeared only in smoke tests, and the stories, research, evidence and facts each live in their own tables.
@@ -52,6 +52,24 @@ Accepted. Step 8 of `docs/memory.md`'s build order (epic #150). Built: memory it
 - **`newsroom memory reindex`** (`indexing.reindex`) builds the index again (after this upgrade, or to repair it) from every fetched item, then every story oldest first (so each source links to the first story citing it), then research, facts, and whether each item is cited. It commits 200 items at a time, so a running newsroom isn't locked out for the whole of it. It's safe to run again: each item is kept once, and what an item named before and its beat of origin are kept.
   - On an index emptied by hand, the scout's mentions are gone, and only the entities of the stories citing an item come back.
   - The beat of origin of an item two beats fetched is a best guess, because which beat fetched it first isn't stored.
+
+## Decision: Recall (#228)
+- **`newsroom_memory.recall.Recall.search(query, now, entities, beat, beats, since, until, kinds, names)`**, with no model call.
+  - Entities come from the caller, or are named in the query and resolved through the beat's aliases (`EntityIndex`).
+  - The filters are beats, dates and kinds.
+- **Three ranked lists, side by side, each 50 deep:**
+  - keyword;
+  - entity links (items naming *every* entity asked about);
+  - keyword among items naming any of them.
+- **Merging** uses reciprocal rank fusion, `weight / (60 + rank)` summed over the lists. The entity-link list counts double when two or more entities are asked about: naming all of them is an AND of the strongest signals, and the newer noise that names one of them would otherwise win on the keyword lists alone.
+- **Weighing:** the merged score is then multiplied by recency and by trust:
+  - recency: 1 today, 0.88 at a year, 0.83 at two;
+  - trust: high 1, medium 0.95, low 0.85; our own work counts as trusted.
+  - Both are gentle on purpose. The two-year-old one-source post naming both fighters is the case memory exists for, and the test plants it under newer noise.
+- **Passages** come back with their labels: as of, stored at, source, trust (the asking beat's own rating when it has one), sourcing, claim kind, cited, beat, story and entities. Each also carries a snippet of about 600 characters around the first matching word, and which lists found it.
+  - A fact a newer one replaced comes back marked `history`, read from the facts ledger. A retracted fact is never in memory.
+  - Stored text is untrusted evidence: callers pass it on as data.
+- **One memory, filtered by beat:** an item from another beat is `informs_only` (it can never count as corroboration here) unless the asking beat has rated that source medium or high itself (ADR 0073). Another beat's story, research or fact always only informs. With no asking beat, nothing is held back.
 
 ## Consequences
 - Step 9's vectors go beside these rows, embedding only what was used (cited evidence, stories, research), each recording its model and size.

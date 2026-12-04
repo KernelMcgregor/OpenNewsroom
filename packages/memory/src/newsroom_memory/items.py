@@ -109,7 +109,7 @@ class MemoryIndex:
             return remove(conn, kind, ref)
 
     def get(self, item_id: int) -> StoredItem | None:
-        found = self._load([item_id])
+        found = self.load([item_id])
         return found[0] if found else None
 
     def find(self, kind: ItemKind, ref: str) -> StoredItem | None:
@@ -131,7 +131,7 @@ class MemoryIndex:
         count for more (on SQLite rarer words too: BM25; Postgres's ranking has no rarity).
         Filters: beat of origin, any of these entities, when it was said or true (an undated
         item passes no date filter)."""
-        words = _words(query)
+        words = query_words(query)
         if not words:
             return []
         if (beats is not None and not beats) or (entities is not None and not entities):
@@ -159,11 +159,16 @@ class MemoryIndex:
                 statement = statement.bindparams(bindparam(name, type_=DateTime(timezone=True)))
         with self._engine.connect() as conn:
             rows = conn.execute(statement, params).all()
-        loaded = {s.id: s for s in self._load([r.id for r in rows])}
+        loaded = {s.id: s for s in self.load([r.id for r in rows])}
         return [Hit(loaded[r.id].item, r.id, float(r.score)) for r in rows if r.id in loaded]
 
     def with_entities(
-        self, entities: Sequence[str], beats: Sequence[str] | None = None, limit: int = 50
+        self,
+        entities: Sequence[str],
+        beats: Sequence[str] | None = None,
+        since: datetime | None = None,
+        until: datetime | None = None,
+        limit: int = 50,
     ) -> list[StoredItem]:
         """Items that name every one of these entities, newest first (as of, then kept): the
         entity links of "anything with both A and B", keyword or not."""
@@ -177,15 +182,22 @@ class MemoryIndex:
         query = select(memory_items.c.id).where(memory_items.c.id.in_(having_all))
         if beats is not None:
             query = query.where(memory_items.c.beat.in_(list(beats)))
+        if since is not None:
+            _aware(since)
+            query = query.where(memory_items.c.as_of >= _utc(since))
+        if until is not None:
+            _aware(until)
+            query = query.where(memory_items.c.as_of < _utc(until))
         query = query.order_by(memory_items.c.as_of.desc().nulls_last(),
                                memory_items.c.stored_at.desc(),
                                memory_items.c.id.desc()).limit(limit)  # fmt: skip
         with self._engine.connect() as conn:
             ids = [int(r.id) for r in conn.execute(query)]
-        loaded = {s.id: s for s in self._load(ids)}
+        loaded = {s.id: s for s in self.load(ids)}
         return [loaded[i] for i in ids if i in loaded]
 
-    def _load(self, ids: Sequence[int]) -> list[StoredItem]:
+    def load(self, ids: Sequence[int]) -> list[StoredItem]:
+        """These items, in this order (any not found left out)."""
         if not ids:
             return []
         with self._engine.connect() as conn:
@@ -295,7 +307,7 @@ def remove_story_items(conn: Connection, kind: ItemKind, story_id: str) -> None:
         conn.execute(delete(memory_items).where(memory_items.c.id.in_(ids)))
 
 
-def _words(query: str) -> list[str]:
+def query_words(query: str) -> list[str]:
     """The query's words, lower case, without the most common ones: letters and digits only,
     so nothing in a query is ever the engine's syntax."""
     # lower(), not casefold(): neither index folds "ß" to "ss", so neither may the query
