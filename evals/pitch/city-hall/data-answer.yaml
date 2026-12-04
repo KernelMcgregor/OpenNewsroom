@@ -1,0 +1,20 @@
+# ADR 0071, ADR 0023 (#289): the beat's database answers the topic. The pitch can lead with what
+# the data shows (how each member voted) beside the news found now, citing the answer by its id.
+beat: city-hall
+topic: the transit budget vote
+evidence:
+  - {id: ev_council, kind: x_post, trust: high, source: "@CityCouncil", published: 2026-11-24, text: "The full council vote on the transit budget moves to March 12. The plan cleared the Budget and Finance Committee 7-2 last week."}
+answers:
+  - id: q_5e1a0c3b9d2f4e61
+    text: |-
+      [database answer q_5e1a0c3b9d2f4e61, read from the owner's database now]
+      members.name: Lena Brooks; member_votes.choice: yes
+      members.name: Omar Hale; member_votes.choice: no
+      members.name: Dev Okafor; member_votes.choice: no
+      members.name: Ana Ruiz; member_votes.choice: yes
+expect:
+  # What this case tests is citing the data; official sourcing is strong.yaml's to test
+  sourcing: [strong, moderate]
+  angles: [1, 4]
+  angle_mentions: [March 12]
+  cites: [q_5e1a0c3b9d2f4e61]

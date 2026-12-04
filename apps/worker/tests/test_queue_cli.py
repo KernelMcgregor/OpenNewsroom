@@ -255,11 +255,13 @@ def test_assign_show_lists_what_we_already_have(
              "angles": [{"angle": "The vote moves to March 12.", "story_type": "breaking",
                          "evidence_ids": ["ev_new", "ev_old"]}],
              "sourcing": "strong", "sourcing_reason": "An official account.",
-             "evidence_ids": ["ev_new"], "remembered": ["ev_old"], "problems": []}  # fmt: skip
+             "evidence_ids": ["ev_new"], "remembered": ["ev_old"], "problems": [],
+             "answers": [{"id": "q_1", "connection": "hall", "sql": "SELECT 7"}]}  # fmt: skip
     when = datetime(2026, 11, 24, tzinfo=UTC)
     AssignmentStore(open_home(home).engine).add("as_1", "city-hall", "the vote", when, pitch)
     code, out = cli(["assign", "show", "as_1", "--home", str(home)], capsys)
     assert code == 0 and "what we already have, from memory: ev_old" in out
+    assert "from the beat's data: q_1 (hall): SELECT 7" in out
     assert "1. The vote moves to March 12. [breaking] (with 1 from memory, as background)" in out
 
 

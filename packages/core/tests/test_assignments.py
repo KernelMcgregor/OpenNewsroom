@@ -320,3 +320,154 @@ def test_a_waiting_assignment_story_keeps_its_memory_to_write_from(tmp_path: Pat
     pipeline.write_ready(waiting.story_id or "", NOW.replace(hour=20))
     write_task = next(t for t in model.tasks if t.name == "writer.write")
     assert "from our memory" in next(b.text for b in write_task.data if b.id == memory["vote"])
+
+
+# --- the beat's databases (docs/memory.md Part 2: a pitch can lead with what the data shows;
+# ADR 0071, ADR 0023; #289) ---
+
+Q = "q_5e1a0c3b9d2f4e61"
+SHOWN = "[database answer]\nmember_votes.choice: yes 7, no 2"
+
+
+def _found(question: str) -> Any:
+    from newsroom_agents.db_check import Found
+    from newsroom_schema.story import QueryAnswer
+
+    answer = QueryAnswer(id=Q, connection="hall", sql="SELECT 1", params=[], rows_hash="h1",
+                         structure="f", ran=NOW, reads=[])  # fmt: skip
+    return Found(question, "SELECT 1", answer, SHOWN)
+
+
+def with_data(task: ModelTask) -> dict[str, Any]:
+    council, mayor = evidence_id(COUNCIL_URL), evidence_id(MAYOR_URL)
+    return {"findings": [{"text": "The committee voted 7-2.", "evidence_ids": [Q]}],
+            "angles": [{"angle": "The council vote on the transit budget moves to March 12.",
+                        "story_type": "breaking", "evidence_ids": [council, mayor, Q]},
+                       {"angle": "The committee split 7-2.", "story_type": "stat_feature",
+                        "evidence_ids": [Q]}],
+            "sourcing": "strong",
+            "sourcing_reason": "Official accounts and the records."}  # fmt: skip
+
+
+def test_the_beats_databases_are_asked_about_the_topic(tmp_path: Path) -> None:
+    home = open_home(tmp_path / "home")
+    asked: list[str] = []
+
+    def find(question: str, now: datetime) -> Any:
+        asked.append(question)
+        return _found(question)
+
+    model = ScriptedModel({"pitch.assignment": with_data})
+    assignment = research(load_beat(CITY_HALL), home, "the transit budget vote", NOW,
+                          Models(model, model), x=TopicX(), web=None, find=find)  # fmt: skip
+    assert asked == ["What do the records show about the transit budget vote?"]
+    [task] = model.tasks
+    assert next(d.text for d in task.data if d.id == Q) == SHOWN  # the rows, as data
+    [kept] = assignment.pitch["answers"]
+    assert kept["id"] == Q and "yes 7" not in str(assignment.pitch)  # what ran, never the rows
+
+
+def test_a_picked_angle_reads_its_database_answer_again_and_cites_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from newsroom_agents.verifier import Answer
+
+    home = open_home(tmp_path / "home")
+    pack = load_beat(CITY_HALL)
+    read: list[list[str]] = []
+
+    def wired(pipeline: Any, home: Any, beat: str, model: Any) -> None:
+        def again(given: list[Any], now: datetime) -> dict[str, Answer]:
+            read.append([a.id for a in given])
+            return {a.id: Answer(a.id, ("member_votes.choice",), (("yes 7, no 2",),),
+                                 rows_hash="h1") for a in given}  # fmt: skip
+
+        pipeline.answers = again
+
+    monkeypatch.setattr("newsroom_core.assignments.wire_database", wired)
+    model = ScriptedModel({"pitch.assignment": with_data, "writer.write": [C.STORY]})
+    assignment = research(pack, home, "the transit budget vote", NOW, Models(model, model),
+                          x=TopicX(), web=None, find=lambda q, now: _found(q))  # fmt: skip
+    result = write(pack, home, assignment.id, 1, NOW, Models(model, model))
+    assert result.action == "queued" and [Q] in read  # read again before writing
+    write_task = next(t for t in model.tasks if t.name == "writer.write")
+    assert "member_votes.choice: yes 7, no 2" in next(b.text for b in write_task.data if b.id == Q)
+    again = research(pack, home, "the transit budget vote", NOW, Models(model, model),
+                     x=TopicX(), web=None, find=lambda q, now: _found(q))  # fmt: skip
+    with pytest.raises(AssignmentError, match="no source found now"):  # angle 2: data alone
+        write(pack, home, again.id, 2, NOW, Models(model, model))
+
+
+def _answering(read: list[list[str]], gone: bool = False) -> Any:
+    from newsroom_agents.verifier import Answer
+
+    def wired(pipeline: Any, home: Any, beat: str, model: Any) -> None:
+        def again(given: list[Any], now: datetime) -> dict[str, Answer]:
+            read.append([a.id for a in given])
+            if gone:
+                return {a.id: Answer(a.id, (), (), gone="dropped") for a in given}
+            return {a.id: Answer(a.id, ("member_votes.choice",), (("yes 7, no 2",),),
+                                 rows_hash="h1") for a in given}  # fmt: skip
+
+        pipeline.answers = again
+
+    return wired
+
+
+def test_a_database_failure_costs_the_data_not_the_assignment(tmp_path: Path) -> None:
+    def broken(question: str, now: datetime) -> Any:
+        raise RuntimeError("the stored schema is unreadable")
+
+    home = open_home(tmp_path / "home")
+    model = ScriptedModel({"pitch.assignment": pitch_answer})
+    assignment = research(load_beat(CITY_HALL), home, "the transit budget vote", NOW,
+                          Models(model, model), x=TopicX(), web=None, find=broken)  # fmt: skip
+    assert any("unreadable" in p for p in assignment.pitch["problems"])
+    assert assignment.pitch["answers"] == [] and len(model.tasks) == 1
+
+
+def test_an_answer_gone_by_the_time_its_angle_is_written_is_left_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = open_home(tmp_path / "home")
+    pack = load_beat(CITY_HALL)
+    read: list[list[str]] = []
+    monkeypatch.setattr("newsroom_core.assignments.wire_database", _answering(read, gone=True))
+    model = ScriptedModel({"pitch.assignment": with_data, "writer.write": [C.STORY]})
+    assignment = research(pack, home, "the transit budget vote", NOW, Models(model, model),
+                          x=TopicX(), web=None, find=lambda q, now: _found(q))  # fmt: skip
+    result = write(pack, home, assignment.id, 1, NOW, Models(model, model))
+    assert result.action == "queued" and read == [[Q]]
+    write_task = next(t for t in model.tasks if t.name == "writer.write")
+    assert all(b.id != Q for b in write_task.data)  # gone: never written from
+
+
+def test_a_waiting_assignment_story_reads_its_answer_again_to_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataclasses import replace
+
+    from newsroom_core.pipeline import Pipeline
+    from newsroom_memory.research import ResearchStore
+    from newsroom_schema.beat import Writing
+
+    home = open_home(tmp_path / "home")
+    base = load_beat(CITY_HALL)
+    pack = replace(base, beat=base.beat.model_copy(update={"writing": Writing(auto_write=False)}))
+    read: list[list[str]] = []
+    wired = _answering(read)
+    monkeypatch.setattr("newsroom_core.assignments.wire_database", wired)
+    model = ScriptedModel({"pitch.assignment": with_data, "writer.write": [C.STORY]})
+    assignment = research(pack, home, "the transit budget vote", NOW, Models(model, model),
+                          x=TopicX(), web=None, find=lambda q, now: _found(q))  # fmt: skip
+    waiting = write(pack, home, assignment.id, 1, NOW, Models(model, model))
+    assert waiting.action == "ready"
+    research_kept = ResearchStore(home.engine).get(waiting.story_id or "")
+    assert research_kept is not None and research_kept.plan is not None
+    assert [a["id"] for a in research_kept.plan["answers"]] == [Q]
+    pipeline = Pipeline.open(pack, home.engine, model, model, notes=model, outline=model)
+    wired(pipeline, home, pack.beat.beat, model)
+    pipeline.write_ready(waiting.story_id or "", NOW.replace(hour=20))
+    assert len(read) >= 2  # read when picked, and again to write (and to check)
+    write_task = next(t for t in model.tasks if t.name == "writer.write")
+    assert any(b.id == Q for b in write_task.data)

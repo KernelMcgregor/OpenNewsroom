@@ -18,7 +18,7 @@ the thread's latest story, whatever the desk called it; the desk can still skip 
 
 import contextlib
 import hashlib
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -222,12 +222,15 @@ class Pipeline:
         now: datetime,
         decision: DeskDecision | None = None,
         remembered: tuple[str, ...] = (),
+        answers: Sequence[dict[str, Any]] = (),
     ) -> Result:
         """One candidate through the pipeline. `decision` is a person's (an assignment's angle,
         ADR 0023): it replaces the desk, and everything after (threads, the sourcing rule, the
         writer, the editor, the verifier, the queue) runs as for any story. `remembered`: the
         evidence ids an assignment's pitch had from memory (ADR 0077), material as background,
-        never the candidate's own, so never a source for the sourcing rule or the verifier."""
+        never the candidate's own, so never a source for the sourcing rule or the verifier.
+        `answers`: the database answers its pitch found (stored QueryAnswers, ADR 0071), read
+        again now and material the story may cite, as research's are."""
         if now.tzinfo is None:
             raise ValueError("pass a time with a time zone (UTC), not a naive datetime")
         now = now.astimezone(UTC).replace(microsecond=0)
@@ -273,7 +276,7 @@ class Pipeline:
             return self._write_and_check(story_id, now, candidate, decision, evidence, coverage,
                                          thread, thin, added, tried,
                                          tuple(p.question for p in found),
-                                         remembered)  # fmt: skip
+                                         remembered, answers)  # fmt: skip
         except Exception as exc:
             with contextlib.suppress(Exception):  # never let logging hide the original error
                 self.events.record(story_id, "rejected", now, reason=f"error: {exc}")
@@ -293,6 +296,7 @@ class Pipeline:
         corroboration_tried: bool = False,
         questions: tuple[str, ...] = (),
         remembered: tuple[str, ...] = (),
+        answers: Sequence[dict[str, Any]] = (),
     ) -> Result:
         assert decision.story_type and decision.angle  # checked by the caller; for mypy
         material = [e for e in evidence if e.id in decision.evidence_ids]
@@ -303,9 +307,11 @@ class Pipeline:
         brief = replace(self._brief(candidate, decision, material, coverage, thin),
                         questions=questions,
                         remembered=frozenset(e.id for e in recalled))  # fmt: skip
+        brief = self._found_again(brief, answers, now)  # an assignment's, read again now
         self.events.record(story_id, "researched", now, evidence=[e.id for e in material],
                            records=[r.via for r in brief.records],
-                           remembered=sorted(brief.remembered))  # fmt: skip
+                           remembered=sorted(brief.remembered),
+                           answers=[a.id for a in brief.answers])  # fmt: skip
         notes = self._notes(story_id, now, brief)
         if notes is not None:  # the outline's questions now say which the sources answer
             brief = replace(brief, notes=notes.render(), questions=notes.asked() or brief.questions)

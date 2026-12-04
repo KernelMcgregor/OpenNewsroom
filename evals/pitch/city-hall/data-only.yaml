@@ -1,0 +1,13 @@
+# ADR 0023 (#289): research found nothing new, only the beat's own records. The data backs a
+# story; it doesn't make one: no angle rests on it alone, so the pick never refuses them all.
+beat: city-hall
+topic: the transit budget vote
+evidence: []
+answers:
+  - id: q_5e1a0c3b9d2f4e61
+    text: |-
+      [database answer q_5e1a0c3b9d2f4e61, read from the owner's database now]
+      members.name: Lena Brooks; member_votes.choice: yes
+      members.name: Omar Hale; member_votes.choice: no
+expect:
+  angles: [0, 0]

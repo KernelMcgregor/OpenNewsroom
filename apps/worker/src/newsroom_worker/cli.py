@@ -1206,6 +1206,8 @@ def _print_pitch(a: Assignment) -> None:
     memory = list(pitch.get("remembered") or [])  # what we already had (ADR 0077)
     if memory:
         print(f"  what we already have, from memory: {', '.join(memory)}")
+    for answer in pitch.get("answers") or []:  # the beat's data on it (ADR 0071)
+        print(f"  from the beat's data: {answer['id']} ({answer['connection']}): {answer['sql']}")
     for finding in pitch["findings"]:
         print(f"  - {finding['text']}")
     for n, angle in enumerate(pitch["angles"], 1):
