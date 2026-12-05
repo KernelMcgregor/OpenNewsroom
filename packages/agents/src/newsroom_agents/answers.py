@@ -41,8 +41,11 @@ class QuestionAnswerer:
         found: dict[int, str] = {}
         flat = " ".join(evidence.split())
         for item in out.get("answers", []):
-            n, span = int(item["n"]), " ".join(str(item["span"]).split())
-            if n - 1 not in found and _holds(flat, span, asked[n - 1]):
+            try:  # a malformed entry is no answer, never the end of the others
+                n, span = int(item["n"]), " ".join(str(item["span"]).split())
+            except (KeyError, TypeError, ValueError):
+                continue
+            if 1 <= n <= len(asked) and n - 1 not in found and _holds(flat, span, asked[n - 1]):
                 found[n - 1] = span
         return sorted(found.items())
 

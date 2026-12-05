@@ -1566,6 +1566,7 @@ def _candidate_key(candidate: Candidate) -> str:
     return f"cand_{digest}"
 
 
+ANSWER_WORDS = 2  # a question's words evidence must share to be asked about it (ADR 0079)
 RELATED = 5  # related stories the desk sees beside those on the same entities (ADR 0077)
 SHARED_WORDS = 3  # words a related story shares with the candidate, or near in meaning
 FOLLOWED_CLAIMS = 8  # the followed story's current claims the writer gets (ADR 0077)
@@ -1585,6 +1586,11 @@ def is_lead(e: StoredEvidence) -> bool:
     """A web search result or a low-trust post, as the beat rates it (which is how a
     beat-bound store reads another beat's item it never rated): never material from memory."""
     return e.item.kind == "search_result" or e.item.trust == "low"
+
+
+def _wording(question: str) -> str:
+    """A question's wording, case and trailing punctuation aside: asked once per wording."""
+    return " ".join(question.lower().split()).rstrip(" ?.!")
 
 
 def _about(evidence: list[StoredEvidence]) -> str:
@@ -1634,11 +1640,3 @@ def _bound(check: Verification, checked: dict[str, DbCheck | None]) -> Verificat
         return check
     reasons = tuple(dict.fromkeys((*check.human_reasons, CONTRADICTED)))
     return replace(check, claims=claims, human_reasons=reasons)
-
-
-ANSWER_WORDS = 2  # the question's words a piece of evidence must share to be asked about it
-
-
-def _wording(question: str) -> str:
-    """A question's wording, case and trailing punctuation aside: asked once per wording."""
-    return " ".join(question.lower().split()).rstrip(" ?.!")

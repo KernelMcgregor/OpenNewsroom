@@ -71,3 +71,21 @@ def test_the_question_repeated_or_a_fragment_is_no_answer() -> None:
     found, _ = answerer([{"answers": [{"n": 1, "span": "Nobody knows yet"}]}])
     # Words of its own pass code; whether they answer is the prompt's (its eval) to say
     assert found.answer([WHY], evidence) == [(0, "Nobody knows yet")]
+
+
+def test_a_malformed_entry_is_skipped_never_the_end_of_the_others() -> None:
+    """Review (#310): a model that slips past the schema with a bad entry still gives the good
+    one."""
+    from newsroom_agents.answers import QuestionAnswerer as Answerer
+
+    class Loose:
+        def complete(self, task: ModelTask) -> Any:
+            from types import SimpleNamespace
+
+            return SimpleNamespace(output={"answers": [
+                {"n": "x", "span": "two members"}, {"span": "no number"},
+                {"n": 7, "span": "out of range"},
+                {"n": 1, "span": "because two members were out of town"}]})  # fmt: skip
+
+    found = Answerer(Loose(), load_prompt("answer-questions"))
+    assert found.answer([WHY], EVIDENCE) == [(0, "because two members were out of town")]
