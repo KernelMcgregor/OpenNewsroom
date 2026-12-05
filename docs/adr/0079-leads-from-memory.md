@@ -69,7 +69,7 @@ Until now what a story's research left open lived only in that story: the notes'
   - An answer: "The question: …" (naming the story that asked it) and "It answers: …".
   - A lead names its story only when the desk may follow it (a story in its coverage); otherwise the story isn't named, so the desk is never pointed at one it can't follow.
   - Leads are never citable: the desk's evidence ids stay the candidate's own.
-- **No prompt change:** with the leads given as labelled data, the desk eval's two new cases passed on the current prompt (4398b5ed91bf, 18/18), so no rule was added (edit-prompt: a change only with evidence). The leads do the work: the same two cases with their leads taken out failed in all six runs (3 each, the same model and prompt), both skipped as covered or as one medium-trust source.
+- **No prompt change:** with the leads given as labelled data, the desk eval's two new cases passed on the current prompt (4398b5ed91bf, 18/18), so no rule was added (edit-prompt: a change only with evidence). The leads do the work: the same two cases with their leads taken out failed in all six runs (3 each, the same model and prompt), both skipped as covered or as one medium-trust source. This relies on the model reading the blocks' own labels: the desk prompt doesn't name lead blocks. If a later desk case regresses on them, a one-line rule with its own eval run is the first thing to try.
   - `lead-change`: a calendar post that alone reads routine; its change lead makes it a follow-up of our story, led with the new date.
   - `lead-answer`: a post our coverage seems to cover; its answer lead makes it a follow-up, not a skip.
 - **Memory, never worth the decision:** a failure reading leads leaves the desk deciding without them.

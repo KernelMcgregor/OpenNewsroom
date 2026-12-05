@@ -253,7 +253,7 @@ class Pipeline:
         self._detect_answers(key, candidate, evidence, now)
         coverage, cited, threads = self._coverage(candidate.entities, _about(evidence), now)
         if decision is None:
-            leads = self._leads_for(candidate, coverage, cited)
+            leads = self._leads_for(key, candidate, coverage, cited, now)
             decision = self.desk.decide(candidate, evidence, coverage, cited, leads)
         else:  # a person's decision (ADR 0023) obeys the desk's own rules
             if not set(decision.evidence_ids) <= set(candidate.evidence_ids):
@@ -951,7 +951,12 @@ class Pipeline:
                     self.events.record(key, "changes_found", now, changes=found)
 
     def _leads_for(
-        self, candidate: Candidate, coverage: list[Coverage], cited: set[str]
+        self,
+        key: str,
+        candidate: Candidate,
+        coverage: list[Coverage],
+        cited: set[str],
+        now: datetime,
     ) -> list[DeskLead]:
         """This beat's open leads the candidate's own evidence raised on its own entities, for
         the desk as data (ADR 0079), at most DESK_LEADS: never one from evidence a story of
@@ -962,7 +967,9 @@ class Pipeline:
         followable = {c.story_id for c in coverage if not c.nearby}
         try:
             found = self.leads.open(self.pack.beat.beat, candidate.evidence_ids)
-        except Exception:  # memory, never worth the decision: the desk decides without
+        except Exception as exc:  # memory, never worth the decision: the desk decides without
+            with contextlib.suppress(Exception):  # said, so it never passes for "no leads"
+                self.events.record(key, "leads_not_read", now, reason=type(exc).__name__)
             return []
         return [DeskLead(lead.kind, lead.said, lead.now_says,
                          lead.story_id if lead.story_id in followable else None)

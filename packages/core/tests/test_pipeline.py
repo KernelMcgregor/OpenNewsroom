@@ -2227,6 +2227,10 @@ def test_the_desk_reads_only_its_own_candidates_leads(setup) -> None:  # type: i
         pipeline = Pipeline.open(setup[0], engine, desk, ScriptedModel({}))
         result = pipeline.process(candidate, later)
     assert result.action == "skipped" and len(desk.tasks) == 1
+    from newsroom_core.pipeline import _candidate_key
+
+    statuses = [e.status for e in EventLog(engine).history(_candidate_key(candidate))]
+    assert "leads_not_read" in statuses
 
 
 def test_what_never_asks_the_model_about_open_questions(setup) -> None:  # type: ignore[no-untyped-def]

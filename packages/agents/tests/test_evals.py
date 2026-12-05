@@ -533,3 +533,21 @@ def test_the_answer_questions_eval_runs_its_cases() -> None:
     assert not run_answers([direct], wrong).results[0].passed
     made_up = ScriptedModel({"answer.questions": [{"answers": [{"n": 1, "span": "budget cuts"}]}]})
     assert not run_answers([direct], made_up).results[0].passed  # no such span: no answer
+
+
+def test_the_desk_cases_load_their_leads(tmp_path: Path) -> None:
+    """ADR 0079 (#312): a case's leads reach the desk; an unknown kind is refused, never read
+    as a change."""
+    import pytest
+
+    from newsroom_agents.evals import EVALS_ROOT, load_desk_cases
+
+    cases = {c.name: c for c in load_desk_cases(EVALS_ROOT / "desk")}
+    [lead] = cases["city-hall/lead-answer"].leads
+    assert lead.kind == "answer" and lead.story_id == "st_01JE1A2B3C4D5E6F7G8H9J0K1M"
+    assert cases["city-hall/transit-new"].leads == ()
+    bad = (EVALS_ROOT / "desk" / "city-hall" / "lead-answer.yaml").read_text("utf-8")
+    (tmp_path / "x").mkdir()
+    (tmp_path / "x" / "bad.yaml").write_text(bad.replace("kind: answer", "kind: anwser"), "utf-8")
+    with pytest.raises(ValueError, match="change or answer"):
+        load_desk_cases(tmp_path)
