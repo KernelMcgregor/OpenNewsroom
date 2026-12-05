@@ -28,7 +28,7 @@ from sqlalchemy.dialects import postgresql, sqlite
 
 from newsroom_memory.indexing import index_fact
 from newsroom_memory.items import remove
-from newsroom_memory.tables import facts
+from newsroom_memory.tables import facts, leads
 
 Kind = Literal["fact", "attributed", "opinion"]
 
@@ -118,6 +118,7 @@ class FactLedger:
                 return False
             if _supersedes(fact):
                 _settle(conn, fact.entity, fact.attribute_key, now)
+            _close_leads(conn, fact_id)
             remove(conn, "fact", str(fact_id))  # never in memory again (ADR 0075)
         return True
 
@@ -176,6 +177,18 @@ class FactLedger:
             return [_fact(r) for r in conn.execute(query)]
 
 
+def _close_leads(conn: Connection, fact_id: int, reopen: bool = False) -> None:
+    """What we said stopped being current (a newer fact on its key replaced it, whatever that
+    one says, or it was retracted): its open change leads are `covered` (ADR 0079, #308), so
+    neither Needs you nor the desk is told about them again. `reopen`: it's current again (its
+    closer was retracted), and so are the leads the ledger closed. A lead a person used or
+    dismissed stays as they left it."""
+    old, new = ("covered", "open") if reopen else ("open", "covered")
+    conn.execute(update(leads).where(
+        leads.c.kind == "change", leads.c.subject == f"fact:{fact_id}",
+        leads.c.status == old).values(status=new))  # fmt: skip
+
+
 def _settle(conn: Connection, entity: str | None, key: str | None, now: datetime) -> None:
     """The one rule, applied to a whole key at once: its facts (kind fact, with a value, never
     retracted) in the order they were true (ties: the one recorded later wins); each is closed
@@ -206,10 +219,12 @@ def _settle(conn: Connection, entity: str | None, key: str | None, now: datetime
             if row.superseded_by is not None or row.expired_at is not None:
                 conn.execute(update(facts).where(facts.c.id == row.id).values(
                     invalid_at=None, expired_at=None, superseded_by=None))  # fmt: skip
+                _close_leads(conn, row.id, reopen=True)  # current again: so are its leads
         elif row.superseded_by != closer.id or row.expired_at is None:
             conn.execute(update(facts).where(facts.c.id == row.id).values(
                 invalid_at=closer.valid_at, superseded_by=closer.id,
                 expired_at=row.expired_at or now.astimezone(UTC)))  # fmt: skip
+            _close_leads(conn, row.id)
         later, later_closer = row, closer
 
 

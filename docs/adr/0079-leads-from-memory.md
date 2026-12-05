@@ -3,7 +3,7 @@
 Date: 2026-12-05
 
 ## Status
-Accepted. Step 11 of `docs/memory.md`'s build order (epic #155). Built: open questions kept on their entities (#305); change detection (#306); new evidence that answers an open question (#237). Leads in Needs you (#311); leads in the desk agent's context (#312). Next: a change lead closes when its fact is no longer current (#308).
+Accepted. Step 11 of `docs/memory.md`'s build order (epic #155). Built: open questions kept on their entities (#305); change detection (#306); new evidence that answers an open question (#237). Leads in Needs you (#311); leads in the desk agent's context (#312). A change lead closes when its fact is no longer current (#308). Step 11 is done.
 
 ## Context
 `docs/memory.md` Part 1:
@@ -42,7 +42,7 @@ Until now what a story's research left open lived only in that story: the notes'
   - Kept once per kind, subject and evidence, so a later sweep never raises it again, and a dismissed lead never comes back for the same evidence.
   - `newsroom memory leads [--beat]` lists them, as plain text.
   - The run logs `changes_found`. A failure is logged (`changes_not_checked`) and the candidate goes on: memory, never worth the candidate.
-- **Not yet:** a lead stays open when a later story supersedes its fact: #308.
+- **Closed when covered (#308):** once what we said stops being current, its change leads are `covered`, in the same transaction: a newer fact on the same key replaced it (whatever that one says: what we said is no longer what we say), or it was retracted. If it's current again (the newer fact retracted), so are the leads the ledger closed. A lead a person used or dismissed stays as they left it.
 - **Untrusted:** the sentence is scraped text. It's kept and shown as plain text, and only ever reaches the desk as data (#238).
 
 ## Decision: new evidence that answers an open question (#237)
