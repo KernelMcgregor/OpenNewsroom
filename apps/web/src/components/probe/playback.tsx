@@ -7,6 +7,7 @@ import { FieldTextarea } from "@/components/field";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import type { Probe, ProbeSlot } from "@/lib/probe-types";
+import { AfterCreated } from "./after-created";
 import { SettingSentences, SlotSentences } from "./understanding";
 
 /** One slot of the playback, editable in place: the owner's correction, in their words. */
@@ -147,8 +148,9 @@ export function Created({ probe }: { probe: Probe }) {
           ? "and any that don't publish on their own wait for you in Needs you."
           : "and each one waits for you in Needs you."}
       </p>
+      {probe.beat ? <AfterCreated beat={probe.beat} /> : null}
       {probe.beat ? (
-        <div className="flex">
+        <div className="mt-6 flex">
           <Button asChild variant="prominent">
             <Link href={`/?beat=${encodeURIComponent(probe.beat)}`}>Open {probe.name}</Link>
           </Button>

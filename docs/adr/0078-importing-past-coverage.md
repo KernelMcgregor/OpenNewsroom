@@ -3,7 +3,7 @@
 Date: 2026-12-04
 
 ## Status
-Accepted. Step 12 of `docs/memory.md`'s build order (epic #156), first part (#239): `newsroom memory import` and the desk API. Next: Add a beat's "Connect your data?" and "Load past coverage?" steps (#240), and Memory on the Settings page (#241).
+Accepted. Step 12 of `docs/memory.md`'s build order (epic #156), first part (#239): `newsroom memory import` and the desk API; second part (#240): Add a beat's "Connect your data?" and "Load past coverage?" steps. Next: Memory on the Settings page (#241).
 
 ## Context
 `docs/memory.md` Part 5 and Interfaces: "Load past coverage? from a feed or folder, so memory isn't empty on day one", and `newsroom memory import <beat> --from <feed or folder>`. A beat added today has no history: Recall finds nothing until it has swept for a while, though the owner has often covered the beat elsewhere for years.
@@ -33,6 +33,13 @@ Accepted. Step 12 of `docs/memory.md`'s build order (epic #156), first part (#23
   - `newsroom memory import <beat> --from <source>` prints how many items it kept and notes what it skipped.
   - `POST /api/beats/{beat}/memory/import` takes `{source}` (`CoverageImport`) and returns `{imported, problems}` (`CoverageImported`). A bad source is a 400 that says why.
   - `MemoryPassage.kind` gains `imported`.
+
+## Decision: Add a beat's two optional steps (#240)
+`docs/memory.md` Part 5: after the description, "Connect your data?" and "Load past coverage?", both skippable.
+- **Where:** on the Ready step, once the beat exists, above "Open <name>". Both need the beat's slug, and connecting and importing are what a new beat is for. Opening the beat skips both; neither blocks it.
+- **Connect your data:** the newsroom's connections, one to pick. Then everything usable on it, or only some of its usable tables, then Attach: the same attach the connection's page makes (ADR 0069). Afterwards the step shows what the beat reads now, the notes on what its choice leaves out, and how many meanings on the tables it reads wait for review (tables and their columns, flagged first), linked to the connection's page, where they're reviewed (ADR 0070). With no connections, it says so and links to Settings. Adding a connection isn't done here: its form takes a secret and a test, and it stays in Settings.
+- **Load past coverage:** a feed URL or a folder, then Import (`POST /api/beats/{beat}/memory/import`). Then how many stories came in and what was skipped, or why it failed, with the source kept to fix.
+- **States:** loading (skeletons), an unreachable API (the desk's Problem with retry), a failed action (an alert where it happened), empty and done. No API change: every endpoint existed. Screenshots `add-beat-*`.
 
 ## Consequences
 - A new beat's memory search has its history from the first day.

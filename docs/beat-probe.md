@@ -192,6 +192,7 @@ The first profile is a good guess, not the final word. The queue already records
 3. **React.** The ten example stories as rows in the editorial style, each with Cover it / Maybe / Skip and reason chips.
 4. **Playback.** "Here's what I understood" as editable sentences, then the step-1 settings (said, not edited: changing one means starting again, ADR 0053), then Confirm.
 5. **Review and start.** The generated settings (including budgets and approval mode), validation result, and Start the beat.
+6. **Ready.** Two optional steps once the beat exists (docs/memory.md Part 5; ADR 0078): "Connect your data" (pick a connection, choose its tables, then review its meanings on the connection's page) and "Load past coverage" (a feed or a folder into the beat's memory). Open the beat skips both.
 
 Proposals from "Keeps learning" appear on Today as one row in Needs you ("Suggested change to Cage Notes"), opening a before-and-after view.
 
