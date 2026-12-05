@@ -800,6 +800,18 @@ def _facts(text: str) -> list[Fact]:
     return [fact for _, fact in sorted(found, key=lambda pair: pair[0])]
 
 
+def facts_in(text: str) -> list[Fact]:
+    """The dates, scores and numbers in some text, as the verifier reads them: for code that
+    compares what text says with what we said (change detection, ADR 0079)."""
+    return _facts(text)
+
+
+def same_fact(fact: Fact, other: Fact) -> bool:
+    """The same date, score or number, as the verifier compares them (a missing year matches
+    any year)."""
+    return _same(fact, other)
+
+
 def _row_facts(row: Record) -> list[Fact]:
     """What a data row can support: never its id, and dates only as whole dates."""
     facts = []

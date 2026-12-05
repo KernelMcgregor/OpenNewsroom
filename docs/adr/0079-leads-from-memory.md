@@ -3,7 +3,7 @@
 Date: 2026-12-05
 
 ## Status
-Accepted. Step 11 of `docs/memory.md`'s build order (epic #155). Built: open questions kept on their entities (#305). Next: change detection (#306), new evidence that answers an open question (#237), and leads in Needs you and the desk's context (#238).
+Accepted. Step 11 of `docs/memory.md`'s build order (epic #155). Built: open questions kept on their entities (#305); change detection (#306). Next: new evidence that answers an open question (#237), and leads in Needs you and the desk's context (#238).
 
 ## Context
 `docs/memory.md` Part 1:
@@ -25,6 +25,25 @@ Until now what a story's research left open lived only in that story: the notes'
   - `newsroom_memory.questions.OpenQuestions` (`keep`, `open_on`, `answer`).
 - **Memory, never worth the story:** a failure keeping them is logged (`questions_not_kept`) and the story goes on.
 - **Untrusted:** a question is model text about scraped material. It's shown as plain text (`newsroom memory questions [--beat] [--entity]`) and will only ever reach an agent as data (#237, #238).
+
+## Decision: change detection (#306)
+- **When:** at the start of every candidate's run through the pipeline, before the desk (sweeps, the fast lane and assignments alike), for each piece of the candidate's evidence against this beat's current facts on the candidate's entities.
+- **In code, never a model** (`newsroom_core.change`). A fact is compared only when:
+  - it's a fact: two people saying different things is no change, so attributed statements and opinions never are;
+  - it has a key (entity and attribute) and isn't superseded or retracted;
+  - its value reads as exactly one date or score, with the verifier's own parsing (`facts_in`, `same_fact`). Plain numbers are left out: any text has unrelated ones;
+  - the evidence isn't what the fact rests on;
+  - the evidence was published after the fact was true. Undated evidence never counts: an old page fetched today isn't news.
+- **A change** is a sentence of the evidence that shares at least three of the claim's words and states a date (or score) other than ours. "The full council vote moves from March 5 to March 12" against our "set for March 5" is one; a date in a sentence about something else isn't. Strict, since a false lead costs a person's attention:
+  - **Our value in the sentence too:** the other value must come after ours, and the sentence must say something changed ("moves", "postponed", "now", "recount", …). "Stays March 5, officials said at a Dec 2 briefing" is no change, nor is our own story quoted back ("first set for March 1, is March 5").
+  - **Never a change:** a value the same key held before (our own older report, from its history); a date in a year before ours; a fiscal year ("2026-27") read as a score.
+  - Sentences never split after an abbreviation ("Nov. 17", "Mar. 5").
+- **Leads** (migration 0028, both backends): beat, kind (`change`; `answer` comes in #237), entity, subject (`fact:<id>`), the story that said it, what we said, the evidence, the sentence that says otherwise, when found, and status (`open`, `dismissed`, `used`).
+  - Kept once per kind, subject and evidence, so a later sweep never raises it again, and a dismissed lead never comes back for the same evidence.
+  - `newsroom memory leads [--beat]` lists them, as plain text.
+  - The run logs `changes_found`. A failure is logged (`changes_not_checked`) and the candidate goes on: memory, never worth the candidate.
+- **Not yet:** a lead stays open when a later story supersedes its fact: #308.
+- **Untrusted:** the sentence is scraped text. It's kept and shown as plain text, and only ever reaches the desk as data (#238).
 
 ## Consequences
 - A question that names nobody the beat knows, on a story about nobody either (an assignment whose topic names no entity), has nowhere to be kept and isn't.

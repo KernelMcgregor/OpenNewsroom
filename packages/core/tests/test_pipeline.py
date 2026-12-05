@@ -2036,6 +2036,57 @@ def _published(setup, labels: list[dict[str, Any]] | None = None):  # type: igno
     return result.story_id, engine
 
 
+def test_new_evidence_that_moves_a_published_date_is_a_lead_for_the_desk(setup) -> None:  # type: ignore[no-untyped-def]
+    """ADR 0079 (#306): change detection, in code, before the desk. A post saying the vote we
+    reported for March 12 moves to March 19 is kept as a change lead, once."""
+    from newsroom_agents.scout import Candidate
+    from newsroom_memory.leads import Leads
+
+    date = {"n": 1, "kind": "fact", "entity": "event/transit-budget-vote", "attribute": "date",
+            "value": "March 12"}  # fmt: skip
+    others = [{"n": n, "kind": "fact", "entity": None, "attribute": None, "value": None}
+              for n in (2, 3)]  # fmt: skip
+    story_id, engine = _published(setup, [date, *others])
+    later = NOW + timedelta(days=3)
+    moved = _store(engine, "https://x.com/CityCouncil/status/1870000000000000000", "x_post",
+                   "high", "@CityCouncil",
+                   "The full council vote on the transit budget moves to March 19.")  # fmt: skip
+    with engine.begin() as conn:  # posted after we said March 12
+        from newsroom_memory.tables import evidence as evidence_table
+
+        conn.execute(evidence_table.update().where(evidence_table.c.id == moved)
+                     .values(published_at=later, fetched_at=later))  # fmt: skip
+    candidate = Candidate(("event/transit-budget-vote",), (moved,), later, later, "high")
+    skip = {"action": "skip", "reason": "covered", "story_type": None, "angle": None,
+            "follows": None, "evidence_ids": [moved]}  # fmt: skip
+    for _ in range(2):  # a second sweep finds the same change: still one lead
+        pipeline = Pipeline.open(setup[0], engine, ScriptedModel({"desk.decide": [skip]}),
+                                 ScriptedModel({}))  # fmt: skip
+        pipeline.process(candidate, later)
+    [lead] = Leads(engine).open("city-hall")
+    assert (lead.kind, lead.entity, lead.story_id) == ("change", "event/transit-budget-vote",
+                                                       story_id)  # fmt: skip
+    assert lead.evidence_id == moved and "March 19" in lead.now_says
+    assert "March 12" in lead.said
+    # A failure finding changes is logged and never stops the candidate (review, #306)
+    import pytest
+
+    from newsroom_core.pipeline import _candidate_key
+
+    def broken(*args: Any, **kwargs: Any) -> bool:
+        raise RuntimeError("database went away")
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(Leads, "keep", broken)
+        pipeline = Pipeline.open(setup[0], engine, ScriptedModel({"desk.decide": [skip]}),
+                                 ScriptedModel({}))  # fmt: skip
+        result = pipeline.process(candidate, later)
+    assert result.action == "skipped"
+    failed = [e for e in EventLog(engine).history(_candidate_key(candidate))
+              if e.status == "changes_not_checked"]  # fmt: skip
+    assert failed and failed[-1].note["reason"] == "RuntimeError"
+
+
 def test_a_retracted_claim_never_reaches_the_consistency_judge(setup) -> None:  # type: ignore[no-untyped-def]
     """Adversarial (docs/memory.md Part 1, Corrections in memory): a claim we retracted is
     never offered as what a new story must agree with, so the mistake doesn't spread."""
