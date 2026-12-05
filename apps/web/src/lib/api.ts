@@ -12,6 +12,8 @@ import type {
   ConnectionAttach,
   ConnectionCheck,
   ConnectionDetail,
+  CoverageImport,
+  CoverageImported,
   DatabaseCheck,
   DatabaseConnection,
   DatabaseConnectionAdd,
@@ -367,6 +369,14 @@ export function detachConnection(name: string, beat: string): Promise<Connection
 /** The connections a beat may use, and what it can read on each now. */
 export function beatConnections(slug: string): Promise<BeatConnectionAccess[]> {
   return call(`/api/beats/${encodeURIComponent(slug)}/connections`);
+}
+
+/** Past coverage into a beat's memory, from a feed (URL or file) or a folder (ADR 0078). */
+export function importCoverage(beat: string, source: string): Promise<CoverageImported> {
+  return call(`/api/beats/${encodeURIComponent(beat)}/memory/import`, {
+    method: "POST",
+    body: JSON.stringify({ source } satisfies CoverageImport),
+  });
 }
 
 /** What each table and column means, inferred or confirmed (ADR 0070). */

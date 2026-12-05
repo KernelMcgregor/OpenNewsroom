@@ -359,7 +359,7 @@ Every change goes through `newsroom beat validate` before saving, and changes to
 
 ### Add a beat (gains a step)
 
-After the description: "Connect your data?" Pick an existing connection or add one, choose the tables for this beat, and review the flagged column meanings. Skippable. Also offered: "Load past coverage?" from a feed or folder, so memory isn't empty on day one.
+After the description: "Connect your data?" Pick an existing connection (adding one stays in Settings, ADR 0078), choose the tables for this beat, and review the flagged column meanings. Skippable. Also offered: "Load past coverage?" from a feed or folder, so memory isn't empty on day one.
 
 ## Interfaces
 
