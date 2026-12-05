@@ -619,6 +619,27 @@ def test_memory_import_brings_past_coverage_in(
                        json={"source": ""}).status_code == 422  # fmt: skip
 
 
+def test_only_the_desk_on_this_machine_can_import(
+    client: TestClient, home: Home, tmp_path: Path
+) -> None:
+    """Review (#239): an import reads a local path or fetches a URL the person names, the same
+    trust as connecting a SQLite file (ADR 0078). Only the desk's own web app on this machine
+    can ask: never another site in the browser, never a no-preflight form, never a page that
+    points its own domain at this machine (DNS rebinding)."""
+    folder = tmp_path / "archive"
+    folder.mkdir()
+    (folder / "a.txt").write_text("A story\n\nText.", "utf-8")
+    url, body = "/api/beats/city-hall/memory/import", {"source": str(folder)}
+    assert client.post(url, json=body,
+                       headers={"Origin": "https://evil.example"}).status_code == 403  # fmt: skip
+    assert client.post(url, content=f'{{"source": "{folder}"}}',
+                       headers={"content-type": "text/plain"}).status_code == 415  # fmt: skip
+    rebound = TestClient(create_app(home, BEATS), base_url="http://evil.example")
+    assert rebound.post(url, json=body).status_code == 400
+    found = client.get("/api/memory/search", params={"q": "story", "beat": "city-hall"}).json()
+    assert not any(p["kind"] == "imported" for p in found)  # none of them got in
+
+
 def test_memory_search_adds_meaning_with_an_embedding_model(
     client: TestClient, home: Home, monkeypatch: pytest.MonkeyPatch
 ) -> None:

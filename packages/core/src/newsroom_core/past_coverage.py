@@ -84,10 +84,12 @@ def import_coverage(home: Home, pack: BeatPack, source: str, now: datetime) -> I
     index = MemoryIndex(home.engine)
     beat = pack.beat.beat
     for piece in pieces:
-        if report.imported >= MAX_ITEMS:
-            report.note(f"stopped at {MAX_ITEMS} items: import the rest separately")
+        if report.imported >= MAX_ITEMS:  # what's past it is never read, so never counted
+            report.note(f"stopped at {MAX_ITEMS} items: the rest weren't read; import them "
+                        "separately")  # fmt: skip
             break
         if not (piece.title or piece.text):
+            report.note(f"skipped {piece.key[:200]!r}: nothing in it")
             continue
         named = pack.index.find_mentions(f"{piece.title}\n{piece.text}")
         entities = tuple(dict.fromkeys(m.entity_id for m in named))
@@ -105,6 +107,9 @@ def _feed(body: bytes, where: str, report: ImportReport) -> tuple[str, Iterator[
     parsed = feedparser.parse(body)
     if not parsed.entries:
         raise CoverageImportError(f"{where} has no feed items this can read")
+    if parsed.get("bozo"):  # read in part: say so, since items may be missing
+        report.note(f"the feed isn't well formed, so some items may be missing: "
+                    f"{str(parsed.get('bozo_exception', ''))[:200]}")  # fmt: skip
     name = plain_text(parsed.feed.get("title", "")) or where
 
     def pieces() -> Iterator[_Piece]:

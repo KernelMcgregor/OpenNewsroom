@@ -210,3 +210,19 @@ def test_what_an_import_skipped_is_said_at_most_fifty_times(tmp_path: Path) -> N
     report = import_coverage(home, load_beat(CITY_HALL), str(feed), NOW)
     assert report.imported == 1 and len(report.problems) == 51
     assert report.problems[-1] == "and 10 more skipped"
+
+
+def test_an_empty_file_and_a_broken_feed_are_said(tmp_path: Path) -> None:
+    home = open_home(tmp_path / "home")
+    folder = tmp_path / "archive"
+    folder.mkdir()
+    (folder / "empty.txt").write_text("", "utf-8")
+    (folder / "ok.txt").write_text("Fine\n\nKept.", "utf-8")
+    report = import_coverage(home, load_beat(CITY_HALL), str(folder), NOW)
+    assert report.imported == 1 and report.problems == ["skipped 'empty.txt': nothing in it"]
+    broken = tmp_path / "broken.xml"
+    broken.write_text('<?xml version="1.0"?><rss version="2.0"><channel><title>L</title>'
+                      "<item><title>Ok</title><link>https://l.example/1</link></item>"
+                      "<item><title>Cut off", "utf-8")  # fmt: skip
+    report = import_coverage(home, load_beat(CITY_HALL), str(broken), NOW)
+    assert report.imported >= 1 and any("isn't well formed" in p for p in report.problems)
