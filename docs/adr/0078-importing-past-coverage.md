@@ -65,6 +65,6 @@ Accepted. Step 12 of `docs/memory.md`'s build order (epic #156), first part (#23
 ## Consequences
 - A new beat's memory search has its history from the first day.
 - The desk doesn't yet treat imported coverage as stories we ran ("we covered this"): #293. Until then it can't stop a duplicate pitch.
-- Removing a beat leaves its imported items behind: #294.
+- Removing a beat keeps its imported items, on purpose, like its stories and data files (ADR 0034): importing the beat again brings them back, and `beat remove` says so (#294).
 - An import writes each item in its own short transaction and doesn't take the desk API's write lock, which serialises only that process's own writes, not a sweep's.
 - The desk API reads a local path or fetches a URL the person gives it. That's the same trust as connecting a SQLite file: the desk is the owner's own, on their machine. Only the desk's own web app on this machine can ask: the API answers only requests addressed to this machine (no DNS rebinding), and an action must be JSON from the web app's origin (no other site, no no-preflight form). A test holds the import endpoint to each.

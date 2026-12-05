@@ -104,7 +104,7 @@ def main(argv: list[str] | None = None) -> int:
     exported.add_argument("slug")
     exported.add_argument("folder", type=Path, help="the folder to write <slug>/ into")
     removed = beat_commands.add_parser(
-        "remove", help="remove a beat (its stories and data files are kept)"
+        "remove", help="remove a beat (its stories, memory and data files are kept)"
     )
     removed.add_argument("slug")
     probe = beat_commands.add_parser(
@@ -1829,7 +1829,7 @@ def run_beat_command(args: argparse.Namespace) -> int:
         if not library.remove(args.slug):
             print(f"no beat {args.slug!r}", file=sys.stderr)
             return 3
-        print(f"{args.slug}: removed (its stories and data files are kept)")
+        print(f"{args.slug}: removed (its stories, memory and data files are kept)")
         return 0
     except (BeatPackError, OSError) as exc:
         print(str(exc), file=sys.stderr)

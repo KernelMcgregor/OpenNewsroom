@@ -122,7 +122,7 @@ def test_beats_live_in_the_newsroom(tmp_path: Path, capsys: pytest.CaptureFixtur
     code, out = run(["beat", "export", "city-hall", str(tmp_path / "out"), *home], capsys)
     assert code == 0 and (tmp_path / "out" / "city-hall" / "beat.yaml").is_file()
     code, out = run(["beat", "remove", "city-hall", *home], capsys)
-    assert code == 0 and "removed" in out
+    assert code == 0 and "stories, memory and data files are kept" in out  # #294
     code, out = run(["beat", "remove", "city-hall", *home], capsys)
     assert code == 3
 
