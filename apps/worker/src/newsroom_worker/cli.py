@@ -264,6 +264,14 @@ def main(argv: list[str] | None = None) -> int:
     embed_command.add_argument("--limit", type=int, default=100,
                                help="how many items at most (1 to 1000, default 100)")  # fmt: skip
     _home_option(embed_command)
+    trim_command = memory_commands.add_parser(
+        "trim",
+        help="uncited X posts older than NEWSROOM_UNCITED_X_MONTHS lose their text now "
+        "(full sweeps do this once a day; ADR 0078)",
+    )
+    trim_command.add_argument("--dry-run", action="store_true",
+                              help="say how many would be trimmed, and trim nothing")  # fmt: skip
+    _home_option(trim_command)
     import_command = memory_commands.add_parser(
         "import",
         help="past coverage into a beat's memory, so it isn't empty on day one: a feed (URL or "
@@ -1241,6 +1249,8 @@ def run_memory(args: argparse.Namespace) -> int:
         return _memory_embed(args)
     if args.memory_command == "import":
         return _memory_import(args)
+    if args.memory_command == "trim":
+        return _memory_trim(args)
     home = open_home(args.home)
     try:
         counts = reindex(home.engine, datetime.now(UTC))
@@ -1249,6 +1259,25 @@ def run_memory(args: argparse.Namespace) -> int:
     print(f"went over {counts['story']} {'story' if counts['story'] == 1 else 'stories'}, "
           f"research for {counts['research']}, {counts['evidence']} evidence items and "
           f"{counts['fact']} facts")  # fmt: skip
+    return 0
+
+
+def _memory_trim(args: argparse.Namespace) -> int:
+    from newsroom_core.retention import MONTHS_KEY, months_kept, trim_uncited
+
+    home = open_home(args.home)  # first: it brings in the saved settings
+    try:
+        months = months_kept()
+        if months is None:
+            print(f"retention is off: set it with newsroom settings set {MONTHS_KEY} 6 "
+                  "(months, 1 to 120)", file=sys.stderr)  # fmt: skip
+            return 1
+        trimmed = trim_uncited(home.engine, datetime.now(UTC), months, dry_run=args.dry_run)
+    finally:
+        home.engine.dispose()
+    posts = "post" if len(trimmed) == 1 else "posts"
+    verb = "would trim at most" if args.dry_run else "trimmed"  # a story saved meanwhile keeps its
+    print(f"{verb} {len(trimmed)} uncited X {posts} older than {months} months")
     return 0
 
 

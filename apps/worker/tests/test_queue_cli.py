@@ -573,6 +573,31 @@ def test_memory_search_limits_entities_and_plain_text(
     assert code == 0 and "\x1b" not in out and "sneaky" in out
 
 
+def test_memory_trim_says_what_it_trims_and_is_off_by_default(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`newsroom memory trim` (ADR 0078): off unless the retention is set; --dry-run trims
+    nothing."""
+    from newsroom_memory.evidence import EvidenceItem, EvidenceStore
+
+    root = tmp_path / "h"
+    home = open_home(root)
+    old = datetime(2025, 1, 1, tzinfo=UTC)
+    post = EvidenceItem("https://x.com/a/status/1", "x_post", "medium", "an old post")
+    EvidenceStore(home.engine, beat="city-hall").add(post, old)
+    home.engine.dispose()
+    monkeypatch.delenv("NEWSROOM_UNCITED_X_MONTHS", raising=False)
+    code, _ = cli(["memory", "trim", "--home", str(root)], capsys)
+    assert code == 1  # off: says how to turn it on
+    monkeypatch.setenv("NEWSROOM_UNCITED_X_MONTHS", "6")
+    code, out = cli(["memory", "trim", "--dry-run", "--home", str(root)], capsys)
+    assert code == 0 and "would trim at most 1 uncited X post older than 6 months" in out
+    code, out = cli(["memory", "trim", "--home", str(root)], capsys)
+    assert code == 0 and "trimmed 1 uncited X post" in out
+    code, out = cli(["memory", "trim", "--home", str(root)], capsys)
+    assert "trimmed 0 uncited X posts" in out
+
+
 def test_memory_import_brings_past_coverage_in(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -147,6 +147,7 @@ uv run newsroom memory reindex   # build the keyword index again from everything
 uv run newsroom memory search "the transit budget" --beat city-hall   # what memory has, each passage with its labels (also --entity, --limit; ADR 0075)
 uv run newsroom memory embed     # embed what was used now, with NEWSROOM_EMBEDDING_MODEL (sweeps do it after queueing; ADR 0076)
 uv run newsroom memory import city-hall --from ./archive   # past coverage from a feed (URL or file) or a folder of md/txt/html, labelled imported (ADR 0078)
+uv run newsroom memory trim --dry-run   # uncited X posts past NEWSROOM_UNCITED_X_MONTHS lose their text (off by default; sweeps do it daily; ADR 0078)
 uv run newsroom desk             # the web desk: builds and starts the web app and API, opens the browser
 uv run newsroom desk --dev       # the same with the web app's dev server (also: pnpm dev)
 uv run newsroom assign new city-hall "the transit budget" --offline   # research a topic into a pitch
