@@ -145,7 +145,11 @@ function Today() {
               {/* After the stories, once they're in: a queue that fails to load says so above */}
               {queued.state === "ready"
                 ? others.map((need) => (
-                    <NeedRow key={`${need.kind}:${need.suggestion ?? need.href}`} need={need} />
+                    <NeedRow
+                      key={`${need.kind}:${need.lead ?? need.suggestion ?? need.href}`}
+                      need={need}
+                      onSettled={() => setRefresh((n) => n + 1)}
+                    />
                   ))
                 : null}
             </section>

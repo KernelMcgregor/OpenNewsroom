@@ -1,7 +1,9 @@
 """What needs the owner that isn't a story (docs/memory.md, Needs you): shown on Today beside
 the stories waiting for a person. A database connection whose structure changed and that no
 one has reviewed, and a correction or follow-up the nightly re-check suggests for a published
-story (ADR 0072). Plain reads of what's kept; nothing is checked here.
+story (ADR 0072); and the follow-up leads memory found: new evidence that says other than what
+we published, or that answers a question a story left open (ADR 0079). Plain reads of what's
+kept; nothing is checked here, and settling a lead is a person's choice.
 """
 
 from dataclasses import dataclass
@@ -11,10 +13,12 @@ from urllib.parse import quote
 
 from newsroom_core.connections import ConnectionProblem, Connections
 from newsroom_core.home import Home
+from newsroom_memory.leads import Leads
 from newsroom_memory.ledger import StoryLedger
+from newsroom_memory.questions import OpenQuestions
 from newsroom_memory.suggestions import Suggestions
 
-NeedKind = Literal["schema_changed", "suggestion"]
+NeedKind = Literal["schema_changed", "suggestion", "lead"]
 
 
 @dataclass(frozen=True)
@@ -26,6 +30,10 @@ class Need:
     at: datetime  # since when it has waited
     connection: str | None = None
     suggestion: int | None = None  # a suggestion's id, to settle it
+    lead: int | None = None  # a lead's id, to settle it
+    lead_kind: Literal["change", "answer"] | None = None
+    evidence: str | None = None  # the evidence a lead rests on
+    beat: str | None = None  # a lead's beat, named first on "All beats"
 
 
 def needs(home: Home, beat: str | None = None) -> list[Need]:
@@ -60,4 +68,25 @@ def needs(home: Home, beat: str | None = None) -> list[Need]:
             "suggestion", f"{what} suggested: {story.frontmatter.headline}", waiting.detail,
             f"/story?id={quote(waiting.story_id)}#suggested", waiting.found, waiting.connection,
             waiting.id))  # fmt: skip
+    for lead in Leads(home.engine).open(beat):
+        href = f"/story?id={quote(lead.story_id)}" if lead.story_id else ""  # nowhere to go
+        if lead.kind == "change":
+            title, detail = lead.said, f"Now: {lead.now_says}"
+        else:
+            title, detail = lead.said, f"Answered: {lead.now_says}"
+        found.append(Need("lead", title, detail, href, lead.found_at, lead=lead.id,
+                          lead_kind=lead.kind, evidence=lead.evidence_id,
+                          beat=lead.beat))  # fmt: skip
     return sorted(found, key=lambda n: n.at)
+
+
+def settle_lead(home: Home, lead_id: int, how: Literal["done", "dismissed"]) -> bool:
+    """A person used a lead (done) or dismissed it (ADR 0079). Dismissing an answer reopens the
+    question it was said to answer: the model can be wrong about an answer. Whether it was open."""
+    leads = Leads(home.engine)
+    lead = leads.get(lead_id)
+    if lead is None or not leads.settle(lead_id, "used" if how == "done" else "dismissed"):
+        return False
+    if how == "dismissed" and lead.kind == "answer":
+        OpenQuestions(home.engine).reopen(lead.beat, lead.said, lead.evidence_id)
+    return True

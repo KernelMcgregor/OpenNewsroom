@@ -814,18 +814,18 @@ class ChangesReviewed(BaseModel):
 
 class Need(BaseModel):
     """
-    GET /api/desk/needs: something waiting for the owner that isn't a story, shown in Needs you (ADR 0072): a connection whose structure changed, unreviewed, or a correction or follow-up the nightly re-check suggests for a published story.
+    GET /api/desk/needs: something waiting for the owner that isn't a story, shown in Needs you (ADR 0072): a connection whose structure changed, unreviewed, or a correction or follow-up the nightly re-check suggests for a published story; or a follow-up lead memory found (ADR 0079). A lead's title and detail are our copy or scraped text: show as plain text.
     """
 
     model_config = ConfigDict(
         extra="forbid",
     )
-    kind: Literal["schema_changed", "suggestion"]
+    kind: Literal["schema_changed", "suggestion", "lead"]
     title: str
     detail: str
     href: str
     """
-    A path on the desk where it's settled
+    A path on the desk where it's settled; empty for a lead with no story to open
     """
     at: AwareDatetime
     """
@@ -836,6 +836,33 @@ class Need(BaseModel):
     """
     A suggestion's id, to settle it
     """
+    lead: int | None = None
+    """
+    A lead's id, to settle it (ADR 0079)
+    """
+    lead_kind: Literal["change", "answer"] | None = None
+    """
+    change: new evidence says other than what we published; answer: it answers a question a story left open
+    """
+    evidence: str | None = None
+    """
+    The evidence a lead rests on
+    """
+    beat: str | None = None
+    """
+    A lead's beat
+    """
+
+
+class LeadSettled(BaseModel):
+    """
+    POST /api/leads/{id}/settle: done (used) or dismissed (ADR 0079); dismissing an answer reopens its question
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    how: Literal["done", "dismissed"]
 
 
 class Suggestion(BaseModel):

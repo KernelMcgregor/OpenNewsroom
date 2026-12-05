@@ -73,7 +73,7 @@ from newsroom_core.connections import (
 from newsroom_core.connections import DatabaseCheck as ShownCheck
 from newsroom_core.fact_history import ClaimState, claim_states, unrecorded
 from newsroom_core.home import Home
-from newsroom_core.needs import needs
+from newsroom_core.needs import needs, settle_lead
 from newsroom_core.pipeline import quote_warnings
 from newsroom_core.probe.examples import DryRun, Example, Sweep
 from newsroom_core.probe.playback import describe, setting_lines
@@ -150,6 +150,7 @@ from newsroom_schema.desk_api import (
     FactsRecorded,
     HandDraft,
     HandWritten,
+    LeadSettled,
     MeaningChange,
     MemoryPassage,
     Need,
@@ -394,8 +395,18 @@ def create_app(
         """What needs the owner that isn't a story (ADR 0072), oldest first; with a beat, only
         what concerns it."""
         return [Need(kind=n.kind, title=n.title, detail=n.detail, href=n.href, at=n.at,
-                     connection=n.connection, suggestion=n.suggestion)
+                     connection=n.connection, suggestion=n.suggestion, lead=n.lead,
+                     lead_kind=n.lead_kind, evidence=n.evidence, beat=n.beat)
                 for n in needs(home, beat)]  # fmt: skip
+
+    @app.post("/api/leads/{id}/settle")
+    def settle_a_lead(id: int, request: LeadSettled) -> dict[str, bool]:
+        """A person used a follow-up lead, or dismissed it; dismissing an answer reopens its
+        question (ADR 0079). A lead settled already, or unknown, is a 404."""
+        with one_at_a_time:
+            if not settle_lead(home, id, request.how):
+                raise HTTPException(404, f"no lead {id} waits")
+        return {"settled": True}
 
     @app.post("/api/suggestions/{id}/settle")
     def settle_suggestion(id: int, request: SuggestionSettled) -> dict[str, bool]:

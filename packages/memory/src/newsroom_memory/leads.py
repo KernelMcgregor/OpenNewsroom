@@ -77,6 +77,11 @@ class Leads:
             rows = conn.execute(query.order_by(leads.c.found_at.desc(), leads.c.id.desc()))
             return [_lead(r) for r in rows]
 
+    def get(self, lead_id: int) -> Lead | None:
+        with self._engine.connect() as conn:
+            row = conn.execute(select(leads).where(leads.c.id == lead_id)).first()
+            return _lead(row) if row is not None else None
+
     def settle(self, lead_id: int, status: Literal["dismissed", "used"]) -> bool:
         """A person used or dismissed it (#238). Whether it was open."""
         with self._engine.begin() as conn:

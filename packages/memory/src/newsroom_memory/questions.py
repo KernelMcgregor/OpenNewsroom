@@ -80,6 +80,19 @@ class OpenQuestions:
             rows = conn.execute(query.order_by(open_questions.c.asked_at, open_questions.c.id))
             return [_question(r) for r in rows]
 
+    def reopen(self, beat: str, question: str, evidence_id: str) -> int:
+        """A person said `evidence_id` doesn't answer it after all (ADR 0079): every copy of the
+        question in the beat it answered, same wording, open again. How many."""
+        with self._engine.begin() as conn:
+            rows = conn.execute(select(open_questions.c.id, open_questions.c.question).where(
+                open_questions.c.beat == beat,
+                open_questions.c.answered_by == evidence_id)).all()  # fmt: skip
+            ids = [r.id for r in rows if wording(r.question) == wording(question)]
+            if ids:
+                conn.execute(update(open_questions).where(open_questions.c.id.in_(ids))
+                             .values(answered_at=None, answered_by=None))  # fmt: skip
+            return len(ids)
+
     def answer(self, question_id: int, evidence_id: str, now: datetime) -> bool:
         """Mark a question answered by a piece of evidence (#237). Whether it was open."""
         with self._engine.begin() as conn:
@@ -89,6 +102,12 @@ class OpenQuestions:
                 .values(answered_at=now.astimezone(UTC), answered_by=evidence_id)
             )
             return bool(done.rowcount)
+
+
+def wording(question: str) -> str:
+    """A question's wording, case and trailing punctuation aside: the same question asked in
+    the same words by two stories, or kept on two entities, is one."""
+    return " ".join(question.lower().split()).rstrip(" ?.!")
 
 
 def _question(row: Any) -> OpenQuestion:

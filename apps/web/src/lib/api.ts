@@ -23,6 +23,7 @@ import type {
   FactsRecorded,
   HandDraft,
   HandWritten,
+  LeadSettled,
   MeaningChange,
   Need,
   Outline,
@@ -111,6 +112,12 @@ export function switchRecheck(name: string, on: boolean): Promise<ConnectionDeta
     method: "POST",
     body: JSON.stringify({ on }),
   });
+}
+
+/** A person used a follow-up lead, or dismissed it; dismissing an answer reopens its question
+ * (ADR 0079). */
+export function settleLead(id: number, how: LeadSettled["how"]): Promise<unknown> {
+  return call(`/api/leads/${id}/settle`, { method: "POST", body: JSON.stringify({ how }) });
 }
 
 /** A person acted on what the re-check suggested, or dismissed it. */
