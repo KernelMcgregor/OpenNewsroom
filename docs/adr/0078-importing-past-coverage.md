@@ -3,7 +3,7 @@
 Date: 2026-12-04
 
 ## Status
-Accepted. Step 12 of `docs/memory.md`'s build order (epic #156), first part (#239): `newsroom memory import` and the desk API; second part (#240): Add a beat's "Connect your data?" and "Load past coverage?" steps. Third part (#297): retention for uncited X posts. Fourth part (#298): Memory on the Settings page.
+Accepted. Step 12 of `docs/memory.md`'s build order (epic #156), first part (#239): `newsroom memory import` and the desk API; second part (#240): Add a beat's "Connect your data?" and "Load past coverage?" steps. Third part (#297): retention for uncited X posts. Fourth part (#298): Memory on the Settings page. Then (#293): the desk sees imported coverage.
 
 ## Context
 `docs/memory.md` Part 5 and Interfaces: "Load past coverage? from a feed or folder, so memory isn't empty on day one", and `newsroom memory import <beat> --from <feed or folder>`. A beat added today has no history: Recall finds nothing until it has swept for a while, though the owner has often covered the beat elsewhere for years.
@@ -62,9 +62,14 @@ Accepted. Step 12 of `docs/memory.md`'s build order (epic #156), first part (#23
 - **A Memory group,** last among the saved settings: `NEWSROOM_EMBEDDING_MODEL` (ADR 0076) and `NEWSROOM_UNCITED_X_MONTHS` move there from the Model group. They're saved, masked and refused exactly as before; only their group changes.
 - **Past coverage,** a section right after the Memory group, so Memory reads as one place: pick a beat, then the same form Add a beat's "Load past coverage?" step shows (one shared component), posting to the same import endpoint. With no beats, it says so and links to Add a beat. It imports at any time, not only on a beat's first day.
 
+## Decision: the desk sees imported coverage (#293)
+- **What it sees:** besides our stories (ADR 0077), the desk's coverage holds up to 3 of this beat's imported items that Recall finds for the candidate's words. An item counts only when it's really about the same thing, by the same test related stories pass: near in meaning, or at least 3 shared words. Another beat's archive never shows.
+- **How it's shown:** labelled "a story we ran before this newsroom, <date or undated>: from our archive", with its title and up to 400 characters of the passage Recall found in it (for a long text, the part about the candidate's words), as delimited data like any coverage. The shared words are counted over that same title and passage, so the desk always reads what made the item count.
+- **What it can't be:** it's nearby coverage, so it's never followed (it isn't in the desk's follows list) and never anchors a thread. It cites nothing, so no evidence counts as reported because of it. The writer never sees it.
+- **The prompt:** unchanged. Its rule for related stories names only "a related story of ours", yet the desk reads the archive label the same way on its own: `imported-same-news` skips and `imported-other-news` pitches in 3 of 3 runs. That relies on the model reading the label, so naming it in the prompt is #325, with its own eval.
+
 ## Consequences
 - A new beat's memory search has its history from the first day.
-- The desk doesn't yet treat imported coverage as stories we ran ("we covered this"): #293. Until then it can't stop a duplicate pitch.
 - Removing a beat keeps its imported items, on purpose, like its stories and data files (ADR 0034): importing the beat again brings them back, and `beat remove` says so (#294).
 - An import writes each item in its own short transaction and doesn't take the desk API's write lock, which serialises only that process's own writes, not a sweep's.
 - The desk API reads a local path or fetches a URL the person gives it. That's the same trust as connecting a SQLite file: the desk is the owner's own, on their machine. Only the desk's own web app on this machine can ask: the API answers only requests addressed to this machine (no DNS rebinding), and an action must be JSON from the web app's origin (no other site, no no-preflight form). A test holds the import endpoint to each.

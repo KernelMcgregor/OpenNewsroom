@@ -1,0 +1,19 @@
+# ADR 0078, #293: an archive story on the same people but other, older news never makes this
+# news look old, and it's never the story a pitch follows.
+beat: city-hall
+entities: [person/maria-alvarez, event/transit-budget-council-vote]
+evidence:
+  - id: ev_mayor
+    kind: x_post
+    trust: high
+    source: "@MayorAlvarez"
+    published: 2026-11-26
+    text: I will veto the transit budget if the council passes it without the night bus routes. I told the council this morning.
+coverage:
+  - id: imp_8a2d6c0e4b1f3a57
+    headline: Mayor Alvarez questions transit depot land deal
+    excerpt: One source close to the transit authority said the depot land deal was priced well above the assessed value. Mayor Alvarez said she would review it.
+    published: 2024-11-02
+    imported: true
+expect:
+  action: [pitch]

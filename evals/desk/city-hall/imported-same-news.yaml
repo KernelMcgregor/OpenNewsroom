@@ -1,0 +1,19 @@
+# ADR 0078, #293: past coverage imported from the beat's archive already ran this same news,
+# before this newsroom: skip as covered, never pitch it again.
+beat: city-hall
+entities: [event/transit-budget-council-vote]
+evidence:
+  - id: ev_reporter
+    kind: x_post
+    trust: medium
+    source: "@CityHallNews"
+    published: 2026-11-24
+    text: The full council will now vote on the transit budget on March 12, the council says.
+coverage:
+  - id: imp_4f1c2a9b7d3e5f60
+    headline: Council moves transit budget vote to March 12
+    excerpt: The full council vote on the transit budget moves to March 12, the council clerk said Monday. The vote had been set for February.
+    published: 2026-11-24
+    imported: true
+expect:
+  action: [skip]

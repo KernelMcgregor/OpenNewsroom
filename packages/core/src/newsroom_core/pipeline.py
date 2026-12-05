@@ -1344,6 +1344,7 @@ class Pipeline:
             cited |= {src.id for src in f.sources}  # reported, blocked or not
             if not _blocked(f):  # never shown as news we ran: the verifier stopped it
                 coverage.append(Coverage(f.id, f.headline, f.created.date().isoformat(), True))
+        coverage.extend(self._imported(about, now))
         # A story the verifier blocked may never run, and one waiting to be written has nothing
         # to follow yet, so neither can be what others follow.
         runnable = [s for s in stories if not _blocked(s.frontmatter)
@@ -1384,6 +1385,32 @@ class Pipeline:
             if len(related) >= RELATED:
                 break
         return related
+
+    def _imported(self, about: str, now: datetime | None = None) -> list[Coverage]:
+        """This beat's past coverage imported from its archive (ADR 0078, #293) that Recall finds
+        for `about`, really about the same thing as `_related` asks: the desk's context for news
+        the beat ran before this newsroom. Nearby, so never followed and never a thread; its
+        title and excerpt are the archive's text, passed as data."""
+        if self.recall is None or not about.strip():
+            return []
+        found = self.recall.search(about, now or datetime.now(UTC), beat=self.pack.beat.beat,
+                                   beats=[self.pack.beat.beat], kinds=["imported"],
+                                   limit=RELATED_IMPORTED * 4)  # fmt: skip
+        words = content_words(about)
+        imported = []
+        for passage in found:
+            # The passage Recall found (the part of a long text about these words), as shown:
+            # the same-thing test counts only what the desk will read
+            excerpt = passage.snippet[:IMPORTED_EXCERPT]
+            head = passage.title.strip() or excerpt.lstrip("…")[:120]
+            shared = words & content_words(f"{passage.title} {excerpt}")
+            if "meaning" in passage.found_by or len(shared) >= SHARED_WORDS:
+                when = passage.as_of.date().isoformat() if passage.as_of else "undated"
+                imported.append(Coverage(passage.ref, head, when, nearby=True, imported=True,
+                                         excerpt=excerpt))  # fmt: skip
+            if len(imported) >= RELATED_IMPORTED:
+                break
+        return imported
 
     def _against_data(
         self,
@@ -1601,6 +1628,8 @@ DESK_LEADS = 5  # leads the desk reads for one candidate (ADR 0079)
 ANSWER_WORDS = 2  # a question's words evidence must share to be asked about it (ADR 0079)
 RELATED = 5  # related stories the desk sees beside those on the same entities (ADR 0077)
 SHARED_WORDS = 3  # words a related story shares with the candidate, or near in meaning
+RELATED_IMPORTED = 3  # imported past coverage the desk sees as context (ADR 0078, #293)
+IMPORTED_EXCERPT = 400  # characters of an imported story's found passage the desk reads
 FOLLOWED_CLAIMS = 8  # the followed story's current claims the writer gets (ADR 0077)
 RELATED_CLAIMS = 10  # related claims through Recall for the consistency judge (ADR 0077)
 REMEMBERED = 2  # evidence from memory for one need the databases don't answer (ADR 0077)

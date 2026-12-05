@@ -35,6 +35,10 @@ class Coverage:
     # For the story a follow-up follows: what it reported that's still current, each with the
     # date it was true as of (ADR 0077, #234). The writer's background, never a source.
     claims: tuple[str, ...] = ()
+    # Past coverage imported from the beat's archive (ADR 0078, #293): always `nearby`, its
+    # `excerpt` the passage Recall found in it. Never checked by our verifier, never followed.
+    imported: bool = False
+    excerpt: str = ""
 
 
 @dataclass(frozen=True)
@@ -94,7 +98,7 @@ class Desk:
             request=self._prompt.fill(beat=self._beat, entities=", ".join(candidate.entities)),
             data=(
                 *(Untrusted(e.id, _describe(e, e.id in cited)) for e in evidence),
-                *(Untrusted(c.story_id, f"{_label(c)}\n{c.headline}") for c in coverage),
+                *(Untrusted(c.story_id, _covered(c)) for c in coverage),
                 *(Untrusted(f"lead_{n}", _lead(lead)) for n, lead in enumerate(leads, 1)),
             ),
             # A related story is never the one a follow-up follows: threads stay in code
@@ -115,7 +119,14 @@ class Desk:
         return decision
 
 
+def _covered(c: Coverage) -> str:
+    excerpt = f"\n{c.excerpt}" if c.excerpt else ""
+    return f"{_label(c)}\n{c.headline}{excerpt}"
+
+
 def _label(c: Coverage) -> str:
+    if c.imported:
+        return f"[a story we ran before this newsroom, {c.published}: from our archive]"
     if c.nearby:
         return f"[a related story of ours, {c.published}: it names other people or events]"
     return f"[our story, {c.published}]"
