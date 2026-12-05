@@ -245,8 +245,13 @@ def test_a_change_lead_closes_once_its_fact_is_no_longer_current(
         leads.keep("mma", "change", BOUT, subject, "said", evidence, "now", NOW)
     [_, dismissed, _] = sorted(leads.open(), key=lambda lead: lead.evidence_id)
     assert leads.settle(dismissed.id, "dismissed")
-    ledger.record(fact("The bout moved to March 12", "2027-03-12", DAY2, story="st_2"), NOW)
+    moved = ledger.record(fact("The bout moved to March 12", "2027-03-12", DAY2, story="st_2"),
+                          NOW)  # fmt: skip
     assert [lead.subject for lead in leads.open()] == [f"fact:{other.id}"]
     assert leads.get(dismissed.id).status == "dismissed"  # type: ignore[union-attr]
+    # Review (#315): the newer fact withdrawn, ours is current again, and so is its lead the
+    # ledger closed; the one a person dismissed stays dismissed
+    assert moved.id is not None and ledger.retract(moved.id, NOW)
+    assert sorted(lead.evidence_id for lead in leads.open()) == ["ev_a", "ev_c"]
     assert other.id is not None and ledger.retract(other.id, NOW)
-    assert leads.open() == []
+    assert [lead.evidence_id for lead in leads.open()] == ["ev_a"]

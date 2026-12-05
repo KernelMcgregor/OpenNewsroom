@@ -42,7 +42,7 @@ Until now what a story's research left open lived only in that story: the notes'
   - Kept once per kind, subject and evidence, so a later sweep never raises it again, and a dismissed lead never comes back for the same evidence.
   - `newsroom memory leads [--beat]` lists them, as plain text.
   - The run logs `changes_found`. A failure is logged (`changes_not_checked`) and the candidate goes on: memory, never worth the candidate.
-- **Closed when covered (#308):** once its fact stops being current, a change lead is done with (`used`), in the same transaction: a newer fact closed it (our follow-up reported the change), or it was retracted. A dismissed one stays dismissed.
+- **Closed when covered (#308):** once what we said stops being current, its change leads are `covered`, in the same transaction: a newer fact on the same key replaced it (whatever that one says: what we said is no longer what we say), or it was retracted. If it's current again (the newer fact retracted), so are the leads the ledger closed. A lead a person used or dismissed stays as they left it.
 - **Untrusted:** the sentence is scraped text. It's kept and shown as plain text, and only ever reaches the desk as data (#238).
 
 ## Decision: new evidence that answers an open question (#237)

@@ -18,7 +18,9 @@ from sqlalchemy.dialects import postgresql, sqlite
 from newsroom_memory.tables import leads
 
 Kind = Literal["change", "answer"]
-Status = Literal["open", "dismissed", "used"]
+# covered: closed by the ledger when what we said stopped being current (#308), and open again
+# if it's current again; used and dismissed are a person's, and stay
+Status = Literal["open", "dismissed", "used", "covered"]
 MAX_CHARS = 500
 
 

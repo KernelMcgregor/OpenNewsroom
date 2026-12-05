@@ -490,6 +490,6 @@ leads = Table(
     Column("evidence_id", String, nullable=False),
     Column("now_says", Text, nullable=False),  # what the evidence says
     Column("found_at", DateTime(timezone=True), nullable=False),
-    Column("status", String, nullable=False),  # open | dismissed | used
+    Column("status", String, nullable=False),  # open | dismissed | used | covered
     UniqueConstraint("kind", "subject", "evidence_id", name="uq_leads_kind_subject_evidence_id"),
 )

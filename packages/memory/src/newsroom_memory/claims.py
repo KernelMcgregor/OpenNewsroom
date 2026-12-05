@@ -177,13 +177,16 @@ class FactLedger:
             return [_fact(r) for r in conn.execute(query)]
 
 
-def _close_leads(conn: Connection, fact_id: int) -> None:
-    """A fact no longer current (a newer one closed it, or it was retracted): its open change
-    leads are done with (ADR 0079, #308). We reported the change, or what we said is withdrawn,
-    so neither Needs you nor the desk is told about it again. A dismissed one stays dismissed."""
+def _close_leads(conn: Connection, fact_id: int, reopen: bool = False) -> None:
+    """What we said stopped being current (a newer fact on its key replaced it, whatever that
+    one says, or it was retracted): its open change leads are `covered` (ADR 0079, #308), so
+    neither Needs you nor the desk is told about them again. `reopen`: it's current again (its
+    closer was retracted), and so are the leads the ledger closed. A lead a person used or
+    dismissed stays as they left it."""
+    old, new = ("covered", "open") if reopen else ("open", "covered")
     conn.execute(update(leads).where(
         leads.c.kind == "change", leads.c.subject == f"fact:{fact_id}",
-        leads.c.status == "open").values(status="used"))  # fmt: skip
+        leads.c.status == old).values(status=new))  # fmt: skip
 
 
 def _settle(conn: Connection, entity: str | None, key: str | None, now: datetime) -> None:
@@ -216,6 +219,7 @@ def _settle(conn: Connection, entity: str | None, key: str | None, now: datetime
             if row.superseded_by is not None or row.expired_at is not None:
                 conn.execute(update(facts).where(facts.c.id == row.id).values(
                     invalid_at=None, expired_at=None, superseded_by=None))  # fmt: skip
+                _close_leads(conn, row.id, reopen=True)  # current again: so are its leads
         elif row.superseded_by != closer.id or row.expired_at is None:
             conn.execute(update(facts).where(facts.c.id == row.id).values(
                 invalid_at=closer.valid_at, superseded_by=closer.id,
