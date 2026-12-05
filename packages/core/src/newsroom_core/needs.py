@@ -85,8 +85,17 @@ def settle_lead(home: Home, lead_id: int, how: Literal["done", "dismissed"]) -> 
     question it was said to answer: the model can be wrong about an answer. Whether it was open."""
     leads = Leads(home.engine)
     lead = leads.get(lead_id)
-    if lead is None or not leads.settle(lead_id, "used" if how == "done" else "dismissed"):
+    if lead is None:
         return False
-    if how == "dismissed" and lead.kind == "answer":
-        OpenQuestions(home.engine).reopen(lead.beat, lead.said, lead.evidence_id)
+    with home.engine.begin() as conn:  # settled and reopened together, or neither
+        if not leads.settle(lead_id, "used" if how == "done" else "dismissed", conn):
+            return False
+        kind, _, asked = lead.subject.partition(":")
+        if (
+            how == "dismissed"
+            and lead.kind == "answer"
+            and kind == "question"
+            and asked.isdecimal()
+        ):
+            OpenQuestions(home.engine).reopen(int(asked), lead.evidence_id, conn)
     return True

@@ -2173,7 +2173,7 @@ def test_a_dismissed_answer_never_closes_its_question_again(setup) -> None:  # t
     _answering(setup, "high", later, answer)
     [lead] = Leads(setup[1]).open("city-hall")
     assert Leads(setup[1]).settle(lead.id, "dismissed")
-    OpenQuestions(setup[1]).reopen("city-hall", lead.said, lead.evidence_id)
+    OpenQuestions(setup[1]).reopen(int(lead.subject.split(":")[1]), lead.evidence_id)
     _answering(setup, "high", later, answer)  # the same evidence again
     assert len(OpenQuestions(setup[1]).open_on("city-hall")) == 2
     assert Leads(setup[1]).open("city-hall") == []

@@ -132,3 +132,34 @@ def test_a_lead_with_no_story_has_nowhere_to_open(tmp_path: Path) -> None:
                             "ev_1", "It moves to March 9.", NOW)  # fmt: skip
     [lead] = needs(home)
     assert lead.href == "" and lead.beat == "city-hall"
+
+
+def test_dismissing_an_answer_reopens_by_id_and_together(tmp_path: Path) -> None:
+    """Review (#313): a long question reopens (by its id, never its text), and a reopen that
+    fails leaves the lead open too: settled and reopened together, or neither."""
+    import pytest
+
+    from newsroom_core.needs import settle_lead
+    from newsroom_memory.leads import Leads
+    from newsroom_memory.questions import OpenQuestions
+
+    home = open_home(tmp_path / "home")
+    questions, leads = OpenQuestions(home.engine), Leads(home.engine)
+    long = "Why " + "really " * 120 + "was the vote moved?"
+    questions.keep("city-hall", ["event/x"], long, "st_1", "gap", NOW)
+    [q] = questions.open_on("city-hall")
+    questions.answer(q.id, "ev_1", LATER)
+    leads.keep("city-hall", "answer", "event/x", f"question:{q.id}", long, "ev_1", "because",
+               LATER)  # fmt: skip
+    [lead] = leads.open()
+
+    def broken(*args: object, **kwargs: object) -> int:
+        raise RuntimeError("database went away")
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(OpenQuestions, "reopen", broken)
+        with pytest.raises(RuntimeError):
+            settle_lead(home, lead.id, "dismissed")
+    assert [x.id for x in leads.open()] == [lead.id]  # still open: nothing half done
+    assert settle_lead(home, lead.id, "dismissed")
+    assert [x.id for x in questions.open_on("city-hall")] == [q.id]

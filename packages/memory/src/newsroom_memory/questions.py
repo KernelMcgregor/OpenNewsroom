@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from sqlalchemy import Engine, select, update
+from sqlalchemy import Connection, Engine, select, update
 from sqlalchemy.dialects import postgresql, sqlite
 
 from newsroom_memory.tables import open_questions
@@ -80,18 +80,26 @@ class OpenQuestions:
             rows = conn.execute(query.order_by(open_questions.c.asked_at, open_questions.c.id))
             return [_question(r) for r in rows]
 
-    def reopen(self, beat: str, question: str, evidence_id: str) -> int:
-        """A person said `evidence_id` doesn't answer it after all (ADR 0079): every copy of the
-        question in the beat it answered, same wording, open again. How many."""
-        with self._engine.begin() as conn:
-            rows = conn.execute(select(open_questions.c.id, open_questions.c.question).where(
-                open_questions.c.beat == beat,
-                open_questions.c.answered_by == evidence_id)).all()  # fmt: skip
-            ids = [r.id for r in rows if wording(r.question) == wording(question)]
-            if ids:
-                conn.execute(update(open_questions).where(open_questions.c.id.in_(ids))
-                             .values(answered_at=None, answered_by=None))  # fmt: skip
-            return len(ids)
+    def reopen(self, question_id: int, evidence_id: str, conn: Connection | None = None) -> int:
+        """A person said `evidence_id` doesn't answer it after all (ADR 0079): the question, and
+        every copy of it in its beat that evidence answered (same wording), open again. By the
+        question's id, never its text (a lead keeps a shortened copy). How many. In `conn`'s
+        transaction when given."""
+        if conn is None:
+            with self._engine.begin() as own:
+                return self.reopen(question_id, evidence_id, own)
+        asked = conn.execute(select(open_questions.c.beat, open_questions.c.question).where(
+            open_questions.c.id == question_id)).first()  # fmt: skip
+        if asked is None:
+            return 0
+        rows = conn.execute(select(open_questions.c.id, open_questions.c.question).where(
+            open_questions.c.beat == asked.beat,
+            open_questions.c.answered_by == evidence_id)).all()  # fmt: skip
+        ids = [r.id for r in rows if wording(r.question) == wording(asked.question)]
+        if ids:
+            conn.execute(update(open_questions).where(open_questions.c.id.in_(ids))
+                         .values(answered_at=None, answered_by=None))  # fmt: skip
+        return len(ids)
 
     def answer(self, question_id: int, evidence_id: str, now: datetime) -> bool:
         """Mark a question answered by a piece of evidence (#237). Whether it was open."""
