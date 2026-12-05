@@ -249,6 +249,17 @@ test("an attach whose access can't be read points to the connection's page", asy
   await expect(page.getByText(/Error:/)).toHaveCount(0);
 });
 
+test("a review count that can't be read still links to the meanings", async ({ page }) => {
+  await mockReady(page);
+  await page.route(`${API}/connections/results/dictionary`, (route) =>
+    route.fulfill({ status: 500, json: { detail: "locked" } }),
+  );
+  await page.goto("/beats/new?probe=pr_1");
+  await page.getByRole("radio", { name: /results/ }).click();
+  await page.getByRole("button", { name: "Attach results" }).click();
+  await expect(page.getByRole("link", { name: "Review its meanings" })).toBeVisible();
+});
+
 test("a failed import never leaves an earlier result showing", async ({ page }) => {
   await mockReady(page);
   let calls = 0;

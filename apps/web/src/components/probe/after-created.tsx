@@ -151,13 +151,17 @@ function ConnectData({ beat }: { beat: string }) {
               {note.slice(1)}.
             </p>
           ))}
-          {done.review ? (
+          {done.review !== 0 ? (
             <p className="text-footnote">
               <Link href={page} className="text-pane-accent-text hover:underline">
-                Review {done.review} {done.review === 1 ? "meaning" : "meanings"}
+                {done.review === null
+                  ? "Review its meanings" // couldn't count them: never shown as none
+                  : `Review ${done.review} ${done.review === 1 ? "meaning" : "meanings"}`}
               </Link>
             </p>
-          ) : null}
+          ) : (
+            <p className="text-footnote text-muted-foreground">No meanings wait for review</p>
+          )}
         </div>
       ) : null}
       {loaded.state === "ready" && loaded.value.length > 0 && !done ? (
