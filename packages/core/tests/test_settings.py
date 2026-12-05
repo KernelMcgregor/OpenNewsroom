@@ -31,18 +31,18 @@ def clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "_from_file", {})
 
 
-def test_the_groups_are_model_sources_publishing_in_order() -> None:
-    assert [g.id for g in GROUPS] == ["model", "sources", "publishing"]
+def test_the_groups_are_model_sources_publishing_memory_in_order() -> None:
+    assert [g.id for g in GROUPS] == ["model", "sources", "publishing", "memory"]
     assert [f.key for f in GROUPS[0].fields] == [
         "NEWSROOM_MODEL_BACKEND",
         "NEWSROOM_SMALL_MODEL",
         "NEWSROOM_STRONG_MODEL",
-        "NEWSROOM_EMBEDDING_MODEL",
-        "NEWSROOM_UNCITED_X_MONTHS",  # until Settings has a Memory group (#298)
         "ANTHROPIC_API_KEY",
         "OPENAI_API_KEY",
     ]
     assert [f.key for f in GROUPS[1].fields] == ["X_BEARER_TOKEN", "TAVILY_API_KEY"]
+    assert [f.key for f in GROUPS[3].fields] == ["NEWSROOM_EMBEDDING_MODEL",
+                                                 "NEWSROOM_UNCITED_X_MONTHS"]  # fmt: skip
     assert KNOWN["WEBHOOK_SECRET"].secret and not KNOWN["NEWSROOM_SITE_URL"].secret
     assert KNOWN["WEBHOOK_URL"].secret  # webhook URLs often carry a token
     assert KNOWN["NEWSROOM_MODEL_BACKEND"].kind == "choice"

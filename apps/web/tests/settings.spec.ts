@@ -119,6 +119,22 @@ function settings(backend: "claude_code" | "litellm" = "claude_code"): Settings 
           }),
         ],
       },
+      {
+        id: "memory",
+        label: "Memory",
+        fields: [
+          field({
+            key: "NEWSROOM_EMBEDDING_MODEL",
+            label: "Embedding model",
+            help: "Optional: meaning search in memory, through LiteLLM. Empty: off.",
+          }),
+          field({
+            key: "NEWSROOM_UNCITED_X_MONTHS",
+            label: "Trim uncited X posts after",
+            help: "Optional, in months (1 to 120). Empty: everything is kept.",
+          }),
+        ],
+      },
     ],
     claude_code: { installed: true, path: "/usr/local/bin/claude" },
   };
@@ -332,4 +348,37 @@ test("settings: phone width", async ({ page }) => {
   const width = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(width).toBeLessThanOrEqual(390);
   await shoot(page, "settings-phone");
+});
+
+test("settings: Memory, and past coverage into a chosen beat", async ({ page }) => {
+  // docs/memory.md Part 5 (#298): the embedding model and retention in their own section, and
+  // a beat's past coverage imported from Settings at any time (ADR 0078)
+  const sent = await mockSettings(page);
+  const imported: { path: string; body: unknown }[] = [];
+  await page.route(`${API}/beats/*/memory/import`, (route) => {
+    const request = route.request();
+    imported.push({ path: new URL(request.url()).pathname, body: request.postDataJSON() });
+    return route.fulfill({ json: { imported: 12, problems: [] } });
+  });
+  await page.goto("/settings");
+  const memory = page.getByRole("region", { name: "Memory" });
+  await expect(memory.getByLabel("Embedding model")).toBeVisible();
+  await memory.getByLabel("Trim uncited X posts after").fill("6");
+  await memory.getByRole("button", { name: "Save" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]?.body).toEqual({ values: { NEWSROOM_UNCITED_X_MONTHS: "6" } });
+  const past = page.getByRole("region", { name: "Past coverage" });
+  await expect(past.getByLabel("Feed URL or folder")).toHaveCount(0); // a beat first
+  await past.getByRole("combobox").click();
+  await page.getByRole("option", { name: "City Hall" }).click();
+  await past.getByLabel("Feed URL or folder").fill("https://cityhall.example/feed.xml");
+  await past.getByRole("button", { name: "Import" }).click();
+  await expect(past.getByText("Imported 12 stories")).toBeVisible();
+  expect(imported).toEqual([
+    {
+      path: "/api/beats/city-hall/memory/import",
+      body: { source: "https://cityhall.example/feed.xml" },
+    },
+  ]);
+  await shoot(page, "settings-memory");
 });

@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { DeskShell } from "@/components/desk-shell";
 import { Problem } from "@/components/problem";
 import { ConnectionsSection } from "@/components/settings/connections";
+import { PastCoverageSection } from "@/components/settings/past-coverage";
 import { SettingsSection } from "@/components/settings/section";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getSettings, saveSettings, testModel } from "@/lib/api";
@@ -88,6 +89,7 @@ function SettingsPage() {
               ))
             : null}
           {settings ? <ConnectionsSection /> : null}
+          {settings ? <PastCoverageSection /> : null}
         </div>
       </main>
     </DeskShell>

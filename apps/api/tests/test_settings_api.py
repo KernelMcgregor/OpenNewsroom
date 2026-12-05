@@ -60,8 +60,8 @@ def _never_leaks(text: str) -> None:
 
 def test_settings_lists_every_known_setting_in_its_group(home: Home) -> None:
     answer = _client(home).get("/api/settings").json()
-    assert [g["id"] for g in answer["groups"]] == ["model", "sources", "publishing"]
-    assert [g["label"] for g in answer["groups"]] == ["Model", "Sources", "Publishing"]
+    assert [g["id"] for g in answer["groups"]] == ["model", "sources", "publishing", "memory"]
+    assert [g["label"] for g in answer["groups"]] == ["Model", "Sources", "Publishing", "Memory"]
     fields = _fields(answer)
     assert list(fields) == list(KNOWN)
     backend = fields["NEWSROOM_MODEL_BACKEND"]

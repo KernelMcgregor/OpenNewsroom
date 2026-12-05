@@ -3,7 +3,7 @@
 Date: 2026-12-04
 
 ## Status
-Accepted. Step 12 of `docs/memory.md`'s build order (epic #156), first part (#239): `newsroom memory import` and the desk API; second part (#240): Add a beat's "Connect your data?" and "Load past coverage?" steps. Third part (#297): retention for uncited X posts. Next: Memory on the Settings page (#298).
+Accepted. Step 12 of `docs/memory.md`'s build order (epic #156), first part (#239): `newsroom memory import` and the desk API; second part (#240): Add a beat's "Connect your data?" and "Load past coverage?" steps. Third part (#297): retention for uncited X posts. Fourth part (#298): Memory on the Settings page.
 
 ## Context
 `docs/memory.md` Part 5 and Interfaces: "Load past coverage? from a feed or folder, so memory isn't empty on day one", and `newsroom memory import <beat> --from <feed or folder>`. A beat added today has no history: Recall finds nothing until it has swept for a while, though the owner has often covered the beat elsewhere for years.
@@ -43,7 +43,7 @@ Accepted. Step 12 of `docs/memory.md`'s build order (epic #156), first part (#23
 
 ## Decision: retention for uncited X posts (#297)
 `docs/memory.md` Part 1: "An optional retention setting can trim raw scraped X posts that were never cited after N months, off by default."
-- **The setting:** `NEWSROOM_UNCITED_X_MONTHS`, a whole number of months from 1 to 120. Empty means off, the default; anything else is refused when saved. It sits in the Model group until Settings has a Memory group (#298).
+- **The setting:** `NEWSROOM_UNCITED_X_MONTHS`, a whole number of months from 1 to 120. Empty means off, the default; anything else is refused when saved. It sits in Settings' Memory group (#298).
 - **What's trimmed:** an X post fetched longer ago than that, that nothing uses. Nothing uses it when:
   - no story of any status names it, as a source or anywhere in its frontmatter (a rejected one included);
   - no dated fact rests on it;
@@ -56,6 +56,11 @@ Accepted. Step 12 of `docs/memory.md`'s build order (epic #156), first part (#23
 - **Trimmed, not deleted:** the row stays (id, URL, who posted it, when), so the inbox, each beat's rating, and the scout's dedupe still hold. With no text it reads as a placeholder does: if the post is fetched again, the store fills its text back in. It keeps its first fetch time, so if nothing uses it by the next daily trim, it's trimmed again: that's the rule working, not a fault.
 - **When:** at most once a day, from a full sweep (an offline one too), under a newsroom-wide lock (`locks/trim.lock`, last run in `locks/trim.last`). Also `newsroom memory trim [--dry-run]`, which says how many it trimmed or would trim.
 - **Off means off:** with the setting unset, nothing is ever trimmed. Only X posts are trimmed: articles, documents and imported coverage are kept whole.
+
+## Decision: Memory on the Settings page (#298)
+`docs/memory.md` Part 5: Settings gains Memory: the embedding model, retention for uncited X posts, and "import past coverage".
+- **A Memory group,** last among the saved settings: `NEWSROOM_EMBEDDING_MODEL` (ADR 0076) and `NEWSROOM_UNCITED_X_MONTHS` move there from the Model group. They're saved, masked and refused exactly as before; only their group changes.
+- **Past coverage,** a section after Connections: pick a beat, then the same form Add a beat's "Load past coverage?" step shows (one shared component), posting to the same import endpoint. With no beats, it says so and links to Add a beat. It imports at any time, not only on a beat's first day.
 
 ## Consequences
 - A new beat's memory search has its history from the first day.
