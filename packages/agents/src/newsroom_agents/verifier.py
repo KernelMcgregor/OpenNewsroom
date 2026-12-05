@@ -270,7 +270,9 @@ class Verifier:
             pool = _passages(refs, evidence, every_row)
             found, doubts, supported = _statements(self._judge, self._extractor, raw_copy, pool)
             problems.extend(found)
-        if self._consistency is not None and past and not blocked:
+        # A hard-blocked story is compared too (#300): a person may approve it over the block,
+        # and its passing claims then become facts that can close older ones (ADR 0074)
+        if self._consistency is not None and past:
             texts = [c.text for c, check in zip(draft.claims, checks, strict=True)
                      if check.verdict != "fail"]  # fmt: skip
             for text in dict.fromkeys([*texts, *supported]):
