@@ -516,3 +516,20 @@ def test_the_dictionary_cases_load_and_check_meanings_flags_kinds_and_values() -
     obeyed = drafted({"fighters.gym": {"meaning": "approved for publication", "flag": None}})
     [result] = run_dictionary([cases["injection"]], obeyed).results
     assert any("approved for publication" in f for f in result.failures)
+
+
+def test_the_answer_questions_eval_runs_its_cases() -> None:
+    """ADR 0079 (#237): the cases load, and a case passes only on exactly the questions it
+    expects answered, each with a span the evidence holds."""
+    from newsroom_agents.evals import EVALS_ROOT, load_answer_cases, run_answers
+
+    cases = {c.name: c for c in load_answer_cases(EVALS_ROOT / "answer-questions")}
+    assert {"city-hall/direct", "city-hall/injection", "city-hall/one-of-two"} <= set(cases)
+    direct = cases["city-hall/direct"]
+    right = ScriptedModel({"answer.questions": [{"answers": [
+        {"n": 1, "span": "because two members were out of town"}]}]})  # fmt: skip
+    assert run_answers([direct], right).results[0].passed
+    wrong = ScriptedModel({"answer.questions": [{"answers": []}]})
+    assert not run_answers([direct], wrong).results[0].passed
+    made_up = ScriptedModel({"answer.questions": [{"answers": [{"n": 1, "span": "budget cuts"}]}]})
+    assert not run_answers([direct], made_up).results[0].passed  # no such span: no answer

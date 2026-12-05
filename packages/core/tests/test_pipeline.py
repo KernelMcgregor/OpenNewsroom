@@ -2087,6 +2087,128 @@ def test_new_evidence_that_moves_a_published_date_is_a_lead_for_the_desk(setup) 
     assert failed and failed[-1].note["reason"] == "RuntimeError"
 
 
+def _asked(engine: Any, when: datetime) -> None:
+    from newsroom_memory.questions import OpenQuestions
+
+    for entity in ("event/transit-budget-vote", "org/city-council"):  # one wording, two rows
+        OpenQuestions(engine).keep("city-hall", [entity], "Why was the full council vote moved?",
+                                   "st_earlier", "perspective", when)  # fmt: skip
+
+
+def _answering(setup, trust: str, fetched: datetime, answer: Any):  # type: ignore[no-untyped-def]
+    from newsroom_agents.scout import Candidate
+
+    _, engine, _ = setup
+    post = _store(engine, f"https://x.com/CityClerk/status/{trust}{fetched:%d}", "x_post", trust,
+                  "@CityClerk", "The full council vote moved to March 12 because two members "
+                  "were out of town, the clerk said.")  # fmt: skip
+    with engine.begin() as conn:
+        from newsroom_memory.tables import evidence as evidence_table
+
+        conn.execute(evidence_table.update().where(evidence_table.c.id == post)
+                     .values(published_at=fetched, fetched_at=fetched))  # fmt: skip
+    entities = ("event/transit-budget-vote", "org/city-council")
+    candidate = Candidate(entities, (post,), fetched, fetched, trust)  # type: ignore[arg-type]
+    skip = {"action": "skip", "reason": "covered", "story_type": None, "angle": None,
+            "follows": None, "evidence_ids": [post]}  # fmt: skip
+    model = ScriptedModel({"desk.decide": [skip], "answer.questions": answer})
+    pipeline = Pipeline.open(setup[0], engine, model, model, judge=model)
+    pipeline.process(candidate, fetched)
+    return post, model
+
+
+def test_new_evidence_that_answers_an_open_question_is_a_lead(setup) -> None:  # type: ignore[no-untyped-def]
+    """ADR 0079 (#237): a newer, trusted post that answers what earlier research left open is an
+    answer lead, with the span that answers it, and the question is answered on every entity
+    it was kept on."""
+    from newsroom_memory.leads import Leads
+    from newsroom_memory.questions import OpenQuestions
+
+    _asked(setup[1], NOW)
+    later = NOW + timedelta(days=2)
+    post, model = _answering(setup, "high", later, [{"answers": [
+        {"n": 1, "span": "because two members were out of town"}]}])  # fmt: skip
+    [_asked_once] = [t for t in model.tasks if t.name == "answer.questions"]  # one wording
+    [lead] = Leads(setup[1]).open("city-hall")
+    assert (lead.kind, lead.evidence_id, lead.story_id) == ("answer", post, "st_earlier")
+    assert lead.said == "Why was the full council vote moved?"
+    assert lead.now_says == "because two members were out of town"
+    assert OpenQuestions(setup[1]).open_on("city-hall") == []  # answered on both entities
+
+
+def test_a_lead_or_older_evidence_never_answers_a_question(setup) -> None:  # type: ignore[no-untyped-def]
+    from newsroom_memory.questions import OpenQuestions
+
+    _asked(setup[1], NOW)
+    _, model = _answering(setup, "low", NOW + timedelta(days=2), [])  # a low-trust post
+    assert not [t for t in model.tasks if t.name == "answer.questions"]
+    _, model = _answering(setup, "high", NOW - timedelta(days=1), [])  # before it was asked
+    assert not [t for t in model.tasks if t.name == "answer.questions"]
+    assert len(OpenQuestions(setup[1]).open_on("city-hall")) == 2
+
+
+def test_an_answer_closes_every_copy_of_its_question_in_the_beat(setup) -> None:  # type: ignore[no-untyped-def]
+    """Review (#237): one kept on an entity the candidate isn't about is closed too, so the
+    same question never makes a second lead."""
+    from newsroom_memory.questions import OpenQuestions
+
+    _asked(setup[1], NOW)
+    OpenQuestions(setup[1]).keep("city-hall", ["person/maria-alvarez"],
+                                 "why was the full council vote moved", "st_other",
+                                 "gap", NOW)  # fmt: skip
+    _answering(setup, "high", NOW + timedelta(days=2), [{"answers": [
+        {"n": 1, "span": "because two members were out of town"}]}])  # fmt: skip
+    assert OpenQuestions(setup[1]).open_on("city-hall") == []
+
+
+def test_what_never_asks_the_model_about_open_questions(setup) -> None:  # type: ignore[no-untyped-def]
+    """Review (#237): evidence sharing only the beat's names with a question, or a search
+    result, never costs a call."""
+    from newsroom_agents.scout import Candidate
+
+    _, engine, _ = setup
+    _asked(engine, NOW)
+    later = NOW + timedelta(days=2)
+    names_only = _store(engine, "https://x.com/CityClerk/status/77", "x_post", "high",
+                        "@CityClerk", "The full council met to vote on parks.")  # fmt: skip
+    hit = _store(engine, "https://news.example/why", "search_result", "medium", "news.example",
+                 "Why the full council vote moved: two members were out of town.")  # fmt: skip
+    with engine.begin() as conn:
+        from newsroom_memory.tables import evidence as evidence_table
+
+        conn.execute(evidence_table.update().where(evidence_table.c.id.in_([names_only, hit]))
+                     .values(published_at=later, fetched_at=later))  # fmt: skip
+    entities = ("event/transit-budget-vote", "org/city-council")
+    candidate = Candidate(entities, (names_only, hit), later, later, "high")
+    skip = {"action": "skip", "reason": "covered", "story_type": None, "angle": None,
+            "follows": None, "evidence_ids": [names_only]}  # fmt: skip
+    model = ScriptedModel({"desk.decide": [skip], "answer.questions": []})
+    Pipeline.open(setup[0], engine, model, model, judge=model).process(candidate, later)
+    assert not [t for t in model.tasks if t.name == "answer.questions"]
+
+
+def test_an_unusable_answer_is_logged_and_an_outage_stops_the_run(setup) -> None:  # type: ignore[no-untyped-def]
+    import pytest
+
+    from newsroom_agents.models import ModelUnavailable
+    from newsroom_core.pipeline import _candidate_key
+
+    _asked(setup[1], NOW)
+    later = NOW + timedelta(days=2)
+    post, _ = _answering(setup, "high", later, [{"answers": [{"n": 9, "span": "x"}]}])
+    from newsroom_agents.scout import Candidate
+
+    entities = ("event/transit-budget-vote", "org/city-council")
+    key = _candidate_key(Candidate(entities, (post,), later, later, "high"))
+    assert "answers_skipped" in [e.status for e in EventLog(setup[1]).history(key)]
+
+    def down(task: Any) -> Any:
+        raise ModelUnavailable("the judge's model is down")
+
+    with pytest.raises(ModelUnavailable):
+        _answering(setup, "medium", later + timedelta(days=1), down)
+
+
 def test_a_retracted_claim_never_reaches_the_consistency_judge(setup) -> None:  # type: ignore[no-untyped-def]
     """Adversarial (docs/memory.md Part 1, Corrections in memory): a claim we retracted is
     never offered as what a new story must agree with, so the mistake doesn't spread."""

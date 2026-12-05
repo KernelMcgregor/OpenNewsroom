@@ -25,6 +25,7 @@ from typing import Any, Literal
 
 from sqlalchemy import Engine
 
+from newsroom_agents.answers import MAX_QUESTIONS, QuestionAnswerer
 from newsroom_agents.claim_judge import ClaimJudge, Passage
 from newsroom_agents.corroborate import Corroborates
 from newsroom_agents.db_check import DbCheck, Found, answer_shown
@@ -65,7 +66,7 @@ from newsroom_memory.evidence import EvidenceStore, StoredEvidence
 from newsroom_memory.items import content_words
 from newsroom_memory.leads import Leads
 from newsroom_memory.ledger import LedgerError, StoredStory, StoryLedger
-from newsroom_memory.questions import OpenQuestions, Source
+from newsroom_memory.questions import OpenQuestion, OpenQuestions, Source
 from newsroom_memory.recall import QueryEmbedder, Recall
 from newsroom_memory.research import ResearchStore
 from newsroom_schema import Story
@@ -123,6 +124,7 @@ class Pipeline:
         labeller: ClaimLabeller | None = None,
         dated: FactLedger | None = None,
         leads: Leads | None = None,
+        answerer: QuestionAnswerer | None = None,
         recall: Recall | None = None,
         questions: OpenQuestions | None = None,
     ) -> None:
@@ -159,6 +161,7 @@ class Pipeline:
         # coverage a new story must agree with
         self.dated = dated
         self.leads = leads
+        self.answerer = answerer
 
     @classmethod
     def open(
@@ -221,6 +224,7 @@ class Pipeline:
             labeller=ClaimLabeller(judge, load_prompt("label-claims")) if judge else None,
             dated=FactLedger(engine),
             leads=Leads(engine),
+            answerer=QuestionAnswerer(judge, load_prompt("answer-questions")) if judge else None,
             recall=Recall(engine, embedder=embedder),
             questions=OpenQuestions(engine),
         )
@@ -246,6 +250,7 @@ class Pipeline:
         key = _candidate_key(candidate)  # as the desk saw it, before any corroboration
         evidence = [e for e in map(self.store.get, candidate.evidence_ids) if e is not None]
         self._detect_changes(key, candidate, evidence, now)  # leads for the desk (ADR 0079)
+        self._detect_answers(key, candidate, evidence, now)
         coverage, cited, threads = self._coverage(candidate.entities, _about(evidence), now)
         if decision is None:
             decision = self.desk.decide(candidate, evidence, coverage, cited)
@@ -944,6 +949,78 @@ class Pipeline:
                 with contextlib.suppress(Exception):
                     self.events.record(key, "changes_found", now, changes=found)
 
+    def _detect_answers(
+        self, key: str, candidate: Candidate, evidence: list[StoredEvidence], now: datetime
+    ) -> None:
+        """Which of this beat's open questions on the candidate's entities its evidence answers:
+        an answer lead for the desk, and the question answered (docs/memory.md Part 1; ADR
+        0079). Only evidence this beat rates medium or high (never a lead, never a search
+        result), fetched after the question was asked; only questions sharing ANSWER_WORDS of
+        its words, asked once per wording. An unusable answer is logged; an outage or a spent
+        budget stops the run, as every model step does; any other failure is logged and the
+        candidate goes on."""
+        if (self.answerer is None or self.questions is None or self.leads is None
+                or not candidate.entities):  # fmt: skip
+            return
+        beat = self.pack.beat.beat
+        found: list[dict[str, Any]] = []
+        # Sharing only the beat's own names isn't enough: every question and every piece of
+        # evidence on an entity shares them. At least one shared word must be another
+        names = {w for e in self.pack.entities
+                 for w in content_words(" ".join([e.name, *(e.aliases or [])]))}  # fmt: skip
+        try:
+            asked = self.questions.open_on(beat, candidate.entities)
+            for item in evidence:
+                if (not asked or item.item.kind == "search_result" or item.item.trust == "low"
+                        or item.fetched_at is None):  # fmt: skip
+                    continue
+                words = content_words(item.item.text)
+                groups: dict[str, list[OpenQuestion]] = {}
+                relevance: dict[str, tuple[int, datetime]] = {}
+                for q in asked:
+                    shared = content_words(q.question) & words
+                    if (item.fetched_at > q.asked_at and len(shared) >= ANSWER_WORDS
+                            and shared - names):  # fmt: skip
+                        wording = _wording(q.question)
+                        groups.setdefault(wording, []).append(q)
+                        relevance[wording] = max(relevance.get(wording, (0, q.asked_at)),
+                                                 (len(shared), q.asked_at))  # fmt: skip
+                if not groups:
+                    continue
+                # The most relevant first, then the newest: an old question never crowds out
+                texts = sorted(groups, key=lambda w: relevance[w], reverse=True)[:MAX_QUESTIONS]
+                try:
+                    answered = self.answerer.answer([groups[t][0].question for t in texts],
+                                                    item.item.text)  # fmt: skip
+                except ModelUnavailable:
+                    raise
+                except ModelError as exc:
+                    self.events.record(key, "answers_skipped", now, evidence=item.id,
+                                       reason=str(exc)[:300])  # fmt: skip
+                    continue
+                for index, span in answered:
+                    wording = texts[index]
+                    first = groups[wording][0]
+                    if self.leads.keep(beat, "answer", first.entity, f"question:{first.id}",
+                                       first.question, item.id, span, now,
+                                       story_id=first.story_id):  # fmt: skip
+                        found.append({"question": first.id, "evidence": item.id})
+                    # Every open copy in the beat, on any entity: one answer, one lead
+                    for q in self.questions.open_on(beat):
+                        if _wording(q.question) == wording:
+                            self.questions.answer(q.id, item.id, now)
+                    asked = [q for q in asked if _wording(q.question) != wording]
+        except ModelUnavailable:
+            raise
+        except Exception as exc:
+            with contextlib.suppress(Exception):  # nor its log: the candidate goes on
+                self.events.record(key, "answers_not_checked", now,
+                                   reason=type(exc).__name__)  # fmt: skip
+        finally:
+            if found:  # what was kept, even when a later one failed
+                with contextlib.suppress(Exception):
+                    self.events.record(key, "answers_found", now, answers=found)
+
     def _keep_open(
         self,
         story_id: str,
@@ -1557,3 +1634,11 @@ def _bound(check: Verification, checked: dict[str, DbCheck | None]) -> Verificat
         return check
     reasons = tuple(dict.fromkeys((*check.human_reasons, CONTRADICTED)))
     return replace(check, claims=claims, human_reasons=reasons)
+
+
+ANSWER_WORDS = 2  # the question's words a piece of evidence must share to be asked about it
+
+
+def _wording(question: str) -> str:
+    """A question's wording, case and trailing punctuation aside: asked once per wording."""
+    return " ".join(question.lower().split()).rstrip(" ?.!")

@@ -135,6 +135,8 @@ def run_once(
             x = FixtureXSource(pack.root / pack.sources.x_fixture)
         # The fast lane searches memory by keyword only: no query waits on a provider
         pipeline = _pipeline(pack, home, models, usage, now, embedder if lane == "full" else None)
+        if lane != "full":  # the fast lane stays fast: no model call for open questions (ADR 0079)
+            pipeline.answerer = None
         # Drift found first, and what it touched redrafted on the beat's budget (ADR 0072)
         strong = BudgetedModel(models.strong, usage, pack.beat.beat,
                                pack.beat.budget.llm_usd_per_day, now=lambda: now)  # fmt: skip

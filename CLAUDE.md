@@ -155,7 +155,7 @@ uv run newsroom desk             # the web desk: builds and starts the web app a
 uv run newsroom desk --dev       # the same with the web app's dev server (also: pnpm dev)
 uv run newsroom assign new city-hall "the transit budget" --offline   # research a topic into a pitch
 uv run newsroom assign pick <id> 1   # write a pitched angle through the pipeline
-uv run python -m newsroom_agents.evals desk   # prompt evals, live; attach to prompt PRs (also: writer, notes, outline, humanize, voices, judge-voice, voice-draft, perspectives, dictionary, db-claims, research-gaps, ...)
+uv run python -m newsroom_agents.evals desk   # prompt evals, live; attach to prompt PRs (also: writer, notes, outline, humanize, voices, judge-voice, voice-draft, perspectives, dictionary, db-claims, research-gaps, answer-questions, ...)
 uv run python packages/schema/scripts/generate.py   # regenerate models after a schema change
 (cd packages/memory && uv run alembic revision --autogenerate -m "...")  # new DB migration
 ```
