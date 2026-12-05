@@ -914,14 +914,14 @@ class Pipeline:
         if self.questions is None or not questions:
             return
         beat = self.pack.beat.beat
-        try:
-            for question in questions:
+        for question in questions:  # each on its own: one failing never loses the rest
+            try:
                 named = [m.entity_id for m in self.pack.index.find_mentions(question)]
                 self.questions.keep(beat, named or entities, question, story_id, source, now)
-        except Exception as exc:
-            with contextlib.suppress(Exception):  # nor its log: the story goes on either way
-                self.events.record(story_id, "questions_not_kept", now,
-                                   reason=f"{type(exc).__name__}")  # fmt: skip
+            except Exception as exc:
+                with contextlib.suppress(Exception):  # nor its log: the story goes on
+                    self.events.record(story_id, "questions_not_kept", now,
+                                       reason=f"{type(exc).__name__}")  # fmt: skip
 
     def _remember(self, need: str, have: set[str], before: datetime, now: datetime) -> list[str]:
         """Evidence this beat kept before the story (fetched before `before`) that answers `need`

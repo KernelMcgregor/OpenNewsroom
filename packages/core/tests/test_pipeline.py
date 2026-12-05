@@ -1424,6 +1424,10 @@ PERSPECTIVES = {"perspectives": [
     {"who": "Riders", "focus": "What changes for them", "question": "Will fares rise?",
      "search": "transit fares Alvarez plan"},
 ]}  # fmt: skip
+MAYORS = {"perspectives": [
+    {"who": "City hall", "focus": "The mayor's plan", "question": "What did the mayor promise?",
+     "search": "Alvarez transit promise"},
+]}  # fmt: skip
 
 
 def _depth(setup, depth: str | None, answers: dict[str, Any] | None = None):  # type: ignore[no-untyped-def]
@@ -1790,6 +1794,35 @@ def test_a_waiting_story_keeps_what_memory_gave_it(setup) -> None:  # type: igno
     block = next(b.text for b in write.data if b.id == kept["vote"])
     assert "from our memory" in block
     assert all(b.id != later for b in write.data)
+
+
+def test_a_perspective_question_is_kept_on_the_entity_it_names(setup) -> None:  # type: ignore[no-untyped-def]
+    """Review (#307): a question naming someone through the beat's aliases ("the mayor") is
+    kept on them, not on every entity the story is about."""
+    from newsroom_memory.questions import OpenQuestions
+    from newsroom_schema.beat import Research
+
+    base, engine, _ = setup
+    pack = replace(base, beat=base.beat.model_copy(update={"research": Research(depth="deep")}))
+    assert pack.sources.x_fixture
+    x = FixtureXSource(pack.root / pack.sources.x_fixture)
+    [candidate] = (Scout(pack.sources, pack.index, _hall(engine), x=x)
+                   .sweep(datetime(2026, 11, 24, tzinfo=UTC), NOW).candidates)  # fmt: skip
+    notes = {"sources": [{"id": COUNCIL, "takeaways": [{"fact": "The vote moves.",
+                                                         "quotes": []}]}],
+             "summary": "The vote moves to March 12.", "answered": [1]}  # fmt: skip
+    outline = {"lede": "The council vote moves to March 12.",
+               "points": [{"text": "The vote moves to March 12.", "via": [COUNCIL]}]}  # fmt: skip
+    model = ScriptedModel({"desk.decide": [PITCH], "research.perspectives": [MAYORS],
+                           "research.notes": [notes], "outline": [outline],
+                           "writer.write": [STORY]})  # fmt: skip
+    pipeline = Pipeline.open(pack, engine, model, model, notes=model, outline=model,
+                             perspectives=model)  # fmt: skip
+    pipeline.process(candidate, NOW)
+    kept = OpenQuestions(engine).open_on("city-hall")
+    assert [(q.question, q.entity) for q in kept] == [
+        ("What did the mayor promise?", "person/maria-alvarez")
+    ]
 
 
 def test_a_failure_keeping_open_questions_never_stops_the_story(setup, monkeypatch) -> None:  # type: ignore[no-untyped-def]
