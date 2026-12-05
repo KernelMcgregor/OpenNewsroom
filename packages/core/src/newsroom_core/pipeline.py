@@ -29,7 +29,7 @@ from newsroom_agents.answers import MAX_QUESTIONS, QuestionAnswerer
 from newsroom_agents.claim_judge import ClaimJudge, Passage
 from newsroom_agents.corroborate import Corroborates
 from newsroom_agents.db_check import DbCheck, Found, answer_shown
-from newsroom_agents.desk import Coverage, Desk, DeskDecision, check_decision
+from newsroom_agents.desk import Coverage, Desk, DeskDecision, DeskLead, check_decision
 from newsroom_agents.extractor import ClaimExtractor
 from newsroom_agents.fingerprint import score
 from newsroom_agents.gaps import fill, needs_of
@@ -253,7 +253,8 @@ class Pipeline:
         self._detect_answers(key, candidate, evidence, now)
         coverage, cited, threads = self._coverage(candidate.entities, _about(evidence), now)
         if decision is None:
-            decision = self.desk.decide(candidate, evidence, coverage, cited)
+            leads = self._leads_for(key, candidate, coverage, cited, now)
+            decision = self.desk.decide(candidate, evidence, coverage, cited, leads)
         else:  # a person's decision (ADR 0023) obeys the desk's own rules
             if not set(decision.evidence_ids) <= set(candidate.evidence_ids):
                 raise ValueError("a decision may only use the candidate's own evidence")
@@ -949,6 +950,33 @@ class Pipeline:
                 with contextlib.suppress(Exception):
                     self.events.record(key, "changes_found", now, changes=found)
 
+    def _leads_for(
+        self,
+        key: str,
+        candidate: Candidate,
+        coverage: list[Coverage],
+        cited: set[str],
+        now: datetime,
+    ) -> list[DeskLead]:
+        """This beat's open leads the candidate's own evidence raised on its own entities, for
+        the desk as data (ADR 0079), at most DESK_LEADS: never one from evidence a story of
+        ours already cites (we've reported it). A lead names its story only when the desk may
+        follow it (a story in its coverage); otherwise the story isn't named."""
+        if self.leads is None:
+            return []
+        followable = {c.story_id for c in coverage if not c.nearby}
+        try:
+            found = self.leads.open(self.pack.beat.beat, candidate.evidence_ids)
+        except Exception as exc:  # memory, never worth the decision: the desk decides without
+            with contextlib.suppress(Exception):  # said, so it never passes for "no leads"
+                self.events.record(key, "leads_not_read", now, reason=type(exc).__name__)
+            return []
+        return [DeskLead(lead.kind, lead.said, lead.now_says,
+                         lead.story_id if lead.story_id in followable else None)
+                for lead in found
+                if lead.entity in candidate.entities and lead.evidence_id not in cited
+                ][:DESK_LEADS]  # fmt: skip
+
     def _detect_answers(
         self, key: str, candidate: Candidate, evidence: list[StoredEvidence], now: datetime
     ) -> None:
@@ -1569,6 +1597,7 @@ def _candidate_key(candidate: Candidate) -> str:
     return f"cand_{digest}"
 
 
+DESK_LEADS = 5  # leads the desk reads for one candidate (ADR 0079)
 ANSWER_WORDS = 2  # a question's words evidence must share to be asked about it (ADR 0079)
 RELATED = 5  # related stories the desk sees beside those on the same entities (ADR 0077)
 SHARED_WORDS = 3  # words a related story shares with the candidate, or near in meaning

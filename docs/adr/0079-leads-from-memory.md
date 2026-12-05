@@ -3,7 +3,7 @@
 Date: 2026-12-05
 
 ## Status
-Accepted. Step 11 of `docs/memory.md`'s build order (epic #155). Built: open questions kept on their entities (#305); change detection (#306); new evidence that answers an open question (#237). Leads in Needs you (#311). Next: leads in the desk agent's context, with desk eval cases for both kinds of lead (#312).
+Accepted. Step 11 of `docs/memory.md`'s build order (epic #155). Built: open questions kept on their entities (#305); change detection (#306); new evidence that answers an open question (#237). Leads in Needs you (#311); leads in the desk agent's context (#312). Next: a change lead closes when its fact is no longer current (#308).
 
 ## Context
 `docs/memory.md` Part 1:
@@ -62,6 +62,17 @@ Until now what a story's research left open lived only in that story: the notes'
   - The kicker names the beat, then which: "City Hall · Changed", "City Hall · Answered". A lead with no story to open (a fact with no story) shows no link and no Review. The text is our copy or scraped text, shown as plain text.
 - **Settled by a person:** Done (used) or Dismiss, on the row (`POST /api/leads/{id}/settle`, `{how}`) or `newsroom memory leads --done ID | --dismiss ID`. A lead settled already is a 404.
 - **Dismissing an answer reopens the question:** every copy the same evidence answered, same wording. The model can be wrong about an answer, and a wrong close would otherwise be silent (#310 review). The same evidence seen again on a later sweep never closes it again: its lead is kept already, so the question stays open.
+
+## Decision: leads in the desk agent's context (#312)
+- **What the desk reads:** this beat's open leads that the candidate's own evidence raised on the candidate's own entities, at most five, each as an untrusted data block labelled as a lead from our memory. Never a lead from evidence a story of ours already cites: we've reported it.
+  - A change: "We said: …" (naming our story) and "It now says: …".
+  - An answer: "The question: …" (naming the story that asked it) and "It answers: …".
+  - A lead names its story only when the desk may follow it (a story in its coverage); otherwise the story isn't named, so the desk is never pointed at one it can't follow.
+  - Leads are never citable: the desk's evidence ids stay the candidate's own.
+- **No prompt change:** with the leads given as labelled data, the desk eval's two new cases passed on the current prompt (4398b5ed91bf, 18/18), so no rule was added (edit-prompt: a change only with evidence). The leads do the work: the same two cases with their leads taken out failed in all six runs (3 each, the same model and prompt), both skipped as covered or as one medium-trust source. This relies on the model reading the blocks' own labels: the desk prompt doesn't name lead blocks. If a later desk case regresses on them, a one-line rule with its own eval run is the first thing to try.
+  - `lead-change`: a calendar post that alone reads routine; its change lead makes it a follow-up of our story, led with the new date.
+  - `lead-answer`: a post our coverage seems to cover; its answer lead makes it a follow-up, not a skip.
+- **Memory, never worth the decision:** a failure reading leads leaves the desk deciding without them.
 
 ## Consequences
 - A question that names nobody the beat knows, on a story about nobody either (an assignment whose topic names no entity), has nowhere to be kept and isn't.

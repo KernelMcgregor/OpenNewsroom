@@ -7,6 +7,7 @@ uses or dismisses it. What either side says is our copy or scraped text: shown a
 passed to agents as data only.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -68,11 +69,16 @@ class Leads:
             ).first()  # fmt: skip
             return done is not None
 
-    def open(self, beat: str | None = None) -> list[Lead]:
-        """Open leads, newest first; one beat's, or every beat's."""
+    def open(
+        self, beat: str | None = None, evidence_ids: Sequence[str] | None = None
+    ) -> list[Lead]:
+        """Open leads, newest first; one beat's, or every beat's; only those these evidence
+        items raised, when given."""
         query = select(leads).where(leads.c.status == "open")
         if beat is not None:
             query = query.where(leads.c.beat == beat)
+        if evidence_ids is not None:
+            query = query.where(leads.c.evidence_id.in_(list(evidence_ids)))
         with self._engine.connect() as conn:
             rows = conn.execute(query.order_by(leads.c.found_at.desc(), leads.c.id.desc()))
             return [_lead(r) for r in rows]

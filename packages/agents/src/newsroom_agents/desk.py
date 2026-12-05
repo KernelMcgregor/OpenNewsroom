@@ -8,6 +8,7 @@ only name stories it was shown; the schema enforces both. Threads are assigned a
 in code (newsroom_core.pipeline, ADR 0013): a pitch on an existing thread becomes a follow-up.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -37,6 +38,19 @@ class Coverage:
 
 
 @dataclass(frozen=True)
+class DeskLead:
+    """A follow-up lead memory found in the candidate's own evidence (ADR 0079): a `change`
+    (what we published said `said`; the evidence now says `now_says`) or an `answer` (a
+    question an earlier story left open, `said`, that the evidence answers, `now_says`). Our
+    copy and scraped text: data for the desk, never a source, never citable."""
+
+    kind: Literal["change", "answer"]
+    said: str
+    now_says: str
+    story_id: str | None  # the story that said it, or that asked the question
+
+
+@dataclass(frozen=True)
 class DeskDecision:
     action: Action
     reason: str
@@ -62,6 +76,7 @@ class Desk:
         evidence: list[StoredEvidence],
         coverage: list[Coverage],
         cited: set[str],
+        leads: Sequence[DeskLead] = (),
     ) -> DeskDecision:
         if set(candidate.evidence_ids) <= cited:
             return DeskDecision(
@@ -80,6 +95,7 @@ class Desk:
             data=(
                 *(Untrusted(e.id, _describe(e, e.id in cited)) for e in evidence),
                 *(Untrusted(c.story_id, f"{_label(c)}\n{c.headline}") for c in coverage),
+                *(Untrusted(f"lead_{n}", _lead(lead)) for n, lead in enumerate(leads, 1)),
             ),
             # A related story is never the one a follow-up follows: threads stay in code
             schema=_schema(usable, [c.story_id for c in coverage if not c.nearby]),
@@ -103,6 +119,20 @@ def _label(c: Coverage) -> str:
     if c.nearby:
         return f"[a related story of ours, {c.published}: it names other people or events]"
     return f"[our story, {c.published}]"
+
+
+def _lead(lead: DeskLead) -> str:
+    """A lead as the desk reads it: what we said, or asked, and what the evidence says now."""
+    ours = f" (our story {lead.story_id})" if lead.story_id else ""
+    if lead.kind == "change":
+        head = f"this candidate's evidence says other than what we published{ours}"
+        return (
+            f"[a lead from our memory: {head}]\nWe said: {lead.said}\nIt now says: {lead.now_says}"
+        )
+    head = f"this candidate's evidence answers a question an earlier story left open{ours}"
+    return (
+        f"[a lead from our memory: {head}]\nThe question: {lead.said}\nIt answers: {lead.now_says}"
+    )
 
 
 def _describe(e: StoredEvidence, cited: bool) -> str:
