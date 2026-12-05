@@ -1170,8 +1170,10 @@ def run_labels(cases: list[LabelCase], model: Model, folder: Path | None = None)
 
 
 def _coverage(raw: list[dict[str, Any]]) -> list[Coverage]:
-    return [Coverage(c["id"], c["headline"], str(c["published"]), bool(c.get("nearby", False)),
-                     tuple(str(x) for x in c.get("claims", [])))
+    return [Coverage(c["id"], c["headline"], str(c["published"]),
+                     bool(c.get("nearby", False) or c.get("imported", False)),
+                     tuple(str(x) for x in c.get("claims", [])),
+                     bool(c.get("imported", False)), str(c.get("excerpt", "")))
             for c in raw]  # fmt: skip
 
 

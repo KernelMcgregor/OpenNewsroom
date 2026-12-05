@@ -1,6 +1,7 @@
 """The per-story pipeline on the real city-hall pack: scout -> desk -> writer -> verifier (with
 up to two revisions) -> story file + ledger, every step logged. Model answers are scripted."""
 
+import hashlib
 import json
 from collections.abc import Callable, Iterator
 from dataclasses import replace
@@ -2393,6 +2394,71 @@ def test_through_the_pipeline_the_desk_sees_it_and_the_writer_never(setup) -> No
     assert shown[first.story_id or ""].startswith("[a related story of ours")
     [write_task] = [t for t in model.tasks if t.name == "writer.write"]
     assert first.story_id not in {d.id for d in write_task.data}
+
+
+def _archive(engine: Any, title: str, text: str, beat: str = "city-hall") -> str:
+    """One item of past coverage, as `newsroom memory import` stores it (ADR 0078)."""
+    from newsroom_memory.items import MemoryIndex, MemoryItem
+
+    ref = "imp_" + hashlib.sha256(f"{beat}\n{title}".encode()).hexdigest()[:16]
+    MemoryIndex(engine).put(MemoryItem(kind="imported", ref=ref, beat=beat, title=title,
+                                       text=text, as_of=datetime(2024, 11, 2, tzinfo=UTC),
+                                       source="Metro Ledger"), NOW)  # fmt: skip
+    return ref
+
+
+def test_the_desk_sees_past_coverage_imported_from_the_archive(setup) -> None:  # type: ignore[no-untyped-def]
+    """#293: this beat's imported past coverage about the same news reaches the desk as context,
+    labelled as a story we ran before this newsroom, never one to follow, never a thread; one
+    common word, or another beat's archive, never does."""
+    from newsroom_agents.models import ModelError
+    from newsroom_agents.scout import Candidate
+    from newsroom_memory.evidence import EvidenceItem
+
+    pack, engine, _ = setup
+    said = "The full council vote on the transit budget moves to March 12, the clerk said."
+    ours = _archive(engine, "Council moves transit budget vote to March 12", said)
+    _archive(engine, "Council picnic set for June", "The council picnic is in June.")
+    _archive(
+        engine, "Transit budget vote moves to March 12", "Another beat's copy.", beat="transit"
+    )
+    pipeline = Pipeline.open(pack, engine, ScriptedModel({}), ScriptedModel({}))
+    about = "the full council vote on the transit budget moves to March 12"
+    coverage, cited, threads = pipeline._coverage(("event/transit-budget-vote",), about, NOW)
+    assert [(c.story_id, c.nearby, c.imported, c.published) for c in coverage] == [
+        (ours, True, True, "2024-11-02")
+    ]
+    assert "clerk said" in coverage[0].excerpt and not cited and threads == {}
+    # Through the desk: shown with its own label, and never a story the desk may follow
+    item = EvidenceItem("https://x.com/CityCouncil/status/9", "x_post", "high",
+                        "The full council vote on the transit budget moves to March 12.",
+                        source="@CityCouncil", published_at=NOW)  # fmt: skip
+    ev = _hall(engine).add(item, NOW)
+    candidate = Candidate(("event/transit-budget-vote",), (ev,), NOW, NOW, "high")
+    model = ScriptedModel({"desk.decide": [{**PITCH, "evidence_ids": [ev]}],
+                           "writer.write": [STORY]})  # fmt: skip
+    with pytest.raises(ModelError):  # the scripted draft cites other sources: stop after the desk
+        pipeline = Pipeline.open(pack, engine, model, model)
+        pipeline.process(candidate, NOW)
+    [desk_task] = [t for t in model.tasks if t.name == "desk.decide"]
+    shown = {d.id: d.text for d in desk_task.data}
+    assert shown[ours].startswith("[a story we ran before this newsroom, 2024-11-02")
+    assert "clerk said" in shown[ours]  # the passage, as data
+    assert ours not in str(desk_task.schema)  # never followed
+
+
+def test_a_long_archive_story_shows_the_passage_that_made_it_count(setup) -> None:  # type: ignore[no-untyped-def]
+    """Review: in a long imported story, the desk reads the passage about the candidate, and the
+    same-thing test counts only that passage and the title."""
+    pack, engine, _ = setup
+    filler = " ".join(["The parks department planted trees along the river."] * 30)
+    said = "The full council vote on the transit budget moves to March 12, the clerk said."
+    ours = _archive(engine, "Notebook", f"{filler} {said} {filler}")
+    pipeline = Pipeline.open(pack, engine, ScriptedModel({}), ScriptedModel({}))
+    about = "the full council vote on the transit budget moves to March 12"
+    coverage, _, _ = pipeline._coverage(("event/transit-budget-vote",), about, NOW)
+    [found] = [c for c in coverage if c.story_id == ours]
+    assert "clerk said" in found.excerpt and len(found.excerpt) <= 400
 
 
 def test_one_common_word_is_never_a_related_story(setup) -> None:  # type: ignore[no-untyped-def]
