@@ -49,6 +49,7 @@ from newsroom_core.pipeline import HandWritten, Pipeline, Result
 from newsroom_core.queries import check_structures, wire_database
 from newsroom_core.queue import AUTO_APPROVER, Queue, QueueError
 from newsroom_core.recheck import recheck_due
+from newsroom_core.retention import trim_due
 from newsroom_memory.evidence import EvidenceStore
 from newsroom_memory.inbox import Inbox
 from newsroom_memory.ledger import StoryLedger
@@ -208,6 +209,12 @@ def run_once(
         report.lines += recheck_due(home, now)
     except Exception as exc:  # never the sweep's record: said, and tried again tomorrow
         report.errors.append(f"nightly re-check: {type(exc).__name__}")
+    # Uncited X posts past the owner's retention lose their text, once a day (ADR 0078)
+    if lane == "full":
+        try:
+            report.lines += trim_due(home, now)
+        except Exception as exc:  # never the sweep's record: tried again next sweep
+            report.errors.append(f"retention: {type(exc).__name__}")
     # Meaning search's vectors, for what was used, last of all (ADR 0076)
     if embedder is not None and lane == "full":  # the fast lane stays fast
         try:

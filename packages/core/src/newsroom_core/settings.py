@@ -91,6 +91,9 @@ GROUPS: tuple[Group, ...] = (
                 "Optional: meaning search in memory, through LiteLLM, e.g. "
                 "ollama/nomic-embed-text (local) or openai/text-embedding-3-small (needs its key "
                 "in the environment). Empty: off, and keyword search works as ever."),
+        Setting("NEWSROOM_UNCITED_X_MONTHS", "Trim uncited X posts after",
+                "Optional, in months (1 to 120): an X post nothing used loses its text after "
+                "this long, keeping its link and date. Empty: everything is kept."),
         Setting("ANTHROPIC_API_KEY", "Anthropic API key",
                 "Only with an API key. Any one provider is enough.", "secret"),
         Setting("OPENAI_API_KEY", "OpenAI API key",
@@ -198,6 +201,8 @@ def check(key: str, value: str) -> str:
         raise SettingsError(
             f"{setting.label} must be a model name: letters, digits and . _ : / @ - only"
         )
+    if key == "NEWSROOM_UNCITED_X_MONTHS" and not (value.isdecimal() and 1 <= int(value) <= 120):
+        raise SettingsError(f"{setting.label} must be a whole number of months, 1 to 120")
     if key == "WEBHOOK_SECRET" and len(value) < MIN_WEBHOOK_SECRET:
         raise SettingsError(f"{setting.label} must be at least {MIN_WEBHOOK_SECRET} characters")
     return value
