@@ -23,3 +23,11 @@ The spec's fifth check: "New claims are compared with the claim ledger. A contra
 - Correction notes aren't written automatically yet. The spec's corrections feature (v1.0) can build on these flags.
 - Approval re-verifies with code only, so the flags come from when the story was written. Approval keeps every stored reason in the story file's `review.needs_human`, retries included, so the record never loses them.
 - Calls scale with the number of passing claims and statements, each carrying up to 40 earlier claims. The per-run cache stops revisions from repeating them.
+
+## Amendment: a hard-blocked story is compared too (#300)
+Until #261 a hard-blocked story's claims never reached the consistency judge: it might never run. Now a person can approve a blocked story over its block, and its passing claims become dated facts that can close an older one (ADR 0074). So the approver must see any contradiction first.
+- **The check runs on every story with past coverage**, blocked or not, on the claims that didn't fail and on the copy's supported statements, as before. A claim that failed its own checks is still never compared.
+- **What it costs:** one judge call per compared text on a hard-blocked story with past coverage, under the same per-run cache. Stories blocked as "fixable" after their revisions were already compared.
+- **An outage or a spent budget during the check stops the run,** on a blocked story as on any other, as the claim judge already does on blocked stories: the story isn't saved, and the next sweep tries it again.
+- **The prompt doesn't change.** The consistency eval was run after the change.
+
