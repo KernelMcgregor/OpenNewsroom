@@ -2,17 +2,18 @@
 fact on the same key, or retracted, with the other facts on its key; and each claim the ledger
 couldn't keep (#263). What the story page and `queue show` show; nothing here writes."""
 
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
 from sqlalchemy import Engine
 
-from newsroom_core.settings import redact
 from newsroom_memory.claims import Fact, FactLedger, Kind
 from newsroom_memory.events import EventLog
 
 State = Literal["current", "superseded", "retracted"]
+_ERROR_TYPE = re.compile(r"[A-Za-z_][A-Za-z0-9_.]{0,79}")  # an exception's name, nothing else
 
 
 @dataclass(frozen=True)
@@ -63,8 +64,10 @@ def unrecorded(engine: Engine, story_id: str) -> list[Unrecorded]:
     for event in EventLog(engine).history(story_id):
         position = event.note.get("position")
         if event.status == "facts_failed" and isinstance(position, int):
-            # One line, any secret in use masked: an older entry logged the exception's text
-            error = redact(" ".join(str(event.note.get("error", "")).split()))[:300]
+            # An error's type; an older entry logged the exception's text, which can hold a
+            # database's address or password: never shown, said as an earlier error
+            logged = str(event.note.get("error", ""))
+            error = logged if _ERROR_TYPE.fullmatch(logged) else "an error logged before #263"
             failed[position] = Unrecorded(position, event.at, error)
     if not failed:
         return []

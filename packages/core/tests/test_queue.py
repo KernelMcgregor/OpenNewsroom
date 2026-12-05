@@ -292,6 +292,40 @@ def test_a_claim_that_failed_to_record_is_shown_and_recorded_again(home, monkeyp
     assert queue.record_facts(story_id, LATER) == []  # again: nothing added
 
 
+def test_an_older_failure_never_shows_its_text_and_a_retry_leaves_kept_claims(  # type: ignore[no-untyped-def]
+    home, monkeypatch, caplog
+) -> None:
+    """Review (#304): an entry logged before #263 kept the exception's text, which can hold a
+    database's password: never shown. A retry touches only claims with no fact, so an edited
+    claim already kept logs nothing new. The detail goes to the server's log, secrets masked."""
+    import logging
+
+    from newsroom_core.fact_history import unrecorded
+    from newsroom_memory.claims import FactLedger
+
+    engine, _ = home
+    story_id, queue = _labelled_story(home, [DATE, RESULT, SAID])
+    real = FactLedger.record
+
+    def second_fails(self: Any, fact: Any, now: Any) -> Any:
+        if fact.position == 1:
+            raise RuntimeError("could not connect to db as newsroom")
+        return real(self, fact, now)
+
+    monkeypatch.setattr(FactLedger, "record", second_fails)
+    with caplog.at_level(logging.WARNING, logger="newsroom_core.queue"):
+        queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    assert "claim 1 not recorded: RuntimeError: could not connect" in caplog.text
+    EventLog(engine).record(story_id, "facts_failed", LATER, position=1,
+                            error="postgresql://newsroom:hunter2@db/home refused")  # fmt: skip
+    [missing] = unrecorded(engine, story_id)
+    assert missing.error == "an error logged before #263" and "hunter2" not in missing.error
+    before = len(EventLog(engine).history(story_id))
+    assert queue.record_facts(story_id, LATER) == [1]  # still failing: one new entry, for 1
+    after = EventLog(engine).history(story_id)[before:]
+    assert [(e.status, e.note.get("position")) for e in after] == [("facts_failed", 1)]
+
+
 def test_only_a_live_agent_story_has_facts_to_record(home) -> None:  # type: ignore[no-untyped-def]
     story_id, queue = _labelled_story(home, [DATE, RESULT, SAID])
     with pytest.raises(QueueError, match="went out"):
