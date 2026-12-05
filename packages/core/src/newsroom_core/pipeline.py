@@ -558,6 +558,7 @@ class Pipeline:
         try:
             self.ledger.save(story.frontmatter, story.body)
             saved = True
+            self._keep_text(material)
             if self.research is None:
                 raise ValueError("a story can't wait to be written without a research store")
             # The plan is what Write article needs, so unlike notes it must be kept.
@@ -639,6 +640,7 @@ class Pipeline:
             expect = "ready_to_write" if waiting is not None else None
             self.ledger.save(story.frontmatter, story.body, expect_status=expect)
             saved = True
+            self._keep_text(by_id[s.id] for s in story.frontmatter.sources if s.id in by_id)
             self._keep_research(story_id, now, notes, outline, corroborated, corroboration_tried,
                                 plan)  # fmt: skip
             self._judged_against_data(story_id, now, verification)
@@ -654,6 +656,14 @@ class Pipeline:
         reason = "blocked: " + "; ".join(verification.problems) if blocked else decision.reason
         return Result("blocked" if blocked else "queued", story_id, verification, reason,
                       thin, story.frontmatter.type)  # fmt: skip
+
+    def _keep_text(self, evidence: Iterable[StoredEvidence]) -> None:
+        """The text a just-saved story was written from, stored again if retention cleared it
+        while the story was being written (ADR 0078): saved, the story keeps it from now on.
+        The store fills only an item with no text, so a kept text never changes."""
+        for e in evidence:
+            if e.fetched_at is not None and e.item.text:
+                self.store.add(e.item, e.fetched_at)
 
     def _corroborated(
         self,

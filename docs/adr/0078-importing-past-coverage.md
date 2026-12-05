@@ -3,7 +3,7 @@
 Date: 2026-12-04
 
 ## Status
-Accepted. Step 12 of `docs/memory.md`'s build order (epic #156), first part (#239): `newsroom memory import` and the desk API; second part (#240): Add a beat's "Connect your data?" and "Load past coverage?" steps. Next: Memory on the Settings page (#241).
+Accepted. Step 12 of `docs/memory.md`'s build order (epic #156), first part (#239): `newsroom memory import` and the desk API; second part (#240): Add a beat's "Connect your data?" and "Load past coverage?" steps. Third part (#297): retention for uncited X posts. Next: Memory on the Settings page (#298).
 
 ## Context
 `docs/memory.md` Part 5 and Interfaces: "Load past coverage? from a feed or folder, so memory isn't empty on day one", and `newsroom memory import <beat> --from <feed or folder>`. A beat added today has no history: Recall finds nothing until it has swept for a while, though the owner has often covered the beat elsewhere for years.
@@ -40,6 +40,22 @@ Accepted. Step 12 of `docs/memory.md`'s build order (epic #156), first part (#23
 - **Connect your data:** the newsroom's connections, one to pick. Then everything usable on it, or only some of its usable tables, then Attach: the same attach the connection's page makes (ADR 0069). Afterwards the step shows what the beat reads now, the notes on what its choice leaves out, and how many meanings on the tables it reads wait for review (tables and their columns, flagged first), linked to the connection's page, where they're reviewed (ADR 0070). With no connections, it says so and links to Settings. Adding a connection isn't done here: its form takes a secret and a test, and it stays in Settings.
 - **Load past coverage:** a feed URL or a folder, then Import (`POST /api/beats/{beat}/memory/import`). Then how many stories came in and what was skipped, or why it failed, with the source kept to fix.
 - **States:** loading (skeletons), an unreachable API (the desk's Problem with retry), a failed action (an alert where it happened), empty and done. No API change: every endpoint existed. Screenshots `add-beat-*`.
+
+## Decision: retention for uncited X posts (#297)
+`docs/memory.md` Part 1: "An optional retention setting can trim raw scraped X posts that were never cited after N months, off by default."
+- **The setting:** `NEWSROOM_UNCITED_X_MONTHS`, a whole number of months from 1 to 120. Empty means off, the default; anything else is refused when saved. It sits in the Model group until Settings has a Memory group (#298).
+- **What's trimmed:** an X post fetched longer ago than that, that nothing uses. Nothing uses it when:
+  - no story of any status names it, as a source or anywhere in its frontmatter (a rejected one included);
+  - no dated fact rests on it;
+  - no research note, outline or waiting plan names it;
+  - no assignment's pitch offers it;
+  - and no beat's inbox still waits to decide on it.
+
+  Its raw text is cleared, and its memory item leaves memory (and stays out: a reindex skips a trimmed row). A month is 30 days. It's trimmed in batches of 200, each checking again for a story saved meanwhile.
+- **A story written while a trim ran:** a trim in another process can clear a post a story is being written from. Once the story is saved (and so keeps its sources), the pipeline stores again the text it was written from. The store only fills an item with no text, so a kept text never changes.
+- **Trimmed, not deleted:** the row stays (id, URL, who posted it, when), so the inbox, each beat's rating, and the scout's dedupe still hold. With no text it reads as a placeholder does: if the post is fetched again, the store fills its text back in.
+- **When:** at most once a day, from a full sweep (an offline one too), under a newsroom-wide lock (`locks/trim.lock`, last run in `locks/trim.last`). Also `newsroom memory trim [--dry-run]`, which says how many it trimmed or would trim.
+- **Off means off:** with the setting unset, nothing is ever trimmed. Only X posts are trimmed: articles, documents and imported coverage are kept whole.
 
 ## Consequences
 - A new beat's memory search has its history from the first day.

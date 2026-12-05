@@ -85,6 +85,9 @@ def index_evidence(
     row = conn.execute(select(evidence).where(evidence.c.id == evidence_id)).first()
     if row is None:
         return
+    if row.raw_text is None and row.fetched_at is not None:  # trimmed by retention (ADR 0078)
+        remove(conn, "evidence", evidence_id)
+        return
     trust = None
     if beat is not None:
         rated = beat_evidence.c
