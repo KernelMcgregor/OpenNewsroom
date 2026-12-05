@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from sqlalchemy import Engine, select, update
+from sqlalchemy import Connection, Engine, select, update
 from sqlalchemy.dialects import postgresql, sqlite
 
 from newsroom_memory.tables import leads
@@ -77,12 +77,22 @@ class Leads:
             rows = conn.execute(query.order_by(leads.c.found_at.desc(), leads.c.id.desc()))
             return [_lead(r) for r in rows]
 
-    def settle(self, lead_id: int, status: Literal["dismissed", "used"]) -> bool:
-        """A person used or dismissed it (#238). Whether it was open."""
-        with self._engine.begin() as conn:
-            done = conn.execute(update(leads).where(
-                leads.c.id == lead_id, leads.c.status == "open").values(status=status))  # fmt: skip
-            return bool(done.rowcount)
+    def get(self, lead_id: int) -> Lead | None:
+        with self._engine.connect() as conn:
+            row = conn.execute(select(leads).where(leads.c.id == lead_id)).first()
+            return _lead(row) if row is not None else None
+
+    def settle(
+        self, lead_id: int, status: Literal["dismissed", "used"], conn: Connection | None = None
+    ) -> bool:
+        """A person used or dismissed it (#238). Whether it was open. In `conn`'s transaction
+        when given."""
+        if conn is None:
+            with self._engine.begin() as own:
+                return self.settle(lead_id, status, own)
+        done = conn.execute(update(leads).where(
+            leads.c.id == lead_id, leads.c.status == "open").values(status=status))  # fmt: skip
+        return bool(done.rowcount)
 
 
 def _line(text: str) -> str:

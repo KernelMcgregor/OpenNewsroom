@@ -69,6 +69,7 @@ DatabaseConnection?: DatabaseConnection
 StructureChange?: StructureChange
 ChangesReviewed?: ChangesReviewed
 Need?: Need
+LeadSettled?: LeadSettled
 Suggestion?: Suggestion
 UnrecordedClaim?: UnrecordedClaim
 FactsRecorded?: FactsRecorded
@@ -996,14 +997,14 @@ export interface ChangesReviewed {
 through: number
 }
 /**
- * GET /api/desk/needs: something waiting for the owner that isn't a story, shown in Needs you (ADR 0072): a connection whose structure changed, unreviewed, or a correction or follow-up the nightly re-check suggests for a published story.
+ * GET /api/desk/needs: something waiting for the owner that isn't a story, shown in Needs you (ADR 0072): a connection whose structure changed, unreviewed, or a correction or follow-up the nightly re-check suggests for a published story; or a follow-up lead memory found (ADR 0079). A lead's title and detail are our copy or scraped text: show as plain text.
  */
 export interface Need {
-kind: ("schema_changed" | "suggestion")
+kind: ("schema_changed" | "suggestion" | "lead")
 title: string
 detail: string
 /**
- * A path on the desk where it's settled
+ * A path on the desk where it's settled; empty for a lead with no story to open
  */
 href: string
 /**
@@ -1015,6 +1016,28 @@ connection?: (string | null)
  * A suggestion's id, to settle it
  */
 suggestion?: (number | null)
+/**
+ * A lead's id, to settle it (ADR 0079)
+ */
+lead?: (number | null)
+/**
+ * change: new evidence says other than what we published; answer: it answers a question a story left open
+ */
+lead_kind?: ("change" | "answer" | null)
+/**
+ * The evidence a lead rests on
+ */
+evidence?: (string | null)
+/**
+ * A lead's beat
+ */
+beat?: (string | null)
+}
+/**
+ * POST /api/leads/{id}/settle: done (used) or dismissed (ADR 0079); dismissing an answer reopens its question
+ */
+export interface LeadSettled {
+how: ("done" | "dismissed")
 }
 /**
  * POST /api/stories/{id}/facts/record: the story's claims recorded again (#263); what's still unrecorded

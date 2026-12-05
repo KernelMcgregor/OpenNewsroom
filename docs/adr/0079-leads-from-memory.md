@@ -3,7 +3,7 @@
 Date: 2026-12-05
 
 ## Status
-Accepted. Step 11 of `docs/memory.md`'s build order (epic #155). Built: open questions kept on their entities (#305); change detection (#306); new evidence that answers an open question (#237). Next: leads in Needs you and the desk's context, with desk eval cases for both kinds of lead (#238).
+Accepted. Step 11 of `docs/memory.md`'s build order (epic #155). Built: open questions kept on their entities (#305); change detection (#306); new evidence that answers an open question (#237). Leads in Needs you (#311). Next: leads in the desk agent's context, with desk eval cases for both kinds of lead (#312).
 
 ## Context
 `docs/memory.md` Part 1:
@@ -54,6 +54,14 @@ Until now what a story's research left open lived only in that story: the notes'
 - **Eval:** `evals/answer-questions/` (`uv run python -m newsroom_agents.evals answer-questions`): a direct answer, a related passage that doesn't answer, a promise to answer later, one of two questions, an answer against expectation, and an injection.
 - **Not remembered:** which evidence was already asked about which questions. Evidence that comes back unanswered (an inbox item waiting another sweep) is asked again, inside the beat's budget.
 - **Departure:** the issue's desk eval cases for both kinds of lead need leads in the desk's context, which is #238; they moved there.
+
+## Decision: leads in Needs you (#311)
+- **Shown:** each open lead is a row in Needs you (`GET /api/desk/needs`, kind `lead`), oldest first with the other needs, for a beat or every beat.
+  - A change: titled with what we said, "Now: …" with what the evidence says, and Review opens our story.
+  - An answer: titled with the open question, "Answered: …" with the span that answers it under it, and Review opens the story that asked it.
+  - The kicker names the beat, then which: "City Hall · Changed", "City Hall · Answered". A lead with no story to open (a fact with no story) shows no link and no Review. The text is our copy or scraped text, shown as plain text.
+- **Settled by a person:** Done (used) or Dismiss, on the row (`POST /api/leads/{id}/settle`, `{how}`) or `newsroom memory leads --done ID | --dismiss ID`. A lead settled already is a 404.
+- **Dismissing an answer reopens the question:** every copy the same evidence answered, same wording. The model can be wrong about an answer, and a wrong close would otherwise be silent (#310 review). The same evidence seen again on a later sweep never closes it again: its lead is kept already, so the question stays open.
 
 ## Consequences
 - A question that names nobody the beat knows, on a story about nobody either (an assignment whose topic names no entity), has nowhere to be kept and isn't.

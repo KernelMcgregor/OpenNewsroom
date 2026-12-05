@@ -601,6 +601,24 @@ def test_a_claim_that_cant_be_recorded_to_retract_is_a_409(
     assert done.status_code == 409 and "recorded already" in done.json()["detail"]
 
 
+def test_leads_are_needs_and_are_settled(client: TestClient, home: Home) -> None:
+    """ADR 0079 (#311): GET /api/desk/needs serves open leads; POST /api/leads/{id}/settle."""
+    from newsroom_memory.leads import Leads
+
+    Leads(home.engine).keep("city-hall", "change", "event/transit-budget-vote", "fact:1",
+                            "The vote is set for March 12", "ev_new",
+                            "The vote moves to March 19.", datetime.now(UTC),
+                            story_id="st_1")  # fmt: skip
+    [lead] = [n for n in client.get("/api/desk/needs").json() if n["kind"] == "lead"]
+    assert lead["lead_kind"] == "change" and lead["detail"] == "Now: The vote moves to March 19."
+    assert lead["href"] == "/story?id=st_1" and lead["evidence"] == "ev_new"
+    settle = f"/api/leads/{lead['lead']}/settle"
+    assert client.post(settle, json={"how": "maybe"}).status_code == 422
+    assert client.post(settle, json={"how": "dismissed"}).json() == {"settled": True}
+    assert client.post(settle, json={"how": "done"}).status_code == 404
+    assert not [n for n in client.get("/api/desk/needs").json() if n["kind"] == "lead"]
+
+
 def test_memory_search_returns_passages_with_their_labels(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

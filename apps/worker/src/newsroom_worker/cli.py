@@ -8,7 +8,7 @@ import re
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from newsroom_agents.embeddings import QUERY_TIMEOUT_S, open_embedder
 from newsroom_agents.models import ModelError, Models, open_models
@@ -284,6 +284,13 @@ def main(argv: list[str] | None = None) -> int:
         "published (ADR 0079)",
     )
     leads_command.add_argument("--beat", default=None, help="one beat (default: every beat)")
+    settle_lead_group = leads_command.add_mutually_exclusive_group()
+    settle_lead_group.add_argument("--done", type=int, metavar="ID",
+                                   help="mark a lead used")  # fmt: skip
+    settle_lead_group.add_argument(
+        "--dismiss", type=int, metavar="ID",
+        help="dismiss a lead; an answer's question opens again",
+    )  # fmt: skip
     _home_option(leads_command)
     trim_command = memory_commands.add_parser(
         "trim",
@@ -1290,10 +1297,23 @@ def run_memory(args: argparse.Namespace) -> int:
 def _memory_leads(args: argparse.Namespace) -> int:
     """`newsroom memory leads`: each open lead. What either side says is our copy or scraped
     text: printed as plain text, on one line each."""
+    from newsroom_core.needs import settle_lead
     from newsroom_memory.leads import Leads
 
     home = open_home(args.home)
     try:
+        if args.done is not None or args.dismiss is not None:
+            if args.beat is not None:
+                print("--done and --dismiss take a lead's number alone, not --beat",
+                      file=sys.stderr)  # fmt: skip
+                return 2
+            lead_id = args.done if args.done is not None else args.dismiss
+            how: Literal["done", "dismissed"] = "done" if args.done is not None else "dismissed"
+            if not settle_lead(home, lead_id, how):
+                print(f"no lead {lead_id} waits", file=sys.stderr)
+                return 1
+            print(f"lead {lead_id}: {how}")
+            return 0
         if args.beat is not None and args.beat not in BeatLibrary(home).slugs():
             print(f"no beat {args.beat!r} in this newsroom", file=sys.stderr)
             return 3
@@ -1304,7 +1324,7 @@ def _memory_leads(args: argparse.Namespace) -> int:
         print("no open leads")
         return 0
     for lead in found:
-        print(f"{lead.beat} · {lead.kind} · {lead.entity} · {lead.found_at:%Y-%m-%d} · "
+        print(f"{lead.id}. {lead.beat} · {lead.kind} · {lead.entity} · {lead.found_at:%Y-%m-%d} · "
               f"{lead.story_id or ''} · {lead.evidence_id}")  # fmt: skip
         print(f"  we said: {_plain(lead.said)}")
         print(f"  now: {_plain(lead.now_says)}")

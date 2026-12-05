@@ -621,13 +621,22 @@ def test_memory_leads_lists_what_changed(
                             datetime(2026, 12, 5, tzinfo=UTC), story_id="st_1")  # fmt: skip
     home.engine.dispose()
     code, out = cli(["memory", "leads", "--beat", "city-hall", "--home", str(root)], capsys)
-    assert code == 0 and "change · event/transit-budget-vote · 2026-12-05 · st_1 · ev_1" in out
+    assert (
+        code == 0 and "1. city-hall · change · event/transit-budget-vote · 2026-12-05 · st_1" in out
+    )
     assert (
         "we said: The vote is set for March 12" in out and "now: The vote moves to March 19." in out
     )
     assert "\x1b" not in out
     code, _ = cli(["memory", "leads", "--beat", "nosuch", "--home", str(root)], capsys)
     assert code == 3
+    code, _ = cli(["memory", "leads", "--dismiss", "1", "--beat", "city-hall", "--home",
+                   str(root)], capsys)  # fmt: skip
+    assert code == 2  # a lead's number alone
+    code, out = cli(["memory", "leads", "--dismiss", "1", "--home", str(root)], capsys)
+    assert code == 0 and "lead 1: dismissed" in out
+    code, out = cli(["memory", "leads", "--done", "1", "--home", str(root)], capsys)
+    assert code == 1 and "no lead 1 waits" in out
 
 
 def test_memory_questions_lists_what_research_left_open(

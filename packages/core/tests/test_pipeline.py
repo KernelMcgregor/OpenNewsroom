@@ -2161,6 +2161,24 @@ def test_an_answer_closes_every_copy_of_its_question_in_the_beat(setup) -> None:
     assert OpenQuestions(setup[1]).open_on("city-hall") == []
 
 
+def test_a_dismissed_answer_never_closes_its_question_again(setup) -> None:  # type: ignore[no-untyped-def]
+    """Review (#311): a person said this evidence doesn't answer it. Seen again on a later
+    sweep, the same evidence never closes the reopened question silently."""
+    from newsroom_memory.leads import Leads
+    from newsroom_memory.questions import OpenQuestions
+
+    _asked(setup[1], NOW)
+    later = NOW + timedelta(days=2)
+    answer = [{"answers": [{"n": 1, "span": "because two members were out of town"}]}]
+    _answering(setup, "high", later, answer)
+    [lead] = Leads(setup[1]).open("city-hall")
+    assert Leads(setup[1]).settle(lead.id, "dismissed")
+    OpenQuestions(setup[1]).reopen(int(lead.subject.split(":")[1]), lead.evidence_id)
+    _answering(setup, "high", later, answer)  # the same evidence again
+    assert len(OpenQuestions(setup[1]).open_on("city-hall")) == 2
+    assert Leads(setup[1]).open("city-hall") == []
+
+
 def test_what_never_asks_the_model_about_open_questions(setup) -> None:  # type: ignore[no-untyped-def]
     """Review (#237): evidence sharing only the beat's names with a question, or a search
     result, never costs a call."""

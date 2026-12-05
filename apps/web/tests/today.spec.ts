@@ -169,3 +169,110 @@ test("Needs you shows what the nightly re-check suggests for a published story",
     needs.getByRole("link", { name: `Correction suggested: ${CLEAN.headline}` }),
   ).toHaveAttribute("href", `/story?id=${CLEAN.id}#suggested`);
 });
+
+test("Needs you shows the leads memory found, to use or dismiss", async ({ page }) => {
+  // ADR 0079 (#311): a change (what we said, what it says now) and an answered question
+  // (the question beside the span that answers it); Dismiss sends it and reloads the list
+  await mockApi(page);
+  let leads = [
+    {
+      kind: "lead",
+      title: "The full council vote on the transit budget moves to March 12",
+      detail: "Now: The full council vote on the transit budget moves to March 19.",
+      href: `/story?id=${CLEAN.id}`,
+      at: "2026-11-28T09:00:00Z",
+      lead: 4,
+      lead_kind: "change",
+      evidence: "ev_0123456789abcdef",
+      beat: "city-hall",
+    },
+    {
+      kind: "lead",
+      title: "Why was the full council vote moved?",
+      detail: "Answered: because two members were out of town",
+      href: `/story?id=${CLEAN.id}`,
+      at: "2026-11-28T10:00:00Z",
+      lead: 5,
+      lead_kind: "answer",
+      evidence: "ev_fedcba9876543210",
+      beat: "city-hall",
+    },
+  ];
+  await page.route(`${API}/desk/needs**`, (route) => route.fulfill({ json: leads }));
+  const settled: { url: string; body: unknown }[] = [];
+  await page.route(`${API}/leads/**`, (route) => {
+    const request = route.request();
+    settled.push({ url: new URL(request.url()).pathname, body: request.postDataJSON() });
+    leads = leads.filter((l) => !request.url().includes(`/leads/${l.lead}/`));
+    return route.fulfill({ json: { settled: true } });
+  });
+  await page.goto("/");
+  const needs = page.getByRole("region", { name: /Needs you/ });
+  await expect(needs).toContainText("City Hall · Changed");
+  await expect(needs).toContainText(
+    "Now: The full council vote on the transit budget moves to March 19.",
+  );
+  await expect(needs).toContainText("City Hall · Answered");
+  await expect(needs).toContainText("Answered: because two members were out of town");
+  await shoot(page, "today-needs-leads");
+  const answered = needs.locator(".hairline", { hasText: "Why was the full council vote moved?" });
+  await answered.getByRole("button", { name: "Dismiss" }).click();
+  await expect(page.getByText("Dismissed.")).toBeVisible();
+  await expect(needs).not.toContainText("Why was the full council vote moved?");
+  expect(settled).toEqual([{ url: "/api/leads/5/settle", body: { how: "dismissed" } }]);
+});
+
+test("a lead that can't be settled says why and stays", async ({ page }) => {
+  await mockApi(page);
+  await page.route(`${API}/desk/needs**`, (route) =>
+    route.fulfill({
+      json: [
+        {
+          kind: "lead",
+          title: "The vote is set for March 12",
+          detail: "Now: The vote moves to March 19.",
+          href: `/story?id=${CLEAN.id}`,
+          at: "2026-11-28T09:00:00Z",
+          lead: 4,
+          lead_kind: "change",
+          evidence: "ev_0123456789abcdef",
+        },
+      ],
+    }),
+  );
+  await page.route(`${API}/leads/**`, (route) =>
+    route.fulfill({ status: 404, json: { detail: "no lead 4 waits" } }),
+  );
+  await page.goto("/");
+  const needs = page.getByRole("region", { name: /Needs you/ });
+  await needs.getByRole("button", { name: "Done" }).click();
+  await expect(page.getByText("no lead 4 waits")).toBeVisible();
+  await expect(needs).toContainText("The vote is set for March 12");
+});
+
+test("a lead with no story to open offers no Review", async ({ page }) => {
+  await mockApi(page);
+  await page.route(`${API}/desk/needs**`, (route) =>
+    route.fulfill({
+      json: [
+        {
+          kind: "lead",
+          title: "We said March 5",
+          detail: "Now: It moves to March 9.",
+          href: "",
+          at: "2026-11-28T09:00:00Z",
+          lead: 9,
+          lead_kind: "change",
+          evidence: "ev_0123456789abcdef",
+          beat: "city-hall",
+        },
+      ],
+    }),
+  );
+  await page.goto("/");
+  const row = page.getByRole("region", { name: /Needs you/ }).locator(".hairline", {
+    hasText: "We said March 5",
+  });
+  await expect(row.getByRole("link")).toHaveCount(0);
+  await expect(row.getByRole("button", { name: "Dismiss" })).toBeVisible();
+});

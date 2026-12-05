@@ -66,7 +66,7 @@ from newsroom_memory.evidence import EvidenceStore, StoredEvidence
 from newsroom_memory.items import content_words
 from newsroom_memory.leads import Leads
 from newsroom_memory.ledger import LedgerError, StoredStory, StoryLedger
-from newsroom_memory.questions import OpenQuestion, OpenQuestions, Source
+from newsroom_memory.questions import OpenQuestion, OpenQuestions, Source, wording
 from newsroom_memory.recall import QueryEmbedder, Recall
 from newsroom_memory.research import ResearchStore
 from newsroom_schema import Story
@@ -981,9 +981,9 @@ class Pipeline:
                     shared = content_words(q.question) & words
                     if (item.fetched_at > q.asked_at and len(shared) >= ANSWER_WORDS
                             and shared - names):  # fmt: skip
-                        wording = _wording(q.question)
-                        groups.setdefault(wording, []).append(q)
-                        relevance[wording] = max(relevance.get(wording, (0, q.asked_at)),
+                        words_of = wording(q.question)
+                        groups.setdefault(words_of, []).append(q)
+                        relevance[words_of] = max(relevance.get(words_of, (0, q.asked_at)),
                                                  (len(shared), q.asked_at))  # fmt: skip
                 if not groups:
                     continue
@@ -999,17 +999,20 @@ class Pipeline:
                                        reason=str(exc)[:300])  # fmt: skip
                     continue
                 for index, span in answered:
-                    wording = texts[index]
-                    first = groups[wording][0]
-                    if self.leads.keep(beat, "answer", first.entity, f"question:{first.id}",
-                                       first.question, item.id, span, now,
-                                       story_id=first.story_id):  # fmt: skip
-                        found.append({"question": first.id, "evidence": item.id})
+                    words_of = texts[index]
+                    first = groups[words_of][0]
+                    if not self.leads.keep(beat, "answer", first.entity, f"question:{first.id}",
+                                           first.question, item.id, span, now,
+                                           story_id=first.story_id):  # fmt: skip
+                        # Kept already for this evidence (a person may have dismissed it, so
+                        # reopened the question): never closed again silently
+                        continue
+                    found.append({"question": first.id, "evidence": item.id})
                     # Every open copy in the beat, on any entity: one answer, one lead
                     for q in self.questions.open_on(beat):
-                        if _wording(q.question) == wording:
+                        if wording(q.question) == words_of:
                             self.questions.answer(q.id, item.id, now)
-                    asked = [q for q in asked if _wording(q.question) != wording]
+                    asked = [q for q in asked if wording(q.question) != words_of]
         except ModelUnavailable:
             raise
         except Exception as exc:
@@ -1586,11 +1589,6 @@ def is_lead(e: StoredEvidence) -> bool:
     """A web search result or a low-trust post, as the beat rates it (which is how a
     beat-bound store reads another beat's item it never rated): never material from memory."""
     return e.item.kind == "search_result" or e.item.trust == "low"
-
-
-def _wording(question: str) -> str:
-    """A question's wording, case and trailing punctuation aside: asked once per wording."""
-    return " ".join(question.lower().split()).rstrip(" ?.!")
 
 
 def _about(evidence: list[StoredEvidence]) -> str:

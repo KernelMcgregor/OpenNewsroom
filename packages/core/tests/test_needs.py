@@ -81,3 +81,85 @@ def test_a_suggestion_needs_the_owner_on_its_storys_beat_until_settled(tmp_path:
     assert need.suggestion is not None and needs(home, beat="transit") == []
     kept.settle(need.suggestion, "done", LATER)
     assert needs(home) == []
+
+
+def test_leads_need_the_owner_until_used_or_dismissed(tmp_path: Path) -> None:
+    """ADR 0079 (#311): a change and an answer, each in Needs you with what it says. Done or
+    dismissed, it's gone; dismissing an answer reopens its question, on every copy."""
+    from newsroom_core.needs import settle_lead
+    from newsroom_memory.leads import Leads
+    from newsroom_memory.questions import OpenQuestions
+
+    home = open_home(tmp_path / "home")
+    leads, questions = Leads(home.engine), OpenQuestions(home.engine)
+    leads.keep("city-hall", "change", "event/transit-budget-vote", "fact:1",
+               "The vote is set for March 12", "ev_new", "The vote moves to March 19.", NOW,
+               story_id="st_1")  # fmt: skip
+    why = "Why was the vote moved?"
+    questions.keep("city-hall", ["event/transit-budget-vote", "org/city-council"], why,
+                   "st_2", "gap", NOW)  # fmt: skip
+    for q in questions.open_on("city-hall"):
+        questions.answer(q.id, "ev_clerk", LATER)
+    assert questions.open_on("city-hall") == []  # answered
+    leads.keep("city-hall", "answer", "event/transit-budget-vote", "question:1", why,
+               "ev_clerk", "because two members were out of town", LATER,
+               story_id="st_2")  # fmt: skip
+    change, answer = needs(home, "city-hall")
+    assert (change.kind, change.lead_kind, change.title, change.detail, change.href) == (
+        "lead", "change", "The vote is set for March 12", "Now: The vote moves to March 19.",
+        "/story?id=st_1")  # fmt: skip
+    assert (answer.lead_kind, answer.title, answer.detail, answer.evidence) == (
+        "answer",
+        why,
+        "Answered: because two members were out of town",
+        "ev_clerk",
+    )
+    assert needs(home, "transit") == []
+    assert change.lead is not None and answer.lead is not None
+    assert settle_lead(home, change.lead, "done") and not settle_lead(home, change.lead, "done")
+    assert settle_lead(home, answer.lead, "dismissed")
+    assert needs(home) == []
+    assert len(questions.open_on("city-hall")) == 2  # open again, on both entities
+    assert not settle_lead(home, 999, "done")
+
+
+def test_a_lead_with_no_story_has_nowhere_to_open(tmp_path: Path) -> None:
+    """Review (#311): a change whose fact has no story is still shown, with no link."""
+    from newsroom_memory.leads import Leads
+
+    home = open_home(tmp_path / "home")
+    Leads(home.engine).keep("city-hall", "change", "event/x", "fact:9", "We said March 5",
+                            "ev_1", "It moves to March 9.", NOW)  # fmt: skip
+    [lead] = needs(home)
+    assert lead.href == "" and lead.beat == "city-hall"
+
+
+def test_dismissing_an_answer_reopens_by_id_and_together(tmp_path: Path) -> None:
+    """Review (#313): a long question reopens (by its id, never its text), and a reopen that
+    fails leaves the lead open too: settled and reopened together, or neither."""
+    import pytest
+
+    from newsroom_core.needs import settle_lead
+    from newsroom_memory.leads import Leads
+    from newsroom_memory.questions import OpenQuestions
+
+    home = open_home(tmp_path / "home")
+    questions, leads = OpenQuestions(home.engine), Leads(home.engine)
+    long = "Why " + "really " * 120 + "was the vote moved?"
+    questions.keep("city-hall", ["event/x"], long, "st_1", "gap", NOW)
+    [q] = questions.open_on("city-hall")
+    questions.answer(q.id, "ev_1", LATER)
+    leads.keep("city-hall", "answer", "event/x", f"question:{q.id}", long, "ev_1", "because",
+               LATER)  # fmt: skip
+    [lead] = leads.open()
+
+    def broken(*args: object, **kwargs: object) -> int:
+        raise RuntimeError("database went away")
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(OpenQuestions, "reopen", broken)
+        with pytest.raises(RuntimeError):
+            settle_lead(home, lead.id, "dismissed")
+    assert [x.id for x in leads.open()] == [lead.id]  # still open: nothing half done
+    assert settle_lead(home, lead.id, "dismissed")
+    assert [x.id for x in questions.open_on("city-hall")] == [q.id]
