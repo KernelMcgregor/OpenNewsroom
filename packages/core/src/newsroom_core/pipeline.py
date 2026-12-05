@@ -623,10 +623,12 @@ class Pipeline:
                 self.verifier.verify(draft, by_id, given, past, read, brief.remembered), checked
             )
         blocked = verification.outcome != "pass"
-        labels: list[Label] = []
         if not blocked:
             log(story_id, "verified", now)
-            labels = self._labelled(story_id, now, candidate, verification)
+        # Blocked or not (#261): a person may approve a blocked story over its block, and its
+        # claims the verifier passed are then facts change detection should see. A failing
+        # claim never keeps its label as a fact (Queue._fact), whatever this says.
+        labels = self._labelled(story_id, now, candidate, verification, blocked)
 
         story = self._story(story_id, created, candidate, decision.story_type, draft,
                             verification, by_id, decision.follows, thread,
@@ -959,11 +961,18 @@ class Pipeline:
         return edited
 
     def _labelled(
-        self, story_id: str, now: datetime, candidate: Candidate, verification: Verification
+        self,
+        story_id: str,
+        now: datetime,
+        candidate: Candidate,
+        verification: Verification,
+        blocked: bool = False,
     ) -> list[Label]:
-        """A verified story's claims labelled as facts (ADR 0074), one per claim, or none. A
-        label is memory, never a check: an unusable answer leaves the story unlabelled (logged)
-        and it goes on as it is. An outage or a spent budget still stops the run."""
+        """A story's claims labelled as facts (ADR 0074), one per claim, or none: blocked ones
+        too, for an approval over the block (#261). A label is memory, never a check: an
+        unusable answer leaves the story unlabelled (logged) and it goes on as it is. An outage
+        or a spent budget stops the run, except on a blocked story: its labels only matter if a
+        person overrides the block, so it's kept unlabelled, and the run stops at its next call."""
         if self.labeller is None or not verification.claims:
             return []
         names = {e.id: e.name for e in self.pack.entities}
@@ -973,8 +982,12 @@ class Pipeline:
         entities = [(e, names.get(e, e)) for e in named]
         try:
             labels = self.labeller.label([c.text for c in verification.claims], entities)
-        except ModelUnavailable:
-            raise
+        except ModelUnavailable as exc:
+            if not blocked:
+                raise
+            self.events.record(story_id, "labels_skipped", now,
+                               reason=f"model unavailable: {type(exc).__name__}")  # fmt: skip
+            return []
         except ModelError as exc:
             self.events.record(story_id, "labels_skipped", now, reason=str(exc)[:300])
             return []

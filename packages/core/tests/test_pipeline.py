@@ -1874,13 +1874,30 @@ def test_an_unusable_labelling_leaves_the_story_queued_unlabelled(setup) -> None
     assert "labels_skipped" in statuses
 
 
-def test_a_blocked_story_is_never_labelled(setup) -> None:  # type: ignore[no-untyped-def]
-    pack, engine, _ = setup
-    model = ScriptedModel({"desk.decide": [PITCH], "writer.write": [FABRICATED],
-                           "writer.revise": [FABRICATED, FABRICATED]})  # fmt: skip
+def test_a_blocked_storys_passing_claims_are_keyed_when_approved_over_the_block(setup) -> None:  # type: ignore[no-untyped-def]
+    """#261 (ADR 0074): a blocked story is labelled too, so a person who approves it over the
+    block publishes facts change detection can see. Only what the verifier passed keeps its
+    key: a failing claim stays unkeyed, so it never closes a fact the verifier did check."""
     from newsroom_agents.labels import ClaimLabeller
     from newsroom_agents.prompts import load_prompt
+    from newsroom_core.queue import Queue
+    from newsroom_memory.claims import FactLedger
 
+    pack, engine, root = setup
+    labels = {"labels": [
+        {"n": 1, "kind": "fact", "entity": "event/transit-budget-council-vote",
+         "attribute": "date", "value": "March 12"},
+        {"n": 2, "kind": "fact", "entity": "event/transit-budget-vote",
+         "attribute": "result", "value": "7-2"},
+        {"n": 3, "kind": "attributed", "entity": None, "attribute": None, "value": None},
+        {"n": 4, "kind": "fact", "entity": "event/transit-budget-council-vote",
+         "attribute": "date", "value": "March 19"}]}  # fmt: skip
+    # A fourth claim its source doesn't state: it fails on its own, with a label that has a key
+    wrong = {**FABRICATED, "claims": [*FABRICATED["claims"],
+                                      {"text": "The full council vote moves to March 19",
+                                       "via": [COUNCIL]}]}  # fmt: skip
+    model = ScriptedModel({"desk.decide": [PITCH], "writer.write": [wrong],
+                           "writer.revise": [wrong, wrong], "label.claims": [labels]})  # fmt: skip
     assert pack.sources.x_fixture
     x = FixtureXSource(pack.root / pack.sources.x_fixture)
     [candidate] = (Scout(pack.sources, pack.index, _hall(engine), x=x)
@@ -1889,7 +1906,44 @@ def test_a_blocked_story_is_never_labelled(setup) -> None:  # type: ignore[no-un
     pipeline.labeller = ClaimLabeller(model, load_prompt("label-claims"))
     result = pipeline.process(candidate, NOW)
     assert result.action == "blocked"
-    assert not [t for t in model.tasks if t.name == "label.claims"]
+    claims = stored(engine, result.story_id).frontmatter.claims
+    assert claims[0].fact is not None and claims[0].fact.value == "March 12"
+    Queue(engine, root, root / "site").approve(result.story_id or "", pack, NOW, by="editor",
+                                               despite_problems=True)  # fmt: skip
+    facts = FactLedger(engine).of_stories([result.story_id or ""])
+    sid = result.story_id or ""
+    assert claims[0].verdict == "pass" and facts[(sid, 0)].attribute_key == "date"  # keyed
+    assert claims[3].verdict != "pass" and claims[3].fact is not None  # labelled, but failed:
+    assert facts[(sid, 3)].attribute_key is None  # never closes a fact the verifier checked
+
+
+def test_a_spent_budget_at_labelling_never_loses_a_blocked_story(setup) -> None:  # type: ignore[no-untyped-def]
+    """Review (#261): a blocked story's labels only matter if a person overrides the block, so
+    a budget spent while labelling it keeps the story, unlabelled, rather than throwing away
+    what was written and checked."""
+    from newsroom_agents.budget import BudgetReached
+    from newsroom_agents.labels import ClaimLabeller
+    from newsroom_agents.prompts import load_prompt
+
+    def spent(task: ModelTask) -> dict[str, Any]:
+        raise BudgetReached("city-hall: today's model budget is spent")
+
+    pack, engine, _ = setup
+    model = ScriptedModel({"desk.decide": [PITCH], "writer.write": [FABRICATED],
+                           "writer.revise": [FABRICATED, FABRICATED],
+                           "label.claims": spent})  # fmt: skip
+    assert pack.sources.x_fixture
+    x = FixtureXSource(pack.root / pack.sources.x_fixture)
+    [candidate] = (Scout(pack.sources, pack.index, _hall(engine), x=x)
+                   .sweep(datetime(2026, 11, 24, tzinfo=UTC), NOW).candidates)  # fmt: skip
+    pipeline = Pipeline.open(pack, engine, model, model)
+    pipeline.labeller = ClaimLabeller(model, load_prompt("label-claims"))
+    result = pipeline.process(candidate, NOW)
+    assert result.action == "blocked"
+    assert all(c.fact is None for c in stored(engine, result.story_id).frontmatter.claims)
+    skipped = [e for e in EventLog(engine).history(result.story_id or "")
+               if e.status == "labels_skipped"]  # fmt: skip
+    assert skipped and "BudgetReached" in skipped[0].note["reason"]
 
 
 def _published(setup, labels: list[dict[str, Any]] | None = None):  # type: ignore[no-untyped-def]
