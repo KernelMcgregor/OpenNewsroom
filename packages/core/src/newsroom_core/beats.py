@@ -199,8 +199,9 @@ class BeatLibrary:
         return target
 
     def remove(self, slug: str) -> bool:
-        """Remove a beat. Its stories and its data files in the home are kept, and its folder,
-        if it came from one, isn't imported again on its own (`import` brings it back)."""
+        """Remove a beat. Its stories, its memory (imported coverage included, #294) and its data
+        files in the home are kept, and its folder, if it came from one, isn't imported again on
+        its own (`import` brings it back, with them)."""
         return self._records.remove(slug)
 
 

@@ -226,3 +226,24 @@ def test_an_empty_file_and_a_broken_feed_are_said(tmp_path: Path) -> None:
                       "<item><title>Cut off", "utf-8")  # fmt: skip
     report = import_coverage(home, load_beat(CITY_HALL), str(broken), NOW)
     assert report.imported >= 1 and any("isn't well formed" in p for p in report.problems)
+
+
+def test_removing_a_beat_keeps_its_memory_for_when_it_comes_back(tmp_path: Path) -> None:
+    """#294: like its stories and data files (ADR 0034), a removed beat's memory is kept on
+    purpose, imported coverage included, and it's there again when the beat is imported again."""
+    from newsroom_core.beats import BeatLibrary
+
+    home = open_home(tmp_path / "home")
+    library = BeatLibrary(home)
+    library.import_folder(CITY_HALL, NOW)
+    feed = tmp_path / "ledger.xml"
+    feed.write_text(FEED, "utf-8")
+    import_coverage(home, library.get("city-hall"), str(feed), NOW)
+    assert library.remove("city-hall")
+    assert len(_imported(home)) == 2
+    # Removal is a mark on the beat's row (ADR 0034): memory keeps the beat's label meanwhile.
+    removed = Recall(home.engine).search("transit budget vote", NOW, beat="city-hall")
+    assert any(p.kind == "imported" for p in removed)
+    library.import_folder(CITY_HALL, NOW)
+    found = Recall(home.engine).search("transit budget vote", NOW, beat="city-hall")
+    assert any(p.kind == "imported" for p in found)
