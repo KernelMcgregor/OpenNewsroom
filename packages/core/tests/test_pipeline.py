@@ -4,7 +4,7 @@ up to two revisions) -> story file + ledger, every step logged. Model answers ar
 import json
 from collections.abc import Callable, Iterator
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -1885,12 +1885,12 @@ def test_a_blocked_storys_passing_claims_are_keyed_when_approved_over_the_block(
 
     pack, engine, root = setup
     labels = {"labels": [
-        {"n": 1, "kind": "fact", "entity": "event/transit-budget-council-vote",
+        {"n": 1, "kind": "fact", "entity": "event/transit-budget-vote",
          "attribute": "date", "value": "March 12"},
         {"n": 2, "kind": "fact", "entity": "event/transit-budget-vote",
          "attribute": "result", "value": "7-2"},
         {"n": 3, "kind": "attributed", "entity": None, "attribute": None, "value": None},
-        {"n": 4, "kind": "fact", "entity": "event/transit-budget-council-vote",
+        {"n": 4, "kind": "fact", "entity": "event/transit-budget-vote",
          "attribute": "date", "value": "March 19"}]}  # fmt: skip
     # A fourth claim its source doesn't state: it fails on its own, with a label that has a key
     wrong = {**FABRICATED, "claims": [*FABRICATED["claims"],
@@ -1904,6 +1904,13 @@ def test_a_blocked_storys_passing_claims_are_keyed_when_approved_over_the_block(
                    .sweep(datetime(2026, 11, 24, tzinfo=UTC), NOW).candidates)  # fmt: skip
     pipeline = Pipeline.open(pack, engine, model, model)
     pipeline.labeller = ClaimLabeller(model, load_prompt("label-claims"))
+    # What we said before, verified: the same vote, an older date
+    from newsroom_memory.claims import Fact
+
+    earlier = FactLedger(engine).record(Fact(
+        story_id="st_older", position=0, beat="city-hall", text="The vote is set for March 5",
+        kind="fact", entity="event/transit-budget-vote", attribute_key="date",
+        value="March 5", valid_at=NOW - timedelta(days=30)), NOW - timedelta(days=30))  # fmt: skip
     result = pipeline.process(candidate, NOW)
     assert result.action == "blocked"
     claims = stored(engine, result.story_id).frontmatter.claims
@@ -1915,6 +1922,10 @@ def test_a_blocked_storys_passing_claims_are_keyed_when_approved_over_the_block(
     assert claims[0].verdict == "pass" and facts[(sid, 0)].attribute_key == "date"  # keyed
     assert claims[3].verdict != "pass" and claims[3].fact is not None  # labelled, but failed:
     assert facts[(sid, 3)].attribute_key is None  # never closes a fact the verifier checked
+    # The older fact on the same key, which the verifier checked, is closed by the passing claim
+    # and never by the failing one (review, #301)
+    older = FactLedger(engine).get(earlier.id or 0)
+    assert older is not None and older.superseded_by == facts[(sid, 0)].id
 
 
 def test_a_spent_budget_at_labelling_never_loses_a_blocked_story(setup) -> None:  # type: ignore[no-untyped-def]

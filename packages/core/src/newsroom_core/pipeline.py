@@ -966,7 +966,7 @@ class Pipeline:
         now: datetime,
         candidate: Candidate,
         verification: Verification,
-        blocked: bool = False,
+        blocked: bool,
     ) -> list[Label]:
         """A story's claims labelled as facts (ADR 0074), one per claim, or none: blocked ones
         too, for an approval over the block (#261). A label is memory, never a check: an
@@ -986,7 +986,8 @@ class Pipeline:
             if not blocked:
                 raise
             self.events.record(story_id, "labels_skipped", now,
-                               reason=f"model unavailable: {type(exc).__name__}")  # fmt: skip
+                               reason=f"model unavailable: {type(exc).__name__}: "
+                                      f"{exc}"[:300])  # fmt: skip
             return []
         except ModelError as exc:
             self.events.record(story_id, "labels_skipped", now, reason=str(exc)[:300])

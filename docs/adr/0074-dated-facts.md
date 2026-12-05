@@ -49,10 +49,10 @@ Accepted. Step 7 of `docs/memory.md`'s build order (epic #149). Built: the facts
 
 ## Amendment: blocked stories are labelled too (#261)
 A person can approve a blocked story over its block. Until now its claims were never labelled, so even the ones the verifier passed went out as facts with no key: change detection (`docs/memory.md` step 11) could never see them, and they could never supersede an older fact.
-- **The labeller runs on every story with claims**, blocked or not, when it's written. One more call per blocked story, on the judge's model, inside the beat's budget.
+- **The labeller runs on every story with claims**, blocked or not, when it's written: once, on the final verification after any revisions. So one more call per blocked story, on the judge's model, inside the beat's budget, never one per revision.
 - **Approval stays code only:** it keeps each label on the same claim, as before, and never calls a model.
 - **The trust rule is unchanged:** `Queue._fact` keeps a label only for a claim the verifier passed. A claim published over a failing check stays a fact with no key, so it never closes a fact the verifier did check.
 - **A spent budget or an outage while labelling a blocked story** keeps the story, unlabelled (`labels_skipped`), and the run stops at its next model call. Its labels only matter if a person overrides the block; what was written and checked isn't thrown away for them. On a story that passed, it still stops the run, as before.
-- **Not yet:** a blocked story's claims never had the consistency check (ADR 0018), and now they can close an older fact once approved over the block: #300.
+- **Compared first:** a blocked story's claims get the consistency check too (#300, ADR 0018), so the person approving over the block sees any contradiction with what we published before its claims can close an older fact. Whether a claim flagged that way should still close it is #302.
 - The options not taken: labelling at approval would put a model call into a person's approval; leaving these claims unkeyed would hide them from change detection.
 
