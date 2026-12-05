@@ -264,6 +264,16 @@ def main(argv: list[str] | None = None) -> int:
     embed_command.add_argument("--limit", type=int, default=100,
                                help="how many items at most (1 to 1000, default 100)")  # fmt: skip
     _home_option(embed_command)
+    import_command = memory_commands.add_parser(
+        "import",
+        help="past coverage into a beat's memory, so it isn't empty on day one: a feed (URL or "
+        "file) or a folder of Markdown, text and HTML files (ADR 0078)",
+    )
+    import_command.add_argument("beat")
+    import_command.add_argument("--from", dest="source", required=True,
+                                help="a feed URL, a feed file, or a folder")  # fmt: skip
+    _home_option(import_command)
+    _beats_dir_option(import_command)
 
     voices = commands.add_parser("voices", help="the voice presets a beat can start from")
     voices.add_subparsers(dest="voices_command", required=True).add_parser(
@@ -1229,6 +1239,8 @@ def run_memory(args: argparse.Namespace) -> int:
         return _memory_search(args)
     if args.memory_command == "embed":
         return _memory_embed(args)
+    if args.memory_command == "import":
+        return _memory_import(args)
     home = open_home(args.home)
     try:
         counts = reindex(home.engine, datetime.now(UTC))
@@ -1237,6 +1249,31 @@ def run_memory(args: argparse.Namespace) -> int:
     print(f"went over {counts['story']} {'story' if counts['story'] == 1 else 'stories'}, "
           f"research for {counts['research']}, {counts['evidence']} evidence items and "
           f"{counts['fact']} facts")  # fmt: skip
+    return 0
+
+
+def _memory_import(args: argparse.Namespace) -> int:
+    from newsroom_core.past_coverage import CoverageImportError, import_coverage
+
+    home = open_home(args.home)
+    try:
+        if args.beat not in BeatLibrary(home).slugs():
+            print(f"no beat {args.beat!r} in this newsroom", file=sys.stderr)
+            return 3
+        pack = _open_beat(args.beat, home, args.beats_dir)
+        if pack is None:
+            return 3
+        try:
+            report = import_coverage(home, pack, args.source, datetime.now(UTC))
+        except (CoverageImportError, ValueError, OSError) as exc:
+            print(f"can't import {args.source}: {exc}", file=sys.stderr)
+            return 1
+    finally:
+        home.engine.dispose()
+    for problem in report.problems:
+        print(f"note: {problem}", file=sys.stderr)
+    print(f"imported {report.imported} {'item' if report.imported == 1 else 'items'} of past "
+          f"coverage into {args.beat}'s memory")  # fmt: skip
     return 0
 
 

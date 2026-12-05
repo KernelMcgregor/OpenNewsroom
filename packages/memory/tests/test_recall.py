@@ -81,6 +81,15 @@ def test_filters_by_beat_date_and_kind(recall: Recall, engine: Engine) -> None:
     }
 
 
+def test_imported_coverage_only_ever_informs(recall: Recall, engine: Engine) -> None:
+    """Past coverage brought in from a feed (ADR 0078) is the beat's own, but never checked by
+    us: found, never corroboration, even for the beat it was imported into."""
+    put(engine, "imp_1", "Council sets the transit budget vote", kind="imported")
+    put(engine, "st_1", "Council sets the transit budget vote", kind="story")
+    found = {p.ref: p for p in recall.search("transit budget vote", NOW, beat="mma")}
+    assert found["imp_1"].informs_only and not found["st_1"].informs_only
+
+
 def test_another_beats_item_informs_but_never_corroborates(recall: Recall, engine: Engine) -> None:
     """ADR 0073 and docs/memory.md: unless this beat trusts the source itself."""
     put(engine, "st_boxing", "the rematch is on", kind="story", beat="boxing")

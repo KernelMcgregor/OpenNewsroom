@@ -75,6 +75,8 @@ FactRef?: FactRef
 FactRetraction?: FactRetraction
 RetractRequest?: RetractRequest
 MemoryPassage?: MemoryPassage
+CoverageImport?: CoverageImport
+CoverageImported?: CoverageImported
 SuggestionSettled?: SuggestionSettled
 RecheckSwitch?: RecheckSwitch
 DatabaseCheck?: DatabaseCheck
@@ -1001,9 +1003,12 @@ reason: string
  * GET /api/memory/search: one passage from memory with its labels (ADR 0075). title and snippet are stored text, model output or scraped: show as plain text
  */
 export interface MemoryPassage {
-kind: ("story" | "notes" | "outline" | "question" | "evidence" | "fact")
 /**
- * The kept thing's own id: a story, an evidence item, a fact
+ * imported: past coverage brought in from a feed or folder, never checked by the verifier (ADR 0078)
+ */
+kind: ("story" | "notes" | "outline" | "question" | "evidence" | "fact" | "imported")
+/**
+ * The kept thing's own id: a story, an evidence item, a fact, an imported item
  */
 ref: string
 /**
@@ -1042,6 +1047,19 @@ informs_only: boolean
  * A fact a newer one replaced
  */
 history: boolean
+}
+/**
+ * POST /api/beats/{beat}/memory/import: past coverage from a feed (an http(s) URL or a local feed file) or a folder of Markdown, text and HTML files (ADR 0078)
+ */
+export interface CoverageImport {
+source: string
+}
+/**
+ * What an import kept, and anything it skipped and why
+ */
+export interface CoverageImported {
+imported: number
+problems: string[]
 }
 /**
  * POST /api/suggestions/{id}/settle: done (the person wrote the correction or follow-up) or dismissed

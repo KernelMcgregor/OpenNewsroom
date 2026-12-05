@@ -1666,6 +1666,7 @@ name = "newsroom-core"
 version = "0.0.0"
 source = { editable = "packages/core" }
 dependencies = [
+    { name = "feedparser" },
     { name = "jsonschema" },
     { name = "newsroom-agents" },
     { name = "newsroom-connectors" },
@@ -1677,6 +1678,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "feedparser", specifier = ">=6.0" },
     { name = "jsonschema", specifier = ">=4.23" },
     { name = "newsroom-agents", editable = "packages/agents" },
     { name = "newsroom-connectors", editable = "packages/connectors" },

@@ -1,0 +1,42 @@
+# 78. Importing past coverage into memory
+
+Date: 2026-12-04
+
+## Status
+Accepted. Step 12 of `docs/memory.md`'s build order (epic #156), first part (#239): `newsroom memory import` and the desk API. Next: Add a beat's "Connect your data?" and "Load past coverage?" steps (#240), and Memory on the Settings page (#241).
+
+## Context
+`docs/memory.md` Part 5 and Interfaces: "Load past coverage? from a feed or folder, so memory isn't empty on day one", and `newsroom memory import <beat> --from <feed or folder>`. A beat added today has no history: Recall finds nothing until it has swept for a while, though the owner has often covered the beat elsewhere for years.
+
+## Decision
+- **Sources:** a feed (an http(s) URL, fetched with the scout's `HttpFeedFetcher`, its timeout and 5 MB cap; or a local `.xml`, `.rss` or `.atom` file of at most 5 MB), or a folder of `.md`, `.markdown`, `.txt`, `.html` and `.htm` files. A folder is walked as it's read, in name order, never into a hidden folder, and stops at the item cap, so a big tree is never listed whole. A file with no feed items is refused, saying so.
+  - **Feeds:** read with `feedparser`, already the scout's (now declared by core too).
+  - **Markdown:** the frontmatter's `title` and `date` when it has them, else the first heading or line. Frontmatter is untrusted: read with the safe loader stories use (no aliases, dates kept as written), and one that doesn't read, or isn't a mapping, or a date that isn't one, never stops the import. A byte-order mark is dropped.
+  - **Text:** the first line is the title.
+  - **HTML:** the `<title>` and the body as plain text, never what's in `<script>` or `<style>`.
+  - **Limits:** a feed item without a web link is skipped, and so is a hidden file, a file over 1 MB or a symlink. At most 2,000 items an import; the rest are noted. What's skipped is said at most 50 times, then counted.
+- **What's kept:** each item is a memory item of a new kind, `imported`:
+  - the beat's;
+  - its title and plain text;
+  - as of its own date (undated when it has none, never the import's date);
+  - from the feed's title or the folder's name;
+  - tagged with the entities it names through the beat's aliases.
+
+  Its ref is a hash of the beat and the item's feed id (else its link) or path, so importing again replaces what was kept, never duplicates it, even when a feed changes an item's link.
+- **Never checked, so it only informs:** imported coverage is our past copy, but our verifier never saw it. So:
+  - Recall marks it `informs_only` for every beat, its own included, so it never counts as corroboration. It weighs as unknown trust.
+  - It isn't embedded: only what was used is (ADR 0076).
+  - No agent cites it. Recall's agent callers ask for stories, facts or evidence, so for now it's found by memory search (`newsroom memory search`, `/api/memory/search`), labelled `imported`.
+  - Everything read is untrusted text, kept as data.
+  - `memory reindex` leaves it as it is: it has no other table to rebuild from.
+- **Interfaces:**
+  - `newsroom memory import <beat> --from <source>` prints how many items it kept and notes what it skipped.
+  - `POST /api/beats/{beat}/memory/import` takes `{source}` (`CoverageImport`) and returns `{imported, problems}` (`CoverageImported`). A bad source is a 400 that says why.
+  - `MemoryPassage.kind` gains `imported`.
+
+## Consequences
+- A new beat's memory search has its history from the first day.
+- The desk doesn't yet treat imported coverage as stories we ran ("we covered this"): #293. Until then it can't stop a duplicate pitch.
+- Removing a beat leaves its imported items behind: #294.
+- An import writes each item in its own short transaction and doesn't take the desk API's write lock, which serialises only that process's own writes, not a sweep's.
+- The desk API reads a local path or fetches a URL the person gives it. That's the same trust as connecting a SQLite file: the desk is the owner's own, on their machine. Only the desk's own web app on this machine can ask: the API answers only requests addressed to this machine (no DNS rebinding), and an action must be JSON from the web app's origin (no other site, no no-preflight form). A test holds the import endpoint to each.

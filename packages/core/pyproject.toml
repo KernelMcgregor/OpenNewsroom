@@ -5,6 +5,7 @@ description = "Pipeline and per-story state machine."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "feedparser>=6.0",  # past coverage from a feed (ADR 0078); already the scout's
     "jsonschema>=4.23",
     "newsroom-agents",
     "newsroom-connectors",
