@@ -88,8 +88,8 @@ function SettingsPage() {
                 />
               ))
             : null}
-          {settings ? <ConnectionsSection /> : null}
           {settings ? <PastCoverageSection /> : null}
+          {settings ? <ConnectionsSection /> : null}
         </div>
       </main>
     </DeskShell>

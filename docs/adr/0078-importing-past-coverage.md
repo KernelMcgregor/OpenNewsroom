@@ -60,7 +60,7 @@ Accepted. Step 12 of `docs/memory.md`'s build order (epic #156), first part (#23
 ## Decision: Memory on the Settings page (#298)
 `docs/memory.md` Part 5: Settings gains Memory: the embedding model, retention for uncited X posts, and "import past coverage".
 - **A Memory group,** last among the saved settings: `NEWSROOM_EMBEDDING_MODEL` (ADR 0076) and `NEWSROOM_UNCITED_X_MONTHS` move there from the Model group. They're saved, masked and refused exactly as before; only their group changes.
-- **Past coverage,** a section after Connections: pick a beat, then the same form Add a beat's "Load past coverage?" step shows (one shared component), posting to the same import endpoint. With no beats, it says so and links to Add a beat. It imports at any time, not only on a beat's first day.
+- **Past coverage,** a section right after the Memory group, so Memory reads as one place: pick a beat, then the same form Add a beat's "Load past coverage?" step shows (one shared component), posting to the same import endpoint. With no beats, it says so and links to Add a beat. It imports at any time, not only on a beat's first day.
 
 ## Consequences
 - A new beat's memory search has its history from the first day.
