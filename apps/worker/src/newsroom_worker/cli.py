@@ -1276,7 +1276,7 @@ def _memory_trim(args: argparse.Namespace) -> int:
     finally:
         home.engine.dispose()
     posts = "post" if len(trimmed) == 1 else "posts"
-    verb = "would trim" if args.dry_run else "trimmed"
+    verb = "would trim at most" if args.dry_run else "trimmed"  # a story saved meanwhile keeps its
     print(f"{verb} {len(trimmed)} uncited X {posts} older than {months} months")
     return 0
 

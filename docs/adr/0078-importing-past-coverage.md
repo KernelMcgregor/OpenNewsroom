@@ -53,7 +53,7 @@ Accepted. Step 12 of `docs/memory.md`'s build order (epic #156), first part (#23
 
   Its raw text is cleared, and its memory item leaves memory (and stays out: a reindex skips a trimmed row). A month is 30 days. It's trimmed in batches of 200, each checking again for a story saved meanwhile.
 - **A story written while a trim ran:** a trim in another process can clear a post a story is being written from. Once the story is saved (and so keeps its sources), the pipeline stores again the text it was written from. The store only fills an item with no text, so a kept text never changes.
-- **Trimmed, not deleted:** the row stays (id, URL, who posted it, when), so the inbox, each beat's rating, and the scout's dedupe still hold. With no text it reads as a placeholder does: if the post is fetched again, the store fills its text back in.
+- **Trimmed, not deleted:** the row stays (id, URL, who posted it, when), so the inbox, each beat's rating, and the scout's dedupe still hold. With no text it reads as a placeholder does: if the post is fetched again, the store fills its text back in. It keeps its first fetch time, so if nothing uses it by the next daily trim, it's trimmed again: that's the rule working, not a fault.
 - **When:** at most once a day, from a full sweep (an offline one too), under a newsroom-wide lock (`locks/trim.lock`, last run in `locks/trim.last`). Also `newsroom memory trim [--dry-run]`, which says how many it trimmed or would trim.
 - **Off means off:** with the setting unset, nothing is ever trimmed. Only X posts are trimmed: articles, documents and imported coverage are kept whole.
 

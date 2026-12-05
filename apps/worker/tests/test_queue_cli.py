@@ -591,7 +591,7 @@ def test_memory_trim_says_what_it_trims_and_is_off_by_default(
     assert code == 1  # off: says how to turn it on
     monkeypatch.setenv("NEWSROOM_UNCITED_X_MONTHS", "6")
     code, out = cli(["memory", "trim", "--dry-run", "--home", str(root)], capsys)
-    assert code == 0 and "would trim 1 uncited X post older than 6 months" in out
+    assert code == 0 and "would trim at most 1 uncited X post older than 6 months" in out
     code, out = cli(["memory", "trim", "--home", str(root)], capsys)
     assert code == 0 and "trimmed 1 uncited X post" in out
     code, out = cli(["memory", "trim", "--home", str(root)], capsys)

@@ -197,3 +197,13 @@ def test_a_hand_edited_stamp_never_stops_the_trim(
     (home.root / "locks").mkdir(exist_ok=True)
     (home.root / "locks" / "trim.last").write_text("2026-12-04T12:00:00", "utf-8")  # naive
     assert trim_due(home, NOW) == ["retention: trimmed 1 uncited X post older than 6 months"]
+
+
+def test_the_id_pattern_matches_every_evidence_id() -> None:
+    """Review (#299): what's used is found by evidence id in stored JSON; if ids ever change
+    shape, this fails before any cited post could be trimmed."""
+    from newsroom_core.retention import _EVIDENCE_ID
+    from newsroom_memory.evidence import evidence_id
+
+    for url in ("https://x.com/a/status/1", "https://example.org/a?b=c#d", "https://x.com/é"):
+        assert _EVIDENCE_ID.fullmatch(evidence_id(url))
