@@ -20,6 +20,7 @@ import type {
   DatabaseConnectionAdded,
   DictionaryPage,
   ExampleChange,
+  FactsRecorded,
   HandDraft,
   HandWritten,
   MeaningChange,
@@ -158,6 +159,14 @@ export function saveHandDraft(id: string, draft: HandDraft): Promise<HandWritten
   return call(`/api/stories/${encodeURIComponent(id)}/human-draft`, {
     method: "POST",
     body: JSON.stringify(draft),
+  });
+}
+
+/** A story's claims recorded in the facts ledger again, after one failed to record (#263). */
+export function recordFacts(id: string): Promise<FactsRecorded> {
+  return call(`/api/stories/${encodeURIComponent(id)}/facts/record`, {
+    method: "POST",
+    body: "{}",
   });
 }
 

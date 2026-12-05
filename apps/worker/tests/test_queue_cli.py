@@ -485,6 +485,38 @@ def test_retract_a_claim_and_see_it_as_history(
     assert code == 1 and "no claim 0" in out
 
 
+def test_a_claim_that_failed_to_record_shows_and_is_recorded_again(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#263: `queue show` lists a claim the ledger couldn't keep, and `queue remember` records
+    it again."""
+    from newsroom_memory.claims import FactLedger
+
+    root, story_id = queue_one(tmp_path, {"desk.decide": [C.PITCH], "writer.write": [C.STORY]})
+    common = ["--home", str(root), "--beats-dir", str(REPO / "beats")]
+    code, out = cli(["queue", "remember", story_id, *common], capsys)
+    assert code == 1 and "went out" in out  # queued: nothing to record yet
+    real = FactLedger.record
+
+    def second_fails(self: Any, fact: Any, now: Any) -> Any:
+        if fact.position == 1:
+            raise RuntimeError("database went away")
+        return real(self, fact, now)
+
+    monkeypatch.setattr(FactLedger, "record", second_fails)
+    cli(["queue", "approve", story_id, "--by", "editor", *common], capsys)
+    code, out = cli(["queue", "show", story_id, *common], capsys)
+    assert "claim 2: not recorded (RuntimeError)" in out
+    assert f"newsroom queue remember {story_id}" in out
+    code, out = cli(["queue", "remember", story_id, *common], capsys)
+    assert code == 1 and "claim 2 still couldn't be recorded" in out  # still failing
+    monkeypatch.setattr(FactLedger, "record", real)
+    code, out = cli(["queue", "remember", story_id, *common], capsys)
+    assert code == 0 and "every claim is in the facts ledger" in out
+    code, out = cli(["queue", "show", story_id, *common], capsys)
+    assert "not recorded" not in out and "claim 2: current" in out
+
+
 def test_a_retraction_whose_log_was_lost_still_says_retracted(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

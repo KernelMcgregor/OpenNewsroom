@@ -35,7 +35,7 @@ from newsroom_core.connections import (
     read_only_role_sql,
     where,
 )
-from newsroom_core.fact_history import claim_states
+from newsroom_core.fact_history import claim_states, unrecorded
 from newsroom_core.home import DEFAULT_HOME, Home, home_root, open_home
 from newsroom_core.probe.examples import DryRun
 from newsroom_core.probe.generate import ProfileError, save_profile
@@ -209,6 +209,12 @@ def main(argv: list[str] | None = None) -> int:
     retract.add_argument("story_id")
     retract.add_argument("claim", type=int, help="the claim's number, as `queue show` lists them")
     retract.add_argument("--reason", required=True)
+    remember = queue_commands.add_parser(
+        "remember",
+        help="record a story's claims in the facts ledger again, after one failed to record "
+        "(`queue show` lists them); a claim already kept is left as it is (ADR 0074)",
+    )
+    remember.add_argument("story_id")
     clear = queue_commands.add_parser(
         "clear-channel", help="forget a failed channel so the next approval posts to it again"
     )
@@ -226,7 +232,7 @@ def main(argv: list[str] | None = None) -> int:
     drafted.add_argument("--dek", default=None)
     drafted.add_argument("--body-file", type=Path, required=True, help="the story, in markdown")
     drafted.add_argument("--by", default=getpass.getuser(), help="who wrote it (default: you)")
-    for sub in (listing, show, written, drafted, approve, reject, retract, clear, export):
+    for sub in (listing, show, written, drafted, approve, reject, retract, remember, clear, export):
         _home_option(sub)
         _beats_dir_option(sub)
     for sub in (approve, reject, retract, clear):
@@ -1449,7 +1455,8 @@ def _render_facts(engine: Any, story_id: str, front_claims: list[Any]) -> str:
     (by what) or retracted (by whom, why). Claims are model output and reasons free text:
     printed as plain text (control characters: #265)."""
     states = claim_states(engine, story_id)
-    if not states:
+    missing = unrecorded(engine, story_id)
+    if not states and not missing:
         return ""
     lines = ["facts:"]
     for s in states:
@@ -1466,6 +1473,9 @@ def _render_facts(engine: Any, story_id: str, front_claims: list[Any]) -> str:
         text = front_claims[s.position].text if s.position < len(front_claims) else ""
         short = text if len(text) <= 80 else text[:77] + "..."
         lines.append(f"  claim {s.position + 1}: {state}{key}: {short}")
+    for u in missing:  # #263: no fact yet, so it can't close an older one or be retracted
+        lines.append(f"  claim {u.position + 1}: not recorded ({u.error[:120]}): record it again "
+                     f"with newsroom queue remember {story_id}")  # fmt: skip
     return "\n".join(lines) + "\n"
 
 
@@ -1631,6 +1641,16 @@ def run_queue(args: argparse.Namespace) -> int:
             queue.retract(args.story_id, args.claim - 1, now, by=args.by, reason=args.reason)
             print(f"{args.story_id}: claim {args.claim} retracted ({args.reason}); it's history "
                   "now, never current")  # fmt: skip
+            return 0
+        if args.queue_command == "remember":
+            left = queue.record_facts(args.story_id, now)
+            if left:
+                numbers = ", ".join(str(p + 1) for p in left)
+                claims = "claim" if len(left) == 1 else "claims"
+                print(f"{args.story_id}: {claims} {numbers} still couldn't be recorded: "
+                      "`queue show` says why", file=sys.stderr)  # fmt: skip
+                return 1
+            print(f"{args.story_id}: every claim is in the facts ledger")
             return 0
         if args.queue_command == "reject":
             queue.reject(args.story_id, now, by=args.by, reason=args.reason)

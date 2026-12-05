@@ -551,6 +551,36 @@ def test_a_claim_that_went_out_can_be_retracted_and_shows_as_history(client: Tes
                        json={"reason": "x"}).status_code == 404  # fmt: skip
 
 
+def test_a_claim_that_failed_to_record_shows_and_is_recorded_again(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """#263: the story lists a claim the ledger couldn't keep; POST .../facts/record keeps it."""
+    from newsroom_memory.claims import FactLedger
+
+    story_id = _only(client)["id"]
+    record = f"/api/stories/{story_id}/facts/record"
+    assert client.post(record, json={}).status_code == 409  # queued: nothing to record yet
+    real = FactLedger.record
+
+    def second_fails(self: Any, fact: Any, now: Any) -> Any:
+        if fact.position == 1:
+            raise RuntimeError("database went away")
+        return real(self, fact, now)
+
+    monkeypatch.setattr(FactLedger, "record", second_fails)
+    assert client.post(f"/api/stories/{story_id}/approve", json={}).is_success
+    detail = client.get(f"/api/stories/{story_id}").json()
+    [missing] = detail["unrecorded"]
+    assert missing["position"] == 1 and missing["error"] == "RuntimeError"
+    assert [f["position"] for f in detail["facts"]] == [0, 2]
+    monkeypatch.setattr(FactLedger, "record", real)
+    done = client.post(record, json={})
+    assert done.status_code == 200 and done.json() == {"unrecorded": []}
+    detail = client.get(f"/api/stories/{story_id}").json()
+    assert detail["unrecorded"] == [] and len(detail["facts"]) == 3
+    assert client.post("/api/stories/st_nope/facts/record", json={}).status_code == 404
+
+
 def test_a_claim_that_cant_be_recorded_to_retract_is_a_409(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

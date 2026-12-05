@@ -12,6 +12,7 @@ When a story goes live it is also exported as a markdown file to the home's `sto
 portable copy other tools read; the export never feeds back into the row.
 """
 
+import logging
 import os
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
@@ -27,6 +28,7 @@ from newsroom_connectors import open_fact_source
 from newsroom_core.beatpack import BeatPack
 from newsroom_core.home import Home
 from newsroom_core.queries import BeatQueries
+from newsroom_core.settings import redact
 from newsroom_core.storyfile import StoryFile, StoryFileError, export_story, validate_story
 from newsroom_memory.claims import Fact, FactLedger
 from newsroom_memory.events import EventLog
@@ -36,6 +38,8 @@ from newsroom_publishers.site_markdown import PublishError, SiteMarkdown
 from newsroom_publishers.webhook import Webhook
 from newsroom_publishers.x_thread import XCredentials, XThread, XThreadPartial
 from newsroom_schema.story import QueryAnswer, Story
+
+_log = logging.getLogger(__name__)
 
 
 class QueueError(ValueError):
@@ -110,6 +114,7 @@ class Queue:
         self._events = EventLog(engine)
         self._store = EvidenceStore(engine)
         self._facts = FactLedger(engine)  # what we've said, dated (ADR 0074)
+        self._engine = engine
         self._publishers: dict[str, Any] = {"site_markdown": SiteMarkdown(site_dir, site_url)}
         if x_thread is not None:  # only with the posting account's keys (ADR 0019)
             self._publishers["x_thread"] = x_thread
@@ -267,23 +272,52 @@ class Queue:
                 self._events.record(story_id, "export_failed", now, error=str(exc))
         return Approval(published, failed, skipped, errors, export)
 
-    def _remember(self, story_id: str, story: StoryFile, now: datetime) -> None:
+    def _remember(
+        self, story_id: str, story: StoryFile, now: datetime, only_missing: bool = False
+    ) -> None:
         """A story that went out: each claim kept in the facts ledger (ADR 0074), with its label
         from when it was written, so a newer fact on the same key closes the older one. When it
         was true is worked out in code, never by the model (`_said_at`). Only what agents wrote
         and the verifier checked: a person's claims never count as checked facts (ADR 0046).
         Kept once, so a retry adds nothing; a claim that fails is logged and the rest are still
         kept; nothing here undoes a publish that happened. A claim left out has no fact, so the
-        consistency judge still reads it: the safe way round."""
+        consistency judge still reads it: the safe way round. `only_missing`: a retry (#263),
+        never touching a claim already kept (one edited since it went out would only fail)."""
         front = story.frontmatter
         if front.author == "human":
             return
+        kept = self._facts.of_stories([story_id]) if only_missing else {}
         for position in range(len(front.claims)):
+            if (story_id, position) in kept:
+                continue
             try:
                 self._facts.record(self._fact(story_id, story, position, now), now)
             except Exception as exc:  # memory, never the publish: the page is live already
+                # Its type only: a database error's text can carry its host, user or SQL, and
+                # this is shown on the story page and in `queue show` (#263)
                 self._events.record(story_id, "facts_failed", now, position=position,
-                                    error=str(exc)[:300])  # fmt: skip
+                                    error=type(exc).__name__)  # fmt: skip
+                # The detail for whoever runs the newsroom: the server's log, secrets masked
+                _log.warning("%s claim %d not recorded: %s: %s", story_id, position,
+                             type(exc).__name__, redact(str(exc))[:500])  # fmt: skip
+
+    def record_facts(self, story_id: str, now: datetime) -> list[int]:
+        """A story that went out, its claims recorded in the facts ledger again (#263): after a
+        `facts_failed`, say. Each claim is kept once, so a claim already recorded is left as
+        it is. The positions still unrecorded (a failure is logged again for each)."""
+        from newsroom_core.fact_history import unrecorded  # it imports the ledger this uses
+
+        now = _utc(now)
+        story = self.story(story_id)
+        front = story.frontmatter
+        if not _went_live(front):
+            raise QueueError(f"{story_id} is {front.status}: only a story that went out has "
+                             "facts to record")  # fmt: skip
+        if front.author == "human":
+            raise QueueError(f"{story_id} was written by a person: its claims never count as "
+                             "checked facts (ADR 0046)")  # fmt: skip
+        self._remember(story_id, story, now, only_missing=True)
+        return [u.position for u in unrecorded(self._engine, story_id)]
 
     def retract(self, story_id: str, position: int, now: datetime, by: str, reason: str) -> Fact:
         """Retract one claim of a story that went out (docs/memory.md, Corrections in memory;

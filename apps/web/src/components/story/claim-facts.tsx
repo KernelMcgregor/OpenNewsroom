@@ -13,8 +13,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
-import { retractClaim } from "@/lib/api";
-import type { ClaimFactState, FactRef } from "@/lib/api-types";
+import { recordFacts, retractClaim } from "@/lib/api";
+import type { ClaimFactState, FactRef, UnrecordedClaim } from "@/lib/api-types";
 import { when } from "@/lib/desk";
 import { asApiError } from "@/lib/load";
 
@@ -41,12 +41,15 @@ export function ClaimFacts({
   storyId,
   position,
   fact,
+  unrecorded,
   canRetract,
   onChanged,
 }: {
   storyId: string;
   position: number;
   fact: ClaimFactState | undefined;
+  /** The ledger couldn't keep it when the story went out (#263): said, with Record again. */
+  unrecorded?: UnrecordedClaim;
   /** An agent's story that went out: its claims can be retracted, recorded or not yet. */
   canRetract: boolean;
   /** Read the story again: a retraction can change other claims' history too. */
@@ -80,11 +83,46 @@ export function ClaimFacts({
     }
   }
 
+  async function record() {
+    setBusy(true);
+    try {
+      const left = await recordFacts(storyId);
+      if (left.unrecorded.some((u) => u.position === position)) {
+        toast.error("Still couldn't record it. Try again later.");
+      } else {
+        toast("Recorded in the facts ledger.");
+      }
+    } catch (failure) {
+      toast.error(asApiError(failure).message);
+    } finally {
+      setBusy(false);
+      onChanged?.();
+    }
+  }
+
   const history = shown?.history ?? [];
   const retractable = canRetract && shown?.state !== "retracted";
-  if (!shown && !retractable) return null;
+  const missing = shown || !canRetract ? undefined : unrecorded; // only a live agent story
+  if (!shown && !retractable && !missing) return null;
   return (
     <div className="flex flex-col gap-1 pl-4">
+      {missing ? (
+        <p className="text-caption text-status-review-text">
+          Not in the facts ledger
+          <span className="font-normal text-muted-foreground">
+            {" "}
+            · {when(missing.at)} · {missing.error}
+          </span>{" "}
+          <button
+            type="button"
+            onClick={record}
+            disabled={busy}
+            className="rounded-sm text-caption font-normal text-pane-accent-text underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            Record again
+          </button>
+        </p>
+      ) : null}
       {shown?.state === "retracted" ? (
         <p className="text-caption text-status-blocked-text">
           Retracted
