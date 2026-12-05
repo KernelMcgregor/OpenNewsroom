@@ -1538,6 +1538,14 @@ def test_a_deep_storys_questions_reach_its_notes_and_outline(setup) -> None:  # 
         ("What exactly happened, when, and who confirms it?", True),
         ("Will fares rise?", False),
     ]
+    # ADR 0079: what the sources leave open stays on the story's entities (the question names
+    # nobody), for new evidence to answer; what they answer doesn't
+    from newsroom_memory.questions import OpenQuestions
+
+    kept_open = OpenQuestions(engine).open_on("city-hall")
+    assert {(q.question, q.entity, q.source) for q in kept_open} == {
+        ("Will fares rise?", entity, "perspective") for entity in candidate.entities
+    }
 
 
 def test_without_notes_every_question_reaches_the_outline_as_open(setup) -> None:  # type: ignore[no-untyped-def]
@@ -1564,6 +1572,10 @@ def test_without_notes_every_question_reaches_the_outline_as_open(setup) -> None
     [planned] = [d for d in task.data if d.id == "questions"]
     assert "1. What exactly happened, when, and who confirms it? (open)" in planned.text
     assert "2. Will fares rise? (open)" in planned.text
+    # ADR 0079: with no notes nothing says which are open, so none is kept (no false leads)
+    from newsroom_memory.questions import OpenQuestions
+
+    assert OpenQuestions(engine).open_on("city-hall") == []
 
 
 # The research step between the outline and the writing (docs/memory.md Part 2; ADR 0071)
@@ -1638,6 +1650,12 @@ def test_a_need_nothing_answers_leaves_the_outline_as_it_was(setup) -> None:  # 
     gaps = next(e for e in EventLog(setup[1]).history(result.story_id)
                 if e.status == "research_gaps")  # fmt: skip
     assert gaps.note["open"] == ["How did each member vote on the transit budget?"]
+    # ADR 0079: kept open on the entity it names, through the beat's aliases
+    from newsroom_memory.questions import OpenQuestions
+
+    [kept] = OpenQuestions(setup[1]).open_on("city-hall")
+    assert (kept.entity, kept.source, kept.story_id) == ("event/transit-budget-vote", "gap",
+                                                         result.story_id)  # fmt: skip
 
 
 def _kept(
@@ -1772,6 +1790,22 @@ def test_a_waiting_story_keeps_what_memory_gave_it(setup) -> None:  # type: igno
     block = next(b.text for b in write.data if b.id == kept["vote"])
     assert "from our memory" in block
     assert all(b.id != later for b in write.data)
+
+
+def test_a_failure_keeping_open_questions_never_stops_the_story(setup, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """ADR 0079: open questions are memory, never worth the story."""
+    from newsroom_memory.questions import OpenQuestions
+
+    def broken(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("database went away")
+
+    monkeypatch.setattr(OpenQuestions, "keep", broken)
+    answers = {"desk.decide": [PITCH], "research.notes": [NOTES], "outline": [NEEDY],
+               "writer.write": [STORY]}  # fmt: skip
+    _, result, _ = _gapped(setup, answers, lambda need, now: None)
+    assert result.action == "queued"
+    statuses = [e.status for e in EventLog(setup[1]).history(result.story_id or "")]
+    assert "questions_not_kept" in statuses
 
 
 def test_a_waiting_story_keeps_what_research_found_and_reads_it_again_to_write(setup) -> None:  # type: ignore[no-untyped-def]

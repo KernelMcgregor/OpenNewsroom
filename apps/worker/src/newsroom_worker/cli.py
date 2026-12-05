@@ -264,6 +264,14 @@ def main(argv: list[str] | None = None) -> int:
     embed_command.add_argument("--limit", type=int, default=100,
                                help="how many items at most (1 to 1000, default 100)")  # fmt: skip
     _home_option(embed_command)
+    questions_command = memory_commands.add_parser(
+        "questions",
+        help="what stories' research left open, kept on the entities it's about (ADR 0079)",
+    )
+    questions_command.add_argument("--beat", default=None, help="one beat (default: every beat)")
+    questions_command.add_argument("--entity", action="append", default=None,
+                                   help="an entity id (repeat for several)")  # fmt: skip
+    _home_option(questions_command)
     trim_command = memory_commands.add_parser(
         "trim",
         help="uncited X posts older than NEWSROOM_UNCITED_X_MONTHS lose their text now "
@@ -1251,6 +1259,8 @@ def run_memory(args: argparse.Namespace) -> int:
         return _memory_import(args)
     if args.memory_command == "trim":
         return _memory_trim(args)
+    if args.memory_command == "questions":
+        return _memory_questions(args)
     home = open_home(args.home)
     try:
         counts = reindex(home.engine, datetime.now(UTC))
@@ -1259,6 +1269,31 @@ def run_memory(args: argparse.Namespace) -> int:
     print(f"went over {counts['story']} {'story' if counts['story'] == 1 else 'stories'}, "
           f"research for {counts['research']}, {counts['evidence']} evidence items and "
           f"{counts['fact']} facts")  # fmt: skip
+    return 0
+
+
+def _memory_questions(args: argparse.Namespace) -> int:
+    """`newsroom memory questions`: each open question, on its entity. Questions are model
+    text: printed as plain text, on one line."""
+    from newsroom_memory.questions import OpenQuestions
+
+    home = open_home(args.home)
+    try:
+        if args.beat is not None and args.beat not in BeatLibrary(home).slugs():
+            print(f"no beat {args.beat!r} in this newsroom", file=sys.stderr)
+            return 3
+        beats = [args.beat] if args.beat else BeatLibrary(home).slugs()
+        kept = OpenQuestions(home.engine)
+        found = [q for beat in beats for q in kept.open_on(beat, args.entity)]
+    finally:
+        home.engine.dispose()
+    if not found:
+        print("no open questions")
+        return 0
+    for q in found:
+        text = _plain(" ".join(q.question.split()))  # model text: never a terminal code
+        print(f"{q.beat} · {q.entity} · {q.asked_at:%Y-%m-%d} · {q.source} · {q.story_id}")
+        print(f"  {text}")
     return 0
 
 

@@ -453,3 +453,22 @@ probe_sessions = Table(
     Column("created", DateTime(timezone=True), nullable=False),
     Column("updated", DateTime(timezone=True), nullable=False),
 )
+
+# What a story's research left open, kept on the entities it's about (docs/memory.md Part 1,
+# Open questions as leads; ADR 0079): a perspective question the sources didn't answer, or an
+# outline need nothing answered. New evidence that answers one is a lead (#237). Model text,
+# shown as plain text and passed to agents as data only. Once per beat, entity and question.
+open_questions = Table(
+    "open_questions",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("beat", String, nullable=False),
+    Column("entity", String, nullable=False, index=True),
+    Column("question", Text, nullable=False),
+    Column("story_id", String, nullable=False),  # the story whose research asked it first
+    Column("source", String, nullable=False),  # perspective | gap
+    Column("asked_at", DateTime(timezone=True), nullable=False),
+    Column("answered_at", DateTime(timezone=True)),
+    Column("answered_by", String),  # the evidence that answered it (#237)
+    UniqueConstraint("beat", "entity", "question", name="uq_open_questions_beat_entity_question"),
+)

@@ -63,6 +63,7 @@ from newsroom_memory.events import EventLog
 from newsroom_memory.evidence import EvidenceStore, StoredEvidence
 from newsroom_memory.items import content_words
 from newsroom_memory.ledger import LedgerError, StoredStory, StoryLedger
+from newsroom_memory.questions import OpenQuestions, Source
 from newsroom_memory.recall import QueryEmbedder, Recall
 from newsroom_memory.research import ResearchStore
 from newsroom_schema import Story
@@ -120,6 +121,7 @@ class Pipeline:
         labeller: ClaimLabeller | None = None,
         dated: FactLedger | None = None,
         recall: Recall | None = None,
+        questions: OpenQuestions | None = None,
     ) -> None:
         self.pack, self.facts, self.store, self.ledger = pack, facts, store, ledger
         self.events, self.desk, self.writer, self.verifier = events, desk, writer, verifier
@@ -147,6 +149,7 @@ class Pipeline:
         # Finds this beat's related stories for the desk's coverage (ADR 0077); None: same
         # entities only, as before
         self.recall = recall
+        self.questions = questions
         # Labels a verified story's claims as dated facts (ADR 0074); None without a judge
         self.labeller = labeller
         # What we've said, dated (ADR 0074): a superseded or retracted claim is never past
@@ -214,6 +217,7 @@ class Pipeline:
             labeller=ClaimLabeller(judge, load_prompt("label-claims")) if judge else None,
             dated=FactLedger(engine),
             recall=Recall(engine, embedder=embedder),
+            questions=OpenQuestions(engine),
         )
 
     def process(
@@ -315,11 +319,14 @@ class Pipeline:
         notes = self._notes(story_id, now, brief)
         if notes is not None:  # the outline's questions now say which the sources answer
             brief = replace(brief, notes=notes.render(), questions=notes.asked() or brief.questions)
+            # What the sources leave open stays on its entities, for new evidence (ADR 0079)
+            self._keep_open(story_id, now, candidate.entities, "perspective",
+                            [q.question for q in notes.questions if not q.answered])  # fmt: skip
         else:  # no notes to say: every question is open, so the outline guesses at none
             brief = replace(brief, questions=tuple(f"{q} (open)" for q in brief.questions))
         outline = self._outline(story_id, now, brief)
         if outline is not None:
-            brief, outline = self._fill_gaps(story_id, now, brief, outline)
+            brief, outline = self._fill_gaps(story_id, now, brief, outline, candidate.entities)
             brief = replace(brief, outline=outline.render())
             material = brief.evidence  # with what memory gave the outline's needs
         if not self._auto_write():
@@ -850,7 +857,12 @@ class Pipeline:
         )  # fmt: skip
 
     def _fill_gaps(
-        self, story_id: str, now: datetime, brief: Brief, outline: Outline
+        self,
+        story_id: str,
+        now: datetime,
+        brief: Brief,
+        outline: Outline,
+        entities: tuple[str, ...] = (),
     ) -> tuple[Brief, Outline]:
         """The research step between the outline and the writing (docs/memory.md Part 2; ADRs
         0071, 0077): what the outline's points still need is asked of the beat's databases,
@@ -871,6 +883,7 @@ class Pipeline:
                            remembered=[{"need": need, "evidence": list(ids)}
                                        for need, ids in gaps.remembered],
                            open=list(gaps.open), unasked=list(gaps.unasked))  # fmt: skip
+        self._keep_open(story_id, now, entities, "gap", list(gaps.open))  # ADR 0079
         if not gaps.found and not gaps.remembered:
             return brief, outline
         answers = {a.id: a for a in brief.answers} | {f.answer.id: f.answer for f in gaps.found}
@@ -886,6 +899,29 @@ class Pipeline:
                          questions=brief.questions + opened)  # fmt: skip
         redone = self._outline(story_id, now, richer)
         return richer, redone if redone is not None else outline
+
+    def _keep_open(
+        self,
+        story_id: str,
+        now: datetime,
+        entities: tuple[str, ...],
+        source: Source,
+        questions: list[str],
+    ) -> None:
+        """What a story's research left open, kept on the entities each question names (through
+        the beat's aliases), else the story's own (docs/memory.md Part 1; ADR 0079). Memory,
+        never worth the story: a failure is logged and the story goes on."""
+        if self.questions is None or not questions:
+            return
+        beat = self.pack.beat.beat
+        try:
+            for question in questions:
+                named = [m.entity_id for m in self.pack.index.find_mentions(question)]
+                self.questions.keep(beat, named or entities, question, story_id, source, now)
+        except Exception as exc:
+            with contextlib.suppress(Exception):  # nor its log: the story goes on either way
+                self.events.record(story_id, "questions_not_kept", now,
+                                   reason=f"{type(exc).__name__}")  # fmt: skip
 
     def _remember(self, need: str, have: set[str], before: datetime, now: datetime) -> list[str]:
         """Evidence this beat kept before the story (fetched before `before`) that answers `need`
