@@ -2060,9 +2060,19 @@ def test_new_evidence_that_moves_a_published_date_is_a_lead_for_the_desk(setup) 
     skip = {"action": "skip", "reason": "covered", "story_type": None, "angle": None,
             "follows": None, "evidence_ids": [moved]}  # fmt: skip
     for _ in range(2):  # a second sweep finds the same change: still one lead
-        pipeline = Pipeline.open(setup[0], engine, ScriptedModel({"desk.decide": [skip]}),
-                                 ScriptedModel({}))  # fmt: skip
+        desk = ScriptedModel({"desk.decide": [skip]})
+        pipeline = Pipeline.open(setup[0], engine, desk, ScriptedModel({}))
         pipeline.process(candidate, later)
+    # ADR 0079 (#312): the desk reads the lead its candidate raised, as data, never citable
+    [task] = desk.tasks
+    [block] = [d for d in task.data if d.id == "lead_1"]
+    assert "We said: The full council vote moves to March 12" in block.text
+    assert (
+        "It now says: The full council vote on the transit budget moves to March 19." in block.text
+    )
+    assert f"our story {story_id}" in block.text
+    enum = task.schema["properties"]["evidence_ids"]["items"]["enum"]
+    assert "lead_1" not in enum
     [lead] = Leads(engine).open("city-hall")
     assert (lead.kind, lead.entity, lead.story_id) == ("change", "event/transit-budget-vote",
                                                        story_id)  # fmt: skip
@@ -2134,6 +2144,13 @@ def test_new_evidence_that_answers_an_open_question_is_a_lead(setup) -> None:  #
     assert lead.said == "Why was the full council vote moved?"
     assert lead.now_says == "because two members were out of town"
     assert OpenQuestions(setup[1]).open_on("city-hall") == []  # answered on both entities
+    # ADR 0079 (#312): the desk reads the answer as data; the story that asked it isn't in its
+    # coverage, so it isn't named (the desk can only follow what it can see)
+    desk = next(t for t in model.tasks if t.name == "desk.decide")
+    [block] = [d for d in desk.data if d.id == "lead_1"]
+    assert "The question: Why was the full council vote moved?" in block.text
+    assert "It answers: because two members were out of town" in block.text
+    assert "our story" not in block.text
 
 
 def test_a_lead_or_older_evidence_never_answers_a_question(setup) -> None:  # type: ignore[no-untyped-def]
@@ -2177,6 +2194,39 @@ def test_a_dismissed_answer_never_closes_its_question_again(setup) -> None:  # t
     _answering(setup, "high", later, answer)  # the same evidence again
     assert len(OpenQuestions(setup[1]).open_on("city-hall")) == 2
     assert Leads(setup[1]).open("city-hall") == []
+
+
+def test_the_desk_reads_only_its_own_candidates_leads(setup) -> None:  # type: ignore[no-untyped-def]
+    """Review (#312): a lead other evidence raised never reaches this candidate's desk, and a
+    failure reading leads leaves the desk deciding without them."""
+    import pytest
+
+    from newsroom_agents.scout import Candidate
+    from newsroom_memory.leads import Leads
+
+    _, engine, _ = setup
+    Leads(engine).keep("city-hall", "change", "event/transit-budget-vote", "fact:1",
+                       "We said March 5", "ev_someone_else", "It moves to March 9.",
+                       NOW)  # fmt: skip
+    later = NOW + timedelta(days=2)
+    post = _store(engine, "https://x.com/CityClerk/status/88", "x_post", "high", "@CityClerk",
+                  "The clerk posts the agenda.")  # fmt: skip
+    candidate = Candidate(("event/transit-budget-vote",), (post,), later, later, "high")
+    skip = {"action": "skip", "reason": "routine", "story_type": None, "angle": None,
+            "follows": None, "evidence_ids": [post]}  # fmt: skip
+    desk = ScriptedModel({"desk.decide": [skip]})
+    Pipeline.open(setup[0], engine, desk, ScriptedModel({})).process(candidate, later)
+    assert not [d for d in desk.tasks[0].data if d.id.startswith("lead_")]
+
+    def broken(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("database went away")
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(Leads, "open", broken)
+        desk = ScriptedModel({"desk.decide": [skip]})
+        pipeline = Pipeline.open(setup[0], engine, desk, ScriptedModel({}))
+        result = pipeline.process(candidate, later)
+    assert result.action == "skipped" and len(desk.tasks) == 1
 
 
 def test_what_never_asks_the_model_about_open_questions(setup) -> None:  # type: ignore[no-untyped-def]

@@ -253,7 +253,7 @@ The detailed design, with research memory, recall, database connections with edi
 | Claim ledger   | Each checked claim, its verdict and supporting evidence or data row          | Verification and consistency                           |
 | Memory items   | Each kept story, note, outline, question, evidence item and fact with its labels (as of, source, trust, sourcing, kind, beat), keyword-indexed by FTS5 or Postgres full-text (ADR 0075); past coverage imported from a feed or folder (`newsroom memory import`), labelled imported, only ever informing (ADR 0078) | Recall by keyword, entity, beat and date |
 | Open questions | What a story's research left open (a perspective question its sources didn't answer, an outline need nothing answered), kept on the entities it's about (ADR 0079) | Leads when new evidence answers one |
-| Leads          | New evidence that says other than what we published as current (a date moved, a score changed), found in code; or that answers a question a story left open (ADR 0079) | Follow-ups in Needs you, used or dismissed by a person |
+| Leads          | New evidence that says other than what we published as current (a date moved, a score changed), found in code; or that answers a question a story left open (ADR 0079) | Follow-ups in Needs you, used or dismissed by a person; and the desk's context, as data, never a source |
 | Embeddings     | Optional (an embedding model through LiteLLM): vectors for what was used (stories, research, cited evidence in chunks), each with its model and size, in sqlite-vec or pgvector (ADR 0076) | Fuzzy recall of related but differently worded stories |
 
 **Retrieval is hybrid, not vector-only.** When a new candidate arrives:

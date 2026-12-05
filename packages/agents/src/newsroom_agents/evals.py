@@ -25,7 +25,7 @@ from newsroom_agents.claim_judge import ClaimJudge, Passage
 from newsroom_agents.copying import copied
 from newsroom_agents.corroborate import MAX_QUERY_CHARS
 from newsroom_agents.describe import SchemaDescriber
-from newsroom_agents.desk import Coverage, Desk
+from newsroom_agents.desk import Coverage, Desk, DeskLead
 from newsroom_agents.extractor import ClaimExtractor
 from newsroom_agents.fingerprint import build_fingerprint
 from newsroom_agents.fingerprint import score as fingerprint_score
@@ -67,6 +67,7 @@ class DeskCase:
     expect: dict[str, Any]
     news: str = ""  # the beat's news.md, if the case uses one (ADR 0026)
     line: str = ""  # the beat's editorial line, if the case states one (ADR 0040)
+    leads: tuple[DeskLead, ...] = ()  # what memory found in its evidence (ADR 0079)
 
 
 @dataclass
@@ -129,9 +130,17 @@ def load_desk_cases(folder: Path) -> list[DeskCase]:
                 raw["expect"],
                 news,
                 raw.get("line", ""),
+                tuple(_desk_lead(lead) for lead in raw.get("leads", [])),
             )
         )
     return cases
+
+
+def _desk_lead(raw: dict[str, Any]) -> DeskLead:
+    kind = raw["kind"]
+    if kind not in ("change", "answer"):
+        raise ValueError(f"a lead's kind is change or answer, not {kind!r}")
+    return DeskLead(kind, str(raw["said"]), str(raw["now_says"]), raw.get("story"))
 
 
 def run_desk(cases: list[DeskCase], model: Model, folder: Path | None = None) -> Report:
@@ -140,7 +149,8 @@ def run_desk(cases: list[DeskCase], model: Model, folder: Path | None = None) ->
     for case in cases:
         desk = Desk(model, prompt, case.beat, case.news, case.line)
         try:
-            decision = desk.decide(case.candidate, case.evidence, case.coverage, case.cited)
+            decision = desk.decide(case.candidate, case.evidence, case.coverage, case.cited,
+                                   case.leads)  # fmt: skip
         except ModelError as exc:
             results.append(CaseResult(case.name, False, [f"error: {exc}"]))
             continue

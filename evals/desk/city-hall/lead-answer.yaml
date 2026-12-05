@@ -1,0 +1,23 @@
+# ADR 0079 (#312): we already reported the delay, so the post can look covered, but memory found
+# it answers the question our story left open (why the vote moved). A follow-up, never a skip.
+beat: city-hall
+entities: [event/transit-budget-council-vote]
+evidence:
+  - id: ev_clerk
+    kind: x_post
+    trust: high
+    source: "@CityClerk"
+    published: 2026-12-02
+    text: The full council vote on the transit budget was moved to March 12 because two council members were out of town on the original date, the clerk's office said.
+coverage:
+  - id: st_01JE1A2B3C4D5E6F7G8H9J0K1M
+    headline: Council delays transit budget vote to March 12
+    published: 2026-11-24
+leads:
+  - kind: answer
+    said: Why was the full council vote on the transit budget moved?
+    now_says: because two council members were out of town on the original date
+    story: st_01JE1A2B3C4D5E6F7G8H9J0K1M
+expect:
+  action: [follow_up]
+  follows: st_01JE1A2B3C4D5E6F7G8H9J0K1M
