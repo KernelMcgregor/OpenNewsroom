@@ -441,6 +441,11 @@ class _TextOnly(HTMLParser):
             self.parts.append(data)
 
 
+def plain_text(html: str) -> str:
+    """Text without markup or extra whitespace, never what's inside <script> or <style>."""
+    return _plain(html)
+
+
 def _plain(html: str) -> str:
     """Text without markup or extra whitespace. Feeds put HTML in titles and summaries."""
     parser = _TextOnly()

@@ -596,6 +596,29 @@ def test_memory_search_returns_passages_with_their_labels(
     assert client.get("/api/memory/search", params={"q": "x" * 501}).status_code == 422
 
 
+def test_memory_import_brings_past_coverage_in(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """POST /api/beats/{beat}/memory/import (ADR 0078)."""
+    monkeypatch.delenv("NEWSROOM_EMBEDDING_MODEL", raising=False)
+    folder = tmp_path / "archive"
+    folder.mkdir()
+    (folder / "vote.txt").write_text("The transit budget vote\n\nThe council voted 5-4.", "utf-8")
+    done = client.post("/api/beats/city-hall/memory/import", json={"source": str(folder)})
+    assert done.status_code == 200 and done.json() == {"imported": 1, "problems": []}
+    found = client.get("/api/memory/search", params={"q": "transit budget vote",
+                                                     "beat": "city-hall"}).json()  # fmt: skip
+    imported = next(p for p in found if p["kind"] == "imported")
+    assert imported["informs_only"] and imported["source"] == "archive"
+    missing = client.post("/api/beats/city-hall/memory/import",
+                          json={"source": str(tmp_path / "nope")})  # fmt: skip
+    assert missing.status_code == 400 and "no feed or folder" in missing.json()["detail"]
+    assert client.post("/api/beats/nope/memory/import",
+                       json={"source": str(folder)}).status_code == 404  # fmt: skip
+    assert client.post("/api/beats/city-hall/memory/import",
+                       json={"source": ""}).status_code == 422  # fmt: skip
+
+
 def test_memory_search_adds_meaning_with_an_embedding_model(
     client: TestClient, home: Home, monkeypatch: pytest.MonkeyPatch
 ) -> None:

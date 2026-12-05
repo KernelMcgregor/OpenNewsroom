@@ -36,7 +36,8 @@ from sqlalchemy.dialects import postgresql, sqlite
 
 from newsroom_memory.tables import memory_item_entities, memory_items
 
-ItemKind = Literal["story", "notes", "outline", "question", "evidence", "fact"]
+# imported: past coverage brought in from a feed or folder (ADR 0078), never checked by us
+ItemKind = Literal["story", "notes", "outline", "question", "evidence", "fact", "imported"]
 MAX_QUERY_WORDS = 64  # a candidate's 600 characters fit (ADR 0077)
 # The evidence store's own cap: far under Postgres's 1MB a tsvector may hold
 MAX_TEXT_CHARS = 100_000

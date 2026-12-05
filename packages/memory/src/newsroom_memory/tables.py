@@ -147,7 +147,8 @@ memory_items = Table(
     "memory_items",
     metadata,
     Column("id", Integer, primary_key=True, autoincrement=True),
-    Column("kind", String, nullable=False),  # story | notes | outline | question | evidence | fact
+    # story | notes | outline | question | evidence | fact | imported
+    Column("kind", String, nullable=False),
     Column("ref", String, nullable=False),  # the kept thing's own id
     Column("beat", String, nullable=True, index=True),  # beat of origin
     Column("title", Text, nullable=False),

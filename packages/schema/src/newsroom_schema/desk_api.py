@@ -908,10 +908,13 @@ class MemoryPassage(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    kind: Literal["story", "notes", "outline", "question", "evidence", "fact"]
+    kind: Literal["story", "notes", "outline", "question", "evidence", "fact", "imported"]
+    """
+    imported: past coverage brought in from a feed or folder, never checked by the verifier (ADR 0078)
+    """
     ref: str
     """
-    The kept thing's own id: a story, an evidence item, a fact
+    The kept thing's own id: a story, an evidence item, a fact, an imported item
     """
     beat: str | None
     """
@@ -949,6 +952,29 @@ class MemoryPassage(BaseModel):
     """
     A fact a newer one replaced
     """
+
+
+class CoverageImport(BaseModel):
+    """
+    POST /api/beats/{beat}/memory/import: past coverage from a feed (an http(s) URL or a local feed file) or a folder of Markdown, text and HTML files (ADR 0078)
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    source: Annotated[str, Field(max_length=2000, min_length=1)]
+
+
+class CoverageImported(BaseModel):
+    """
+    What an import kept, and anything it skipped and why
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    imported: Annotated[int, Field(ge=0)]
+    problems: list[str]
 
 
 class SuggestionSettled(BaseModel):

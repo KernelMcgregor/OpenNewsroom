@@ -573,6 +573,29 @@ def test_memory_search_limits_entities_and_plain_text(
     assert code == 0 and "\x1b" not in out and "sneaky" in out
 
 
+def test_memory_import_brings_past_coverage_in(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`newsroom memory import` (ADR 0078): a folder in, labelled imported, found by search."""
+    home = str(with_city_hall(tmp_path / "h"))
+    common = ["--home", home, "--beats-dir", str(REPO / "beats")]
+    folder = tmp_path / "archive"
+    folder.mkdir()
+    (folder / "vote.md").write_text("---\ntitle: The transit budget vote\ndate: 2024-03-05\n"
+                                    "---\nThe full council voted 5-4.\n", "utf-8")  # fmt: skip
+    code, out = cli(["memory", "import", "city-hall", "--from", str(folder), *common], capsys)
+    assert code == 0 and "imported 1 item of past coverage into city-hall" in out
+    os.environ.pop("NEWSROOM_EMBEDDING_MODEL", None)
+    code, out = cli(["memory", "search", "transit budget vote", "--beat", "city-hall", *common],
+                    capsys)  # fmt: skip
+    assert code == 0 and "imported" in out and "The transit budget vote" in out
+    code, _ = cli(["memory", "import", "city-hall", "--from", str(tmp_path / "nope"), *common],
+                  capsys)  # fmt: skip
+    assert code == 1
+    code, _ = cli(["memory", "import", "no-such-beat", "--from", str(folder), *common], capsys)
+    assert code == 3
+
+
 def test_memory_embed_runs_now_or_says_it_is_off(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -131,6 +131,8 @@ from newsroom_schema.desk_api import (
     ConnectionSampling,
     ConnectionTable,
     ConnectionTableChoice,
+    CoverageImport,
+    CoverageImported,
     DataAnswer,
     DatabaseCheck,
     DatabaseConnection,
@@ -453,6 +455,20 @@ def create_app(
             entities=list(p.entities), found_by=list(p.found_by),
             informs_only=p.informs_only, history=p.history,
         ) for p in found]  # fmt: skip
+
+    @app.post("/api/beats/{beat}/memory/import")
+    def memory_import(beat: str, body: CoverageImport) -> CoverageImported:
+        """Past coverage into the beat's memory (ADR 0078): from a feed (an http(s) URL or a
+        local feed file) or a folder, as `newsroom memory import` does."""
+        from newsroom_core.past_coverage import CoverageImportError, import_coverage
+
+        if beat not in library.slugs():
+            raise HTTPException(404, f"no beat {beat}")
+        try:
+            report = import_coverage(home, library.get(beat), body.source, datetime.now(UTC))
+        except (CoverageImportError, ValueError, OSError) as exc:  # a bad source, said plainly
+            raise HTTPException(400, f"can't import {body.source}: {exc}") from exc
+        return CoverageImported(imported=report.imported, problems=report.problems)
 
     @app.get("/api/stories/{story_id}")
     def story(story_id: str) -> StoryDetail:

@@ -259,7 +259,7 @@ def _informs_only(s: StoredItem, beat: str | None, own: str | None) -> bool:
     may count; anything else only informs: a low or unknown rating, no rating, no beat. No
     asking beat: everything only informs (fails safe: a caller that forgets its beat never gets
     corroboration from memory)."""
-    if beat is None:
+    if beat is None or s.item.kind == "imported":  # past copy we never checked (ADR 0078)
         return True
     if s.item.kind == "evidence":
         return own not in ("high", "medium")
