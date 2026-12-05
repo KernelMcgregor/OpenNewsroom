@@ -227,3 +227,26 @@ def test_a_claim_recorded_by_another_writer_meanwhile_is_returned(
     assert again.id == first.id
     with pytest.raises(ValueError, match="recorded already"):
         ledger.record(fact("March 19", "2027-03-19", DAY1, story="st_race", position=0), NOW)
+
+
+def test_a_change_lead_closes_once_its_fact_is_no_longer_current(
+    ledger: FactLedger, engine: Engine
+) -> None:
+    """#308 (ADR 0079): we reported the change (a newer fact closes ours), or withdrew what we
+    said (retracted): its change lead is done with. A dismissed one stays dismissed; a lead on
+    another fact stays open."""
+    from newsroom_memory.leads import Leads
+
+    leads = Leads(engine)
+    first = ledger.record(fact("The bout is on March 5", "2027-03-05", DAY1), NOW)
+    other = ledger.record(fact("The venue is the arena", "the arena", DAY1, key="venue"), NOW)
+    for subject, evidence in ((f"fact:{first.id}", "ev_a"), (f"fact:{first.id}", "ev_b"),
+                              (f"fact:{other.id}", "ev_c")):  # fmt: skip
+        leads.keep("mma", "change", BOUT, subject, "said", evidence, "now", NOW)
+    [_, dismissed, _] = sorted(leads.open(), key=lambda lead: lead.evidence_id)
+    assert leads.settle(dismissed.id, "dismissed")
+    ledger.record(fact("The bout moved to March 12", "2027-03-12", DAY2, story="st_2"), NOW)
+    assert [lead.subject for lead in leads.open()] == [f"fact:{other.id}"]
+    assert leads.get(dismissed.id).status == "dismissed"  # type: ignore[union-attr]
+    assert other.id is not None and ledger.retract(other.id, NOW)
+    assert leads.open() == []
