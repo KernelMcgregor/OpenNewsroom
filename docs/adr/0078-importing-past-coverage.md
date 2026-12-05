@@ -66,7 +66,7 @@ Accepted. Step 12 of `docs/memory.md`'s build order (epic #156), first part (#23
 - **What it sees:** besides our stories (ADR 0077), the desk's coverage holds up to 3 of this beat's imported items that Recall finds for the candidate's words. An item counts only when it's really about the same thing, by the same test related stories pass: near in meaning, or at least 3 shared words. Another beat's archive never shows.
 - **How it's shown:** labelled "a story we ran before this newsroom, <date or undated>: from our archive", with its title and up to 400 characters of the passage Recall found in it (for a long text, the part about the candidate's words), as delimited data like any coverage. The shared words are counted over that same title and passage, so the desk always reads what made the item count.
 - **What it can't be:** it's nearby coverage, so it's never followed (it isn't in the desk's follows list) and never anchors a thread. It cites nothing, so no evidence counts as reported because of it. The writer never sees it.
-- **The prompt:** unchanged. The desk's rule for related stories ("if one already reported this same news, skip as already covered; otherwise ignore it") covers imported items once their label says what they are. Two desk eval cases hold it: `imported-same-news` (skip) and `imported-other-news` (pitch).
+- **The prompt:** unchanged. Its rule for related stories names only "a related story of ours", yet the desk reads the archive label the same way on its own: `imported-same-news` skips and `imported-other-news` pitches in 3 of 3 runs. That relies on the model reading the label, so naming it in the prompt is #325, with its own eval.
 
 ## Consequences
 - A new beat's memory search has its history from the first day.
