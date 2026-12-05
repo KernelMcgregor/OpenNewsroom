@@ -472,3 +472,24 @@ open_questions = Table(
     Column("answered_by", String),  # the evidence that answered it (#237)
     UniqueConstraint("beat", "entity", "question", name="uq_open_questions_beat_entity_question"),
 )
+
+# Follow-up leads memory finds for the desk (docs/memory.md Part 1; ADR 0079): new evidence
+# that differs from what we said (`change`), or that answers an open question (`answer`, #237).
+# Once per kind, subject (fact:<id> or question:<id>) and evidence. What each side says is our
+# copy or scraped text: shown as plain text, passed to agents as data only.
+leads = Table(
+    "leads",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("beat", String, nullable=False, index=True),
+    Column("kind", String, nullable=False),  # change | answer
+    Column("entity", String, nullable=False),
+    Column("subject", String, nullable=False),  # fact:<id> | question:<id>
+    Column("story_id", String),  # the story that said it, for a change
+    Column("said", Text, nullable=False),  # what we said, or the open question
+    Column("evidence_id", String, nullable=False),
+    Column("now_says", Text, nullable=False),  # what the evidence says
+    Column("found_at", DateTime(timezone=True), nullable=False),
+    Column("status", String, nullable=False),  # open | dismissed | used
+    UniqueConstraint("kind", "subject", "evidence_id", name="uq_leads_kind_subject_evidence_id"),
+)

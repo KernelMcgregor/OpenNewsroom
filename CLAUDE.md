@@ -150,6 +150,7 @@ uv run newsroom memory embed     # embed what was used now, with NEWSROOM_EMBEDD
 uv run newsroom memory import city-hall --from ./archive   # past coverage from a feed (URL or file) or a folder of md/txt/html, labelled imported (ADR 0078)
 uv run newsroom memory trim --dry-run   # uncited X posts past NEWSROOM_UNCITED_X_MONTHS lose their text (off by default; sweeps do it daily; ADR 0078)
 uv run newsroom memory questions --beat city-hall   # what stories' research left open, kept on its entities (ADR 0079)
+uv run newsroom memory leads --beat city-hall   # follow-up leads: new evidence that says other than what we published (ADR 0079)
 uv run newsroom desk             # the web desk: builds and starts the web app and API, opens the browser
 uv run newsroom desk --dev       # the same with the web app's dev server (also: pnpm dev)
 uv run newsroom assign new city-hall "the transit budget" --offline   # research a topic into a pitch

@@ -56,12 +56,14 @@ from newsroom_agents.writer import (
 )
 from newsroom_connectors import FactSource, open_fact_source
 from newsroom_core.beatpack import BeatPack
+from newsroom_core.change import changes
 from newsroom_core.ids import new_story_id
 from newsroom_core.storyfile import StoryFile, validate_story
 from newsroom_memory.claims import FactLedger
 from newsroom_memory.events import EventLog
 from newsroom_memory.evidence import EvidenceStore, StoredEvidence
 from newsroom_memory.items import content_words
+from newsroom_memory.leads import Leads
 from newsroom_memory.ledger import LedgerError, StoredStory, StoryLedger
 from newsroom_memory.questions import OpenQuestions, Source
 from newsroom_memory.recall import QueryEmbedder, Recall
@@ -120,6 +122,7 @@ class Pipeline:
         find: Callable[[str, datetime], Found | None] | None = None,
         labeller: ClaimLabeller | None = None,
         dated: FactLedger | None = None,
+        leads: Leads | None = None,
         recall: Recall | None = None,
         questions: OpenQuestions | None = None,
     ) -> None:
@@ -155,6 +158,7 @@ class Pipeline:
         # What we've said, dated (ADR 0074): a superseded or retracted claim is never past
         # coverage a new story must agree with
         self.dated = dated
+        self.leads = leads
 
     @classmethod
     def open(
@@ -216,6 +220,7 @@ class Pipeline:
             ),
             labeller=ClaimLabeller(judge, load_prompt("label-claims")) if judge else None,
             dated=FactLedger(engine),
+            leads=Leads(engine),
             recall=Recall(engine, embedder=embedder),
             questions=OpenQuestions(engine),
         )
@@ -240,6 +245,7 @@ class Pipeline:
         now = now.astimezone(UTC).replace(microsecond=0)
         key = _candidate_key(candidate)  # as the desk saw it, before any corroboration
         evidence = [e for e in map(self.store.get, candidate.evidence_ids) if e is not None]
+        self._detect_changes(key, candidate, evidence, now)  # leads for the desk (ADR 0079)
         coverage, cited, threads = self._coverage(candidate.entities, _about(evidence), now)
         if decision is None:
             decision = self.desk.decide(candidate, evidence, coverage, cited)
@@ -899,6 +905,44 @@ class Pipeline:
                          questions=brief.questions + opened)  # fmt: skip
         redone = self._outline(story_id, now, richer)
         return richer, redone if redone is not None else outline
+
+    def _detect_changes(
+        self, key: str, candidate: Candidate, evidence: list[StoredEvidence], now: datetime
+    ) -> None:
+        """Where the candidate's evidence says other than what this beat published as current on
+        its entities: a change lead for the desk (docs/memory.md Part 1; ADR 0079). Code only;
+        memory, never worth the candidate: a failure is logged and it goes on."""
+        if self.leads is None or self.dated is None or not candidate.entities:
+            return
+        beat = self.pack.beat.beat
+        found: list[dict[str, Any]] = []
+        try:
+            facts = self.dated.current(entities=candidate.entities, beat=beat, keyed=True)
+            if not facts:
+                return
+            # What each key said before: our own older report is never news
+            before: dict[int, list[str]] = {}
+            for f in facts:
+                if f.id is not None and f.entity and f.attribute_key:
+                    before[f.id] = [h.value for h in self.dated.history(f.entity, f.attribute_key)
+                                    if h.id != f.id and h.value]  # fmt: skip
+            for item in evidence:
+                for change in changes(facts, item, before):
+                    fact = change.fact
+                    if fact.entity and self.leads.keep(
+                        beat, "change", fact.entity, f"fact:{fact.id}", fact.text, item.id,
+                        change.sentence, now, story_id=fact.story_id,
+                    ):  # fmt: skip
+                        found.append({"fact": fact.id, "evidence": item.id,
+                                      "now_says": change.now_says})  # fmt: skip
+        except Exception as exc:
+            with contextlib.suppress(Exception):  # nor its log: the candidate goes on
+                self.events.record(key, "changes_not_checked", now,
+                                   reason=type(exc).__name__)  # fmt: skip
+        finally:
+            if found:  # what was kept, even when a later one failed
+                with contextlib.suppress(Exception):
+                    self.events.record(key, "changes_found", now, changes=found)
 
     def _keep_open(
         self,

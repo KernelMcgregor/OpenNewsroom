@@ -278,6 +278,13 @@ def main(argv: list[str] | None = None) -> int:
     questions_command.add_argument("--entity", action="append", default=None,
                                    help="an entity id (repeat for several)")  # fmt: skip
     _home_option(questions_command)
+    leads_command = memory_commands.add_parser(
+        "leads",
+        help="follow-up leads memory found: new evidence that says other than what we "
+        "published (ADR 0079)",
+    )
+    leads_command.add_argument("--beat", default=None, help="one beat (default: every beat)")
+    _home_option(leads_command)
     trim_command = memory_commands.add_parser(
         "trim",
         help="uncited X posts older than NEWSROOM_UNCITED_X_MONTHS lose their text now "
@@ -1267,6 +1274,8 @@ def run_memory(args: argparse.Namespace) -> int:
         return _memory_trim(args)
     if args.memory_command == "questions":
         return _memory_questions(args)
+    if args.memory_command == "leads":
+        return _memory_leads(args)
     home = open_home(args.home)
     try:
         counts = reindex(home.engine, datetime.now(UTC))
@@ -1275,6 +1284,30 @@ def run_memory(args: argparse.Namespace) -> int:
     print(f"went over {counts['story']} {'story' if counts['story'] == 1 else 'stories'}, "
           f"research for {counts['research']}, {counts['evidence']} evidence items and "
           f"{counts['fact']} facts")  # fmt: skip
+    return 0
+
+
+def _memory_leads(args: argparse.Namespace) -> int:
+    """`newsroom memory leads`: each open lead. What either side says is our copy or scraped
+    text: printed as plain text, on one line each."""
+    from newsroom_memory.leads import Leads
+
+    home = open_home(args.home)
+    try:
+        if args.beat is not None and args.beat not in BeatLibrary(home).slugs():
+            print(f"no beat {args.beat!r} in this newsroom", file=sys.stderr)
+            return 3
+        found = Leads(home.engine).open(args.beat)
+    finally:
+        home.engine.dispose()
+    if not found:
+        print("no open leads")
+        return 0
+    for lead in found:
+        print(f"{lead.beat} · {lead.kind} · {lead.entity} · {lead.found_at:%Y-%m-%d} · "
+              f"{lead.story_id or ''} · {lead.evidence_id}")  # fmt: skip
+        print(f"  we said: {_plain(lead.said)}")
+        print(f"  now: {_plain(lead.now_says)}")
     return 0
 
 

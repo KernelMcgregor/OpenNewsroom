@@ -605,6 +605,31 @@ def test_memory_search_limits_entities_and_plain_text(
     assert code == 0 and "\x1b" not in out and "sneaky" in out
 
 
+def test_memory_leads_lists_what_changed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`newsroom memory leads` (ADR 0079)."""
+    from newsroom_memory.leads import Leads
+
+    root = with_city_hall(tmp_path / "h")
+    code, out = cli(["memory", "leads", "--home", str(root)], capsys)
+    assert code == 0 and "no open leads" in out
+    home = open_home(root)
+    Leads(home.engine).keep("city-hall", "change", "event/transit-budget-vote", "fact:1",
+                            "The vote is set for March 12", "ev_1",
+                            "The vote moves to March 19.\x1b[31m",
+                            datetime(2026, 12, 5, tzinfo=UTC), story_id="st_1")  # fmt: skip
+    home.engine.dispose()
+    code, out = cli(["memory", "leads", "--beat", "city-hall", "--home", str(root)], capsys)
+    assert code == 0 and "change · event/transit-budget-vote · 2026-12-05 · st_1 · ev_1" in out
+    assert (
+        "we said: The vote is set for March 12" in out and "now: The vote moves to March 19." in out
+    )
+    assert "\x1b" not in out
+    code, _ = cli(["memory", "leads", "--beat", "nosuch", "--home", str(root)], capsys)
+    assert code == 3
+
+
 def test_memory_questions_lists_what_research_left_open(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

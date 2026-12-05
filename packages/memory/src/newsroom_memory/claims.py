@@ -134,11 +134,19 @@ class FactLedger:
         return _fact(row) if row is not None else None
 
     def current(
-        self, entity: str | None = None, entities: Sequence[str] | None = None
+        self,
+        entity: str | None = None,
+        entities: Sequence[str] | None = None,
+        beat: str | None = None,
+        keyed: bool = False,
     ) -> list[Fact]:
         """What's true now as far as the newsroom has said: never superseded, never retracted.
-        Newest first."""
+        One beat's, and only keyed facts (a fact with an attribute), when asked. Newest first."""
         query = select(facts).where(facts.c.expired_at.is_(None), facts.c.retracted.is_(False))
+        if beat is not None:
+            query = query.where(facts.c.beat == beat)
+        if keyed:
+            query = query.where(facts.c.kind == "fact", facts.c.attribute_key.is_not(None))
         if entity is not None:
             query = query.where(facts.c.entity == _key(entity))
         if entities is not None:
