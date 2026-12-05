@@ -180,7 +180,7 @@ When new evidence names an entity, compare it with the newest verified claims on
 
 ### Open questions as leads
 
-Perspective questions the sources didn't answer (ADR 0062) are kept as open questions on the entities they concern. New evidence that answers one is flagged to the desk as a follow-up lead.
+Perspective questions the sources didn't answer (ADR 0062), and outline needs nothing answered, are kept as open questions on the entities they concern (ADR 0079). New evidence that answers one is flagged to the desk as a follow-up lead.
 
 ## Part 2: Recall
 

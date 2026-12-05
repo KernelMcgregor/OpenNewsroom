@@ -252,6 +252,7 @@ The detailed design, with research memory, recall, database connections with edi
 | Evidence store | Every fetched page and post: URL, timestamp, raw text; each beat's own trust in it (ADR 0073) | Quote checks, citations, no refetching                 |
 | Claim ledger   | Each checked claim, its verdict and supporting evidence or data row          | Verification and consistency                           |
 | Memory items   | Each kept story, note, outline, question, evidence item and fact with its labels (as of, source, trust, sourcing, kind, beat), keyword-indexed by FTS5 or Postgres full-text (ADR 0075); past coverage imported from a feed or folder (`newsroom memory import`), labelled imported, only ever informing (ADR 0078) | Recall by keyword, entity, beat and date |
+| Open questions | What a story's research left open (a perspective question its sources didn't answer, an outline need nothing answered), kept on the entities it's about (ADR 0079) | Leads when new evidence answers one |
 | Embeddings     | Optional (an embedding model through LiteLLM): vectors for what was used (stories, research, cited evidence in chunks), each with its model and size, in sqlite-vec or pgvector (ADR 0076) | Fuzzy recall of related but differently worded stories |
 
 **Retrieval is hybrid, not vector-only.** When a new candidate arrives:
