@@ -134,7 +134,9 @@ def run_once(
         elif x is None and pack.sources.x_fixture:
             x = FixtureXSource(pack.root / pack.sources.x_fixture)
         # The fast lane searches memory by keyword only: no query waits on a provider
-        pipeline = _pipeline(pack, home, models, usage, now, embedder if lane == "full" else None)
+        full = lane == "full"  # the fast lane stays fast: no embedding wait, no answers call
+        pipeline = _pipeline(pack, home, models, usage, now, embedder if full else None,
+                             answers=full)  # fmt: skip
         # Drift found first, and what it touched redrafted on the beat's budget (ADR 0072)
         strong = BudgetedModel(models.strong, usage, pack.beat.beat,
                                pack.beat.budget.llm_usd_per_day, now=lambda: now)  # fmt: skip
@@ -232,10 +234,12 @@ def _pipeline(
     usage: UsageLedger,
     now: datetime,
     embedder: Embedder | None = None,
+    answers: bool = True,
 ) -> Pipeline:
     """The pipeline a sweep or Write article runs, inside the beat's daily model budget. With
     `embedder`, the desk's related stories are found by meaning too (ADR 0077), waiting only a
-    search's few seconds for each query's vector."""
+    search's few seconds for each query's vector. `answers`: whether new evidence is checked
+    against open questions (ADR 0079), a model call the fast lane goes without."""
     small, strong = (
         BudgetedModel(m, usage, pack.beat.beat, pack.beat.budget.llm_usd_per_day, now=lambda: now)
         for m in (models.small, models.strong)
@@ -249,6 +253,8 @@ def _pipeline(
     # The beat's databases (ADR 0071): claims checked against them on the strong model, and
     # their answers read again before every check
     wire_database(pipeline, home, pack.beat.beat, strong)
+    if not answers:
+        pipeline.answerer = None
     return pipeline
 
 

@@ -20,6 +20,7 @@ from typing import Any
 
 import yaml
 
+from newsroom_agents.answers import QuestionAnswerer
 from newsroom_agents.claim_judge import ClaimJudge, Passage
 from newsroom_agents.copying import copied
 from newsroom_agents.corroborate import MAX_QUERY_CHARS
@@ -1168,17 +1169,56 @@ def _date(value: Any) -> date:
     return value if isinstance(value, date) else date.fromisoformat(str(value))
 
 
+@dataclass(frozen=True)
+class AnswerCase:
+    name: str
+    questions: list[str]
+    evidence: str
+    answered: list[int]  # the questions it answers, from 1; every other must stay unanswered
+
+
+def load_answer_cases(folder: Path) -> list[AnswerCase]:
+    cases = []
+    for path in sorted(folder.rglob("*.yaml")):
+        raw = yaml.safe_load(path.read_text("utf-8"))
+        name = path.relative_to(folder).with_suffix("").as_posix()
+        cases.append(AnswerCase(name, [str(q) for q in raw["questions"]], str(raw["evidence"]),
+                                [int(n) for n in raw["answered"]]))  # fmt: skip
+    return cases
+
+
+def run_answers(cases: list[AnswerCase], model: Model, folder: Path | None = None) -> Report:
+    """Which open questions a piece of evidence answers (ADR 0079): the questions expected, each
+    with a span in the evidence, and no other."""
+    prompt = load_prompt("answer-questions")
+    results = []
+    for case in cases:
+        try:
+            found = QuestionAnswerer(model, prompt).answer(case.questions, case.evidence)
+        except ModelError as exc:
+            results.append(CaseResult(case.name, False, [f"error: {exc}"]))
+            continue
+        got = sorted(i + 1 for i, _ in found)
+        failures = [f"answered {got}, expected {sorted(case.answered)}"]
+        failures = failures if got != sorted(case.answered) else []
+        output = {"answers": [{"n": i + 1, "span": span} for i, span in found]}
+        results.append(CaseResult(case.name, not failures, failures, output))
+    folder = folder or EVALS_ROOT / "answer-questions"
+    return Report("answer-questions", prompt.version, _cases_version(folder), results)
+
+
 def main(argv: list[str]) -> int:
     agents = (["desk"], ["writer"], ["writer", "--no-judge"], ["judge"], ["claims"], ["extract"],
               ["consistency"], ["pitch"], ["probe"], ["notes"], ["outline"],
               ["humanize"], ["voices"], ["judge-voice"], ["voice-draft"],
               ["perspectives"], ["dictionary"], ["db-claims"], ["research-gaps"],
-              ["schema-drift"], ["supersession"], ["label-claims"], ["recall"])  # fmt: skip
+              ["schema-drift"], ["supersession"], ["label-claims"], ["recall"],
+              ["answer-questions"])  # fmt: skip
     if argv not in agents:
         usage = ("desk|writer [--no-judge]|judge|claims|extract|consistency|pitch|probe|notes"
                  "|outline|humanize|voices|judge-voice|voice-draft|perspectives"
                  "|dictionary|db-claims|research-gaps|schema-drift|supersession"
-                 "|label-claims|recall")  # fmt: skip
+                 "|label-claims|recall|answer-questions")  # fmt: skip
         print(f"usage: python -m newsroom_agents.evals {usage}", file=sys.stderr)
         return 2
     if argv == ["schema-drift"]:
@@ -1239,6 +1279,9 @@ def main(argv: list[str]) -> int:
     elif argv == ["label-claims"]:  # on the judge's model in a run (ADR 0074)
         model, report = models.strong, run_labels(
             load_label_cases(EVALS_ROOT / "label-claims"), models.strong)  # fmt: skip
+    elif argv == ["answer-questions"]:  # on the judge's model in a run (ADR 0079)
+        model, report = models.strong, run_answers(
+            load_answer_cases(EVALS_ROOT / "answer-questions"), models.strong)  # fmt: skip
     elif argv == ["db-claims"]:
         # Claims against a real database need a newsroom home: the eval lives in core, imported
         # only here (as the probe's is).

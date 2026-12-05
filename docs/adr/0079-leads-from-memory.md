@@ -3,7 +3,7 @@
 Date: 2026-12-05
 
 ## Status
-Accepted. Step 11 of `docs/memory.md`'s build order (epic #155). Built: open questions kept on their entities (#305); change detection (#306). Next: new evidence that answers an open question (#237), and leads in Needs you and the desk's context (#238).
+Accepted. Step 11 of `docs/memory.md`'s build order (epic #155). Built: open questions kept on their entities (#305); change detection (#306); new evidence that answers an open question (#237). Next: leads in Needs you and the desk's context, with desk eval cases for both kinds of lead (#238).
 
 ## Context
 `docs/memory.md` Part 1:
@@ -44,6 +44,16 @@ Until now what a story's research left open lived only in that story: the notes'
   - The run logs `changes_found`. A failure is logged (`changes_not_checked`) and the candidate goes on: memory, never worth the candidate.
 - **Not yet:** a lead stays open when a later story supersedes its fact: #308.
 - **Untrusted:** the sentence is scraped text. It's kept and shown as plain text, and only ever reaches the desk as data (#238).
+
+## Decision: new evidence that answers an open question (#237)
+- **A small model step** on the judge's model, as the claim labeller is: `prompts/answer-questions`, `newsroom_agents.answers.QuestionAnswerer`. Given one piece of evidence and open questions, it says which the evidence answers, each with the span that answers it. It never judges the evidence true, and an answer that only mentions the subject, repeats the question or promises an answer later is no answer.
+- **Code holds every answer:** the span must be in the evidence word for word, as whole words (whitespace aside), and must say something the question doesn't: never "the", never part of a word, never the question read back. Each question is answered at most once.
+- **Cost, bounded in code:** only this beat's open questions on the candidate's entities, and only evidence this beat rates medium or high (never a low-trust post or a search result: a lead can't close a question), fetched after the question was asked. Only questions sharing at least two of the evidence's words, at least one of them not a name of the beat's (every question and every piece of evidence on an entity share those). Questions are grouped by wording (case and trailing punctuation aside), so one kept on several entities, or asked by several stories in the same words, is asked once. At most five per piece of evidence, the most relevant first, then the newest, so old questions never crowd out new ones. No evidence that qualifies, no call. Full sweeps only: the fast lane makes no call for it.
+- **When:** in `Pipeline.process`, just after change detection, before the desk. An answer becomes an `answer` lead (subject `question:<id>`, the question, the span, the story that asked it), and every open copy of that wording in the beat, on any entity, is answered by the evidence: one answer, one lead. The run logs `answers_found`. An unusable answer is logged (`answers_skipped`). An outage or a spent budget stops the run, as every model step does. Any other failure is logged (`answers_not_checked`) and the candidate goes on.
+- **Untrusted:** the evidence is scraped text and the questions model text. Both reach the model as data, never instructions, and the span is kept and shown as plain text.
+- **Eval:** `evals/answer-questions/` (`uv run python -m newsroom_agents.evals answer-questions`): a direct answer, a related passage that doesn't answer, a promise to answer later, one of two questions, an answer against expectation, and an injection.
+- **Not remembered:** which evidence was already asked about which questions. Evidence that comes back unanswered (an inbox item waiting another sweep) is asked again, inside the beat's budget.
+- **Departure:** the issue's desk eval cases for both kinds of lead need leads in the desk's context, which is #238; they moved there.
 
 ## Consequences
 - A question that names nobody the beat knows, on a story about nobody either (an assignment whose topic names no entity), has nowhere to be kept and isn't.
