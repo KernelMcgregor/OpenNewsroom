@@ -63,17 +63,22 @@ class Pitcher:
         topic: str,
         evidence: list[StoredEvidence],
         remembered: frozenset[str] = frozenset(),
+        answers: tuple[tuple[str, str], ...] = (),
     ) -> Pitch:
         """`remembered`: ids among `evidence` the beat kept before (ADR 0077), what we already
-        have, labelled so."""
-        if not evidence:
+        have, labelled so. `answers`: what the beat's databases hold on the topic (ADR 0071),
+        each a q_ id and the answer as read (what it covers, then its rows)."""
+        if not evidence and not answers:
             return Pitch((), (), "weak", "The research found nothing on this topic.")
         task = ModelTask(
             name="pitch.assignment",
             system=self._prompt.system,
             request=self._prompt.fill(beat=beat, topic=" ".join(topic.split())),
-            data=tuple(Untrusted(e.id, _describe(e, e.id in remembered)) for e in evidence),
-            schema=_schema([e.id for e in evidence]),
+            data=(
+                *(Untrusted(e.id, _describe(e, e.id in remembered)) for e in evidence),
+                *(Untrusted(ref, shown) for ref, shown in answers),
+            ),
+            schema=_schema([e.id for e in evidence] + [ref for ref, _ in answers]),
         )
         out = self._model.complete(task).output
         return Pitch.from_json(out)

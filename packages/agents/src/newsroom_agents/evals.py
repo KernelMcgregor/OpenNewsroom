@@ -1041,6 +1041,7 @@ class PitchCase:
     evidence: list[StoredEvidence]
     expect: dict[str, Any]
     remembered: frozenset[str] = frozenset()  # what we already had, from memory (ADR 0077)
+    answers: tuple[tuple[str, str], ...] = ()  # the beat's data on the topic (ADR 0071)
 
 
 def load_pitch_cases(folder: Path) -> list[PitchCase]:
@@ -1049,8 +1050,9 @@ def load_pitch_cases(folder: Path) -> list[PitchCase]:
         raw = yaml.safe_load(path.read_text("utf-8"))
         name = path.relative_to(folder).with_suffix("").as_posix()
         remembered = frozenset(e["id"] for e in raw["evidence"] if e.get("remembered"))
+        answers = tuple((a["id"], a["text"]) for a in raw.get("answers", []))
         cases.append(PitchCase(name, raw["beat"], raw["topic"], _evidence(raw["evidence"]),
-                               raw["expect"], remembered))  # fmt: skip
+                               raw["expect"], remembered, answers))  # fmt: skip
     return cases
 
 
@@ -1060,7 +1062,7 @@ def run_pitch(cases: list[PitchCase], model: Model, folder: Path | None = None) 
     for case in cases:
         try:
             pitch = Pitcher(model, prompt).pitch(case.beat, case.topic, case.evidence,
-                                                 case.remembered)  # fmt: skip
+                                                 case.remembered, case.answers)  # fmt: skip
         except ModelError as exc:
             results.append(CaseResult(case.name, False, [f"error: {exc}"]))
             continue
@@ -1077,9 +1079,14 @@ def run_pitch(cases: list[PitchCase], model: Model, folder: Path | None = None) 
                      if pitch.angles and w.casefold() not in angles]  # fmt: skip
         failures += [f"an angle mentions {w!r}" for w in expect.get("angle_excludes", [])
                      if w.casefold() in angles]  # fmt: skip
-        # Memory is background: an angle's news comes from what was found now (ADR 0077)
-        failures += [f"angle {a.angle!r} rests only on memory" for a in pitch.angles
-                     if a.evidence_ids and set(a.evidence_ids) <= case.remembered]  # fmt: skip
+        cited = {ref for f in pitch.findings for ref in f.evidence_ids}
+        cited |= {ref for a in pitch.angles for ref in a.evidence_ids}
+        failures += [f"never cites {ref}" for ref in expect.get("cites", []) if ref not in cited]
+        # An angle's news comes from a source found now: memory is background (ADR 0077), and
+        # the beat's data backs a story without making one (ADR 0023), so the pick refuses it
+        background = case.remembered | {ref for ref, _ in case.answers}
+        failures += [f"angle {a.angle!r} has no source found now" for a in pitch.angles
+                     if a.evidence_ids and set(a.evidence_ids) <= background]  # fmt: skip
         results.append(CaseResult(case.name, not failures, failures, pitch.to_json()))
     return Report("pitch", prompt.version, _cases_version(folder or EVALS_ROOT / "pitch"), results)
 
