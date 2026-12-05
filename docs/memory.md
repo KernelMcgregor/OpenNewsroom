@@ -338,7 +338,7 @@ The UI design comes later; this spec only requires the data be stored with the c
 - API keys and the Claude Code connection (ADR 0037).
 - **Connections:** every database, with status (connected, schema changed, failing), which beats use it, Test, and a link to its page.
 - **A connection's page:** credentials, schema browser, column meanings with inferred and confirmed states, table kinds, beat access (schemas, tables, hidden columns), example queries, and the schema change history.
-- **Memory:** embedding model (optional, a LiteLLM provider only), retention for uncited X posts, "import past coverage".
+- **Memory:** embedding model (optional, a LiteLLM provider only), retention for uncited X posts, "import past coverage". Built (ADR 0078, #298): a Memory group for the first two, and a Past coverage section that imports into a chosen beat.
 
 ### Beat settings (new page)
 

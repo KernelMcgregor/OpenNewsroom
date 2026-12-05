@@ -683,7 +683,7 @@ hint: (string | null)
 source: ("saved" | "environment" | null)
 }
 export interface SettingGroup {
-id: ("model" | "sources" | "publishing")
+id: ("model" | "sources" | "publishing" | "memory")
 label: string
 fields: SettingField[]
 }

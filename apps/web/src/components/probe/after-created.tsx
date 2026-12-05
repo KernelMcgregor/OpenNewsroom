@@ -265,16 +265,28 @@ function ConnectData({ beat }: { beat: string }) {
  * empty on day one. Kept as imported: found by memory search, never checked, never a source. */
 function PastCoverage({ beat }: { beat: string }) {
   const id = useId();
-  const [source, setSource] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState<ApiError | null>(null);
-  const [done, setDone] = useState<CoverageImported | null>(null);
   return (
     <section aria-labelledby={id} className="mt-10">
       <SectionHead id={id} label="Load past coverage" count="optional" />
       <p className="mt-2 text-footnote text-muted-foreground">
         A feed, or a folder of Markdown, text or HTML. Kept as memory, never a source.
       </p>
+      <CoverageForm beat={beat} />
+    </section>
+  );
+}
+
+/** Past coverage into a beat's memory (ADR 0078): a feed URL or a folder, then Import; then
+ * how many stories came in and what was skipped, or why it failed, the source kept to fix.
+ * Add a beat's step and the Settings page share it. */
+export function CoverageForm({ beat }: { beat: string }) {
+  const id = useId();
+  const [source, setSource] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<ApiError | null>(null);
+  const [done, setDone] = useState<CoverageImported | null>(null);
+  return (
+    <>
       <form
         aria-label="Import past coverage"
         className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-end"
@@ -326,6 +338,6 @@ function PastCoverage({ beat }: { beat: string }) {
           <Failed title="Couldn't import it" error={failed} />
         </div>
       ) : null}
-    </section>
+    </>
   );
 }

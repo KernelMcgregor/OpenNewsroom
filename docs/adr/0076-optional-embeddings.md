@@ -44,7 +44,7 @@ Accepted. Step 9 of `docs/memory.md`'s build order (epic #151). Built: the vecto
   - Errors are said with any key redacted. An unexpected fault is the sweep's error, recorded by its type only (its text may hold data), and never costs the sweep its stories or its record.
   - `newsroom run --offline` (the demo and test path) doesn't embed.
   - **What leaves the machine:** with a hosted embedding model, the text of what was used goes to that provider: stories, research, and cited evidence (scraped text). A local model through LiteLLM (Ollama) keeps it on the machine.
-- **The setting:** `NEWSROOM_EMBEDDING_MODEL`, in Settings' Model group (and `newsroom settings set`). It's a LiteLLM model name, checked like the other model names; empty means off. A hosted one needs its provider's key in the environment. A running scheduler reads the saved settings again at every sweep, so a new setting applies without a restart.
+- **The setting:** `NEWSROOM_EMBEDDING_MODEL`, in Settings' Memory group (#298, ADR 0078) (and `newsroom settings set`). It's a LiteLLM model name, checked like the other model names; empty means off. A hosted one needs its provider's key in the environment. A running scheduler reads the saved settings again at every sweep, so a new setting applies without a restart.
 - **`newsroom memory embed [--limit]`** does the same now, under the same lock. It says so when meaning search is off.
 - Spend on a hosted embedding model isn't counted in a beat's daily model budget yet: it's small, at most 100 items a sweep (#278).
 

@@ -396,7 +396,7 @@ class SettingGroup(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    id: Literal["model", "sources", "publishing"]
+    id: Literal["model", "sources", "publishing", "memory"]
     label: str
     fields: list[SettingField]
 

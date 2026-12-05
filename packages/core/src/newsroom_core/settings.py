@@ -37,7 +37,7 @@ _HEADER = (
 )
 
 Kind = Literal["text", "secret", "choice", "url"]
-GroupId = Literal["model", "sources", "publishing"]
+GroupId = Literal["model", "sources", "publishing", "memory"]
 Source = Literal["saved", "environment"]
 
 
@@ -87,13 +87,6 @@ GROUPS: tuple[Group, ...] = (
         Setting("NEWSROOM_STRONG_MODEL", "Strong model",
                 "Writer and verifier. With Claude Code: sonnet unless you name another; with an "
                 "API key, e.g. anthropic/claude-sonnet-5."),
-        Setting("NEWSROOM_EMBEDDING_MODEL", "Embedding model",
-                "Optional: meaning search in memory, through LiteLLM, e.g. "
-                "ollama/nomic-embed-text (local) or openai/text-embedding-3-small (needs its key "
-                "in the environment). Empty: off, and keyword search works as ever."),
-        Setting("NEWSROOM_UNCITED_X_MONTHS", "Trim uncited X posts after",
-                "Optional, in months (1 to 120): an X post nothing used loses its text after "
-                "this long, keeping its link and date. Empty: everything is kept."),
         Setting("ANTHROPIC_API_KEY", "Anthropic API key",
                 "Only with an API key. Any one provider is enough.", "secret"),
         Setting("OPENAI_API_KEY", "OpenAI API key",
@@ -122,6 +115,15 @@ GROUPS: tuple[Group, ...] = (
                 "Approved stories are POSTed here as signed JSON. https only.", "secret"),
         Setting("WEBHOOK_SECRET", "Webhook secret",
                 f"Signs each delivery. At least {MIN_WEBHOOK_SECRET} characters.", "secret"),
+    )),
+    Group("memory", "Memory", (
+        Setting("NEWSROOM_EMBEDDING_MODEL", "Embedding model",
+                "Optional: meaning search in memory, through LiteLLM, e.g. "
+                "ollama/nomic-embed-text (local) or openai/text-embedding-3-small (needs its key "
+                "in the environment). Empty: off, and keyword search works as ever."),
+        Setting("NEWSROOM_UNCITED_X_MONTHS", "Trim uncited X posts after",
+                "Optional, in months (1 to 120): an X post nothing used loses its text after "
+                "this long, keeping its link and date. Empty: everything is kept."),
     )),
 )  # fmt: skip
 
