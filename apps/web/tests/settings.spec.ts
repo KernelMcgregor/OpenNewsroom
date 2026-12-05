@@ -126,12 +126,12 @@ function settings(backend: "claude_code" | "litellm" = "claude_code"): Settings 
           field({
             key: "NEWSROOM_EMBEDDING_MODEL",
             label: "Embedding model",
-            help: "Optional: meaning search in memory, through LiteLLM. Empty: off.",
+            help: "Optional: meaning search in memory, through LiteLLM, e.g. ollama/nomic-embed-text (local) or openai/text-embedding-3-small (needs its key in the environment). Empty: off, and keyword search works as ever.",
           }),
           field({
             key: "NEWSROOM_UNCITED_X_MONTHS",
             label: "Trim uncited X posts after",
-            help: "Optional, in months (1 to 120). Empty: everything is kept.",
+            help: "Optional, in months (1 to 120): an X post nothing used loses its text after this long, keeping its link and date. Empty: everything is kept.",
           }),
         ],
       },
@@ -381,4 +381,32 @@ test("settings: Memory, and past coverage into a chosen beat", async ({ page }) 
     },
   ]);
   await shoot(page, "settings-memory");
+});
+
+test("settings: past coverage with no beats, and when beats can't load", async ({ page }) => {
+  // #318: the empty and error states of the Past coverage section (ADR 0078)
+  await mockSettings(page);
+  let failing = false;
+  await page.route(`${API}/beats`, (route) =>
+    failing
+      ? route.fulfill({ status: 500, json: { detail: "the database is locked" } })
+      : route.fulfill({ json: [] }),
+  );
+  await page.goto("/settings");
+  const past = page.getByRole("region", { name: "Past coverage" });
+  await expect(past.getByText("No beats yet.")).toBeVisible();
+  await expect(past.getByRole("link", { name: "Add a beat" })).toHaveAttribute(
+    "href",
+    "/beats/new",
+  );
+  await expect(past.getByLabel("Feed URL or folder")).toHaveCount(0);
+  await shoot(page, "settings-past-coverage-empty");
+  failing = true;
+  await page.reload();
+  await expect(past.getByText("the database is locked")).toBeVisible();
+  await expect(past.getByLabel("Feed URL or folder")).toHaveCount(0);
+  await shoot(page, "settings-past-coverage-error");
+  failing = false;
+  await past.getByRole("button", { name: /try again/i }).click();
+  await expect(past.getByText("No beats yet.")).toBeVisible();
 });

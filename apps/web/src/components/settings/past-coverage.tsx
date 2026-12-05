@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useId, useState } from "react";
 import { Quiet, SectionHead } from "@/components/editorial";
-import { CoverageForm } from "@/components/probe/after-created";
+import { CoverageForm } from "@/components/memory/coverage-form";
 import { Problem } from "@/components/problem";
 import {
   Select,
