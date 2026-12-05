@@ -312,6 +312,7 @@ export function StoryReader({
                     storyId={summary.id}
                     position={claim.position}
                     fact={detail.facts?.find((f) => f.position === claim.position)}
+                    unrecorded={detail.unrecorded?.find((u) => u.position === claim.position)}
                     canRetract={retractable}
                     onChanged={onChanged}
                   />

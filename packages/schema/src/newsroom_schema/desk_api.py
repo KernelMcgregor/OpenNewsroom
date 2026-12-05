@@ -857,6 +857,39 @@ class Suggestion(BaseModel):
     detail: str
 
 
+class UnrecordedClaim(BaseModel):
+    """
+    A claim the facts ledger couldn't keep when its story went out (#263)
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    position: Annotated[int, Field(ge=0)]
+    """
+    The claim's place in the story's claims, from 0
+    """
+    at: AwareDatetime
+    """
+    When it last failed
+    """
+    error: str
+    """
+    What went wrong, as logged: show as plain text
+    """
+
+
+class FactsRecorded(BaseModel):
+    """
+    POST /api/stories/{id}/facts/record: the story's claims recorded again (#263); what's still unrecorded
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    unrecorded: list[UnrecordedClaim]
+
+
 class FactRef(BaseModel):
     """
     Another fact on the same entity and attribute
@@ -1671,6 +1704,10 @@ class StoryDetail(BaseModel):
     facts: list[ClaimFactState] | None = None
     """
     Each claim kept in the facts ledger once the story went out (ADR 0074), by its position: current, superseded or retracted, with the other facts on its key. A claim never recorded is left out
+    """
+    unrecorded: list[UnrecordedClaim] | None = None
+    """
+    Claims of a story that went out that the facts ledger couldn't keep (#263): no fact, so they can't close an older one or be retracted until recorded again
     """
     data: list[DataStep]
     """

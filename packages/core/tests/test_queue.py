@@ -264,6 +264,55 @@ def test_a_failure_recording_facts_never_undoes_the_publish(home, monkeypatch) -
     assert "facts_failed" in statuses
 
 
+def test_a_claim_that_failed_to_record_is_shown_and_recorded_again(home, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """#263: a claim the ledger couldn't keep is listed with why, until a retry records it.
+    Recording is idempotent, so a retry never adds a claim twice."""
+    from newsroom_core.fact_history import unrecorded
+    from newsroom_memory.claims import FactLedger
+
+    engine, _ = home
+    story_id, queue = _labelled_story(home, [DATE, RESULT, SAID])
+    real = FactLedger.record
+
+    def second_fails(self: Any, fact: Any, now: Any) -> Any:
+        if fact.position == 1:  # an error whose text holds a secret: never shown (review)
+            raise RuntimeError("could not connect to postgresql://newsroom:hunter2@db/home")
+        return real(self, fact, now)
+
+    monkeypatch.setattr(FactLedger, "record", second_fails)
+    queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    [missing] = unrecorded(engine, story_id)
+    assert missing.position == 1 and missing.error == "RuntimeError"
+    assert "hunter2" not in str(EventLog(engine).history(story_id))  # never even logged
+    assert set(FactLedger(engine).of_stories([story_id])) == {(story_id, 0), (story_id, 2)}
+    monkeypatch.setattr(FactLedger, "record", real)
+    assert queue.record_facts(story_id, LATER) == []  # nothing left unrecorded
+    assert unrecorded(engine, story_id) == []
+    assert len(FactLedger(engine).of_stories([story_id])) == 3  # each claim once
+    assert queue.record_facts(story_id, LATER) == []  # again: nothing added
+
+
+def test_only_a_live_agent_story_has_facts_to_record(home) -> None:  # type: ignore[no-untyped-def]
+    story_id, queue = _labelled_story(home, [DATE, RESULT, SAID])
+    with pytest.raises(QueueError, match="went out"):
+        queue.record_facts(story_id, LATER)  # queued: not out yet
+    with pytest.raises(QueueError, match="no story"):
+        queue.record_facts("st_nope", LATER)
+
+
+def test_a_persons_story_has_no_facts_to_record(home) -> None:  # type: ignore[no-untyped-def]
+    """ADR 0046: a person's claims never count as checked facts, so nothing is recorded."""
+    story_id, queue = _labelled_story(home, [DATE, RESULT, SAID])
+    queue.approve(story_id, load_beat(CITY_HALL), LATER, by="editor")
+    engine, _ = home
+    ledger = StoryLedger(engine)
+    row = ledger.get(story_id)
+    assert row is not None
+    ledger.save(row.frontmatter.model_copy(update={"author": "human"}), row.body)
+    with pytest.raises(QueueError, match="written by a person"):
+        queue.record_facts(story_id, LATER)
+
+
 def test_a_published_story_is_exported_as_markdown_and_the_row_stays_the_story(home) -> None:  # type: ignore[no-untyped-def]
     from newsroom_core.storyfile import load_story
 

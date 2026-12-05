@@ -56,3 +56,10 @@ A person can approve a blocked story over its block. Until now its claims were n
 - **Compared first:** a blocked story's claims get the consistency check too (#300, ADR 0018), so the person approving over the block sees any contradiction with what we published before its claims can close an older fact. Whether a claim flagged that way should still close it is #302.
 - The options not taken: labelling at approval would put a model call into a person's approval; leaving these claims unkeyed would hide them from change detection.
 
+## Amendment: a claim that failed to record, shown and recorded again (#263)
+When a story goes out, a claim the ledger can't keep is logged (`facts_failed`) and the rest are still kept (#225). Until now nothing showed that, and the only way to record it again was an undocumented second approval.
+- **Shown:** `fact_history.unrecorded` lists a story's claims with a failure logged and still no fact. `queue show` says "claim N: not recorded (why)", with the command to record it again. The story page shows "Not in the facts ledger · when · why" on the claim, with Record again. `StoryDetail.unrecorded` (`UnrecordedClaim`) carries it.
+- **Recorded again:** `Queue.record_facts` (`newsroom queue remember <story>`, `POST /api/stories/{id}/facts/record` → `FactsRecorded`) records a live agent story's claims again. Each claim is kept once, so one already recorded is left as it is; one that fails again is logged again and still listed. Only a story that went out and that an agent wrote (ADR 0046).
+- **What's said about a failure is its type only** (`RuntimeError`, `OperationalError`): a database error's text can carry its host, user or SQL, and it's shown on the story page and in `queue show`. An entry logged before keeps its text, shown on one line with any secret setting in use masked.
+- Until it's recorded, the claim has no fact: the consistency judge still reads it from the story (the safe way round), but it can't close an older fact or be retracted from the ledger.
+

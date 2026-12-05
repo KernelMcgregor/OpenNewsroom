@@ -1,6 +1,6 @@
 """Each claim of a story as the facts ledger holds it (ADR 0074): current, superseded by a newer
-fact on the same key, or retracted, with the other facts on its key. What the story page and
-`queue show` show; nothing here writes."""
+fact on the same key, or retracted, with the other facts on its key; and each claim the ledger
+couldn't keep (#263). What the story page and `queue show` show; nothing here writes."""
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -8,6 +8,7 @@ from typing import Literal
 
 from sqlalchemy import Engine
 
+from newsroom_core.settings import redact
 from newsroom_memory.claims import Fact, FactLedger, Kind
 from newsroom_memory.events import EventLog
 
@@ -44,6 +45,31 @@ class ClaimState:
     superseded_by: FactRef | None
     retracted: Retraction | None
     history: list[FactRef]  # the other facts on its entity and attribute, oldest first
+
+
+@dataclass(frozen=True)
+class Unrecorded:
+    """A claim of a story that went out that the ledger couldn't keep: no fact, so it can't
+    close an older one or be retracted until it's recorded again (`Queue.record_facts`)."""
+
+    position: int
+    at: datetime  # the newest failure
+    error: str  # what went wrong, as logged: show as plain text
+
+
+def unrecorded(engine: Engine, story_id: str) -> list[Unrecorded]:
+    """The story's claims whose recording failed and that still have no fact, in order."""
+    failed: dict[int, Unrecorded] = {}
+    for event in EventLog(engine).history(story_id):
+        position = event.note.get("position")
+        if event.status == "facts_failed" and isinstance(position, int):
+            # One line, any secret in use masked: an older entry logged the exception's text
+            error = redact(" ".join(str(event.note.get("error", "")).split()))[:300]
+            failed[position] = Unrecorded(position, event.at, error)
+    if not failed:
+        return []
+    kept = FactLedger(engine).of_stories([story_id])
+    return [u for p, u in sorted(failed.items()) if (story_id, p) not in kept]
 
 
 def claim_states(engine: Engine, story_id: str) -> list[ClaimState]:

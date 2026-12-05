@@ -110,6 +110,7 @@ class Queue:
         self._events = EventLog(engine)
         self._store = EvidenceStore(engine)
         self._facts = FactLedger(engine)  # what we've said, dated (ADR 0074)
+        self._engine = engine
         self._publishers: dict[str, Any] = {"site_markdown": SiteMarkdown(site_dir, site_url)}
         if x_thread is not None:  # only with the posting account's keys (ADR 0019)
             self._publishers["x_thread"] = x_thread
@@ -282,8 +283,28 @@ class Queue:
             try:
                 self._facts.record(self._fact(story_id, story, position, now), now)
             except Exception as exc:  # memory, never the publish: the page is live already
+                # Its type only: a database error's text can carry its host, user or SQL, and
+                # this is shown on the story page and in `queue show` (#263)
                 self._events.record(story_id, "facts_failed", now, position=position,
-                                    error=str(exc)[:300])  # fmt: skip
+                                    error=type(exc).__name__)  # fmt: skip
+
+    def record_facts(self, story_id: str, now: datetime) -> list[int]:
+        """A story that went out, its claims recorded in the facts ledger again (#263): after a
+        `facts_failed`, say. Each claim is kept once, so a claim already recorded is left as
+        it is. The positions still unrecorded (a failure is logged again for each)."""
+        from newsroom_core.fact_history import unrecorded  # it imports the ledger this uses
+
+        now = _utc(now)
+        story = self.story(story_id)
+        front = story.frontmatter
+        if not _went_live(front):
+            raise QueueError(f"{story_id} is {front.status}: only a story that went out has "
+                             "facts to record")  # fmt: skip
+        if front.author == "human":
+            raise QueueError(f"{story_id} was written by a person: its claims never count as "
+                             "checked facts (ADR 0046)")  # fmt: skip
+        self._remember(story_id, story, now)
+        return [u.position for u in unrecorded(self._engine, story_id)]
 
     def retract(self, story_id: str, position: int, now: datetime, by: str, reason: str) -> Fact:
         """Retract one claim of a story that went out (docs/memory.md, Corrections in memory;

@@ -119,3 +119,57 @@ test("a retraction the server refuses says why and reads the story again", async
   await vote.getByRole("button", { name: "Retract" }).click();
   await expect(page.getByLabel("Why retract it")).toHaveValue("");
 });
+
+test("a claim the ledger couldn't keep says so, and Record again keeps it", async ({ page }) => {
+  await mockApi(page);
+  const detail = DETAILS[PUBLISHED.id];
+  const recorded = detail?.facts ?? [];
+  const missing = recorded.filter((f) => f.position !== 1); // claim 1 never got its fact
+  let kept = false;
+  await page.route(`${API}/stories/${PUBLISHED.id}`, (route) =>
+    route.fulfill({
+      json: kept
+        ? detail
+        : {
+            ...detail,
+            facts: missing,
+            unrecorded: [{ position: 1, at: "2026-11-24T18:05:00Z", error: "database went away" }],
+          },
+    }),
+  );
+  const sent: string[] = [];
+  await page.route(`${API}/stories/${PUBLISHED.id}/facts/record`, (route) => {
+    sent.push(route.request().method());
+    kept = true;
+    return route.fulfill({ json: { unrecorded: [] } });
+  });
+  await page.goto(`/story?id=${PUBLISHED.id}#checks`);
+  const vote = claim(page, "Budget and Finance Committee");
+  await expect(vote).toContainText("Not in the facts ledger");
+  await expect(vote).toContainText("database went away");
+  await shoot(page, "story-fact-unrecorded");
+  await vote.getByRole("button", { name: "Record again" }).click();
+  await expect(page.getByText("Recorded in the facts ledger.")).toBeVisible();
+  await expect(vote).not.toContainText("Not in the facts ledger");
+  await expect(vote.getByRole("button", { name: "History (1)" })).toBeVisible();
+  expect(sent).toEqual(["POST"]);
+});
+
+test("a claim that still can't be recorded says so", async ({ page }) => {
+  await mockApi(page);
+  const detail = DETAILS[PUBLISHED.id];
+  const left = [{ position: 1, at: "2026-11-24T18:05:00Z", error: "database went away" }];
+  await page.route(`${API}/stories/${PUBLISHED.id}`, (route) =>
+    route.fulfill({
+      json: { ...detail, facts: detail?.facts?.filter((f) => f.position !== 1), unrecorded: left },
+    }),
+  );
+  await page.route(`${API}/stories/${PUBLISHED.id}/facts/record`, (route) =>
+    route.fulfill({ json: { unrecorded: left } }),
+  );
+  await page.goto(`/story?id=${PUBLISHED.id}#checks`);
+  const vote = claim(page, "Budget and Finance Committee");
+  await vote.getByRole("button", { name: "Record again" }).click();
+  await expect(page.getByText("Still couldn't record it. Try again later.")).toBeVisible();
+  await expect(vote).toContainText("Not in the facts ledger");
+});

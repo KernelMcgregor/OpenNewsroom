@@ -71,7 +71,7 @@ from newsroom_core.connections import (
     where,
 )
 from newsroom_core.connections import DatabaseCheck as ShownCheck
-from newsroom_core.fact_history import ClaimState, claim_states
+from newsroom_core.fact_history import ClaimState, claim_states, unrecorded
 from newsroom_core.home import Home
 from newsroom_core.needs import needs
 from newsroom_core.pipeline import quote_warnings
@@ -147,6 +147,7 @@ from newsroom_schema.desk_api import (
     ExampleChange,
     FactRef,
     FactRetraction,
+    FactsRecorded,
     HandDraft,
     HandWritten,
     MeaningChange,
@@ -174,6 +175,7 @@ from newsroom_schema.desk_api import (
     StructureChange,
     Suggestion,
     SuggestionSettled,
+    UnrecordedClaim,
     Verdicts,
     Voice,
     WriteRequest,
@@ -498,6 +500,7 @@ def create_app(
             research=_research(research, store, story_id),
             data=_data(home, row, events.history(story_id)),
             facts=[_fact_state(s) for s in claim_states(home.engine, story_id)],
+            unrecorded=_unrecorded(home.engine, story_id),
             suggestions=[
                 Suggestion(
                     id=w.id,
@@ -525,6 +528,19 @@ def create_app(
                 raise HTTPException(409, str(exc)) from exc
         return Approval(published=done.published, failed=done.failed, skipped=done.skipped,
                         errors=done.errors)  # fmt: skip
+
+    @app.post("/api/stories/{story_id}/facts/record")
+    def record_facts(story_id: str, body: NoFields) -> FactsRecorded:
+        """A story's claims recorded in the facts ledger again, after one failed to record
+        (#263; ADR 0074). A claim already kept is left as it is."""
+        if ledger.get(story_id) is None:
+            raise HTTPException(404, f"no story {story_id}")
+        with one_at_a_time:
+            try:
+                queue().record_facts(story_id, datetime.now(UTC))
+            except ACTION_ERRORS as exc:
+                raise HTTPException(409, str(exc)) from exc
+        return FactsRecorded(unrecorded=_unrecorded(home.engine, story_id))
 
     @app.post("/api/stories/{story_id}/claims/{position}/retract")
     def retract(
@@ -1556,6 +1572,12 @@ def _summary(row: StoredStory, writing: bool = False) -> StorySummary:
         writing=writing,
         author=front.author or "agent",
     )
+
+
+def _unrecorded(engine: Any, story_id: str) -> list[UnrecordedClaim]:
+    """The story's claims the facts ledger couldn't keep (#263)."""
+    return [UnrecordedClaim(position=u.position, at=u.at, error=u.error)
+            for u in unrecorded(engine, story_id)]  # fmt: skip
 
 
 def _fact_state(state: ClaimState) -> ClaimFactState:

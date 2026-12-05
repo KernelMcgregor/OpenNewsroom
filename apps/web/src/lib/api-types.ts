@@ -70,6 +70,8 @@ StructureChange?: StructureChange
 ChangesReviewed?: ChangesReviewed
 Need?: Need
 Suggestion?: Suggestion
+UnrecordedClaim?: UnrecordedClaim
+FactsRecorded?: FactsRecorded
 ClaimFactState?: ClaimFactState
 FactRef?: FactRef
 FactRetraction?: FactRetraction
@@ -170,6 +172,10 @@ suggestions?: Suggestion[]
  */
 facts?: ClaimFactState[]
 /**
+ * Claims of a story that went out that the facts ledger couldn't keep (#263): no fact, so they can't close an older one or be retracted until recorded again
+ */
+unrecorded?: UnrecordedClaim[]
+/**
  * Showing the work (ADR 0071): each claim checked against the beat's databases, each outline need asked of them, and the verifier's own reading of each answer a claim cites, in order, with what ran, the rows logged for its answer and what each verdict rests on
  */
 data: DataStep[]
@@ -257,6 +263,23 @@ export interface FactRetraction {
 at: string
 by: string
 reason: string
+}
+/**
+ * A claim the facts ledger couldn't keep when its story went out (#263)
+ */
+export interface UnrecordedClaim {
+/**
+ * The claim's place in the story's claims, from 0
+ */
+position: number
+/**
+ * When it last failed
+ */
+at: string
+/**
+ * What went wrong, as logged: show as plain text
+ */
+error: string
 }
 export interface DataStep {
 /**
@@ -992,6 +1015,12 @@ connection?: (string | null)
  * A suggestion's id, to settle it
  */
 suggestion?: (number | null)
+}
+/**
+ * POST /api/stories/{id}/facts/record: the story's claims recorded again (#263); what's still unrecorded
+ */
+export interface FactsRecorded {
+unrecorded: UnrecordedClaim[]
 }
 /**
  * POST /api/stories/{id}/claims/{position}/retract: why (ADR 0074). The story's copy isn't changed
